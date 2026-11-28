@@ -39,7 +39,7 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 if __name__ == "__main__":
     for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -2177,13 +2177,52 @@ def _exact_kinds(rec: Any, rec_ex: Any, h: int, n_lanes: int) -> list[str]:
     return out
 
 
+#: units decoded at a time by `funded_lifetime_compact`
+FUNDED_DECODE_UNITS = 4096
+
+
+def funded_lifetime_compact(encoded: pd.Series, window: int) -> dict[str, Any]:
+    """(31) as `JM.funded_lifetime([HA.decode_funded_accounts(v, window=window) for v in encoded], window)` reads it
+    for the summary -- `curve_payouts`, `curve_sessions`, `n_accounts`, `n_censored` -- with the same accounts in the
+    same order (each unit's accounts activated by the window, weighted 1 / their count), the same per-account values
+    (`JM.account_lifetime`) and the same Kaplan-Meier calls, but decoded `FUNDED_DECODE_UNITS` units at a time into
+    compact arrays (Q-188b: a merged arm holds millions of accounts; as dicts they took GB)."""
+    from array import array
+
+    pay, ses, lost, wt = array("q"), array("q"), array("b"), array("d")
+    w_int = int(window)
+    for i in range(0, len(encoded), FUNDED_DECODE_UNITS):
+        for v in encoded.iloc[i:i + FUNDED_DECODE_UNITS].tolist():
+            mine = [a for a in HA.decode_funded_accounts(v, window=window) if int(a["activation_day"]) <= w_int]
+            for a in mine:
+                r = JM.account_lifetime(a, window)
+                pay.append(int(r["payouts"]))
+                ses.append(int(r["sessions"]))
+                lost.append(1 if r["lost"] else 0)
+                wt.append(1.0 / len(mine))
+    p_a = np.frombuffer(pay, dtype=np.int64) if len(pay) else np.zeros(0, dtype=np.int64)
+    s_a = np.frombuffer(ses, dtype=np.int64) if len(ses) else np.zeros(0, dtype=np.int64)
+    l_a = np.frombuffer(lost, dtype=np.int8).astype(bool) if len(lost) else np.zeros(0, dtype=bool)
+    w_a = np.frombuffer(wt, dtype=np.float64) if len(wt) else np.zeros(0, dtype=np.float64)
+    del pay, ses, wt
+    return {"curve_payouts": JM.km_survival(p_a, l_a, w_a),
+            "curve_sessions": JM.km_survival(s_a, l_a, w_a, censored_leave_at_count=False),
+            "n_accounts": int(len(l_a)), "n_censored": int(len(l_a) - int(l_a.sum()))}
+
+
 def summarise_baseline_readings(
-    units_df: pd.DataFrame,
+    units_df: pd.DataFrame | None,
     dates: Sequence[str],
     baseline: str,
+    *,
+    groups: Iterable[tuple[tuple[Any, Any], pd.DataFrame]] | None = None,
 ) -> pd.DataFrame:
     """Compute MEASURES 1.4 coin readings, strict_quantiles 'at least' flags, variance decomposition (34),
-    by-year (32), design-level (27 CVaR10, 31 funded_lifetime), and Section 12 beside summaries."""
+    by-year (32), design-level (27 CVaR10, 31 funded_lifetime), and Section 12 beside summaries.
+
+    Q-188b (the streamed merge): `groups`, when given, replaces `units_df.groupby(["arm", "reading"], sort=True)` --
+    the same `((arm, reading), frame)` pairs in the same order, drawn one at a time, so a merge holds one arm's units
+    at once; each group is read by `_one_group` and released before the next is drawn. `units_df` is then unused."""
     from extended import user_measures as UM
 
     rows: list[dict[str, Any]] = []
@@ -2234,7 +2273,7 @@ def summarise_baseline_readings(
         ("paid_by_21", 21, True, "low", None),
     )
 
-    arm_groups = list(units_df.groupby(["arm", "reading"], sort=True))
+    arm_groups = list(units_df.groupby(["arm", "reading"], sort=True)) if groups is None else groups
     deciding_medians: dict[str, float] = {}
     comp_lbl = "naive_coin" if baseline == "naive_coin" else "whole-window-derived registered comparator"
 
@@ -2252,7 +2291,7 @@ def summarise_baseline_readings(
             "strict_overlaps_total": int(eh["strict_overlaps"].sum()) if "strict_overlaps" in eh.columns else 0,
         }
 
-    for (arm_name, reading_tag), grp in arm_groups:
+    def _one_group(arm_name: Any, reading_tag: Any, grp: pd.DataFrame) -> None:
         g = grp.sort_values(["start", "seed"], kind="stable")
         n_seeds = int(g["seed"].nunique())
         for m_name, hz, is_share, bad_dir, cens_col in per_unit_measures:
@@ -2360,9 +2399,10 @@ def summarise_baseline_readings(
                 eh = g[g["sessions_left"].astype(int) >= hz]
                 if eh.empty:
                     continue
-                # B-1 (Q-188b): each account's ending re-read at the reading's own window hz (open at hz: censored)
-                unit_accs = [HA.decode_funded_accounts(v, window=hz) for v in eh["funded_lifetimes"].tolist()]
-                fl = JM.funded_lifetime(unit_accs, hz)
+                # B-1 (Q-188b): each account's ending re-read at the reading's own window hz (open at hz: censored);
+                # read unit by unit into compact arrays (`funded_lifetime_compact`: JM.funded_lifetime's accounts,
+                # order and curves, without every decoded account held at once -- the streamed merge's bound)
+                fl = funded_lifetime_compact(eh["funded_lifetimes"], hz)
                 for kind_lbl, curve_k in (("funded_lifetime_payouts", "curve_payouts"), ("funded_lifetime_sessions", "curve_sessions")):
                     curve = fl[curve_k]
                     rows.append(
@@ -2384,6 +2424,10 @@ def summarise_baseline_readings(
                             **_beside_totals(eh),
                         }
                     )
+
+    for (arm_name, reading_tag), grp in arm_groups:
+        _one_group(arm_name, reading_tag, grp)
+        del grp                                   # Q-188b: each group released before the next is drawn
 
     out_df = pd.DataFrame(rows)
     if len(out_df):
@@ -2558,7 +2602,7 @@ def run_h4_b(
     return {"units_csv": str(u_p), "readings_csv": str(r_p), "trades_csv": str(t_p), "elapsed_s": params["elapsed_s"]}
 
 
-def merge_h4_b_parts(
+def _merge_h4_b_parts_in_memory(
     baseline: str,
     part_tags: Sequence[str],
     *,
@@ -2567,7 +2611,11 @@ def merge_h4_b_parts(
 ) -> dict[str, Any]:
     """Combine disjoint `H4-B` start-range parts for `baseline` into `results/h4_units_<baseline>.csv`,
     `results/h4_readings_<baseline>.csv`, and `results/h4_trades_<baseline>.csv`, verifying full search-calendar
-    coverage, zero duplicate `(arm, start, seed)` rows, and every part file's manifest sha256."""
+    coverage, zero duplicate `(arm, start, seed)` rows, and every part file's manifest sha256.
+
+    Q-188b: the merge as it stood at 7ed79fb (renamed, its body unchanged), kept as the reference the streamed
+    `merge_h4_b_parts` is held to byte for byte (tests/test_h4_merge_stream.py). It holds every part at once: never
+    run it on a registered baseline's real parts (several GB)."""
     from extended import RESULTS_DIR
     from extended import results as RES
 
@@ -2698,6 +2746,418 @@ def merge_h4_b_parts(
         parameters=params,
         description=f"H4-B complete 1% audit-sample taken-trade log for {baseline} (ticks and times only, no prices).",
     )
+    return {"units_csv": str(u_p), "readings_csv": str(r_p), "trades_csv": str(t_p)}
+
+
+# --------------------------------------------------------------------------------------------- the streamed merge (Q-188b)
+#
+# The in-memory merge above holds every part's units and trades at once, then their concatenation and its sorted copy:
+# several GB for a registered baseline's parts on a machine with about 3 GB free under one heavy job. The streamed merge
+# below writes the same three files, byte for byte (tests/test_h4_merge_stream.py), holding one part file, or one arm's
+# units, at a time:
+#
+# * every part file's sha256 is checked against its manifest before anything is read, and again each time the file is
+#   read (a file is parsed only as verified);
+# * each part file is read whole by the same `pd.read_csv(path)` call the in-memory merge makes, so each part's frame,
+#   its types included, is the one the in-memory merge concatenated; the concatenation's columns and types come from
+#   `pd.concat` itself, run on a few rows of each part (`_representative`: for every column a row where it is not
+#   blank, if any), and every row is cast to them before it is written -- `pd.concat` casts each part the same way;
+# * the checks across parts (coverage, duplicates, overlaps) read the key columns of every part, cast the same way;
+# * units are produced arm by arm in the order the in-memory sort gives (`arm`, then `start`, `seed`, stable), the
+#   readings from the same groups in the same order (`summarise_baseline_readings(groups=...)`), and the trades part by
+#   part in the order given;
+# * the files go through the repository's result writer as before: `_StreamedTable` is what the writer reads of a
+#   frame (its `columns`, `len()` and `to_csv(path, index=False)`), its rows written as they are produced.
+
+#: rows per `to_csv` call when a merged file is streamed (the writer formats each value alone, so the chunk changes no
+#: byte: the identity test holds it at a chunk smaller than its parts)
+MERGE_WRITE_ROWS = 20_000
+#: the columns the checks across parts read (coverage and duplicates on the deciding arm, overlaps on every row) and the
+#: units' arm order
+MERGE_KEY_COLS = ("arm", "reading", "start", "seed", "strict_overlaps")
+#: the streamed merge's peak working set (MiB), projected from its part files' sizes (`project_merge_peak_mb`). The
+#: form follows the merge's phases -- the readings hold one arm's units and one units part being read; the first pass
+#: and the trades' write hold one trades part -- and the coefficients bound, from above, every peak
+#: `scripts/h4_merge_memory.py measure` read on synthetic parts of P-14's and P-15's real part sizes at scales 1/16 to
+#: 1 (Q-188b's hand-back): MiB of working set per MiB of part file
+MERGE_PEAK_BASE_MB = 175.0             # the process with its imports, and the merge's own small state
+MERGE_PEAK_PER_ARM_UNITS_MB = 3.5      # one arm's share of all the units files
+MERGE_PEAK_PER_UNITS_PART_MB = 2.6     # the largest units part (read whole while an arm is gathered)
+MERGE_PEAK_PER_TRADES_PART_MB = 3.5    # the largest trades part (read whole in the first pass and the write)
+#: the merge's memory budget (the lead's brief: the merge runs inside about 2 GB); printed beside the projection
+MERGE_MEM_BUDGET_MB = 2048.0
+
+
+@dataclass(frozen=True)
+class _MergePart:
+    tag: str
+    units: Path
+    trades: Path
+    units_sha: str
+    trades_sha: str
+
+
+def _sha256_streamed(path: Path | str, block: int = 1 << 20) -> str:
+    """`HA.raw_sha256` without holding the file: the same digest, read a block at a time."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(block), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _verified_read(path: Path, sha: str) -> pd.DataFrame:
+    """The part file as the in-memory merge reads it (`pd.read_csv(path)`), refused unless its bytes are still the
+    sha256 its manifest named when the merge began."""
+    if _sha256_streamed(path) != sha:
+        raise HA.H4AuditRefused(f"{path.name}: sha256 mismatch vs manifest")
+    return pd.read_csv(path)
+
+
+def _representative(df: pd.DataFrame) -> pd.DataFrame:
+    """A few rows of `df` with its columns and types and, column by column, a value where the column has one: what
+    `pd.concat` reads of a frame to choose the concatenation's columns and types."""
+    if not len(df):
+        return df.iloc[:0]
+    pos = set()
+    for i in range(df.shape[1]):
+        ok = df.iloc[:, i].notna().to_numpy()
+        pos.add(int(ok.argmax()) if ok.any() else 0)
+    return df.iloc[sorted(pos)]
+
+
+def _layout(reps: Sequence[pd.DataFrame]) -> tuple[list[Any], dict[Any, Any]]:
+    """The concatenation's columns and types, from `pd.concat` on the parts' representatives."""
+    cat = pd.concat(list(reps), ignore_index=True)
+    return list(cat.columns), dict(zip(cat.columns, cat.dtypes))
+
+
+def _conform(df: pd.DataFrame, cols: Sequence[Any], dtypes: Mapping[Any, Any]) -> pd.DataFrame:
+    """`df` as the concatenation holds its rows: the concatenation's columns (a part's missing column blank) and types."""
+    if list(df.columns) != list(cols):
+        df = df.reindex(columns=list(cols))
+    casts = {c: dtypes[c] for c in cols if df[c].dtype != dtypes[c]}
+    return df.astype(casts) if casts else df
+
+
+def _scalar_na(x: Any) -> bool:
+    try:
+        return bool(pd.isna(x))
+    except (TypeError, ValueError):
+        return False
+
+
+def _arm_units(parts: Sequence[_MergePart], arm: Any, cols: Sequence[Any], dtypes: Mapping[Any, Any],
+               offset: int) -> pd.DataFrame:
+    """One arm's units from every part, cast to the concatenation's types, in the in-memory merge's sorted order."""
+    pieces = []
+    for part in parts:
+        df = _verified_read(part.units, part.units_sha)
+        a = df["arm"] if "arm" in df.columns else pd.Series(np.nan, index=df.index)
+        a = a.astype(dtypes["arm"]) if a.dtype != dtypes["arm"] else a
+        mask = (a.isna() if _scalar_na(arm) else (a == arm)).to_numpy(dtype=bool)
+        pieces.append(_conform(df[mask], cols, dtypes))
+        del df, a, mask
+    fr = pd.concat(pieces, ignore_index=True)
+    del pieces
+    fr = fr.sort_values(["start", "seed"], kind="stable")
+    fr.index = pd.RangeIndex(offset, offset + len(fr))
+    return fr
+
+
+def _arm_groups(parts: Sequence[_MergePart], arms: Sequence[Any], cols: Sequence[Any],
+                dtypes: Mapping[Any, Any]) -> Iterator[tuple[tuple[Any, Any], pd.DataFrame]]:
+    """`units.groupby(["arm", "reading"], sort=True)` of the merged units, one arm built at a time (a blank arm is no
+    group, as groupby drops it)."""
+    offset = 0
+    for arm in arms:
+        if _scalar_na(arm):
+            continue
+        fr = _arm_units(parts, arm, cols, dtypes, offset)
+        offset += len(fr)
+        rd = fr["reading"]
+        if len(fr) and bool(rd.notna().all()) and int(rd.nunique()) == 1:
+            yield (fr["arm"].iloc[0], rd.iloc[0]), fr            # the arm's one group: the frame itself, no copy
+        else:
+            for key, grp in fr.groupby(["arm", "reading"], sort=True):
+                yield key, grp
+        del fr, rd
+
+
+def _write_rows(fh: Any, df: pd.DataFrame, header: bool) -> int:
+    if not len(df):
+        if header:
+            df.to_csv(fh, index=False, header=True)
+        return 0
+    for i in range(0, len(df), MERGE_WRITE_ROWS):
+        df.iloc[i:i + MERGE_WRITE_ROWS].to_csv(fh, index=False, header=header and i == 0)
+    return len(df)
+
+
+class _StreamedTable:
+    """What the result writer reads of a frame -- `columns`, `len()`, `to_csv(path, index=False)` -- for a table whose
+    rows are produced by `write(file)` as they are written, never held whole. The rows written must be `rows`."""
+
+    def __init__(self, columns: Sequence[Any], rows: int, write: Callable[[Any], int]):
+        self.columns = list(columns)
+        self._rows = int(rows)
+        self._write = write
+
+    def __len__(self) -> int:
+        return self._rows
+
+    def to_csv(self, path_or_buf: Any, index: bool = True, **kw: Any) -> None:
+        if index is not False or kw:
+            raise TypeError("_StreamedTable writes as the result writer calls it: to_csv(path, index=False)")
+        # the file as `DataFrame.to_csv(path)` opens it: text, UTF-8, no newline translation (pandas ends lines itself)
+        with open(path_or_buf, "w", encoding="utf-8", newline="") as fh:
+            n = self._write(fh)
+        if n != self._rows:
+            raise HA.H4AuditRefused(f"{Path(path_or_buf).name}: streamed {n} rows, the merge counted {self._rows}")
+
+
+def project_merge_peak_mb(units_bytes: Sequence[int], trades_bytes: Sequence[int], n_arms: int) -> float:
+    """The streamed merge's projected peak working set (MiB) from its part files' sizes (bytes): a base, plus the
+    larger of the units phase (one arm's share of all units files times `MERGE_PEAK_PER_ARM_UNITS_MB`, plus the largest
+    units part times `MERGE_PEAK_PER_UNITS_PART_MB`) and the trades phase (the largest trades part times
+    `MERGE_PEAK_PER_TRADES_PART_MB`). Refused (`H4AuditRefused`) when it cannot be made: no parts, a size that is not a
+    positive whole number of bytes, units and trades counts that differ, or an arm count below one."""
+    ub, tb = list(units_bytes), list(trades_bytes)
+    if not ub or len(ub) != len(tb):
+        raise HA.H4AuditRefused(f"REFUSED (Q-188b): the merge's peak cannot be projected: {len(ub)} units and "
+                                f"{len(tb)} trades part files")
+    for b in ub + tb:
+        if isinstance(b, bool) or not isinstance(b, (int, np.integer)) or int(b) <= 0:
+            raise HA.H4AuditRefused(f"REFUSED (Q-188b): the merge's peak cannot be projected: a part file's size is "
+                                    f"{b!r}, not a positive number of bytes")
+    if isinstance(n_arms, bool) or not isinstance(n_arms, (int, np.integer)) or int(n_arms) < 1:
+        raise HA.H4AuditRefused(f"REFUSED (Q-188b): the merge's peak cannot be projected: {n_arms!r} arms")
+    mb = 1024.0 * 1024.0
+    units_term = MERGE_PEAK_PER_ARM_UNITS_MB * sum(ub) / int(n_arms) / mb + MERGE_PEAK_PER_UNITS_PART_MB * max(ub) / mb
+    trades_term = MERGE_PEAK_PER_TRADES_PART_MB * max(tb) / mb
+    out = MERGE_PEAK_BASE_MB + max(units_term, trades_term)
+    if not math.isfinite(out) or out <= 0:
+        raise HA.H4AuditRefused(f"REFUSED (Q-188b): the merge's peak cannot be projected (got {out!r})")
+    return float(out)
+
+
+def merge_h4_b_parts(
+    baseline: str,
+    part_tags: Sequence[str],
+    *,
+    root: Path = ROOT,
+    results_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Combine disjoint `H4-B` start-range parts for `baseline` into `results/h4_units_<baseline>.csv`,
+    `results/h4_readings_<baseline>.csv`, and `results/h4_trades_<baseline>.csv`, verifying full search-calendar
+    coverage, zero duplicate `(start, seed)` rows on the deciding arm, zero strict overlaps, and every part file's
+    manifest sha256.
+
+    Q-188b: streamed (the section above): the three files are byte-identical to `_merge_h4_b_parts_in_memory`'s, with
+    the same manifests (fields, description, parameters), while one part file or one arm's units is held at a time.
+    Every refusal of the in-memory merge is kept; the part files' hashes, the schedule hashes and the disk are checked
+    before any part is parsed, and the peak is projected from the files' sizes (refused if it cannot be)."""
+    from extended import RESULTS_DIR
+    from extended import results as RES
+
+    rdir = Path(results_dir) if results_dir is not None else RESULTS_DIR
+    pre = HA.assert_h4_preconditions(root, require_clean=True, require_lock=False, require_disk=False)
+    cal = SCAL.load_search_calendar(rdir / W42.SEARCH_CALENDAR)
+    dates = tuple(str(d) for d in cal.dates)
+    t0 = time.perf_counter()
+
+    def _log(msg: str) -> None:
+        print(f"  [H4-B merge {baseline}] {msg} ({time.perf_counter() - t0:.0f}s, peak {_peak_mb():.0f} MB)", flush=True)
+
+    # 1. every part file against its manifest, before anything is parsed (the in-memory merge's per-file checks)
+    parts: list[_MergePart] = []
+    part_shas: dict[str, dict[str, str]] = {}
+    agg_exact_checked = 0
+    agg_exact_differs = 0
+    agg_oracle_checked = 0
+    agg_rung_alerts = 0
+    agg_keys_checked = 0
+    sched_hashes_seen: set[str] = set()
+    kept_hashes_seen: set[str] = set()
+    tallies: list[Mapping[str, Any]] = []
+    tally_missing: list[str] = []
+    part_bytes = 0
+    units_sizes: list[int] = []
+    trades_sizes: list[int] = []
+    for tag in part_tags:
+        up = rdir / f"h4_units_{baseline}_{tag}.csv"
+        tp = rdir / f"h4_trades_{baseline}_{tag}.csv"
+        got: dict[Path, str] = {}
+        for p in (up, tp):
+            if not p.is_file():
+                raise HA.H4AuditRefused(f"missing part file: {p}")
+            side = Path(f"{p}.manifest.json")
+            man = json.loads(side.read_text(encoding="utf-8"))
+            sha = _sha256_streamed(p)
+            if man.get("sha256") != sha:
+                raise HA.H4AuditRefused(f"{p.name}: sha256 mismatch vs manifest")
+            got[p] = sha
+            part_shas.setdefault(tag, {})[p.name] = sha
+            size = int(p.stat().st_size)
+            part_bytes += size
+            (units_sizes if p == up else trades_sizes).append(size)
+            if p == up:
+                pm = man.get("parameters", {})
+                agg_exact_checked += int(pm.get("exact_checked", 0))
+                agg_exact_differs += int(pm.get("exact_differs", 0))
+                agg_oracle_checked += int(pm.get("oracle_checked_trades", 0))
+                agg_rung_alerts += int(pm.get("rung_alerts_sum", 0))
+                agg_keys_checked += int(pm.get("keys_checked", 0))
+                if pm.get("schedules_sha256"):
+                    sched_hashes_seen.add(str(pm["schedules_sha256"]))
+                kh = (pm.get("bundle_meta") or {}).get("kept_trades_sha256")
+                if kh:
+                    kept_hashes_seen.add(str(kh))
+                if "exact_differs_by_kind" in pm:
+                    tallies.append(pm["exact_differs_by_kind"])
+                else:
+                    tally_missing.append(str(tag))
+        parts.append(_MergePart(str(tag), up, tp, got[up], got[tp]))
+    if len(sched_hashes_seen) > 1:
+        raise HA.H4AuditRefused(f"{baseline} merge: parts built on different schedules_sha256: {sorted(sched_hashes_seen)}")
+    if len(kept_hashes_seen) > 1:
+        raise HA.H4AuditRefused(f"{baseline} merge: parts built on different kept schedules: {sorted(kept_hashes_seen)}")
+    # rc-3 (Q-188b): the merge writes a second full copy of the parts; refuse unless the disk holds it
+    disk_merge = {"need_bytes": int(part_bytes), "free_bytes": HA.check_free_disk(rdir, int(part_bytes))}
+    proj = project_merge_peak_mb(units_sizes, trades_sizes, len(ARM_SPECS))
+    _log(f"{len(parts)} parts verified; projected peak {proj:.0f} MB (budget {MERGE_MEM_BUDGET_MB:.0f} MB)")
+
+    # 2. each part read once: its representative rows and its key columns (the checks across parts)
+    u_reps: list[pd.DataFrame] = []
+    t_reps: list[pd.DataFrame] = []
+    keys_raw: list[pd.DataFrame] = []
+    n_units = 0
+    n_trades = 0
+    for part in parts:
+        df = _verified_read(part.units, part.units_sha)
+        u_reps.append(_representative(df).copy())
+        keys_raw.append(df[[c for c in df.columns if c in MERGE_KEY_COLS]].copy())
+        n_units += len(df)
+        del df
+        df = _verified_read(part.trades, part.trades_sha)
+        t_reps.append(_representative(df).copy())
+        n_trades += len(df)
+        del df
+        gc.collect()
+        _log(f"part {part.tag} read")
+    ucols, udt = _layout(u_reps)
+    tcols, tdt = _layout(t_reps)
+    kcols = [c for c in ucols if c in MERGE_KEY_COLS]
+    keys = pd.concat([_conform(k, kcols, udt) for k in keys_raw], ignore_index=True)
+    del keys_raw
+
+    # Verify complete disjoint coverage on deciding `off` arm (the in-memory merge's checks, on the same values)
+    off_df = keys[(keys["arm"] == W42.ARM) & (keys["reading"] == W42.READING)]
+    got_starts = sorted(off_df["start"].astype(str).unique().tolist())
+    if got_starts != list(dates):
+        raise HA.H4AuditRefused(f"{baseline} merge: covered {len(got_starts)} starts != {len(dates)} search calendar starts")
+    if off_df.duplicated(["start", "seed"]).any():
+        raise HA.H4AuditRefused(f"{baseline} merge: duplicate (start, seed) rows across parts")
+    if (keys["strict_overlaps"].astype(int) > 0).any():
+        raise HA.H4OverlapRefused(f"{baseline} merge: non-zero strict_overlaps in merged units")
+    # the units' arm order: the in-memory merge's stable sort on (arm, start, seed), a blank arm last
+    arms = keys["arm"].drop_duplicates().sort_values(kind="stable", na_position="last").tolist()
+    del off_df, keys
+    gc.collect()
+    _log("coverage, duplicates and overlaps checked")
+
+    # 3. the readings, one arm's units at a time
+    readings_df = summarise_baseline_readings(None, dates, baseline, groups=_arm_groups(parts, arms, ucols, udt))
+    gc.collect()
+    _log("readings computed")
+    params = {
+        "part": "H4-B-merge",
+        "baseline": baseline,
+        "merged_parts": list(part_tags),
+        "part_files_sha256": part_shas,
+        "schedules_sha256": next(iter(sched_hashes_seen), None),
+        "kept_schedule_sha256": next(iter(kept_hashes_seen), None),
+        "exact_checked": agg_exact_checked,
+        "exact_differs": agg_exact_differs,
+        # B-2: the by-kind tally over the parts that carry it (parts run before Q-188b carry none: listed, and their
+        # kinds come from scripts/h4_exact_diff_classify.py on the audit sample)
+        "exact_differs_by_kind": HA.merge_exact_tallies(tallies),
+        "exact_differs_by_kind_missing_parts": tally_missing,
+        "record_read": {"readings": RECORD_READ, "exact_horizons": list(EXACT_HORIZONS)},
+        "disk_check": disk_merge,
+        "oracle_checked_trades": agg_oracle_checked,
+        "rung_alerts_sum": agg_rung_alerts,
+        "keys_checked": agg_keys_checked,
+        "seed_roles": ["h4b_coins", "h4_sample"] + (["h4s_schedule_side"] if baseline == "naive_coin" else []),
+        "preconditions": pre,
+        "threads": thread_env(),  # F-13 (Q-188b)
+    }
+
+    def _write_units(fh: Any) -> int:
+        n, offset, header = 0, 0, True
+        for arm in arms:
+            fr = _arm_units(parts, arm, ucols, udt, offset)
+            offset += len(fr)
+            n += _write_rows(fh, fr, header=header)
+            header = False
+            del fr
+            gc.collect()
+        return n
+
+    def _write_trades(fh: Any) -> int:
+        n, header = 0, True
+        for part in parts:
+            df = _verified_read(part.trades, part.trades_sha)
+            if not len(df):
+                if header:
+                    _write_rows(fh, _conform(df, tcols, tdt), header=True)
+                    header = False
+                continue
+            for i in range(0, len(df), MERGE_WRITE_ROWS):
+                n += _write_rows(fh, _conform(df.iloc[i:i + MERGE_WRITE_ROWS], tcols, tdt), header=header)
+                header = False
+            del df
+            gc.collect()
+        return n
+
+    u_p, _ = RES.write_result(
+        _StreamedTable(ucols, n_units, _write_units),
+        f"h4_units_{baseline}",
+        script=SCRIPT,
+        seed=None,
+        require_seed=False,
+        exploratory=False,
+        prereg_id="H4",
+        results_dir=rdir,
+        parameters=params,
+        description=f"H4-B complete merged per-unit readings for {baseline} (all search starts, J={HA.H4_J}, E-287).",
+    )
+    _log("units written")
+    r_p, _ = RES.write_result(
+        readings_df,
+        f"h4_readings_{baseline}",
+        script=SCRIPT,
+        seed=None,
+        require_seed=False,
+        exploratory=False,
+        prereg_id="H4",
+        results_dir=rdir,
+        parameters=params,
+        description=f"H4-B complete summary readings for {baseline} (MEASURES 1.4, variance decomposition, by-year, beside, E-287).",
+    )
+    t_p, _ = RES.write_result(
+        _StreamedTable(tcols, n_trades, _write_trades),
+        f"h4_trades_{baseline}",
+        script=SCRIPT,
+        seed=None,
+        require_seed=False,
+        exploratory=False,
+        prereg_id="H4",
+        results_dir=rdir,
+        parameters=params,
+        description=f"H4-B complete 1% audit-sample taken-trade log for {baseline} (ticks and times only, no prices).",
+    )
+    _log("readings and trades written")
     return {"units_csv": str(u_p), "readings_csv": str(r_p), "trades_csv": str(t_p)}
 
 
