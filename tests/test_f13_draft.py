@@ -56,7 +56,7 @@ DECLARED_USES = ("prereg/DRAFT_F-13_topstep_survey.md",)
 #: the files allowed to construct it by arithmetic: this test
 DERIVED_USES = (THIS,)
 #: the roles, in section 12's order (S5 is H3's deciding roles, cited by role, between S4 and S6)
-ROLES = ("tests", "S0", "S1", "S2", "S3", "S4", "S6", "spare", "spare", "spare")
+ROLES = ("tests", "SEED-0", "SEED-1", "SEED-2", "SEED-3", "SEED-4", "SEED-6", "spare", "spare", "spare")
 SKIP_DIRS = {".git", "data", "__pycache__", ".pytest_cache", "node_modules"}
 MARK = "**Declaration kind: design search.**"
 AWAIT = "awaiting W42-R2's application, Q-189"
@@ -212,12 +212,12 @@ def test_the_spec_block_holds_the_runners_keys_and_section_12s_seeds(text: str) 
             assert set(s[k]) == set(want), k
     assert s["baselines"]["names"] == list(SV.BASELINES)
     seeds = dict(zip(ROLES, F13_BLOCK))
-    assert s["survey"]["seed"] == seeds["S0"] and s["survey"]["method"] == "sobol"
-    assert s["baselines"]["seed"] == seeds["S1"]
-    assert s["rounds"]["seed"] == seeds["S2"]
-    assert s["plateau"]["seed"] == seeds["S3"] and s["plateau"]["box_seed"] is None
+    assert s["survey"]["seed"] == seeds["SEED-0"] and s["survey"]["method"] == "sobol"
+    assert s["baselines"]["seed"] == seeds["SEED-1"]
+    assert s["rounds"]["seed"] == seeds["SEED-2"]
+    assert s["plateau"]["seed"] == seeds["SEED-3"] and s["plateau"]["box_seed"] is None
     used = {s["survey"]["seed"], s["baselines"]["seed"], s["rounds"]["seed"], s["plateau"]["seed"]}
-    assert not used & {seeds["S4"], seeds["S6"], *F13_BLOCK[7:]}, "S4 and the spares draw nothing here"
+    assert not used & {seeds["SEED-4"], seeds["SEED-6"], *F13_BLOCK[7:]}, "SEED-4 and the spares draw nothing here"
     sel, rer = s["protocol"]["seeds"], s["finalists"]["reread_seeds"]
     assert sel == list(range(16)) and rer == list(range(16, 80))
     assert not set(sel) & set(rer) and len(rer) >= SS.MIN_REREAD_SEEDS
@@ -288,11 +288,11 @@ def test_the_seed_table_by_role(text: str) -> None:
     assert [int(r[0]) for r in rows] == list(F13_BLOCK), "ten consecutive seeds, once each, in order"
     roles = [r[1].strip() for r in rows]
     for lab, role in zip(ROLES, roles):
-        if lab.startswith("S"):
+        if lab.startswith("SEED-"):
             assert role.startswith(f"`{lab}`: "), (lab, role)
     assert roles[0].startswith("the unit tests") and roles[7:] == ["spare, drawn by nothing"] * 3
-    assert "drawn by nothing in this search" in roles[5] and roles[6].startswith("`S6`: spare, drawn by nothing")
-    assert "| H3's deciding roles | `S5`:" in sec
+    assert "drawn by nothing in this search" in roles[5] and roles[6].startswith("`SEED-6`: spare, drawn by nothing")
+    assert "| H3's deciding roles | `SEED-5`:" in sec
     toks = set(re.findall(r"(?<![\w.-])2026\d{4}(?![\w-])", text))
     assert toks <= {str(x) for x in F13_BLOCK}, f"another block's seed in the text: {sorted(toks)}"
     flat = _flat(sec)
@@ -512,8 +512,10 @@ def test_the_screen_and_the_deciding_size_are_declared(text: str) -> None:
 W42R1_BESIDE = ("W42-R2", "carried", "never applied", "parent")
 W42R1_LIMITS = ("not_paid_within_B", "peak_oop_12_months_p90", "first_payout_days_p50", "orders_max_p90",
                 "accounts_max_p90", "taken_mean_p10")
-NEWS_CALENDARS = ("vendor/stage2/data/release_days_0830_2009_2025.csv",
-                  "vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv")
+NEWS_CALENDARS = ("vendor/stage2/data/release_days_0830_2009_2025.csv", "vendor/stage2/data/release_days_0830_2026.csv",
+                  "vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv",
+                  "vendor/stage2/config/sources/fomc_statements.csv",
+                  "vendor/stage2/config/sources/fomc_statements_2026q3.csv")
 SEARCH_YEARS = {"2020", "2021", "2022", "2023"}
 NEEDED_DECIDING = ("extended/design_trades.py", "extended/three_way_runner.py", "extended/three_way_stats.py",
                    "extended/three_way_s1.py", "extended/features.py", "extended/s1_range.py", "extended/t7_forecast.py",
@@ -550,11 +552,11 @@ def test_b1_w42r2_is_the_rule_everywhere(text: str) -> None:
     assert "the seven limit measures" in _spec(text)["protocol"]["sha256"]
     head = _head(text)
     for x in ("`extended/wave42_r2.py`", "`scripts/wave42_r2_apply.py`", "`results/w42_r2_values.csv`",
-              "`config/w42_r2_pin.json`", "**W42-R2 merged and pinned**"):
+              "`config/w42_r2_pin.json`", "**W42-R2 merged and pinned -- done** (E-299, pinning commit `5ae351d`"):
         assert x in head, x
     assert ("`limit_estimate`, `limit_check` and `limit_per_seed_sd` imported from it, never from `extended.wave42`"
             in head), "the limits' scoring is W42-R2's (the Q-221 worker's report)"
-    assert "wt/wt-w42r2 at `db3cc27`" in head and "sd\\*, the largest per-seed sd of the four baselines" in head
+    assert "**pinned at E-299**, pinning commit `5ae351d`" in head and "sd\\*, the largest per-seed sd of the four baselines" in head
     tip = _git("show", "db3cc27:extended/wave42_r2.py", check=False)
     if tip.returncode == 0:                                      # the cited commit holds the three functions
         for fn in ("limit_estimate", "limit_check", "limit_per_seed_sd"):
@@ -571,7 +573,8 @@ def test_b2_the_keep_rule_is_the_point_estimate_and_the_gate_models_the_pipeline
     gate = _flat(_section(text, 9))
     assert "**The gate simulates the whole selection pipeline**" in gate
     for stage in ("the screen at its size with its floors", "the promotion", "the deciding size", "the top-4 cut",
-                  "the point-estimate keep rule", "the plateau", "and then the held-out pass line"):
+                  "the point-estimate keep rule and the plateau, **the planted design's neighbours planted with it**",
+                  "and then the held-out pass line"):
         assert stage in gate, stage
     assert "**the power reported is that whole pipeline's**" in gate and "on the same route" in gate
     assert "**The keep rule's power**" in _flat(_section(text, 6))
@@ -601,7 +604,8 @@ def test_b5_s1_is_searched_in_every_run(text: str) -> None:
     assert "computed with S1 active" in row and "carried as refused" not in row
     assert re.search(r"raw sha256 `[0-9a-f]{64}`", row)
     assert "results/s1_range.csv" in _spec(text)["parts"]["space"]["data"]
-    assert "**S1's file in clean runs** (E-297 (3))" in _head(text)
+    assert "**S1's file in clean runs** (E-297 (3), E-303 (2)): `scripts/run_clean.py --supply`" in _head(text)
+    assert "never a read in place" in _flat(text) and "read in place from" not in _flat(text), "a verified copy (E-303 (2))"
 
 
 def test_b6_the_major_news_list_is_declared_and_its_calendars_cover_the_search_years(text: str) -> None:
@@ -609,11 +613,22 @@ def test_b6_the_major_news_list_is_declared_and_its_calendars_cover_the_search_y
     assert "**the declared reading of \"a scheduled major news event\"**" in row
     cited = tuple(re.findall(r"`(vendor/stage2/[^`]+\.csv)`", row))
     assert cited == NEWS_CALENDARS, cited
+    years = set()
     for p in cited:
         assert _git("ls-files", p).stdout.strip() == p, f"{p} is a tracked file"
         days = [ln.split(",")[0] for ln in (ROOT / p).read_text(encoding="utf-8").splitlines()
                 if re.match(r"\d{4}-\d{2}-\d{2},", ln)]
-        assert SEARCH_YEARS <= {d[:4] for d in days}, f"{p} covers every search year"
+        years |= {d[:4] for d in days}
+    bls = {d[:4] for p in cited[:2] for d in re.findall(r"^(\d{4})-\d{2}-\d{2},", (ROOT / p).read_text(encoding="utf-8"), re.M)}
+    assert SEARCH_YEARS | {"2024", "2025", "2026"} <= bls, "the BLS days cover the search and held-out years (m-2)"
+    assert SEARCH_YEARS | {"2024", "2025", "2026"} <= years
+    from extended import features as F
+    src = Path(F.__file__).read_text(encoding="utf-8")
+    for p in cited:
+        assert f'"{Path(p).name}"' in src, f"{p} is a file features.load_calendars reads"
+    files = set(__import__("extended.reader", fromlist=["x"])._deciding_files(text))
+    assert set(cited) <= files, "every cited calendar is on the deciding-files line"
+    assert "the count refuses any day its calendars do not cover" in row
     assert "BEA's GDP releases, whose calendar exists in neither this repository nor the vendored tree" in row
     assert "a refusing count on the taken-trade log" in row and "built with a planted violation that fails it" in row
     assert "**no verified news window reaches Topstep's accounts**" in _flat(_section(text, 4))
@@ -680,8 +695,8 @@ def test_k_max_is_the_loaded_spaces(text: str) -> None:
         slot = d.name.split(".")[0] if "." in d.name else None
         part = d.name.rsplit(".", 1)[-1]
         if slot is None:
-            if d.name in ("A1", "A2"):
-                continue                                         # held at `steady` (the route's c3 read, m-5)
+            if d.name in ("A1", "A2", "T7"):
+                continue                                         # held: A1, A2 at `steady` (c3 m-5), T7 at `off`
             total += 2 if d.kind != SS.CAT else len(d.values) - 1
         elif part == "on":
             total += len(d.values) - 1
@@ -698,8 +713,9 @@ def test_k_max_is_the_loaded_spaces(text: str) -> None:
                 has_s1.add(slot)
     total += 2 * len(set(sources) - has_s1)                      # S1 where `results/s1_range.csv` is absent
     total += 2                                                   # the one design-wide S2
-    assert "S1" in LS.LEVERS and total == 75, total
+    assert "S1" in LS.LEVERS and total == 74, total     # at most 74 (the second read, m-1)
     assert "**k_max = 75**" in _flat(_section(text, 7)) and "4 x 75 = 300" in _flat(_section(text, 13))
+    assert "23 + 4 x 10 + 11 = 74 at most; **75 is kept as the declared bound**" in _flat(_section(text, 7))
     assert "768 + 4 + 300 = 1072" in _flat(_section(text, 13))
     assert _spec(text)["parts"]["space"]["params"].get("design_wide") == ["S2"]
 
@@ -708,8 +724,8 @@ def test_the_minors_of_both_reads(text: str) -> None:
     f, s = _flat(text), _spec(text)
     assert s["parts"]["runner"]["params"]["coin_role"] == "survey_topstep_coins" and "f_xx" not in text
     s12 = _flat(_section(text, 12))
-    assert "`S1`: the search-year coin role (not the stop-width lever S1)" in s12 and "one role, the pairing" in s12
-    assert "`S4`: proposed for the held-out test's coin field, which F-HT owns" in s12
+    assert "`SEED-1`: the search-year coin role" in s12 and "one role, the pairing" in s12
+    assert "`SEED-4`: proposed for the held-out test's coin field, which F-HT owns" in s12
     assert "S1's seeds" not in f and "S1's selection seeds" not in f
     assert "**c_u**, the design note's 2.2 (a) item 4" in _flat(_section(text, 8))
     assert "the vendored engine's reading" in next(r for r in _rows(_section(text, 3)) if r[0] == "A9")[4]
@@ -753,11 +769,11 @@ def test_q215_the_routes_three_declarations_and_t1s_narrowing(text: str) -> None
     src = sp["parts"]["space"]["params"]["sources"]
     assert set(x for v in src.values() for x in v) == {"p14", "rl3"} and src["ny_am"] == ["p14", "rl3"]
     rl3 = sp["parts"]["runner"]["params"]["source_params"]["rl3"]
-    assert rl3 == {"kind": "pd", "cutoff_ct": "14:30"}
+    from extended import survey_route as SR, walker as W
+    assert tuple(rl3) == SR.RL3_PARAMS, "the route's exact keys (the second read's m-7)"
     assert rl3["kind"] in T.RL3_KINDS and rl3["kind"] == T.RL3_KINDS[0], "RL3's draft lists `pd` first"
-    hh, mm = (int(x) for x in rl3["cutoff_ct"].split(":"))
-    from extended import walker as W
-    assert W.slot(hh, mm) == max(T.RL3_CUTOFFS), "14:30 CT, the latest declared cutoff"
+    assert rl3["cutoff"].startswith("<...>") and "walker.slot(14, 30)" in rl3["cutoff"]
+    assert W.slot(14, 30) == max(T.RL3_CUTOFFS), "14:30 CT, the latest declared cutoff"
     row = _flat(_section(text, 4))
     assert "**its level kind `pd` (the prior regular session's high and low) and its cutoff 14:30 CT, fixed, not searched**" in row
     sha = hashlib.sha256(_lf(RL3_DRAFT).encode("utf-8")).hexdigest()
@@ -774,8 +790,9 @@ def test_q215_red_team_s2_onto_r_and_refused_points(text: str) -> None:
     assert "each trade is read only at its own component's w" in s2 and "outcomes at every other w" in s2 and "masked" in s2
     assert "the runner refuses a taken trade whose R differs from its own w" in s2
     gates = _flat(_section(text, 6))
-    assert "**A point the route refuses**" in gates and "**is recorded as a refused cell with its reason and never scored**" in gates
-    assert "it is never given an infeasible reading" in gates
+    assert "**One rule for a `survey_route.RouteRefused`**" in gates and "**stops the run as a defect**" in gates
+    assert "it is never recorded as a refused or infeasible cell" in gates
+    assert "is recorded as a refused cell" not in _flat(text), "the old second rule is gone (B-2)"
     t7 = next(r for r in _rows(_section(text, 3)) if r[0] == "T7")
     assert "**held at `off` in this search**" in t7[3]
 
@@ -810,10 +827,13 @@ def test_q215_c3_m5_flip_outside_and_m7_the_pnl_readers(text: str) -> None:
     assert "**the cells removed:** of the four (A1, A2) policy cells, the three holding a `flip`" in rows["A2"][4]
     assert _spec(text)["parts"]["space"]["params"]["held"].get("A1") == "steady"
     head = _head(text)
-    for x in ("**it enforces `survey_route.PNL_READERS`**", "`gate.shifted_blocks`, `gate.mean_r`, `SharedDayDraw`, "
-              "`EmpiricalDraw` or `outcome=\"vendored\"`", "never `three_way_baseline.simulate` directly",
-              "which checks these calls and readers"):
+    for x in ("**it enforces `survey_route.PNL_READERS`**", "the tuple whole -- `SharedDayDraw`, `EmpiricalDraw`, "
+              "`TierSizedDraw` at `rr=None`, `gate.shifted_blocks`, `gate.mean_r` and `three_way_baseline`'s "
+              "`outcome=\"vendored\"`", "never `three_way_baseline.simulate` directly",
+              "which checks these calls and readers", "**refuses a flip leaf by name**"):
         assert x in head, x
+    from extended import survey_route as SR
+    assert len(SR.PNL_READERS) == 6, "the draft quotes the tuple whole: six readers"
 
 
 def test_the_routes_merged_names_are_cited_and_exist(text: str) -> None:
@@ -827,3 +847,77 @@ def test_the_routes_merged_names_are_cited_and_exist(text: str) -> None:
         assert re.search(rf"^(?:def|class) {name}\b|^{name}\s*[:=]", src, re.M), f"survey_route.{name} is not defined"
     assert "`survey_route.route_simulate`'s accounting" in _head(text)
     assert "`survey.W42_R2_NAMES`" in _head(text)
+
+
+# ----------------------------------------------------------- the red team's second read: its three blocking findings
+
+
+def test_v2_b1_c_u_in_one_unit_system_and_delta_hat_declared(text: str) -> None:
+    """B-1: r_d = hi_d - lo_d, so each term is 2 w_d / (J |E_{h_d}|); Delta-hat is the merged deciding path's
+    `composite_per_seed` difference; the mapping into 2.2 (a) declared; a refusing synthetic test a build item. The
+    arithmetic is checked here on a synthetic dollar dimension with the merged `three_way_stats`."""
+    import numpy as np
+    from extended import three_way_stats as TS
+
+    s8 = _flat(_section(text, 8))
+    for x in ("**Delta-hat, declared**", "`wave42.composite_per_seed`", "**Its mapping into 2.2 (a)**",
+              "**r_d = hi_d - lo_d, the pinned caps' span**", "**the sum of 1[u in E_{h_d}] times 2 w_d / (J |E_{h_d}|)**",
+              "a_d = lo_d", "B-5 applied per unit before the clip", "a planted r_d = 1 on a dollar dimension fails it"):
+        assert x in s8, x
+    assert "r_d the per-unit range (one for the clipped z)" not in s8, "the mixed-unit form is gone"
+    assert "**the deciding bound's refusing synthetic test**" in _head(text)
+    # the declared form against the merged code: a dollar dimension's per-unit term at r = hi - lo is 2 w / (J n)
+    lo, hi, w, J, n = 0.0, 3000.0, 0.5, 4, 5
+    d = TS.Dimension("bankroll", "mean", 252, a=lo, r=hi - lo, source=TS.SOURCES[-1], lo=lo, hi=hi, weight=w)
+    per_unit = w * 2 * d.r / ((d.hi - d.lo) * J * n)
+    assert abs(per_unit - 2 * w / (J * n)) < 1e-15
+    planted = w * 2 * 1.0 / ((d.hi - d.lo) * J * n)              # r = 1 on a dollar dimension: the defect B-1 names
+    assert planted < per_unit / 1000, "a planted r = 1 shrinks the term by the caps' span"
+    assert np.isclose(d.scaled(lo + 0.25 * (hi - lo)), 0.25)
+
+
+def test_v2_b2_one_rule_for_a_route_refusal(text: str) -> None:
+    """B-2: a `RouteRefused` stops the run as a defect, as merged `survey.py` does; the synthetic reachability check a
+    build item; the old record-and-continue wording gone."""
+    from extended import survey as SV, survey_route as SR
+
+    f = _flat(text)
+    assert "**One rule for a `survey_route.RouteRefused`**" in f and "**stops the run as a defect**" in f
+    assert "**a synthetic check** routes a large sample of the declared space through `survey_route.route`" in _head(text)
+    assert "recorded as a refused cell" not in f and "record and continue" not in f
+    assert not issubclass(SR.RouteRefused, SV._Refused), "merged survey.py lets a RouteRefused stop the survey"
+
+
+def test_v2_b3_the_playbook_states_the_evaluated_per_day_rule(text: str) -> None:
+    """B-3: the playbook part states S1 as the evaluated rule, and a refusing test holds its stop and contracts equal to
+    the route's, day by day; today's writer holds one fixed stop and size, so it is rebuilt."""
+    from extended import playbook as PB
+
+    head = _head(text)
+    for x in ("**states the evaluation's per-day sizing rule**", "the stop k x T(d), rounded half up to whole ticks",
+              "standing aside on a day whose unrounded k x T(d) lies outside `lever_space.stop_caps()`",
+              "the contracts from S3 or S4 and S5 at that day's stop", "**a refusing test holds the playbook's stop and "
+              "contracts equal to the route's, day by day, on synthetic bars**", "**the carried playbook is the design tested**"):
+        assert x in head, x
+    assert "stop_ticks" in PB.COMPONENT_KEYS and "contracts" in PB.COMPONENT_KEYS, "today's fixed keys, named as rebuilt"
+
+
+def test_v2_the_minors(text: str) -> None:
+    f = _flat(text)
+    lim = next(r for r in _rows(_section(text, 7)) if r[0].startswith("**the limits**"))[3]
+    assert "**its added floor's form was set after P-14's early-look figures were seen**" in lim          # m-4
+    assert "by a rule declared before H4 is read (E-221): W42-R2" not in f
+    assert "| E-301 (2)'s reviewer exposure |" in _section(text, 2) and "written after this reading; no figure cited" in _flat(
+        _section(text, 2))                                                                                  # m-6
+    assert "moves no trade's expectation" in f and "moves no expectation, only" not in f                    # m-9
+    s4 = _flat(_section(text, 4))
+    assert "**a departure from E-221 O-4 for this search:**" in s4                                          # m-10
+    assert "a flip trade never at the full allowance" not in f
+    assert "the house's enforcement for Topstep's accounts" in s4 and "which are Topstep's enforcement here" not in f
+    assert "**RL3's tickets work past their NY AM window**" in s4 and "skip NY PM alerts" in s4             # m-11
+    s9 = _flat(_section(text, 9))
+    assert "**the planted design's neighbours planted with it**" in s9                                       # m-12
+    assert "deciding-size screen" not in f
+    assert "seeded by S2" not in f and "seeded by S0" not in f and "`SEED-2`'s fit" in f                     # m-13
+    assert "a fresh H3-D part id registered for the successor declaration" in s9
+    assert "each read on the re-read indices 16 to 79, paired with its candidate" in _flat(_section(text, 13))
