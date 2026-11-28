@@ -7,7 +7,7 @@ twice: `run_clean.py` checks it out, and the runner refuses at its start unless 
 output already in `results/` was written from it (`check_commit`; the red team's c2 m-6):
 
     python scripts/run_clean.py --name h3a-a1   --commit <sha> --hours 7.5 --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A1   --workers 2 --commit <sha>
-    python scripts/run_clean.py --name h3a-a2   --commit <sha> --hours 5.5 --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A2   --workers 2 --commit <sha>
+    python scripts/run_clean.py --name h3a-a2   --commit <sha> --hours <h> --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A2   --workers 1 --commit <sha>
     python scripts/run_clean.py --name h3a-a4-1 --commit <sha> --hours 5.5 --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A4_1 --workers 2 --commit <sha>
     python scripts/run_clean.py --name h3a-a4-2 --commit <sha> --hours 5.5 --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A4_2 --workers 2 --commit <sha>
     python scripts/run_clean.py --name h3a-rep  --commit <sha> -- python scripts/h3a_run.py --part report    --commit <sha>  (A1 + A2: the stop)
@@ -20,6 +20,14 @@ checkout is clean (`S2X_CLEAN_RUN`), `run.lock` is held by this job (compute par
 `--workers` is 1 or 2, and the slot's projected memory -- the parent and each worker -- is inside the declared cap
 (`project_worker_mb`, `TOTAL_CAP_MB`; B-7, c2 m-5).
 
+**A2 at one worker (E-304).** A2's exact program on some histories needs more than half the declared cap (Q-187's
+diagnostic), so A2 runs at `--workers 1`; the others as before at 2. The cap a worker is derived from the workers
+chosen, the declared cap in all split over them (`worker_cap_mb`: 1 worker, the cap in all; 2, the declared split);
+`MEM_CAP_GB` and `WORKERS` are unchanged, and so are the cap in all and the parent-counted total (c2 m-5). One worker
+runs in the parent's process, so its peak is the total, counted once (`total_mb`); its reading after a history is the
+process's peak so far, as a reused worker's was. A2's `<h>` is the lead's projection from Q-187's diagnostic (each
+history's seconds in one process).
+
 **Seeds (B-3).** Every per-history worker takes its seed **roles** and its part id as arguments (`HistoryTask`); only
 `main()` passes H3-A's declared roles (`h3a_histories`, `h3a_coins`) with their declared parts, and the workers refuse
 those roles outside a clean run, at another part's id, and any role not the part's (`check_seed_use`). The tests pass
@@ -28,8 +36,9 @@ the tests' role in the tests' part. No seed value appears here; every seed is is
 
 **Memory (B-7, c2 m-5).** A start's `Records` is reduced to its per-unit values as soon as it is made (`unit_values`),
 so no start's `rel` or arrival lists outlive it; each worker reads its peak working set after every start and every
-close of the exact program and refuses above the declared cap a worker (`WORKER_CAP_MB`); the parent refuses when its
-own peak plus the workers' exceeds the cap in all (`TOTAL_CAP_MB`); every record and manifest carries the peaks.
+close of the exact program and refuses above the cap a worker for the workers chosen (`worker_cap_mb`, E-304); the
+parent refuses when its own peak plus the workers' exceeds the cap in all (`TOTAL_CAP_MB`); every record and manifest
+carries the peaks and the caps used.
 
 **Records written as they arrive (B-1, m-8; c2 m-4).** Each history's counts and premise table are written (`sink`)
 the moment its worker returns, before the next is awaited; a premise failure, a key-guard or range refusal, a refused
@@ -114,7 +123,6 @@ def _arith():
 _A = _arith()
 #: the declared workers and memory cap (Appendix A: "memory: cap 2.5 GB over 2 workers"; `three_way_arith`)
 MAX_WORKERS: int = int(_A.WORKERS)
-WORKER_CAP_MB: float = float(_A.MEM_CAP_GB) * 1e9 / int(_A.WORKERS) / 2 ** 20
 
 #: the cap in all, the parent process counted inside it (the note's 6.2: "under 2.5 GB in all"; c2 m-5)
 TOTAL_CAP_MB: float = float(_A.MEM_CAP_GB) * 1e9 / 2 ** 20
@@ -763,6 +771,17 @@ def check_workers(workers: Any) -> int:
     return int(workers)
 
 
+def worker_cap_mb(workers: Any) -> float:
+    """E-304: the cap a worker for the workers chosen -- the declared cap in all split over them (1 worker: the cap in
+    all, `TOTAL_CAP_MB`; 2, the declared `WORKERS`: Appendix A's split). The declared values are not changed."""
+    return float(_A.MEM_CAP_GB) * 1e9 / check_workers(workers) / 2 ** 20
+
+
+def _cap_for(cap_mb: float | None, workers: int) -> float:
+    """The cap a worker a part uses: the caller's `cap_mb` if given, else `worker_cap_mb(workers)` (E-304)."""
+    return worker_cap_mb(workers) if cap_mb is None else float(cap_mb)
+
+
 def project_worker_mb(part: str, M: int, n_starts: int, horizon: int, payout_lag: int, base_mb: float) -> float:
     """B-7's projection a worker: the process base (`base_mb`, measured) plus the values a worker keeps (A1: two arms
     of two sets; A2, A3 and A4: two arms at once) -- three dimensions and the failures at the fill, float64, a start a
@@ -800,9 +819,10 @@ def _premise_df(records: Sequence[dict]) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=cols)
 
 
-def _env_meta(workers: int) -> dict:
+def _env_meta(workers: int, cap_mb: float) -> dict:
+    """The manifest's run facts: the workers and the caps used (the cap a worker for those workers, E-304)."""
     return {"workers": int(workers), "OMP_NUM_THREADS": os.environ.get("OMP_NUM_THREADS"),
-            "worker_cap_mb": WORKER_CAP_MB, "total_cap_mb": TOTAL_CAP_MB}
+            "worker_cap_mb": float(cap_mb), "total_cap_mb": TOTAL_CAP_MB}
 
 
 def total_mb(parent_peak_mb: float, worker_peak_mb: float, workers: int) -> float:
@@ -816,10 +836,11 @@ def total_mb(parent_peak_mb: float, worker_peak_mb: float, workers: int) -> floa
 class _Part:
     """One part's run: records written as they arrive, the premise table written before any refusal (m-8)."""
 
-    def __init__(self, part: str, out: str, sink: Sink, meta: dict, block: int = 1, cap_mb: float = WORKER_CAP_MB,
+    def __init__(self, part: str, out: str, sink: Sink, meta: dict, block: int = 1, cap_mb: float | None = None,
                  workers: int = 1, total_cap_mb: float = TOTAL_CAP_MB):
         self.part, self.out, self.sink, self.meta, self.block = part, out, sink, meta, int(block)
-        self.cap_mb, self.workers, self.total_cap_mb = float(cap_mb), int(workers), float(total_cap_mb)
+        self.cap_mb, self.workers = _cap_for(cap_mb, workers), int(workers)
+        self.total_cap_mb = float(total_cap_mb)
         self.worker_peak = 0.0
         self.records: list[dict] = []
         self.pending: dict[int, list[dict]] = {}
@@ -885,9 +906,11 @@ class _Part:
 
 
 def _projection_check(part: str, M: int, n_starts: int, horizon: int, rules: J.ToyRules,
-                      cap_mb: float = WORKER_CAP_MB, workers: int = 1, total_cap_mb: float = TOTAL_CAP_MB) -> float:
-    """B-7 and c2 m-5 before any draw: the projected worker inside the cap a worker, and the parent (its working set
-    now) with the projected workers inside the cap in all."""
+                      cap_mb: float | None = None, workers: int = 1, total_cap_mb: float = TOTAL_CAP_MB) -> float:
+    """B-7 and c2 m-5 before any draw: the projected worker inside the cap a worker (for the workers chosen unless
+    `cap_mb` is given, E-304), and the parent (its working set now) with the projected workers inside the cap in
+    all."""
+    cap_mb = _cap_for(cap_mb, workers)
     now = procmem.working_set_mb()
     proj = project_worker_mb(part, M, n_starts, horizon, rules.payout_lag, now)
     if math.isfinite(proj) and proj > cap_mb:
@@ -912,16 +935,18 @@ def run_a1(*, part_id: int, roles: Sequence[str], sink: Sink, histories: Sequenc
            starts: Sequence[int] = H.STARTS, horizon: int = H.HORIZON, j_prime: int = H.J_PRIME,
            disjoint=H.DISJOINT, s1_params: S1.S1Params = H.S1_PARAMS, rules: J.ToyRules = H.TOY_RULES,
            workers: int = 2, twin_arm: J.ArmSpec = J.ArmSpec(twin=True), stress: tuple[int, int] | None = None,
-           cap_mb: float = WORKER_CAP_MB, out: str = "h3a_a1") -> dict:
+           cap_mb: float | None = None, out: str = "h3a_a1") -> dict:
     """A1 (section 8's 36 pooled counts and the 720 per-history beside): every history's record written as it
     arrives; the pooled counts are `h3a_report.pool_counts` of the per-history ones; the stress beside at `stress` =
     (history, seeds) only when given (m-2)."""
     w = check_workers(workers)
+    cap_mb = _cap_for(cap_mb, w)                          # E-304: the cap a worker for the workers chosen
     check_seed_use("A1", part_id, roles)
     check_disjoint_sets(disjoint, M)
     proj = _projection_check("A1", M, len(starts), horizon, rules, cap_mb, w)
     meta = {"histories": [int(r) for r in histories], "M": int(M), "j": int(j_prime), "disjoint": disjoint,
-            "seed_roles": list(roles), "key_kinds": ["history", "coin"], "projected_worker_mb": proj, **_env_meta(w)}
+            "seed_roles": list(roles), "key_kinds": ["history", "coin"], "projected_worker_mb": proj,
+            **_env_meta(w, cap_mb)}
     P = _Part("A1", out, sink, meta, cap_mb=cap_mb, workers=w)
     _execute(a1_history, _tasks("A1", part_id, roles, histories, M, starts, horizon, j_prime, disjoint, s1_params,
                                 rules, cap_mb, twin_arm=twin_arm), w, P.take)
@@ -946,13 +971,14 @@ def run_a1(*, part_id: int, roles: Sequence[str], sink: Sink, histories: Sequenc
 def run_a2(*, part_id: int, roles: Sequence[str], sink: Sink, histories: Sequence[int] = range(20), M: int = H.SEEDS,
            starts: Sequence[int] = H.STARTS, horizon: int = H.HORIZON, j_prime: int = H.J_PRIME,
            s1_params: S1.S1Params = H.S1_PARAMS_EXACT, rules: J.ToyRules = H.TOY_RULES_EXACT, workers: int = 2,
-           cap_mb: float = WORKER_CAP_MB, out: str = "h3a_a2") -> dict:
+           cap_mb: float | None = None, out: str = "h3a_a2") -> dict:
     """A2 (section 8's 18 pooled counts and the 360 per-history beside), records written as they arrive."""
     w = check_workers(workers)
+    cap_mb = _cap_for(cap_mb, w)                          # E-304: the cap a worker for the workers chosen
     check_seed_use("A2", part_id, roles)
     proj = _projection_check("A2", M, len(starts), horizon, rules, cap_mb, w)
     meta = {"histories": [int(r) for r in histories], "M": int(M), "j": int(j_prime), "seed_roles": list(roles),
-            "key_kinds": ["history", "coin"], "projected_worker_mb": proj, **_env_meta(w)}
+            "key_kinds": ["history", "coin"], "projected_worker_mb": proj, **_env_meta(w, cap_mb)}
     P = _Part("A2", out, sink, meta, cap_mb=cap_mb, workers=w)
     half = ((0, int(M)), (0, int(M)))                     # unused by A2 (one coin field), carried for the task's form
     _execute(a2_history, _tasks("A2", part_id, roles, histories, M, starts, horizon, j_prime, half, s1_params, rules, cap_mb),
@@ -971,14 +997,15 @@ def run_a3_slice(histories: Sequence[int], *, part_id: int, roles: Sequence[str]
                  time_conditions: str | None, n_min: int | None = None, M: int = 2000,
                  starts: Sequence[int] = H.STARTS, horizon: int = H.HORIZON, s1_params: S1.S1Params = H.S1_PARAMS,
                  rules: J.ToyRules = H.TOY_RULES, workers: int = 2, shortcut: Sequence[int] = H.SHORTCUT_HISTORIES,
-                 cap_mb: float = WORKER_CAP_MB, out: str = "h3a_a3_1", block: int = A3_BLOCK) -> dict:
+                 cap_mb: float | None = None, out: str = "h3a_a3_1", block: int = A3_BLOCK) -> dict:
     """A3 on a slice of its histories (the note's 2.7), at the test's J and time conditions given (a row's)."""
     w = check_workers(workers)
+    cap_mb = _cap_for(cap_mb, w)                          # E-304: the cap a worker for the workers chosen
     check_seed_use("A3", part_id, roles)
     proj = _projection_check("A3", M, len(starts), horizon, rules, cap_mb, w)
     meta = {"histories": [int(r) for r in histories], "M": int(M), "j": int(test_j), "seed_roles": list(roles),
             "key_kinds": ["history", "coin"], "time_conditions": time_conditions or "none", "n_min": n_min,
-            "pair_label": REP.A3_PAIR_LABEL, "projected_worker_mb": proj, **_env_meta(w)}
+            "pair_label": REP.A3_PAIR_LABEL, "projected_worker_mb": proj, **_env_meta(w, cap_mb)}
     P = _Part("A3", out, sink, meta, block=block, cap_mb=cap_mb, workers=w)
     none = ((0, int(M)), (0, int(M)))
     _execute(a3_history, _tasks("A3", part_id, roles, histories, M, starts, horizon, test_j, none, s1_params, rules,
@@ -991,9 +1018,10 @@ def run_a3_slice(histories: Sequence[int], *, part_id: int, roles: Sequence[str]
 def run_a4_slice(histories: Sequence[int], *, part_id: int, roles: Sequence[str], sink: Sink, draw_j: int,
                  M: int = H.SEEDS, starts: Sequence[int] = H.STARTS, horizon: int = H.HORIZON, disjoint=H.DISJOINT,
                  s1_params: S1.S1Params = H.S1_PARAMS, rules: J.ToyRules = H.TOY_RULES, workers: int = 2,
-                 cap_mb: float = WORKER_CAP_MB, out: str = "h3a_a4_1") -> dict:
+                 cap_mb: float | None = None, out: str = "h3a_a4_1") -> dict:
     """A4 on a slice of its histories: 426 rows a history (section 8's pass-rate cells) and P1's per-draw lowers."""
     w = check_workers(workers)
+    cap_mb = _cap_for(cap_mb, w)                          # E-304: the cap a worker for the workers chosen
     check_seed_use("A4", part_id, roles)
     check_disjoint_sets(disjoint, M)
     proj = _projection_check("A4", M, len(starts), horizon, rules, cap_mb, w)
@@ -1001,7 +1029,7 @@ def run_a4_slice(histories: Sequence[int], *, part_id: int, roles: Sequence[str]
             "seed_roles": list(roles), "key_kinds": ["history", "coin", "plant"], "projected_worker_mb": proj,
             "copy_against_stagger": "not run in H3-A (the template does not define overlap yet; section 11)",
             "j_note": REP.A4_J_NOTE, "null_note": REP.A4_NULL_NOTE,
-            **_env_meta(w)}
+            **_env_meta(w, cap_mb)}
     P = _Part("A4", out, sink, meta, cap_mb=cap_mb, workers=w)
     _execute(a4_history, _tasks("A4", part_id, roles, histories, M, starts, horizon, draw_j, disjoint, s1_params,
                                 rules, cap_mb), w, P.take)

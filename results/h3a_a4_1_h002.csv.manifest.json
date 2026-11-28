@@ -1,0 +1,189 @@
+{
+  "columns": [
+    "history",
+    "plant",
+    "param",
+    "composite",
+    "bound",
+    "level",
+    "passes",
+    "draws",
+    "true_delta"
+  ],
+  "description": "H3-A4 per-history records (histories [0, 1, 2, 3, 4]), beside",
+  "exploratory": false,
+  "git_commit": "26e1a55f601c7931a41344602028ec84f5628015",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "M": 10000,
+    "OMP_NUM_THREADS": "1",
+    "beside": {
+      "2": {}
+    },
+    "copy_against_stagger": "not run in H3-A (the template does not define overlap yet; section 11)",
+    "disjoint": [
+      [
+        0,
+        5000
+      ],
+      [
+        5000,
+        10000
+      ]
+    ],
+    "fill_failures": {
+      "2": {
+        "P2:activation_halved": {
+          "fill_failures": 100583.0,
+          "fill_failures_per_unit": 0.08381916666666667,
+          "share_of_units_with_one": 0.08132083333333333
+        },
+        "P2:fee_less_a_fifth": {
+          "fill_failures": 100583.0,
+          "fill_failures_per_unit": 0.08381916666666667,
+          "share_of_units_with_one": 0.08132083333333333
+        },
+        "P2:payout_lag_one": {
+          "fill_failures": 100583.0,
+          "fill_failures_per_unit": 0.08381916666666667,
+          "share_of_units_with_one": 0.08132083333333333
+        },
+        "P3:eps=0.0025": {
+          "fill_failures": 97991.0,
+          "fill_failures_per_unit": 0.08165916666666667,
+          "share_of_units_with_one": 0.07926583333333333
+        },
+        "P3:eps=0.005": {
+          "fill_failures": 95798.0,
+          "fill_failures_per_unit": 0.07983166666666666,
+          "share_of_units_with_one": 0.07757166666666666
+        },
+        "P3:eps=0.01": {
+          "fill_failures": 91373.0,
+          "fill_failures_per_unit": 0.07614416666666667,
+          "share_of_units_with_one": 0.074105
+        },
+        "P3:eps=0.02": {
+          "fill_failures": 82803.0,
+          "fill_failures_per_unit": 0.0690025,
+          "share_of_units_with_one": 0.06732833333333334
+        },
+        "base": {
+          "fill_failures": 100583.0,
+          "fill_failures_per_unit": 0.08381916666666667,
+          "share_of_units_with_one": 0.08132083333333333
+        }
+      }
+    },
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "j": 100,
+    "j_note": "A4's pass rates and MDLs hold at J = J_PRIME = 100 seeds a draw only (E-295 (a)); H3-D's J is H3-D's",
+    "key_kinds": [
+      "history",
+      "coin",
+      "plant"
+    ],
+    "mem_peak_mb": {
+      "2": 257.22265625
+    },
+    "named_commit": "26e1a55f601c7931a41344602028ec84f5628015",
+    "null_note": "P1's and P4's null: the disjoint same-design null of A4's base arm (2.3 (b), DISJOINT); in H3-A, with no time condition, P4 is P1 at the size d mean(1 + a rho_t)",
+    "omp_threads_checked": 1,
+    "parent_peak_mb": {
+      "2": 141.6796875
+    },
+    "part": "A4",
+    "premise": [
+      {
+        "abs_z": 0.16655846222612158,
+        "check": "centring_and_variance",
+        "composite": "p_b",
+        "decides": true,
+        "detail": "",
+        "history": 2,
+        "n": 5000,
+        "null_class": "a4_disjoint_null",
+        "ok": true,
+        "part": "A4",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "p_b",
+        "decides": false,
+        "detail": "",
+        "history": 2,
+        "n": 5000,
+        "null_class": "a4_disjoint_null",
+        "ok": true,
+        "part": "A4",
+        "pool": "seed",
+        "stat": 0.0007551775946748828
+      },
+      {
+        "abs_z": 0.654655150202109,
+        "check": "centring_and_variance",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 2,
+        "n": 5000,
+        "null_class": "a4_disjoint_null",
+        "ok": true,
+        "part": "A4",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "toy_composite",
+        "decides": false,
+        "detail": "",
+        "history": 2,
+        "n": 5000,
+        "null_class": "a4_disjoint_null",
+        "ok": true,
+        "part": "A4",
+        "pool": "seed",
+        "stat": -0.009217647541536948
+      }
+    ],
+    "projected_worker_mb": 222.9727783203125,
+    "seed_roles": [
+      "h3a_histories",
+      "h3a_coins"
+    ],
+    "total_cap_mb": 2384.185791015625,
+    "total_mb": {
+      "2": 656.125
+    },
+    "worker_cap_mb": 1192.0928955078125,
+    "workers": 2
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-a4-1",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-a4-1"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a4_1_h002.csv",
+  "rows": 426,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "7b3dcc55ffa355b3f9addb8ddb44cb54cb012480d7dada347dbccee7d655ba6f",
+  "timestamp": "2026-11-28T10:38:21+00:00",
+  "variant_count": null
+}
