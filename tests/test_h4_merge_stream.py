@@ -1,5 +1,10 @@
 """Q-188b: H4-B's streamed merge (`scripts/h4_rebaseline.py`'s `merge_h4_b_parts`) against the in-memory merge it
-replaces (`_merge_h4_b_parts_in_memory`, the merge as it stood at 7ed79fb).
+replaces: 7ed79fb's `merge_h4_b_parts` AND its `summarise_baseline_readings`, both loaded from git
+(`scripts/h4_merge_memory.py`'s `merge_reference_at`; the red team's m-4), and the renamed copy
+`_merge_h4_b_parts_in_memory` beside it. **What the identity rests on:** the reference runs in today's module
+namespace, so the helpers it calls (`HA`, `JM`, `SCAL`, the writer) are today's; a change to one of them reaches both
+sides alike and is not caught here (the summariser test below holds today's summariser to 7ed79fb's source on the
+same helpers).
 
 The condition: the streamed merge's three files are byte-identical (raw sha256) to the in-memory merge's -- row order,
 float forms and header included -- and their manifests agree in every field but the time and the disk free beside
@@ -113,6 +118,68 @@ def test_each_read_is_verified(cases: dict) -> None:
     assert r["msg"] == "h4_units_p14_p2.csv: sha256 mismatch vs manifest" and r["outputs_left"] == []
 
 
+def test_a_trades_part_changed_during_the_writes_is_refused(cases: dict) -> None:
+    """m-2: a trades part changed after the units were streamed is refused at its re-read (the trades pass)."""
+    r = cases[("trades_reread_changed", "stream", None)]
+    assert not r["ok"] and r["exc"] == "H4AuditRefused"
+    assert r["msg"] == "h4_trades_p14_p2.csv: sha256 mismatch vs manifest"
+
+
+def test_a_streamed_row_count_off_the_parts_is_refused(cases: dict) -> None:
+    """m-2: rows dropped while an arm is gathered make the streamed count differ from the parts' count: refused."""
+    r = cases[("count_mismatch", "stream", None)]
+    assert not r["ok"] and r["exc"] == "H4AuditRefused"
+    assert re.fullmatch(r"h4_units_p14\.csv: streamed \d+ rows, the merge counted \d+", r["msg"]), r["msg"]
+
+
+@pytest.mark.parametrize("case", ("trades_reread_changed", "count_mismatch", "reread_changed"))
+def test_a_refusal_while_streaming_leaves_nothing(cases: dict, case: str) -> None:
+    """m-3: a refusal while the tables are streamed (after the readings, before any result is written) leaves no file
+    in the results folder -- no partial CSV, no manifest -- and nothing in the staging folder; restored, the same merge
+    reruns into the same folder (no `ResultExists`)."""
+    r = cases[(case, "stream", None)]
+    assert not r["ok"] and r["outputs_left"] == [] and r["stage_left"] == []
+    if case == "trades_reread_changed":
+        assert r["rerun_ok"] and len(r["rerun_outputs"]) == 6, r.get("rerun_msg")
+
+
+def test_every_successful_merge_leaves_its_staging_folder_empty(cases: dict) -> None:
+    done = [r for k, r in cases.items() if k[1].startswith("stream") and r.get("ok")]
+    assert done and all(r["stage_left"] == [] for r in done)
+
+
+def test_the_renamed_copy_equals_the_reference(cases: dict) -> None:
+    assert cases[("plain", "memory_here", None)]["sha256"] == cases[("plain", "memory", None)]["sha256"]
+
+
+def test_the_text_case_is_text() -> None:
+    """m-1: the word `text_in` writes is no blank token of `pd.read_csv`, so the part reads the column as text (the
+    text-against-number concatenation the types case claims), and the cases saw it so."""
+    import io
+
+    import pandas as pd
+
+    t = MM.trades_frame("p14", MM.synth_dates(3), 0, 3, 8, text_in=["exit_code"])
+    got = pd.read_csv(io.StringIO(t.to_csv(index=False)))["exit_code"]
+    assert str(got.dtype) in ("str", "object") and (got == MM.TEXT_WORD).sum() == 1
+
+
+def test_the_types_case_reads_a_text_column(cases: dict) -> None:
+    assert cases[("types", "memory", None)]["p3_exit_code_dtype"] in ("str", "object")
+
+
+def test_measure_refuses_without_the_lock(tmp_path) -> None:
+    """m-7: `h4_merge_memory.py measure` is heavy at the real sizes: refused unless run.lock is held by its job."""
+    import os
+
+    env = {k: v for k, v in os.environ.items() if k != "S2X_LOCK_HOLDER"}
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "h4_merge_memory.py"), "measure", "--sizes-from",
+                        f"p14={tmp_path}:p1", "--scales", "0.01"], cwd=str(ROOT), capture_output=True, text=True,
+                       encoding="utf-8", timeout=300, env=env)
+    assert r.returncode != 0 and "S2X_LOCK_HOLDER is unset" in (r.stdout + r.stderr)
+    assert not list(tmp_path.iterdir())
+
+
 def test_projection_refused_when_it_cannot_be_made(cases: dict) -> None:
     r = cases[("empty_units_file", "stream", None)]
     assert not r["ok"] and "the merge's peak cannot be projected" in r["msg"] and r["parses"] == 0
@@ -135,10 +202,14 @@ def test_projection_function() -> None:
     assert math.isclose(H4R.project_merge_peak_mb([100 * mb] * 8, [mb] * 8, 4),
                         H4R.MERGE_PEAK_BASE_MB + H4R.MERGE_PEAK_PER_ARM_UNITS_MB * 200
                         + H4R.MERGE_PEAK_PER_UNITS_PART_MB * 100)
-    # within the brief's budget at the real P-14 and P-15 part sizes (the bytes of their files on 2026-11-28)
+    # within the brief's budget at P-14's and P-15's part sizes (their files' bytes, read by stat on 2026-11-28: P-14's
+    # p1 to p5; P-15's p1 to p7, p5 the rerun in h4-b-p15-p5r)
     p14_u = [181921079, 137596835, 105012098, 119950046, 95873459]
     p14_t = [279913576, 201104505, 167059955, 195104800, 129572354]
+    p15_u = [89592450, 119265646, 120094342, 120559730, 118693443, 69188009, 9633599]
+    p15_t = [121168743, 191347413, 173558068, 191400950, 187964198, 101742644, 8509407]
     assert H4R.project_merge_peak_mb(p14_u, p14_t, 4) < H4R.MERGE_MEM_BUDGET_MB
+    assert H4R.project_merge_peak_mb(p15_u, p15_t, 4) < H4R.MERGE_MEM_BUDGET_MB
     for ub, tb, arms in (([], [], 4), ([mb], [], 4), ([0], [mb], 4), ([mb], [-1], 4), ([mb], [1.5], 4),
                          ([mb], [mb], 0), ([True], [mb], 4)):
         with pytest.raises(H4R.HA.H4AuditRefused, match="cannot be projected"):

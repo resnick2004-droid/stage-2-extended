@@ -34,7 +34,9 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -2613,9 +2615,11 @@ def _merge_h4_b_parts_in_memory(
     `results/h4_readings_<baseline>.csv`, and `results/h4_trades_<baseline>.csv`, verifying full search-calendar
     coverage, zero duplicate `(arm, start, seed)` rows, and every part file's manifest sha256.
 
-    Q-188b: the merge as it stood at 7ed79fb (renamed, its body unchanged), kept as the reference the streamed
-    `merge_h4_b_parts` is held to byte for byte (tests/test_h4_merge_stream.py). It holds every part at once: never
-    run it on a registered baseline's real parts (several GB)."""
+    Q-188b: the merge as it stood at 7ed79fb (renamed, its body unchanged), kept beside the streamed `merge_h4_b_parts`.
+    It calls today's `summarise_baseline_readings`, so it is 7ed79fb's merge only as far as that summariser is held to
+    its 7ed79fb source (the red team's m-4); the identity tests therefore hold the streamed merge to 7ed79fb's merge AND
+    summariser loaded from git end to end (`scripts/h4_merge_memory.py`'s `merge_reference_at`), and this copy beside
+    it. It holds every part at once: never run it on a registered baseline's real parts (several GB)."""
     from extended import RESULTS_DIR
     from extended import results as RES
 
@@ -2766,8 +2770,10 @@ def _merge_h4_b_parts_in_memory(
 # * units are produced arm by arm in the order the in-memory sort gives (`arm`, then `start`, `seed`, stable), the
 #   readings from the same groups in the same order (`summarise_baseline_readings(groups=...)`), and the trades part by
 #   part in the order given;
-# * the files go through the repository's result writer as before: `_StreamedTable` is what the writer reads of a
-#   frame (its `columns`, `len()` and `to_csv(path, index=False)`), its rows written as they are produced.
+# * both tables are streamed into a staging folder outside the repository first, where every re-read's check and
+#   the row counts fire (a refusal there writes nothing as a result: no partial file, no `ResultExists` on a rerun);
+# * the files then go through the repository's result writer as before: `_StreamedTable` is what the writer reads of
+#   a frame (its `columns`, `len()` and `to_csv(path, index=False)`), its `to_csv` moving the staged bytes into place.
 
 #: rows per `to_csv` call when a merged file is streamed (the writer formats each value alone, so the chunk changes no
 #: byte: the identity test holds it at a chunk smaller than its parts)
@@ -2777,15 +2783,20 @@ MERGE_WRITE_ROWS = 20_000
 MERGE_KEY_COLS = ("arm", "reading", "start", "seed", "strict_overlaps")
 #: the streamed merge's peak working set (MiB), projected from its part files' sizes (`project_merge_peak_mb`). The
 #: form follows the merge's phases -- the readings hold one arm's units and one units part being read; the first pass
-#: and the trades' write hold one trades part -- and the coefficients bound, from above, every peak
-#: `scripts/h4_merge_memory.py measure` read on synthetic parts of P-14's and P-15's real part sizes at scales 1/16 to
-#: 1 (Q-188b's hand-back): MiB of working set per MiB of part file
+#: and the trades' write hold one trades part -- and the coefficients bound, from above, every peak read by
+#: `python scripts/h4_merge_memory.py measure --sizes-from "p14=<h4b-held>:p1,p2,p3,p4,p5" --sizes-from
+#: "p15=<h4b-held>:p1,p2,p3,p4,../h4-b-p15-p5r/results/p5,p6,p7" --scales 0.0625,0.125,0.25,0.5` and `--scales 1
+#: --impls stream` (synthetic parts of P-14's and P-15's real part sizes; the runs are reported in Q-188b's hand-back of
+#: d4328ba, not result files: the projection is logged, and decides nothing): MiB of working set per MiB of part file
 MERGE_PEAK_BASE_MB = 175.0             # the process with its imports, and the merge's own small state
 MERGE_PEAK_PER_ARM_UNITS_MB = 3.5      # one arm's share of all the units files
 MERGE_PEAK_PER_UNITS_PART_MB = 2.6     # the largest units part (read whole while an arm is gathered)
 MERGE_PEAK_PER_TRADES_PART_MB = 3.5    # the largest trades part (read whole in the first pass and the write)
 #: the merge's memory budget (the lead's brief: the merge runs inside about 2 GB); printed beside the projection
 MERGE_MEM_BUDGET_MB = 2048.0
+#: where the merged tables are streamed before they are written as results (None: the system's temporary folder; a
+#: folder outside the repository, so the writer's dirty check never sees a staged file)
+MERGE_STAGE_DIR: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -2894,14 +2905,28 @@ def _write_rows(fh: Any, df: pd.DataFrame, header: bool) -> int:
     return len(df)
 
 
-class _StreamedTable:
-    """What the result writer reads of a frame -- `columns`, `len()`, `to_csv(path, index=False)` -- for a table whose
-    rows are produced by `write(file)` as they are written, never held whole. The rows written must be `rows`."""
+def _stage(path: Path, rows: int, write: Callable[[Any], int]) -> Path:
+    """Stream a merged table into `path` (a staging folder outside the results folder) as `DataFrame.to_csv(path)`
+    opens a file -- text, UTF-8, no newline translation (pandas ends lines itself) -- refused unless the rows written
+    are the `rows` the merge counted. Every re-read's sha256 check and this count fire here, before any result is
+    written (the red team's m-3: a refusal leaves no partial file in the results folder, so a rerun is not blocked by
+    `ResultExists`)."""
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        n = write(fh)
+    if n != int(rows):
+        raise HA.H4AuditRefused(f"{path.name}: streamed {n} rows, the merge counted {int(rows)}")
+    return path
 
-    def __init__(self, columns: Sequence[Any], rows: int, write: Callable[[Any], int]):
+
+class _StreamedTable:
+    """What the result writer reads of a frame -- `columns`, `len()`, `to_csv(path, index=False)` -- for a table
+    already streamed and checked into `staged` (`_stage`): `to_csv` moves those bytes to the writer's path (a rename on
+    one volume, else a copy, a partial copy removed), so the writer hashes and records exactly them."""
+
+    def __init__(self, columns: Sequence[Any], rows: int, staged: Path):
         self.columns = list(columns)
         self._rows = int(rows)
-        self._write = write
+        self._staged = Path(staged)
 
     def __len__(self) -> int:
         return self._rows
@@ -2909,11 +2934,16 @@ class _StreamedTable:
     def to_csv(self, path_or_buf: Any, index: bool = True, **kw: Any) -> None:
         if index is not False or kw:
             raise TypeError("_StreamedTable writes as the result writer calls it: to_csv(path, index=False)")
-        # the file as `DataFrame.to_csv(path)` opens it: text, UTF-8, no newline translation (pandas ends lines itself)
-        with open(path_or_buf, "w", encoding="utf-8", newline="") as fh:
-            n = self._write(fh)
-        if n != self._rows:
-            raise HA.H4AuditRefused(f"{Path(path_or_buf).name}: streamed {n} rows, the merge counted {self._rows}")
+        dst = Path(path_or_buf)
+        try:
+            os.replace(self._staged, dst)
+        except OSError:
+            try:
+                shutil.copyfile(self._staged, dst)
+            except BaseException:
+                dst.unlink(missing_ok=True)
+                raise
+            self._staged.unlink(missing_ok=True)
 
 
 def project_merge_peak_mb(units_bytes: Sequence[int], trades_bytes: Sequence[int], n_arms: int) -> float:
@@ -3120,44 +3150,55 @@ def merge_h4_b_parts(
             gc.collect()
         return n
 
-    u_p, _ = RES.write_result(
-        _StreamedTable(ucols, n_units, _write_units),
-        f"h4_units_{baseline}",
-        script=SCRIPT,
-        seed=None,
-        require_seed=False,
-        exploratory=False,
-        prereg_id="H4",
-        results_dir=rdir,
-        parameters=params,
-        description=f"H4-B complete merged per-unit readings for {baseline} (all search starts, J={HA.H4_J}, E-287).",
-    )
-    _log("units written")
-    r_p, _ = RES.write_result(
-        readings_df,
-        f"h4_readings_{baseline}",
-        script=SCRIPT,
-        seed=None,
-        require_seed=False,
-        exploratory=False,
-        prereg_id="H4",
-        results_dir=rdir,
-        parameters=params,
-        description=f"H4-B complete summary readings for {baseline} (MEASURES 1.4, variance decomposition, by-year, beside, E-287).",
-    )
-    t_p, _ = RES.write_result(
-        _StreamedTable(tcols, n_trades, _write_trades),
-        f"h4_trades_{baseline}",
-        script=SCRIPT,
-        seed=None,
-        require_seed=False,
-        exploratory=False,
-        prereg_id="H4",
-        results_dir=rdir,
-        parameters=params,
-        description=f"H4-B complete 1% audit-sample taken-trade log for {baseline} (ticks and times only, no prices).",
-    )
-    _log("readings and trades written")
+    # 4. both tables streamed and checked in a staging folder first (m-3): a refusal there writes nothing as a result
+    stage = Path(tempfile.mkdtemp(prefix="h4merge_stream_",
+                                  dir=None if MERGE_STAGE_DIR is None else str(MERGE_STAGE_DIR)))
+    try:
+        HA.check_free_disk(stage, int(part_bytes))            # the staged copy (moved, not copied, on one volume)
+        u_stage = _stage(stage / f"h4_units_{baseline}.csv", n_units, _write_units)
+        _log("units streamed and checked")
+        t_stage = _stage(stage / f"h4_trades_{baseline}.csv", n_trades, _write_trades)
+        _log("trades streamed and checked")
+
+        u_p, _ = RES.write_result(
+            _StreamedTable(ucols, n_units, u_stage),
+            f"h4_units_{baseline}",
+            script=SCRIPT,
+            seed=None,
+            require_seed=False,
+            exploratory=False,
+            prereg_id="H4",
+            results_dir=rdir,
+            parameters=params,
+            description=f"H4-B complete merged per-unit readings for {baseline} (all search starts, J={HA.H4_J}, E-287).",
+        )
+        r_p, _ = RES.write_result(
+            readings_df,
+            f"h4_readings_{baseline}",
+            script=SCRIPT,
+            seed=None,
+            require_seed=False,
+            exploratory=False,
+            prereg_id="H4",
+            results_dir=rdir,
+            parameters=params,
+            description=f"H4-B complete summary readings for {baseline} (MEASURES 1.4, variance decomposition, by-year, beside, E-287).",
+        )
+        t_p, _ = RES.write_result(
+            _StreamedTable(tcols, n_trades, t_stage),
+            f"h4_trades_{baseline}",
+            script=SCRIPT,
+            seed=None,
+            require_seed=False,
+            exploratory=False,
+            prereg_id="H4",
+            results_dir=rdir,
+            parameters=params,
+            description=f"H4-B complete 1% audit-sample taken-trade log for {baseline} (ticks and times only, no prices).",
+        )
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    _log("units, readings and trades written")
     return {"units_csv": str(u_p), "readings_csv": str(r_p), "trades_csv": str(t_p)}
 
 

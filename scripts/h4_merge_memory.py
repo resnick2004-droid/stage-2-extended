@@ -9,7 +9,9 @@
   (`--sizes-from` names the folder holding the real parts; only their byte sizes are read, by `stat`).
 * `run` -- one merge (`--impl stream|memory`) on a folder of parts, in this process, reporting its peak working set
   (`extended.procmem`, Windows' psapi: the process's peak since it started, so each run is its own process).
-* `measure` -- `synth` at each `--scales`, then `run` of each implementation in a child process of its own; prints
+* `measure` -- **heavy at the real sizes: refused unless run.lock is held by its job** (`HA.check_run_lock`, run it
+  through `scripts/run_clean.py --hours --mem-gb`). `synth` at each `--scales`, then `run` of each implementation in a
+  child process of its own; prints
   every peak and the streamed merge's projection (`project_merge_peak_mb`) beside it, and a straight-line fit of the
   peak on the scale with its value at scale 1 (the real parts' sizes): the projection's method.
 * `prefix-identity` -- copies the first `--units-rows` / `--trades-rows` rows of real held parts (copies of prefixes,
@@ -92,6 +94,9 @@ TRADE_TEXT = frozenset(("baseline", "arm", "reading", "start_date", "trade_date"
                         "kind_hist", "law"))
 TRADE_SOMETIMES_BLANK = frozenset(("L_ticks", "exit_code", "p", "s1", "n1", "s2", "n2", "move_x", "move_moved",
                                    "move_G2", "move_down2", "need"))
+#: the word `text_in` puts in a numeric column: not one of `pd.read_csv`'s blank tokens (the red team's m-1: "n/a"
+#: is one, and read as a blank), so the part reads the column as text
+TEXT_WORD = "abc"
 #: the merged files a merge writes
 OUT_NAMES = ("h4_units_{b}.csv", "h4_readings_{b}.csv", "h4_trades_{b}.csv")
 #: a real units part's mean bytes a row and a trades part's (H4-B's parts on this machine: their sizes over their rows)
@@ -231,7 +236,7 @@ def trades_frame(baseline: str, dates: Sequence[str], lo: int, hi: int, rows: in
     for c in text_in:
         df[c] = df[c].astype(object)
         if len(df):
-            df.loc[df.index[0], c] = "n/a"
+            df.loc[df.index[0], c] = TEXT_WORD
     return df.drop(columns=list(drop))
 
 
@@ -312,6 +317,23 @@ def summariser_at(commit: str) -> Any:
     ns = dict(vars(H4R))
     exec(compile(fn_src, f"summarise_baseline_readings@{commit}", "exec"), ns)   # noqa: S102 -- git's own copy
     return ns["summarise_baseline_readings"]
+
+
+def merge_reference_at(commit: str) -> Any:
+    """`merge_h4_b_parts` as `commit` held it, with `commit`'s `summarise_baseline_readings` (both sources from git, run
+    in one copy of today's module namespace): the in-memory merge end to end at `commit` (the red team's m-4). The
+    helpers it calls (`HA`, `JM`, `SCAL`, `RES`, the writer) are today's."""
+    import ast
+
+    from scripts import h4_rebaseline as H4R
+
+    src = subprocess.run(["git", "show", f"{commit}:scripts/h4_rebaseline.py"], cwd=ROOT, capture_output=True,
+                         check=True).stdout.decode("utf-8")
+    body = {n.name: ast.get_source_segment(src, n) for n in ast.parse(src).body if isinstance(n, ast.FunctionDef)}
+    ns = dict(vars(H4R))
+    for name in ("summarise_baseline_readings", "merge_h4_b_parts"):
+        exec(compile(body[name], f"{name}@{commit}", "exec"), ns)          # noqa: S102 -- git's own copy
+    return ns["merge_h4_b_parts"]
 
 
 def run_merge(folder: Path, impl: str) -> dict[str, Any]:
@@ -491,6 +513,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(run_merge(a.dir, a.impl)))
     elif a.mode == "measure":
         from extended import RESULTS_DIR
+        from extended import h4_audit as HA
+
+        # the red team's m-7: at the real sizes this writes and merges GB of synthetic parts -- heavy, so it runs only
+        # as the holder of run.lock (scripts/run_clean.py --hours --mem-gb), the check H4-B and the early look make
+        HA.check_run_lock(ROOT)
 
         sizes = []
         for item in a.sizes_from:

@@ -195,7 +195,10 @@ REFUSALS = {"missing_units": c_missing_units, "missing_trades": c_missing_trades
             "sha_trades": c_sha_trades, "schedules": c_schedules, "kept": c_kept,
             "gap_at_boundary": c_gap_at_boundary, "extra_start": c_extra_start, "dup_at_boundary": c_dup_at_boundary,
             "dup_one_seed": c_dup_one_seed, "overlap": c_overlap, "disk": c_disk}
-STREAM_ONLY = {"reread_changed": c_reread_changed, "empty_units_file": c_empty_units_file}
+STREAM_ONLY = {"reread_changed": c_reread_changed, "empty_units_file": c_empty_units_file,
+               "trades_reread_changed": c_reread_changed, "count_mismatch": c_reread_changed}
+#: the reference merge, loaded once from git (`MM.merge_reference_at`)
+_REFERENCE: dict[str, Any] = {}
 
 
 def run_one(name: str, build: Callable[[Path], tuple[list[str], list[str]]], impl: str, work: Path,
@@ -209,7 +212,14 @@ def run_one(name: str, build: Callable[[Path], tuple[list[str], list[str]]], imp
     folder.mkdir(parents=True)
     tags, dates = build(folder)
     MM.stub_merge_inputs(dates)
-    fn = {"stream": H4R.merge_h4_b_parts, "memory": H4R._merge_h4_b_parts_in_memory}.get(impl)
+    # "memory": the in-memory merge end to end at 7ed79fb (its merge and its summariser from git, the red team's m-4);
+    # "memory_here": the renamed copy in today's module (today's summariser)
+    fn = {"stream": H4R.merge_h4_b_parts, "memory": _REFERENCE.get("fn"),
+          "memory_here": H4R._merge_h4_b_parts_in_memory}.get(impl)
+    stage = work / f"stage_{name}_{impl}"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
     parses = {"n": 0}
     real_read_csv = pd.read_csv
 
@@ -218,7 +228,23 @@ def run_one(name: str, build: Callable[[Path], tuple[list[str], list[str]]], imp
         return real_read_csv(*a, **k)
 
     saved = {"read_csv": pd.read_csv, "disk_usage": HA.shutil.disk_usage, "layout": H4R._layout,
-             "chunk": H4R.MERGE_WRITE_ROWS, "conform": H4R._conform}
+             "chunk": H4R.MERGE_WRITE_ROWS, "conform": H4R._conform, "stage_fn": H4R._stage,
+             "arm_units": H4R._arm_units, "stage_dir": H4R.MERGE_STAGE_DIR}
+    H4R.MERGE_STAGE_DIR = stage
+    original: dict[Path, bytes] = {}
+    if name == "trades_reread_changed":                # m-2: a trades part changed once the units are streamed
+        def stage_then_change(path: Path, rows: int, write: Any) -> Any:
+            if path.name.startswith("h4_trades_"):
+                tp = folder / f"h4_trades_{B}_p2.csv"
+                original[tp] = tp.read_bytes()
+                _tamper(tp)
+            return saved["stage_fn"](path, rows, write)
+        H4R._stage = stage_then_change                                    # type: ignore[assignment]
+    if name == "count_mismatch":                       # m-2: an arm's units one row short of the parts' count
+        def arm_units_short(*a: Any, **k: Any) -> Any:
+            fr = saved["arm_units"](*a, **k)
+            return fr.iloc[:-1] if len(fr) else fr
+        H4R._arm_units = arm_units_short                                  # type: ignore[assignment]
     if impl == "stream_nocast":                       # the positive control: the parts' own types, never cast
         fn = H4R.merge_h4_b_parts
         H4R._conform = lambda df, cols, dtypes: df.reindex(columns=list(cols))   # type: ignore[assignment]
@@ -251,8 +277,28 @@ def run_one(name: str, build: Callable[[Path], tuple[list[str], list[str]]], imp
         H4R._layout = saved["layout"]                                     # type: ignore[assignment]
         H4R.MERGE_WRITE_ROWS = saved["chunk"]
         H4R._conform = saved["conform"]                                   # type: ignore[assignment]
+        H4R._stage = saved["stage_fn"]                                    # type: ignore[assignment]
+        H4R._arm_units = saved["arm_units"]                               # type: ignore[assignment]
+        H4R.MERGE_STAGE_DIR = saved["stage_dir"]
     out["parses"] = parses["n"]
     out["outputs_left"] = sorted(p.name for p in folder.glob(f"h4_*_{B}.csv*"))
+    out["stage_left"] = sorted(str(p.relative_to(stage)) for p in stage.rglob("*"))
+    if name == "types":                                # m-1: the word makes p3's column text, not a blank
+        out["p3_exit_code_dtype"] = str(pd.read_csv(folder / f"h4_trades_{B}_p3.csv")["exit_code"].dtype)
+    if not out["ok"] and original:                     # m-3: the inputs restored, a rerun into the same folder
+        for tp, b in original.items():
+            tp.write_bytes(b)
+        H4R.MERGE_STAGE_DIR = stage
+        try:
+            fn(B, tags, results_dir=folder)
+            out["rerun_ok"] = True
+            out["rerun_outputs"] = sorted(p.name for p in folder.glob(f"h4_*_{B}.csv*"))
+        except Exception as exc:                                           # noqa: BLE001
+            out["rerun_ok"] = False
+            out["rerun_msg"] = str(exc)[:400]
+        finally:
+            H4R.MERGE_STAGE_DIR = saved["stage_dir"]
+    shutil.rmtree(stage, ignore_errors=True)
     shutil.rmtree(folder, ignore_errors=True)
     return out
 
@@ -278,11 +324,13 @@ def summariser_refactor() -> dict[str, Any]:
 def main(argv: list[str]) -> int:
     out_path, work = Path(argv[0]), Path(argv[1])
     work.mkdir(parents=True, exist_ok=True)
+    _REFERENCE["fn"] = MM.merge_reference_at("7ed79fb")
     rows = []
     for name, build in IDENTITY.items():
         for impl in ("memory", "stream"):
             rows.append(run_one(name, build, impl, work, SMALL_CHUNK if impl == "stream" else None))
     rows.append(run_one("plain", c_plain, "stream", work, None))         # the default chunk as well
+    rows.append(run_one("plain", c_plain, "memory_here", work, None))    # the renamed copy beside the reference
     for name, build in REFUSALS.items():
         for impl in ("memory", "stream"):
             rows.append(run_one(name, build, impl, work, None))
