@@ -1,0 +1,71 @@
+{
+  "columns": [
+    "history",
+    "draw",
+    "bound",
+    "level",
+    "lower0"
+  ],
+  "description": "H3-A4 P1's per-draw lower limits at no plant (histories [0, 1, 2, 3, 4])",
+  "exploratory": false,
+  "git_commit": "26e1a55f601c7931a41344602028ec84f5628015",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "M": 10000,
+    "OMP_NUM_THREADS": "1",
+    "copy_against_stagger": "not run in H3-A (the template does not define overlap yet; section 11)",
+    "disjoint": [
+      [
+        0,
+        5000
+      ],
+      [
+        5000,
+        10000
+      ]
+    ],
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "j": 100,
+    "j_note": "A4's pass rates and MDLs hold at J = J_PRIME = 100 seeds a draw only (E-295 (a)); H3-D's J is H3-D's",
+    "key_kinds": [
+      "history",
+      "coin",
+      "plant"
+    ],
+    "named_commit": "26e1a55f601c7931a41344602028ec84f5628015",
+    "null_note": "P1's and P4's null: the disjoint same-design null of A4's base arm (2.3 (b), DISJOINT); in H3-A, with no time condition, P4 is P1 at the size d mean(1 + a rho_t)",
+    "omp_threads_checked": 1,
+    "part": "A4",
+    "projected_worker_mb": 222.9727783203125,
+    "seed_roles": [
+      "h3a_histories",
+      "h3a_coins"
+    ],
+    "total_cap_mb": 2384.185791015625,
+    "worker_cap_mb": 1192.0928955078125,
+    "workers": 2
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-a4-1",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-a4-1"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a4_1_h003_p1.csv",
+  "rows": 300,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "30827cdd22942debd03f170cf123a1d8f3958e4274cce36bda0373be27cbe15f",
+  "timestamp": "2026-11-28T10:33:05+00:00",
+  "variant_count": null
+}
