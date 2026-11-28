@@ -289,3 +289,163 @@ def test_the_cli_children_print_sizes_only(walk_history, monkeypatch, capsys) ->
     assert {r["kind"] for r in recs} == {"stage", "start", "history", "setup"}
     assert all(set(r) <= DIAG.SIZE_KEYS for r in recs)
     assert [r["plan"] for r in recs if r["kind"] == "history" and "plan" in r] == ["replicate"]
+
+
+# --------------------------------------------------------------------------------------------- E-304: lists and caps
+
+
+def test_the_history_list_parses_in_order_and_refuses_repeats_and_strangers() -> None:
+    assert DIAG.check_histories("8,10,12") == [8, 10, 12]
+    assert DIAG.check_histories("12,8") == [12, 8] and DIAG.check_histories("5") == [5]
+    assert DIAG.check_histories("0-2,19") == [0, 1, 2, 19]
+    for bad in ("", ",", "8,8", "20", "8,25"):
+        with pytest.raises(REP.H3ReportRefused, match="--history"):
+            DIAG.check_histories(bad)
+    got = DIAG.plan_children(["isolate", "replicate"], ["fixed", "run"], [8, 10, 12], ["1,2", "0"])
+    assert got == [("isolate", "fixed", "isolate:fixed:8"), ("isolate", "fixed", "isolate:fixed:10"),
+                   ("isolate", "fixed", "isolate:fixed:12"), ("replicate", "fixed", "replicate:fixed:1,2"),
+                   ("replicate", "fixed", "replicate:fixed:0"), ("isolate", "run", "isolate:run:8"),
+                   ("isolate", "run", "isolate:run:10"), ("isolate", "run", "isolate:run:12"),
+                   ("replicate", "run", "replicate:run:1,2"), ("replicate", "run", "replicate:run:0")]
+    assert DIAG.plan_children(["isolate"], ["fixed"], [5], ["1"]) == [("isolate", "fixed", "isolate:fixed:5")]
+
+
+class _FakeProc:
+    """`subprocess.Popen`'s stand-in for the parent's loop: records the command, prints nothing, exits 0."""
+    calls: list = []
+
+    def __init__(self, cmd, **kw):
+        _FakeProc.calls.append(list(cmd))
+        self.stdout, self.returncode = iter(()), 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _flag(cmd: list, name: str) -> str:
+    return cmd[cmd.index(name) + 1]
+
+
+@pytest.mark.parametrize("workers", [None, 1, 2])
+def test_each_listed_history_is_its_own_child_at_the_workers_cap(workers, monkeypatch, capsys) -> None:
+    """The parent runs one isolate child a history, in the order given, each told the stop: the cap a worker for the
+    workers it models (`h3a_run.worker_cap_mb`; default 1 worker, the cap in all); its setup line says so."""
+    import json
+    monkeypatch.setattr(DIAG, "check_gates", lambda commit, root=ROOT: "0" * 40)
+    monkeypatch.setattr(DIAG.subprocess, "Popen", _FakeProc)
+    _FakeProc.calls = []
+    argv = ["--commit", "x", "--plan", "isolate", "--modes", "fixed", "--history", "8,10,12", "--sizes", ""]
+    w = 1 if workers is None else workers
+    assert DIAG.main(argv + ([] if workers is None else ["--workers", str(workers)])) == 0
+    want = HR.worker_cap_mb(w)
+    assert [_flag(c, "--child") for c in _FakeProc.calls] == ["isolate:fixed:8", "isolate:fixed:10",
+                                                              "isolate:fixed:12"]
+    for c in _FakeProc.calls:
+        assert float(_flag(c, "--abort-mb")) == want and _flag(c, "--workers") == str(w)
+    recs = [json.loads(ln[len(DIAG.PREFIX):]) for ln in capsys.readouterr().out.splitlines()
+            if ln.startswith(DIAG.PREFIX)]
+    setup = [r for r in recs if r["kind"] == "setup"][0]
+    assert setup["abort_mb"] == want == setup["worker_cap_mb"] and setup["workers"] == w
+    assert setup["total_cap_mb"] == HR.TOTAL_CAP_MB
+    assert [r["plan"] for r in recs if r["kind"] == "child"] == ["isolate:fixed:8", "isolate:fixed:10",
+                                                                 "isolate:fixed:12"]
+    assert all(set(r) <= DIAG.SIZE_KEYS for r in recs)
+    _FakeProc.calls = []
+    assert DIAG.main(argv + ["--abort-mb", "1500"]) == 0                                # an explicit stop wins
+    assert {float(_flag(c, "--abort-mb")) for c in _FakeProc.calls} == {1500.0}
+
+
+def test_an_isolate_child_runs_the_history_it_names_at_the_stop_given(walk_history, monkeypatch, capsys) -> None:
+    import json
+    monkeypatch.setattr(DIAG, "check_gates", lambda commit, root=ROOT: "0" * 40)
+    task = _task(walk_history)
+    asked: list = []
+
+    def a2_task(h, **kw):
+        asked.append((h, kw["cap_mb"]))
+        return task
+    monkeypatch.setattr(DIAG, "a2_task", a2_task)
+    other = (walk_history + 1) % 20
+    base = ["--commit", "x", "--history", str(other), "--sizes", "", "--exact-only", "--frames", "1"]
+    assert DIAG.main(base + ["--child", f"isolate:fixed:{walk_history}"]) == 0
+    assert asked == [(walk_history, HR.worker_cap_mb(1))]
+    hist = [json.loads(ln[len(DIAG.PREFIX):]) for ln in capsys.readouterr().out.splitlines()
+            if ln.startswith(DIAG.PREFIX) and '"kind": "history"' in ln]
+    assert len(hist) == 1
+    with pytest.raises(REP.H3ReportRefused, match="one history"):
+        DIAG.main(["--commit", "x", "--history", "8,10", "--sizes", "", "--child", "isolate:fixed"])
+
+
+def test_the_runner_differs_from_the_runs_in_e304s_definitions_only(monkeypatch) -> None:
+    """The gate's runner check: the runner on this branch against the run's commit differs in `RUNNER_E304` alone
+    (every definition on `a2_history`'s path and the records file's frame unchanged), and a planted change on the
+    path (in `a2_history`, in `_Part._write_block`, a declared constant) is caught and refused."""
+    try:
+        old = DIAG._git_text(ROOT, DIAG.RUN_COMMIT, DIAG.RUNNER_FILE)
+    except REP.H3ReportRefused:
+        pytest.skip("the run's commit is not in this clone")
+    new = (ROOT / DIAG.RUNNER_FILE).read_text(encoding="utf-8")
+    changed = DIAG.runner_changes(old, new)
+    assert set(changed) <= DIAG.RUNNER_E304 and "a2_history" not in changed and "_Part._write_block" not in changed
+    assert DIAG.runner_changes(old, old) == []
+    assert DIAG.runner_changes(old, old.replace("\n\n\n", "\n\n\n# a comment\n\n\n", 1)) == []   # text, not syntax
+    plants = {"a2_history": ('    mem = MemoryGuard(task.cap_mb)\n', '    mem = MemoryGuard(task.cap_mb * 2)\n'),
+              "_Part._write_block": ('        name = f"{self.out}_h{first:03d}"',
+                                     '        name = f"{self.out}_h{first:04d}"'),
+              "TOTAL_CAP_MB": ("TOTAL_CAP_MB: float = float(_A.MEM_CAP_GB) * 1e9 / 2 ** 20",
+                               "TOTAL_CAP_MB: float = float(_A.MEM_CAP_GB) * 2e9 / 2 ** 20")}
+    for name, (a, b) in plants.items():
+        assert new.count(a) >= 1, name
+        planted = new.replace(a, b)
+        assert name in DIAG.runner_changes(old, planted), name
+        monkeypatch.setattr(DIAG, "_git_text", lambda root, ref, path, _p=planted, _o=old:
+                            _o if ref == DIAG.RUN_COMMIT else _p)
+        with pytest.raises(REP.H3ReportRefused, match="outside E-304"):
+            DIAG.check_runner(ROOT)
+    monkeypatch.setattr(DIAG, "_git_text", lambda root, ref, path: old if ref == DIAG.RUN_COMMIT else new)
+    assert DIAG.check_runner(ROOT) == changed
+
+
+def test_the_gate_refuses_a_runner_changed_outside_e304_before_the_clean_run_check(tmp_path) -> None:
+    """`check_gates` itself (in a subprocess: it imports `extended.results`, Q-204) reaches the runner check: with the
+    runner at HEAD planted outside E-304 it refuses on that, and with the branch's runner it passes it and stops at the
+    clean-run gate."""
+    try:
+        DIAG._git_text(ROOT, DIAG.RUN_COMMIT, DIAG.RUNNER_FILE)
+    except REP.H3ReportRefused:
+        pytest.skip("the run's commit is not in this clone")
+    drv = tmp_path / "drive_gate.py"
+    drv.write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        "from pathlib import Path\n"
+        "from scripts import h3a_a2_diag as D\n"
+        "files = [f for f in D.reached_files() if f != D.RUNNER_FILE]\n"
+        "import subprocess\n"
+        "if subprocess.run(['git', '-C', str(D.ROOT), 'diff', '--quiet', D.RUN_COMMIT, 'HEAD', '--', *files])"
+        ".returncode:\n"
+        "    print('SKIP other reached files differ'); raise SystemExit(0)\n"
+        "old = D._git_text(D.ROOT, D.RUN_COMMIT, D.RUNNER_FILE)\n"
+        "new = (D.ROOT / D.RUNNER_FILE).read_text(encoding='utf-8')\n"
+        "if sys.argv[1] == 'plant':\n"
+        "    new = new.replace('mem = MemoryGuard(task.cap_mb)', 'mem = MemoryGuard(task.cap_mb * 2)')\n"
+        "D._git_text = lambda root, ref, path: old if ref == D.RUN_COMMIT else new\n"
+        "try:\n"
+        "    D.check_gates('HEAD')\n"
+        "except Exception as exc:\n"
+        "    print('GATE', exc)\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("S2X_CLEAN_RUN", "S2X_LOCK_HOLDER")}
+    env["OMP_NUM_THREADS"] = "1"
+    out = {}
+    for arg in ("plant", "branch"):
+        proc = subprocess.run([sys.executable, str(drv), arg], cwd=str(ROOT), env=env, capture_output=True, text=True,
+                              timeout=180)
+        assert proc.returncode == 0, proc.stderr[-2000:]
+        if proc.stdout.startswith("SKIP"):
+            pytest.skip("a reached file other than the runner differs from the run's commit on this branch")
+        out[arg] = proc.stdout
+    assert "GATE" in out["plant"] and "outside E-304" in out["plant"] and "a2_history" in out["plant"]
+    assert "GATE" in out["branch"] and "outside E-304" not in out["branch"] and "clean run" in out["branch"]

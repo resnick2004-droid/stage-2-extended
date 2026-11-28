@@ -12,7 +12,8 @@ the reader the path calls -- its memory guard after every start and every close 
 counts those calls (`procmem_calls`).
 
 **The plan** (each item and mode in a child process of its own, one at a time):
-- `isolate`: one history (default the refused one) alone, `tracemalloc` on: each stage's wall time, working set
+- `isolate`: each history of `--history` (default the refused one; a comma list, e.g. `8,10,12`, is one child a
+  history, in the order given) alone, `tracemalloc` on: each stage's wall time, working set
   (sampled at every trade, walk law, lane concatenation and merge of the exact program, and after every simulated
   start), process peak, `tracemalloc` peak and top allocations, and each start's state counts (into a trade, before
   and after each merge) beside its schedule's sizes (trades and R-10 walks inside the start's window);
@@ -34,15 +35,24 @@ clean checkout of a committed commit, through `scripts/run_clean.py`:
 
     python scripts/run_clean.py --name h3a-a2-diag --commit <sha> --hours 2 --mem-gb 3 --task Q-187 -- python scripts/h3a_a2_diag.py --commit <sha>
 
+and, for histories 8, 10 and 12 under the fixed reader (E-304's measurement before A2's re-run at one worker):
+
+    python scripts/run_clean.py --name h3a-a2-diag2 --commit <sha> --hours <h> --mem-gb 3 --task Q-187 -- python scripts/h3a_a2_diag.py --commit <sha> --plan isolate --modes fixed --history 8,10,12 --sizes "" --workers 1
+
 It refuses, before any draw, unless `OMP_NUM_THREADS` is 1 or 2, HEAD is the named commit, every file the path
-reaches except `extended/procmem.py` (the reader, chosen by the mode) equals `RUN_COMMIT`'s, the checkout is a clean
-run, `run.lock` is held by this job, and H3's preconditions hold (`h3a_report.assert_h3_preconditions`). The run's cap
-a worker is replaced by the diagnostic's stop (`--abort-mb`, the cap in all by default): the point is each history's
-own peak, and the stop keeps the machine safe -- at the stop the stage and the place are printed and the exit is 2.
+reaches except `extended/procmem.py` (the reader, chosen by the mode) and `scripts/h3a_run.py` equals `RUN_COMMIT`'s,
+`scripts/h3a_run.py` differs from `RUN_COMMIT`'s in E-304's definitions only (`RUNNER_E304`: the cap a worker follows
+the workers chosen; every other definition, `a2_history` and all it calls among them, compared by its syntax tree:
+`runner_changes`), the checkout is a clean run, `run.lock` is held by this job, and H3's preconditions hold
+(`h3a_report.assert_h3_preconditions`). The run's cap a worker is replaced by the diagnostic's stop (`--abort-mb`; by
+default the cap a worker for the `--workers` it models, `h3a_run.worker_cap_mb`, E-304 -- at the default 1 worker,
+the cap in all): the point is each history's own peak, and the stop keeps the machine safe -- at the stop the stage
+and the place are printed and the exit is 2.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import gc
 import hashlib
 import json
@@ -79,6 +89,13 @@ SCRIPT = "scripts/h3a_a2_diag.py"
 RUN_COMMIT = "26e1a55f601c7931a41344602028ec84f5628015"
 #: the reader the modes swap (excluded from the reached files' check)
 READER_FILE = "extended/procmem.py"
+#: the runner, whose E-304 definitions alone may differ from `RUN_COMMIT`'s (`runner_changes`)
+RUNNER_FILE = "scripts/h3a_run.py"
+#: E-304's definitions in the runner: the cap a worker derived from the workers chosen (the module's text, the fixed
+#: constant it replaces, the derivation, the manifest's facts, the part's and the projection's defaults, the four
+#: parts' entry points). None is on `a2_history`'s path; `_Part._write_block` (the records file's frame) is not here.
+RUNNER_E304 = frozenset({"<docstring>", "WORKER_CAP_MB", "worker_cap_mb", "_cap_for", "_env_meta", "_Part.__init__",
+                         "_projection_check", "run_a1", "run_a2", "run_a3_slice", "run_a4_slice"})
 #: the history the run refused at
 REFUSED_HISTORY = 5
 #: the run's two workers' sequences, read from the order its records were written (the manifests' timestamps: 1, 2,
@@ -98,7 +115,7 @@ SIZE_KEYS = frozenset({
     "rows_sha256", "run_refusal", "memory_detail", "mem_peak_mb", "retained_traced_mb", "ws_before_mb",
     "ws_after_mb", "M", "starts", "horizon", "projected_worker_mb", "worker_cap_mb", "total_cap_mb", "abort_mb",
     "commit", "run_commit", "exact_only", "part", "where", "mb", "count", "exit", "mode", "plan", "sequence",
-    "position", "procmem_calls", "max_walks_in_window"})
+    "position", "procmem_calls", "max_walks_in_window", "workers"})
 
 
 def _mb(x: float) -> float:
@@ -503,6 +520,63 @@ def reached_files(root: Path = ROOT) -> list[str]:
     return sorted(out)
 
 
+def _definitions(src: str) -> dict[str, list[str]]:
+    """A module's top-level statements by name, each as its syntax tree's dump (no positions): a function by its name,
+    a class's methods each as `Class.method` and the rest of the class (its head and other statements) as
+    `Class.<body>`, an assignment by its targets, the module's docstring as `<docstring>`, any other statement by its
+    own dump."""
+    out: dict[str, list[str]] = {}
+    body = ast.parse(src).body
+    for i, node in enumerate(body):
+        if i == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) \
+                and isinstance(node.value.value, str):
+            key = "<docstring>"
+        elif isinstance(node, ast.ClassDef):
+            rest = []
+            for sub in node.body:
+                if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    out.setdefault(f"{node.name}.{sub.name}", []).append(ast.dump(sub))
+                else:
+                    rest.append(ast.dump(sub))
+            head = [ast.dump(x) for x in (*node.bases, *node.keywords, *node.decorator_list)]
+            out.setdefault(f"{node.name}.<body>", []).append("|".join(head) + "||" + "|".join(rest))
+            continue
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            key = node.name
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            key = ",".join(t.id if isinstance(t, ast.Name) else ast.dump(t) for t in targets)
+        else:
+            key = ast.dump(node)
+        out.setdefault(key, []).append(ast.dump(node))
+    return out
+
+
+def runner_changes(old_src: str, new_src: str) -> list[str]:
+    """The runner's definitions that differ between two texts (added, removed or changed; `_definitions`), sorted."""
+    a, b = _definitions(old_src), _definitions(new_src)
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def _git_text(root: Path, ref: str, path: str) -> str:
+    r = subprocess.run(["git", "-C", str(root), "show", f"{ref}:{path}"], capture_output=True, text=True,
+                       encoding="utf-8")
+    if r.returncode:
+        raise REP.H3ReportRefused(f"REFUSED (Q-187): git cannot show {path} at {ref[:7]}")
+    return r.stdout
+
+
+def check_runner(root: Path = ROOT, ref: str = "HEAD") -> list[str]:
+    """E-304: the runner at `ref` differs from `RUN_COMMIT`'s in `RUNNER_E304`'s definitions only; returns those that
+    differ, refuses any other."""
+    changed = runner_changes(_git_text(root, RUN_COMMIT, RUNNER_FILE), _git_text(root, ref, RUNNER_FILE))
+    bad = [k for k in changed if k not in RUNNER_E304]
+    if bad:
+        raise REP.H3ReportRefused(f"REFUSED (Q-187): {RUNNER_FILE} differs from the run's {RUN_COMMIT[:7]} outside "
+                                  f"E-304's definitions: {bad}")
+    return changed
+
+
 def check_gates(commit: str, root: Path = ROOT) -> str:
     """Before any draw: threads, HEAD the named commit, the reached files the run's, a clean run, run.lock held by this
     job, H3's preconditions. Returns the full sha."""
@@ -523,9 +597,12 @@ def check_gates(commit: str, root: Path = ROOT) -> str:
     want = sha(commit)
     if sha("HEAD") != want:
         raise REP.H3ReportRefused(f"REFUSED (Q-187): HEAD is not the named commit {want[:7]}")
-    d = subprocess.run(["git", "-C", str(root), "diff", "--quiet", RUN_COMMIT, "HEAD", "--", *files])
+    exact = [f for f in files if f != RUNNER_FILE]
+    d = subprocess.run(["git", "-C", str(root), "diff", "--quiet", RUN_COMMIT, "HEAD", "--", *exact])
     if d.returncode != 0:
         raise REP.H3ReportRefused(f"REFUSED (Q-187): a file A2's path reaches differs from the run's {RUN_COMMIT[:7]}")
+    if RUNNER_FILE in files:
+        check_runner(root)
     bad = RES.clean_run_problem()
     if bad:
         raise REP.H3ReportRefused(f"REFUSED (Q-187): the diagnostic runs only in a clean run: {bad}")
@@ -550,22 +627,53 @@ def _parse_list(s: str) -> list[int]:
     return out
 
 
+def check_histories(s: str) -> list[int]:
+    """`--history`'s list (`_parse_list`: commas, ranges): at least one, each once, each one of A2's histories."""
+    hs = _parse_list(s)
+    lo, hi = RUN.SLOT_SPEC["A2"]["histories"]
+    if not hs or len(set(hs)) != len(hs) or any(not lo <= h < hi for h in hs):
+        raise REP.H3ReportRefused(f"REFUSED (Q-187): --history is one or more of A2's histories {lo} .. {hi - 1}, "
+                                  f"each once, not {s!r}")
+    return hs
+
+
+def plan_children(plan: Sequence[str], modes: Sequence[str], histories: Sequence[int],
+                  sequences: Sequence[str]) -> list[tuple[str, str, str]]:
+    """The children in order, a mode at a time: each isolate history in its own (`isolate:<mode>:<h>`, in the order
+    given), then each replicate sequence (`replicate:<mode>:<seq>`)."""
+    out: list[tuple[str, str, str]] = []
+    for m in modes:
+        if "isolate" in plan:
+            out += [("isolate", m, f"isolate:{m}:{int(h)}") for h in histories]
+        if "replicate" in plan:
+            out += [("replicate", m, f"replicate:{m}:{seq}") for seq in sequences]
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--commit", required=True, help="the checked-out commit (HEAD must be it)")
     ap.add_argument("--plan", default="isolate,replicate", help="isolate, replicate, or both")
     ap.add_argument("--modes", default=",".join(MODES), help="the path's reader: run, fixed, or both")
-    ap.add_argument("--history", type=int, default=REFUSED_HISTORY, help="isolate's history (default: the refused)")
+    ap.add_argument("--history", default=str(REFUSED_HISTORY),
+                    help="isolate's histories, a comma list, each in its own child in the order given (default: the "
+                         "refused)")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="the workers the stop models: --abort-mb defaults to the cap a worker for them (E-304)")
     ap.add_argument("--sequences", default=";".join(",".join(str(h) for h in s) for s in SEQUENCES),
                     help="replicate's workers: histories in order, workers apart by ';'")
     ap.add_argument("--exact-only", action="store_true", help="isolate: the exact program's stages alone")
     ap.add_argument("--sizes", default="0-19", help="the schedules' sizes of these histories first ('' for none)")
-    ap.add_argument("--abort-mb", type=float, default=RUN.TOTAL_CAP_MB, help="the diagnostic's stop (working set)")
+    ap.add_argument("--abort-mb", type=float, default=None,
+                    help="the diagnostic's stop (working set); default the cap a worker for --workers")
     ap.add_argument("--top", type=int, default=12)
     ap.add_argument("--frames", type=int, default=3)
     ap.add_argument("--report", default=None, help="also write the lines here (outside the checkout, a new file)")
-    ap.add_argument("--child", default=None, help=argparse.SUPPRESS)      # "isolate:<mode>" or "replicate:<mode>:<seq>"
+    ap.add_argument("--child", default=None, help=argparse.SUPPRESS)      # "isolate:<mode>:<h>" or "replicate:<mode>:<seq>"
     args = ap.parse_args(argv)
+    histories = check_histories(args.history)
+    workers = RUN.check_workers(args.workers)
+    abort_mb = RUN.worker_cap_mb(workers) if args.abort_mb is None else float(args.abort_mb)
     report = check_report_path(Path(args.report) if args.report else None)
     lines: list[dict] = []
 
@@ -580,19 +688,23 @@ def main(argv: list[str] | None = None) -> int:
     part_id, roles = S.PARTS["A2"], RUN.PART_ROLES["A2"]
 
     def make_task(h: int) -> RUN.HistoryTask:
-        return a2_task(h, part_id=part_id, roles=roles, cap_mb=args.abort_mb)
+        return a2_task(h, part_id=part_id, roles=roles, cap_mb=abort_mb)
 
     if args.child:
         kind, mode, *rest = args.child.split(":")
         if kind == "isolate":
-            rec, trace = diagnose(make_task(args.history), abort_mb=args.abort_mb, emit=emit, exact=args.exact_only,
+            one = check_histories(rest[0]) if rest else histories
+            if len(one) != 1:
+                raise REP.H3ReportRefused(f"REFUSED (Q-187): an isolate child runs one history, not {one}")
+            rec, trace = diagnose(make_task(one[0]), abort_mb=abort_mb, emit=emit, exact=args.exact_only,
                                   top=args.top, frames=args.frames, mode=mode)
             return 2 if refused(rec, trace) else 0
-        return replicate(_parse_list(rest[0]), mode=mode, make_task=make_task, abort_mb=args.abort_mb, emit=emit)
+        return replicate(_parse_list(rest[0]), mode=mode, make_task=make_task, abort_mb=abort_mb, emit=emit)
 
     emit({"kind": "setup", "commit": commit, "run_commit": RUN_COMMIT, "part": "A2", "M": H.SEEDS,
-          "starts": len(H.STARTS), "horizon": H.HORIZON, "worker_cap_mb": RUN.WORKER_CAP_MB,
-          "total_cap_mb": RUN.TOTAL_CAP_MB, "abort_mb": args.abort_mb, "exact_only": bool(args.exact_only),
+          "starts": len(H.STARTS), "horizon": H.HORIZON, "workers": workers,
+          "worker_cap_mb": RUN.worker_cap_mb(workers), "total_cap_mb": RUN.TOTAL_CAP_MB, "abort_mb": abort_mb,
+          "exact_only": bool(args.exact_only),
           "projected_worker_mb": RUN.project_worker_mb("A2", H.SEEDS, len(H.STARTS), H.HORIZON,
                                                        H.TOY_RULES_EXACT.payout_lag, _READ())})
     for h in _parse_list(args.sizes):
@@ -601,17 +713,12 @@ def main(argv: list[str] | None = None) -> int:
     modes = [m for m in args.modes.split(",") if m]
     for m in modes:
         reader_for(m)                                       # refuses an unknown mode, or a run reader git lacks
-    children: list[tuple[str, str, str]] = []
-    plan = [p for p in args.plan.split(",") if p]
-    for m in modes:
-        if "isolate" in plan:
-            children.append(("isolate", m, f"isolate:{m}"))
-        if "replicate" in plan:
-            for seq in [s for s in args.sequences.split(";") if s]:
-                children.append(("replicate", m, f"replicate:{m}:{seq}"))
+    children = plan_children([p for p in args.plan.split(",") if p], modes, histories,
+                             [s for s in args.sequences.split(";") if s])
     code = 0
-    base = [sys.executable, str(Path(__file__).resolve()), "--commit", commit, "--history", str(args.history),
-            "--abort-mb", str(args.abort_mb), "--top", str(args.top), "--frames", str(args.frames), "--sizes", ""]
+    base = [sys.executable, str(Path(__file__).resolve()), "--commit", commit, "--history", str(histories[0]),
+            "--workers", str(workers), "--abort-mb", repr(abort_mb), "--top", str(args.top), "--frames",
+            str(args.frames), "--sizes", ""]
     for kind, m, child in children:
         cmd = base + ["--child", child] + (["--exact-only"] if args.exact_only and kind == "isolate" else [])
         with subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, text=True, encoding="utf-8") as proc:

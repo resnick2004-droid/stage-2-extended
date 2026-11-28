@@ -296,7 +296,7 @@ def test_memory_is_measured_projected_and_refused_above_the_cap() -> None:
     base_mb = HR._A.BASE_GB * 1e9 / 2 ** 20
     for part, m in (("A1", H.SEEDS), ("A2", H.SEEDS), ("A3", 2000), ("A4", H.SEEDS)):
         assert HR.project_worker_mb(part, m, len(H.STARTS), H.HORIZON, H.TOY_RULES.payout_lag, base_mb) \
-            <= HR.WORKER_CAP_MB
+            <= HR.worker_cap_mb(HR.MAX_WORKERS)
 
 
 # --------------------------------------------------------------------------------------------- seeds, workers, rulings
@@ -486,7 +486,7 @@ def test_the_memory_projection_guard_and_total_have_their_declared_sizes() -> No
     one4 = 10000 * ((20 + lag + 1) * 8 + 64 * 8 + 200 + 32 * 8)
     assert math.isclose(HR.project_worker_mb("A4", 10000, 120, 63, lag, 7.0), 7.0 + (kept + one4) / 2 ** 20,
                         rel_tol=1e-12)
-    assert math.isclose(HR.TOTAL_CAP_MB, 2.5e9 / 2 ** 20) and math.isclose(HR.WORKER_CAP_MB, HR.TOTAL_CAP_MB / 2)
+    assert math.isclose(HR.TOTAL_CAP_MB, 2.5e9 / 2 ** 20) and math.isclose(HR.worker_cap_mb(2), HR.TOTAL_CAP_MB / 2)
     block = np.ones(200 * 2 ** 20 // 8)                     # a known allocation, touched
     peak = HR.procmem.working_set_mb(peak=True)
     assert block.sum() > 0
