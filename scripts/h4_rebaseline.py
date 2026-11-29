@@ -3225,13 +3225,17 @@ def check_h4_price_levels(results_dir: Path, root: Path = ROOT) -> list[str]:
     return [p.name for p in h4_csvs]
 
 
-def run_h4_audit(
+def _run_h4_audit_whole(
     *,
     root: Path = ROOT,
     results_dir: Path | None = None,
     verify_replay: bool = True,
 ) -> dict[str, Any]:
     """Section 16 item 6: independent auditor re-derivation of H4 outputs before W42-R1 reads anything.
+
+    Q-188c: the auditor as it stood at 52b5464 (renamed, its body unchanged), kept as the reference the streamed
+    `run_h4_audit` is held to (tests/test_h4_audit_stream.py). It reads each baseline's merged units and trades whole:
+    never run it on a registered baseline's merged files (several GB). Never called by the CLI.
 
     Checks:
     1. Verifies H4-0 sealed hash & H4-A match (`m-3`), then re-reads `results/h4_w42_input.csv` through the frozen
@@ -3440,13 +3444,415 @@ def run_h4_audit(
     }
 
 
+# --------------------------------------------------------------------------------------------- the streamed auditor (Q-188c)
+#
+# The whole-frame auditor above reads a baseline's merged units and trades whole (`pd.read_csv`), runs the summariser
+# over every arm at once and walks every unit with `iterrows`: several GB for a registered baseline's merged files.
+# The streamed auditor below makes the same checks in the same order on the same values, reading each file in chunks
+# of `AUDIT_READ_ROWS` rows:
+#
+# * the m-3 parity reads the deciding arm's rows and only the columns it compares (`_audit_off_units`);
+# * the summary is recomputed arm by arm (`_audit_arm_groups`: each arm gathered by one pass over the units, in the
+#   whole frame's `groupby(["arm", "reading"], sort=True)` order) and compared with the readings file as before;
+# * the runner's logged overlaps are looked up for exactly the units the trade log samples, every unit's key and count
+#   still converted as `iterrows` converted them (a blank one refuses as before);
+# * the trade log's units are verified in the order `groupby(..., sort=False)` gives -- each unit's first appearance --
+#   a unit's rows gathered across chunks (`_audit_trade_groups`: a first pass finds each unit's last row);
+# * the replay's logged units are kept from the same pass, and each baseline's bundle is released before the next is
+#   built.
+
+#: rows per chunk when the auditor reads a merged file
+AUDIT_READ_ROWS = 50_000
+#: the streamed auditor's peak working set (MiB) before the replay, projected from a baseline's merged files' sizes
+#: (`project_audit_peak_mb`): its largest hold is one arm's units and the summariser's copies of them. The base and
+#: the coefficient bound, from above, every peak read by `python scripts/h4_merge_memory.py measure-audit --shape
+#: p14=<bytes of h4_units_p14.csv>:<bytes of h4_trades_p14.csv> --shape p15=<...> --scales 0.125,0.25,0.5,1` under
+#: run.lock (synthetic merged files of P-14's and P-15's merged sizes; reported in Q-188c's hand-back, not a result
+#: file), times `AUDIT_REAL_OVER_SYNTHETIC`: the clean merges h4b-merge-p14 and h4b-merge-p15 (52b5464; E-306) logged
+#: their readings step above the same step on synthetic parts of their sizes by up to that factor. The replay's
+#: phase is the bundle's (an H4-B part's), not projected here. The projection is logged; it decides nothing.
+AUDIT_PEAK_BASE_MB = 360.0             # the process, a chunk of each file, the trade log's index and open units
+AUDIT_PEAK_PER_ARM_UNITS_MB = 4.0      # one arm's share of the merged units file
+AUDIT_REAL_OVER_SYNTHETIC = 1.5
+
+
+def project_audit_peak_mb(units_bytes: int, n_arms: int) -> float:
+    """The streamed auditor's projected peak working set (MiB) for one baseline before its replay, from its merged
+    units file's size (bytes): (base + one arm's share times `AUDIT_PEAK_PER_ARM_UNITS_MB`) times the real-over-synthetic
+    factor. Refused (`H4AuditRefused`) when it cannot be made (a size not a positive whole number
+    of bytes, an arm count below one)."""
+    if isinstance(units_bytes, bool) or not isinstance(units_bytes, (int, np.integer)) or int(units_bytes) <= 0:
+        raise HA.H4AuditRefused(f"REFUSED (Q-188c): the audit's peak cannot be projected: units size {units_bytes!r}")
+    if isinstance(n_arms, bool) or not isinstance(n_arms, (int, np.integer)) or int(n_arms) < 1:
+        raise HA.H4AuditRefused(f"REFUSED (Q-188c): the audit's peak cannot be projected: {n_arms!r} arms")
+    arm_mb = int(units_bytes) / int(n_arms) / (1024.0 * 1024.0)
+    out = (AUDIT_PEAK_BASE_MB + AUDIT_PEAK_PER_ARM_UNITS_MB * arm_mb) * AUDIT_REAL_OVER_SYNTHETIC
+    if not math.isfinite(out) or out <= 0:
+        raise HA.H4AuditRefused(f"REFUSED (Q-188c): the audit's peak cannot be projected (got {out!r})")
+    return float(out)
+
+
+def _csv_header(path: Path) -> list[str]:
+    return list(pd.read_csv(path, nrows=0).columns)
+
+
+def _chunks(path: Path, usecols: Sequence[str] | None = None) -> Iterator[pd.DataFrame]:
+    """`path` read `AUDIT_READ_ROWS` rows at a time (its index the file's row positions), `usecols` the columns kept
+    (each column's type inferred from its own values, as a whole read infers it)."""
+    yield from pd.read_csv(path, chunksize=AUDIT_READ_ROWS, usecols=None if usecols is None else list(usecols))
+
+
+def _concat_or_empty(pieces: list[pd.DataFrame], cols: Sequence[str]) -> pd.DataFrame:
+    if not pieces:
+        return pd.DataFrame(columns=list(cols))
+    return pieces[0] if len(pieces) == 1 else pd.concat(pieces)
+
+
+def _audit_off_units(up: Path) -> tuple[pd.DataFrame, list[Any]]:
+    """The deciding arm's units with the columns the m-3 parity compares (the whole frame's `udf[arm == ARM &
+    reading == READING]`, its index the file's row positions), and every arm the units hold (in file order)."""
+    head = _csv_header(up)
+    want = [c for c in head if c in ("arm", "reading", "start", "seed") or c in W42.REQUIRED]
+    pieces, arms_seen = [], []
+    for ch in _chunks(up, want):
+        arms_seen.extend(pd.unique(ch["arm"]).tolist())
+        pieces.append(ch[(ch["arm"] == W42.ARM) & (ch["reading"] == W42.READING)])
+    return _concat_or_empty(pieces, want), arms_seen
+
+
+def _audit_arm_groups(up: Path, arms_seen: Sequence[Any]) -> Iterator[tuple[tuple[Any, Any], pd.DataFrame]]:
+    """`udf.groupby(["arm", "reading"], sort=True)` of the whole units file, one arm gathered at a time (a blank arm is
+    no group, as groupby drops it)."""
+    uniq = pd.Series([a for a in dict.fromkeys(arms_seen) if not _scalar_na(a)], dtype=object)
+    head = _csv_header(up)
+    for arm in uniq.sort_values(kind="stable").tolist():
+        pieces = [ch[(ch["arm"] == arm).to_numpy(dtype=bool)] for ch in _chunks(up)]
+        fr = _concat_or_empty([p for p in pieces if len(p)], head)
+        del pieces
+        rd = fr["reading"]
+        if len(fr) and bool(rd.notna().all()) and int(rd.nunique()) == 1:
+            yield (fr["arm"].iloc[0], rd.iloc[0]), fr
+        else:
+            for key, grp in fr.groupby(["arm", "reading"], sort=True):
+                yield key, grp
+        del fr, rd
+        gc.collect()
+
+
+_TRADE_KEYS = ("arm", "start", "seed_index")
+
+
+def _key_runs(ch: pd.DataFrame) -> Iterator[tuple[tuple[Any, ...], int, int]]:
+    """The chunk's runs of consecutive rows with one unit key `(arm, start, seed_index)`, as (key, first, end) row
+    offsets in the chunk; rows with a blank key are no run (`groupby` drops them)."""
+    n = len(ch)
+    if not n:
+        return
+    cols = [ch[c] for c in _TRADE_KEYS]
+    valid = np.logical_and.reduce([c.notna().to_numpy() for c in cols])
+    vals = [c.tolist() for c in cols]
+    change = np.zeros(n, dtype=bool)
+    change[0] = True
+    for c in cols:
+        a = c.to_numpy(dtype=object)
+        change[1:] |= a[1:] != a[:-1]
+    change[1:] |= valid[1:] != valid[:-1]
+    starts = np.flatnonzero(change).tolist() + [n]
+    for i in range(len(starts) - 1):
+        lo, hi = starts[i], starts[i + 1]
+        if valid[lo]:
+            yield tuple(v[lo] for v in vals), lo, hi
+
+
+def _audit_trade_index(tp: Path) -> tuple[list[tuple[Any, ...]], dict[tuple[Any, ...], int], set[str]]:
+    """The trade log's units in first-appearance order (`groupby(_TRADE_KEYS, sort=False)`, a blank key dropped), each
+    unit's last row position, and the key columns any chunk read as floats (the whole read's type then)."""
+    order: list[tuple[Any, ...]] = []
+    last: dict[tuple[Any, ...], int] = {}
+    floats: set[str] = set()
+    for ch in _chunks(tp, _TRADE_KEYS):
+        floats |= {c for c in _TRADE_KEYS[1:] if ch[c].dtype.kind == "f"}       # the numeric keys
+        base = int(ch.index[0]) if len(ch) else 0
+        for key, lo, hi in _key_runs(ch):
+            if key not in last:
+                order.append(key)
+            last[key] = base + hi - 1
+    return order, last, floats
+
+
+def _audit_trade_groups(tp: Path, order: Sequence[tuple[Any, ...]], last: Mapping[tuple[Any, ...], int],
+                        floats: set[str]) -> Iterator[tuple[tuple[Any, ...], pd.DataFrame]]:
+    """Each unit of the trade log with all its rows, in first-appearance order, held only until it is complete."""
+    buf: dict[tuple[Any, ...], list[pd.DataFrame]] = {}
+    nxt = 0
+    seen = -1
+    for ch in _chunks(tp):
+        for key, lo, hi in _key_runs(ch):
+            buf.setdefault(key, []).append(ch.iloc[lo:hi])
+        if len(ch):
+            seen = int(ch.index.max())
+        del ch
+        while nxt < len(order) and last[order[nxt]] <= seen:
+            key = order[nxt]
+            pieces = buf.pop(key)
+            grp = pieces[0] if len(pieces) == 1 else pd.concat(pieces)
+            yield tuple(float(v) if c in floats else v for c, v in zip(_TRADE_KEYS, key)), grp
+            nxt += 1
+    while nxt < len(order):                                  # an empty log's units, if any
+        key = order[nxt]
+        pieces = buf.pop(key)
+        yield tuple(float(v) if c in floats else v for c, v in zip(_TRADE_KEYS, key)), pd.concat(pieces)
+        nxt += 1
+
+
+def _audit_unit_scan(up: Path, wanted: set[tuple[str, int, int]], first_of_year: Sequence[int]
+                     ) -> tuple[dict[tuple[str, int, int], int], dict[tuple[str, int, int], dict[str, Any]], Any]:
+    """One pass over the units: the runner's logged `strict_overlaps` for the units in `wanted` (every row's key and
+    count converted as the whole frame's `iterrows` map converts them, the last row of a key kept), the replay's
+    candidate units (first start of each year, seed below `K.SAMPLE_SEEDS`; the last row of a key kept) with the
+    measures it compares, and the largest seed index (blank ones skipped, as `Series.max`)."""
+    head = _csv_header(up)
+    cols = [c for c in head if c in ("arm", "start_idx", "seed", "strict_overlaps") or c in W42.REQUIRED]
+    ov: dict[tuple[str, int, int], int] = {}
+    cand: dict[tuple[str, int, int], dict[str, Any]] = {}
+    seed_max: Any = np.nan
+    fy = list(first_of_year)
+    for ch in _chunks(up, cols):
+        for a, s, c, o in zip(ch["arm"].tolist(), ch["start_idx"].tolist(), ch["seed"].tolist(),
+                              ch["strict_overlaps"].tolist()):
+            key = (str(a), int(s), int(c))
+            val = int(o)
+            if key in wanted:
+                ov[key] = val
+        m = ch["seed"].max()
+        if not _scalar_na(m) and (_scalar_na(seed_max) or m > seed_max):
+            seed_max = m
+        sub = ch[ch["start_idx"].isin(fy) & ch["seed"].isin(range(int(K.SAMPLE_SEEDS)))]
+        for rec in sub.to_dict("records"):
+            cand[(str(rec["arm"]), int(rec["start_idx"]), int(rec["seed"]))] = rec
+    return ov, cand, seed_max
+
+
+def run_h4_audit(
+    *,
+    root: Path = ROOT,
+    results_dir: Path | None = None,
+    verify_replay: bool = True,
+    baselines: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Section 16 item 6: independent auditor re-derivation of H4 outputs before W42-R1 reads anything -- the checks of
+    `_run_h4_audit_whole` (its docstring lists them), in its order, on the same values, with each merged file read in
+    chunks (Q-188c; the section above). `baselines` (default all four, as the whole-frame auditor) audits a subset in
+    `BASELINES`' order; every check applies to each one audited."""
+    from extended import RESULTS_DIR
+    from extended import h4_collect as HC
+
+    rdir = Path(results_dir) if results_dir is not None else RESULTS_DIR
+    todo = list(BASELINES) if baselines is None else [b for b in BASELINES if b in set(baselines)]
+    if baselines is not None and (not todo or set(baselines) - set(BASELINES)):
+        raise HA.H4AuditRefused(f"REFUSED (Q-188c): baselines {list(baselines)} not a non-empty subset of {BASELINES}")
+    HA.assert_h4_preconditions(root, require_clean=False, require_lock=False, require_disk=False)
+
+    # m-3: verify H4-0 sealed hash & H4-A match when present (required in production)
+    h40_csv = rdir / "h4_0_probe.csv"
+    h4a_csv = rdir / "h4_as_traded.csv"
+    if not h40_csv.is_file() or not h4a_csv.is_file():
+        raise HA.H4AuditRefused(f"REFUSED (m-3): auditor requires both {h40_csv.name} and {h4a_csv.name}")
+    h40_man = json.loads(Path(f"{h40_csv}.manifest.json").read_text(encoding="utf-8"))
+    if h40_man.get("sha256") != _sha256_streamed(h40_csv):
+        raise HA.H4AuditRefused("REFUSED (m-3): h4_0_probe.csv sha256 mismatch vs manifest")
+    h4a_man = json.loads(Path(f"{h4a_csv}.manifest.json").read_text(encoding="utf-8"))
+    if h4a_man.get("sha256") != _sha256_streamed(h4a_csv):
+        raise HA.H4AuditRefused("REFUSED (m-3): h4_as_traded.csv sha256 mismatch vs manifest")
+    if h4a_man.get("parameters", {}).get("h4_0_sealed_hash_matched") is not True:
+        raise HA.H4AuditRefused("REFUSED (m-3): h4_as_traded manifest does not confirm h4_0_sealed_hash_matched == True")
+
+    # 1. Verify h4_w42_input.csv through frozen adapter
+    w42_csv = rdir / W42.COLLECTION_RESULT
+    w42_man = json.loads(Path(f"{w42_csv}.manifest.json").read_text(encoding="utf-8"))
+    readings = HC.w42_readings(w42_csv, w42_man)
+    cal_dates = tuple(str(d) for d in w42_man["parameters"]["starts"])
+    w42_units_shas = w42_man.get("parameters", {}).get("units_files_sha256", {})
+
+    coin_seed = S.issue("h4b_coins")
+    part_id = S.PARTS["H4-B"]
+    checked_trades = 0
+    checked_units = 0
+    summary_rows_checked = 0
+    replay_units_checked = 0
+    ledger_rows_checked = 0
+
+    first_of_year: list[int] = []
+    seen_yrs: set[str] = set()
+    for idx_d, d_str in enumerate(cal_dates):
+        yr = d_str[:4]
+        if yr not in seen_yrs:
+            seen_yrs.add(yr)
+            first_of_year.append(idx_d)
+
+    t0 = time.perf_counter()
+    for bname in todo:
+        def _log(msg: str) -> None:
+            print(f"  [H4 audit {bname}] {msg} ({time.perf_counter() - t0:.0f}s, peak {_peak_mb():.0f} MB)", flush=True)
+
+        up = rdir / f"h4_units_{bname}.csv"
+        rp = rdir / f"h4_readings_{bname}.csv"
+        tp = rdir / f"h4_trades_{bname}.csv"
+        got_u_sha = _sha256_streamed(up)
+        if w42_units_shas.get(bname) != got_u_sha:
+            raise HA.H4AuditRefused(
+                f"REFUSED (m-3): h4_w42_input units_files_sha256[{bname}]={w42_units_shas.get(bname)} != {got_u_sha}"
+            )
+        _log(f"projected peak before the replay {project_audit_peak_mb(int(up.stat().st_size), len(ARM_SPECS)):.0f} MB")
+        rdf = pd.read_csv(rp)
+
+        # m-3: full value parity between h4_w42_input.csv (`readings[bname]`) and h4_units_<bname>.csv (off/martingale)
+        off_raw, arms_seen = _audit_off_units(up)
+        off_u = off_raw.sort_values(["start", "seed"], kind="stable")
+        for req_k in W42.REQUIRED:
+            piv_u = off_u.pivot(index="start", columns="seed", values=req_k).loc[list(cal_dates)].to_numpy(dtype=float)
+            arr_w = np.asarray(readings[bname][req_k], dtype=float)
+            if piv_u.shape != arr_w.shape or not np.allclose(piv_u, arr_w, atol=1e-9, rtol=1e-9, equal_nan=True):
+                raise HA.H4AuditRefused(f"REFUSED (m-3): h4_w42_input mismatch vs h4_units_{bname} on {req_k}")
+        del off_raw, off_u
+        _log("parity checked")
+
+        # Recompute summary rows from units CSV, an arm at a time
+        recomp_r = summarise_baseline_readings(None, cal_dates, bname, groups=_audit_arm_groups(up, arms_seen))
+        if len(recomp_r) != len(rdf):
+            raise HA.H4AuditRefused(f"auditor summary length mismatch for {bname}: {len(recomp_r)} != {len(rdf)}")
+        for col in ("r1_p50", "r1_share", "r3_p50", "share_start_day"):
+            if col in recomp_r.columns and col in rdf.columns:
+                a = pd.to_numeric(recomp_r[col], errors="coerce").to_numpy(float)
+                b = pd.to_numeric(rdf[col], errors="coerce").to_numpy(float)
+                if not np.allclose(a, b, atol=1e-9, rtol=1e-9, equal_nan=True):
+                    raise HA.H4AuditRefused(f"auditor summary mismatch for {bname} column {col}")
+        summary_rows_checked += len(recomp_r)
+        gc.collect()
+        _log("summary checked")
+
+        # Map unit -> runner's logged strict_overlaps (for the units the trade log samples)
+        order, last, floats = _audit_trade_index(tp)
+        wanted = {(str(k[0]), int(k[1]), int(k[2])) for k in order}
+        ov_map, cand, seed_max = _audit_unit_scan(up, wanted, first_of_year)
+        for (arm_name, s_idx, c_idx), grp in _audit_trade_groups(tp, order, last, floats):
+            recs = grp.to_dict("records")
+            recomp_ov = HA.count_strict_overlaps(recs)
+            want_ov = ov_map.get((str(arm_name), int(s_idx), int(c_idx)), -1)
+            if recomp_ov != 0 or recomp_ov != want_ov:
+                raise HA.H4OverlapRefused(
+                    f"auditor overlap mismatch on {bname}/{arm_name}/start={s_idx}/seed={c_idx}: "
+                    f"recomputed={recomp_ov}, runner={want_ov}"
+                )
+            checked_units += 1
+            for r in recs:
+                if str(r["reading"]) == W42.READING:
+                    HA.verify_race_trade_row(r, seed=coin_seed, part=part_id, history=0, require_inputs=True)
+                    checked_trades += 1
+        _log("overlaps and the oracle checked")
+
+        # 4. Recompute every search year's first start under first K.SAMPLE_SEEDS (64) seed indices, every arm
+        if verify_replay:
+            bundle = build_bundle(bname, last_day=W42.SEARCH_LAST, root=root)
+            cal_fset = frozenset(date.fromisoformat(d) for d in bundle.dates)
+            args_led = {**bundle.args, "path": {**bundle.args["path"], "record_trades": True}}
+            subs_b = subs_of(bundle.facts)
+            srule = (bundle.args.get("draws") or {}).get("sizing")
+            fee_sched = getattr(srule, "fee_schedule", None)
+            sample_seeds = tuple(range(min(K.SAMPLE_SEEDS, int(seed_max) + 1)))
+            by_key = {k: r for k, r in cand.items() if r["seed"] in sample_seeds}
+            for s_idx in first_of_year:
+                sl = len(bundle.dates) - s_idx
+                obs = min(JM.YEAR, sl)
+                for arm_name, reading_tag, outcome_mode, arm_spec, _ in ARM_SPECS:
+                    rec = TB.simulate(
+                        bundle.blocks,
+                        args_led,
+                        bundle.facts,
+                        s_idx,
+                        sample_seeds,
+                        obs,
+                        seed=coin_seed,
+                        part=part_id,
+                        history=0,
+                        block_sessions=len(bundle.dates),
+                        dates=bundle.dates,
+                        arm=arm_spec,
+                        outcome=outcome_mode,
+                        keep_paths=True,
+                        log=True,
+                        calendar=cal_fset,
+                    )
+                    for j_lane, c_idx in enumerate(sample_seeds):
+                        u_rec = HA.extract_unit_measures(
+                            baseline=bname,
+                            arm=arm_name,
+                            reading=reading_tag,
+                            start=s_idx,
+                            start_date=bundle.dates[s_idx],
+                            seed_index=c_idx,
+                            sessions_left=sl,
+                            rel=rec.rel[j_lane],
+                            first_pass=int(rec.first_pass[j_lane]),
+                            first_pay=int(rec.first_pay[j_lane]),
+                            arrivals=rec.arrivals[j_lane],
+                            path=rec.paths[j_lane],
+                            log_rows=rec.logs[j_lane],
+                            blocks=bundle.blocks,
+                            latency=BASELINE_LATENCY[bname],
+                            strict_overlaps=0,
+                            payout_lag=int(bundle.args["path"]["payout_lag_days"]),
+                        )
+                        if outcome_mode == "race":
+                            t_rows = _format_sampled_trade_rows(
+                                bname, arm_name, reading_tag, s_idx, bundle.dates[s_idx], c_idx, bundle.dates,
+                                bundle.blocks, bundle.facts, subs_b, arm_spec, rec.logs[j_lane],
+                            )
+                            led_c = HA.verify_unit_against_ledger(
+                                t_rows, getattr(rec.paths[j_lane], "trades", None) or [], start=s_idx,
+                                seed=coin_seed, part=part_id, fee_schedule=fee_sched,
+                            )
+                            ledger_rows_checked += int(led_c["rows"])
+                        logged = by_key.get((arm_name, s_idx, c_idx))
+                        if logged is None:
+                            raise HA.H4AuditRefused(f"auditor replay missing unit {bname}/{arm_name}/{s_idx}/{c_idx}")
+                        for req_k, (h_req, _, _) in W42.REQUIRED.items():
+                            if sl >= h_req:
+                                a_v, b_v = float(u_rec[req_k]), float(logged[req_k])
+                                if abs(a_v - b_v) > 1e-9:
+                                    raise HA.H4AuditRefused(
+                                        f"auditor replay mismatch {bname}/{arm_name}/{s_idx}/{c_idx} {req_k}: "
+                                        f"{a_v} != {b_v}"
+                                    )
+                        replay_units_checked += 1
+            del bundle, args_led, subs_b, by_key
+            gc.collect()
+            _log("replay checked")
+        del ov_map, cand, rdf, recomp_r
+
+    # 5. M-5: Price-level guard on every H4 CSV in results/
+    checked_names = check_h4_price_levels(rdir, root)
+
+    return {
+        "audit_holds": True,
+        "w42_baselines": sorted(readings.keys()),
+        "summary_rows_verified": summary_rows_checked,
+        "sampled_units_verified": checked_units,
+        "sampled_race_trades_verified": checked_trades,
+        "replay_units_verified": replay_units_checked,
+        "ledger_rederived_trades_verified": ledger_rows_checked,
+        "price_checked_files": checked_names,
+    }
+
+
 # --------------------------------------------------------------------------------------------- CLI
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--part", required=True, choices=("H4-0", "H4-S", "H4-S-checks", "H4-A", "H4-B", "merge", "audit"))
-    ap.add_argument("--baselines", default=",".join(BASELINES), help="H4-S-checks: comma-separated baselines")
+    ap.add_argument("--baselines", default=",".join(BASELINES),
+                    help="H4-S-checks and audit: comma-separated baselines (audit: a subset, in BASELINES' order)")
     ap.add_argument("--no-nested", action="store_true", help="H4-S-checks: the dropped alerts only, no I-2")
     ap.add_argument("--baseline", choices=BASELINES, default=None)
     ap.add_argument("--start-lo", type=int, default=0)
@@ -3493,7 +3899,8 @@ def main(argv: list[str] | None = None) -> int:
         res = merge_h4_b_parts(args.baseline, tags)
         print(f"H4-B merge {args.baseline} done -> {res['units_csv']}")
     else:
-        res = run_h4_audit()
+        bl = [b.strip() for b in args.baselines.split(",") if b.strip()]
+        res = run_h4_audit(baselines=None if set(bl) == set(BASELINES) else bl)
         print(
             f"H4 audit HOLDS: {res['sampled_units_verified']} sampled units, "
             f"{res['sampled_race_trades_verified']} race trades verified, "
