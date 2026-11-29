@@ -248,3 +248,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 | 2026-11-28 | lead | E-308: F-13's third read BLOCK on one finding (the playbook's contracts omitted the account's state); the lead ruled it a reading of B-3, applied to the draft, then the gatekeeper. |
 | 2026-11-29 | lead | E-309: A1 and A2 re-run from d00152b, A2's 20 records equal to their references; Q-218 and Q-232 merged; H4's streamed auditor merged, its real audits after H4-C and the price-scan diagnosis; one machine for now; the token rework. |
 | 2026-11-29 | lead | E-310: H3-A's stop report audited (PASS WITH NOTES) and collected; history 10's antithetic pool queued for an exploratory machinery check (Q-233). |
+| 2026-11-29 | lead | E-311: F-13's content passed the gatekeeper; its pin waits on W42-R2's fill, H3-D, the build before the pin and the challenger brief (Q-234, Q-235 queued). |
