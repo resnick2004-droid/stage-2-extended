@@ -1,0 +1,338 @@
+{
+  "columns": [
+    "part",
+    "null_class",
+    "composite",
+    "bound",
+    "level",
+    "rejections",
+    "n",
+    "rate",
+    "stop_alpha",
+    "stop_cp_one_sided_lo",
+    "stop_lax",
+    "beside_e052_cp_lo",
+    "beside_e052_cp_hi",
+    "beside_e052_label",
+    "beside_eb_range_term_at_j_prime"
+  ],
+  "description": "H3-A1 same-design nulls (36 pooled counts = the sums of the per-history counts; E-279/E-285)",
+  "exploratory": false,
+  "git_commit": "d00152b057356a480e293eed55d69ee80538f259",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "M": 10000,
+    "OMP_NUM_THREADS": "1",
+    "disjoint": [
+      [
+        0,
+        5000
+      ],
+      [
+        5000,
+        10000
+      ]
+    ],
+    "fill_failures": {
+      "0": {
+        "base": {
+          "fill_failures": 82159.0,
+          "fill_failures_per_unit": 0.06846583333333334,
+          "share_of_units_with_one": 0.06694166666666666
+        },
+        "twin": {
+          "fill_failures": 81769.0,
+          "fill_failures_per_unit": 0.06814083333333333,
+          "share_of_units_with_one": 0.06666583333333333
+        }
+      },
+      "1": {
+        "base": {
+          "fill_failures": 75506.0,
+          "fill_failures_per_unit": 0.06292166666666667,
+          "share_of_units_with_one": 0.06178583333333333
+        },
+        "twin": {
+          "fill_failures": 75893.0,
+          "fill_failures_per_unit": 0.06324416666666667,
+          "share_of_units_with_one": 0.0620875
+        }
+      },
+      "10": {
+        "base": {
+          "fill_failures": 168078.0,
+          "fill_failures_per_unit": 0.140065,
+          "share_of_units_with_one": 0.13185833333333333
+        },
+        "twin": {
+          "fill_failures": 167694.0,
+          "fill_failures_per_unit": 0.139745,
+          "share_of_units_with_one": 0.1315075
+        }
+      },
+      "11": {
+        "base": {
+          "fill_failures": 161906.0,
+          "fill_failures_per_unit": 0.13492166666666666,
+          "share_of_units_with_one": 0.126245
+        },
+        "twin": {
+          "fill_failures": 161766.0,
+          "fill_failures_per_unit": 0.134805,
+          "share_of_units_with_one": 0.12617333333333333
+        }
+      },
+      "12": {
+        "base": {
+          "fill_failures": 151663.0,
+          "fill_failures_per_unit": 0.12638583333333334,
+          "share_of_units_with_one": 0.1195175
+        },
+        "twin": {
+          "fill_failures": 151713.0,
+          "fill_failures_per_unit": 0.1264275,
+          "share_of_units_with_one": 0.11955916666666666
+        }
+      },
+      "13": {
+        "base": {
+          "fill_failures": 103087.0,
+          "fill_failures_per_unit": 0.08590583333333333,
+          "share_of_units_with_one": 0.0831825
+        },
+        "twin": {
+          "fill_failures": 102616.0,
+          "fill_failures_per_unit": 0.08551333333333333,
+          "share_of_units_with_one": 0.0828825
+        }
+      },
+      "14": {
+        "base": {
+          "fill_failures": 151066.0,
+          "fill_failures_per_unit": 0.12588833333333332,
+          "share_of_units_with_one": 0.11921083333333334
+        },
+        "twin": {
+          "fill_failures": 151048.0,
+          "fill_failures_per_unit": 0.12587333333333334,
+          "share_of_units_with_one": 0.11911916666666666
+        }
+      },
+      "15": {
+        "base": {
+          "fill_failures": 111015.0,
+          "fill_failures_per_unit": 0.0925125,
+          "share_of_units_with_one": 0.0889725
+        },
+        "twin": {
+          "fill_failures": 111984.0,
+          "fill_failures_per_unit": 0.09332,
+          "share_of_units_with_one": 0.0898175
+        }
+      },
+      "16": {
+        "base": {
+          "fill_failures": 171152.0,
+          "fill_failures_per_unit": 0.14262666666666668,
+          "share_of_units_with_one": 0.1339475
+        },
+        "twin": {
+          "fill_failures": 171347.0,
+          "fill_failures_per_unit": 0.14278916666666666,
+          "share_of_units_with_one": 0.13415666666666667
+        }
+      },
+      "17": {
+        "base": {
+          "fill_failures": 40587.0,
+          "fill_failures_per_unit": 0.0338225,
+          "share_of_units_with_one": 0.0334325
+        },
+        "twin": {
+          "fill_failures": 40794.0,
+          "fill_failures_per_unit": 0.033995,
+          "share_of_units_with_one": 0.03357
+        }
+      },
+      "18": {
+        "base": {
+          "fill_failures": 42207.0,
+          "fill_failures_per_unit": 0.0351725,
+          "share_of_units_with_one": 0.034923333333333334
+        },
+        "twin": {
+          "fill_failures": 41974.0,
+          "fill_failures_per_unit": 0.034978333333333333,
+          "share_of_units_with_one": 0.03473166666666667
+        }
+      },
+      "19": {
+        "base": {
+          "fill_failures": 129284.0,
+          "fill_failures_per_unit": 0.10773666666666666,
+          "share_of_units_with_one": 0.10287416666666667
+        },
+        "twin": {
+          "fill_failures": 129823.0,
+          "fill_failures_per_unit": 0.10818583333333333,
+          "share_of_units_with_one": 0.10327083333333334
+        }
+      },
+      "2": {
+        "base": {
+          "fill_failures": 153133.0,
+          "fill_failures_per_unit": 0.12761083333333334,
+          "share_of_units_with_one": 0.12092
+        },
+        "twin": {
+          "fill_failures": 152101.0,
+          "fill_failures_per_unit": 0.12675083333333334,
+          "share_of_units_with_one": 0.12019
+        }
+      },
+      "3": {
+        "base": {
+          "fill_failures": 78481.0,
+          "fill_failures_per_unit": 0.06540083333333334,
+          "share_of_units_with_one": 0.06408583333333333
+        },
+        "twin": {
+          "fill_failures": 78149.0,
+          "fill_failures_per_unit": 0.06512416666666666,
+          "share_of_units_with_one": 0.06378666666666667
+        }
+      },
+      "4": {
+        "base": {
+          "fill_failures": 120220.0,
+          "fill_failures_per_unit": 0.10018333333333333,
+          "share_of_units_with_one": 0.09626166666666666
+        },
+        "twin": {
+          "fill_failures": 121247.0,
+          "fill_failures_per_unit": 0.10103916666666667,
+          "share_of_units_with_one": 0.0970675
+        }
+      },
+      "5": {
+        "base": {
+          "fill_failures": 71445.0,
+          "fill_failures_per_unit": 0.0595375,
+          "share_of_units_with_one": 0.05848833333333334
+        },
+        "twin": {
+          "fill_failures": 71390.0,
+          "fill_failures_per_unit": 0.059491666666666665,
+          "share_of_units_with_one": 0.0584775
+        }
+      },
+      "6": {
+        "base": {
+          "fill_failures": 83259.0,
+          "fill_failures_per_unit": 0.0693825,
+          "share_of_units_with_one": 0.06787666666666667
+        },
+        "twin": {
+          "fill_failures": 84261.0,
+          "fill_failures_per_unit": 0.0702175,
+          "share_of_units_with_one": 0.06858416666666667
+        }
+      },
+      "7": {
+        "base": {
+          "fill_failures": 134953.0,
+          "fill_failures_per_unit": 0.11246083333333333,
+          "share_of_units_with_one": 0.10724416666666667
+        },
+        "twin": {
+          "fill_failures": 134853.0,
+          "fill_failures_per_unit": 0.1123775,
+          "share_of_units_with_one": 0.10722583333333334
+        }
+      },
+      "8": {
+        "base": {
+          "fill_failures": 142588.0,
+          "fill_failures_per_unit": 0.11882333333333334,
+          "share_of_units_with_one": 0.11301416666666667
+        },
+        "twin": {
+          "fill_failures": 141529.0,
+          "fill_failures_per_unit": 0.11794083333333333,
+          "share_of_units_with_one": 0.1124475
+        }
+      },
+      "9": {
+        "base": {
+          "fill_failures": 121486.0,
+          "fill_failures_per_unit": 0.10123833333333333,
+          "share_of_units_with_one": 0.0969475
+        },
+        "twin": {
+          "fill_failures": 120803.0,
+          "fill_failures_per_unit": 0.10066916666666667,
+          "share_of_units_with_one": 0.0963975
+        }
+      }
+    },
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "j": 100,
+    "key_kinds": [
+      "history",
+      "coin"
+    ],
+    "mem_peak_mb_max": 286.02734375,
+    "named_commit": "d00152b057356a480e293eed55d69ee80538f259",
+    "omp_threads_checked": 1,
+    "parent_peak_mb_max": 143.625,
+    "premise_forms": "E-295 (d): the twin's sign test at CENTRING_Z and its uniforms 1 - u bit for bit, deciding; (e): per-set centring deciding for the toy composite only, P_B's beside",
+    "projected_worker_mb": 218.26959228515625,
+    "seed_roles": [
+      "h3a_histories",
+      "h3a_coins"
+    ],
+    "smaller_j_report": "not run in H3-A: its delta and level are undeclared (B-1); H3-D's text's (E-290)",
+    "stress": "not run: deferred to H3-D's text (E-295 (c)): it decides nothing and no size is declared",
+    "total_cap_mb": 2384.185791015625,
+    "worker_cap_mb": 1192.0928955078125,
+    "workers": 2
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-a1-r3",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-a1-r3"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a1.csv",
+  "rows": 36,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "64900b7223c0166c5607d9da531408e5877904a2fe01a362f8312ce5b078322d",
+  "timestamp": "2026-11-29T05:18:14+00:00",
+  "variant_count": null
+}

@@ -1,0 +1,59 @@
+{
+  "columns": [
+    "part",
+    "history",
+    "null_class",
+    "composite",
+    "bound",
+    "level",
+    "rejections",
+    "n",
+    "rate",
+    "beside_e052_cp_lo",
+    "beside_e052_cp_hi",
+    "beside_e052_label",
+    "decides"
+  ],
+  "description": "H3-A per-history counts beside (1080, never deciding)",
+  "exploratory": false,
+  "git_commit": "d00152b057356a480e293eed55d69ee80538f259",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "declared_pooled_n": {
+      "A1/antithetic": 2000,
+      "A1/disjoint": 1000,
+      "A2/exact_centred": 2000
+    },
+    "elapsed_s": 0.3253661000635475,
+    "family_stop_alpha": 0.05,
+    "inputs_commit": "d00152b057356a480e293eed55d69ee80538f259",
+    "lax_count": 0,
+    "per_history_count": 1080,
+    "pooled_total": 54,
+    "preconditions": {
+      "h3_sha256": "98c5bb94a4f3d0a921c47e683999db0577c65c78c360003ef25072238f5bc2fc",
+      "template_path": "prereg/TEMPLATE_design_search.md",
+      "template_sha256": "876be096402fc7d024037a9a81a2bef1fd2852f7ba1714c3389c23007b4ddc09"
+    },
+    "stop_alpha_per_count": 0.000925925925925926,
+    "stop_h3d": false,
+    "verdict": "PASS_NO_LAXITY"
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-rep-r3",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-rep-r3"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_summary_per_history.csv",
+  "rows": 1080,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "8b381b24b9c59169dd9f6afbaa78d666b33c6adf8bdeb915e4c18a294c67515c",
+  "timestamp": "2026-11-29T07:32:13+00:00",
+  "variant_count": null
+}

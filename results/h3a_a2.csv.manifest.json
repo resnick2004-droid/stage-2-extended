@@ -1,0 +1,324 @@
+{
+  "columns": [
+    "part",
+    "null_class",
+    "composite",
+    "bound",
+    "level",
+    "rejections",
+    "n",
+    "rate",
+    "stop_alpha",
+    "stop_cp_one_sided_lo",
+    "stop_lax",
+    "beside_e052_cp_lo",
+    "beside_e052_cp_hi",
+    "beside_e052_label",
+    "beside_eb_range_term_at_j_prime"
+  ],
+  "description": "H3-A2 exact-centred toy null (18 pooled counts = the sums of the per-history counts; E-279/E-285)",
+  "exploratory": false,
+  "git_commit": "d00152b057356a480e293eed55d69ee80538f259",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "M": 10000,
+    "OMP_NUM_THREADS": "1",
+    "fill_failures": {
+      "0": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "1": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "10": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "11": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "12": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "13": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "14": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "15": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "16": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "17": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "18": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "19": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "2": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "3": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "4": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "5": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "6": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "7": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "8": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      },
+      "9": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      }
+    },
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "j": 100,
+    "key_kinds": [
+      "history",
+      "coin"
+    ],
+    "mem_peak_mb_max": 828.1015625,
+    "named_commit": "d00152b057356a480e293eed55d69ee80538f259",
+    "omp_threads_checked": 1,
+    "projected_worker_mb": 223.591796875,
+    "seed_roles": [
+      "h3a_histories",
+      "h3a_coins"
+    ],
+    "total_cap_mb": 2384.185791015625,
+    "worker_cap_mb": 2384.185791015625,
+    "workers": 1
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-a2-r3",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-a2-r3"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a2.csv",
+  "rows": 18,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "d2bb86109e0d69469e2eb051ec0c027579a64963f2d1108c8bf364f695b5fd80",
+  "timestamp": "2026-11-29T07:31:41+00:00",
+  "variant_count": null
+}
