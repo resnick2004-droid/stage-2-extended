@@ -62,7 +62,7 @@ MARK = "**Declaration kind: design search.**"
 AWAIT = "awaiting W42-R2's application, Q-189"
 #: decision rows the draft cites that the lead's records commit adds to master (E-296, E-297): the plain lint may
 #: report them missing only while master lacks them -- the allowance expires by itself once the rows land
-PENDING_ROWS = ("E-296", "E-297")
+PENDING_ROWS = ("E-296", "E-297", "E-308")
 #: section 7's inputs that come from W42-R1's applied output, each with the output key the head list names
 W42_ROWS = {
     "**the limits**": "`limits`",
@@ -573,7 +573,8 @@ def test_b2_the_keep_rule_is_the_point_estimate_and_the_gate_models_the_pipeline
     gate = _flat(_section(text, 9))
     assert "**The gate simulates the whole selection pipeline**" in gate
     for stage in ("the screen at its size with its floors", "the promotion", "the deciding size", "the top-4 cut",
-                  "the point-estimate keep rule and the plateau, **the planted design's neighbours planted with it**",
+                  "the point-estimate keep rule and the plateau (a candidate refused when a plateau neighbour fails a "
+                  "gate, as `survey.choose_finalists` does), **the planted design's neighbours planted with it**",
                   "and then the held-out pass line"):
         assert stage in gate, stage
     assert "**the power reported is that whole pipeline's**" in gate and "on the same route" in gate
@@ -894,10 +895,8 @@ def test_v2_b3_the_playbook_states_the_evaluated_per_day_rule(text: str) -> None
     from extended import playbook as PB
 
     head = _head(text)
-    for x in ("**states the evaluation's per-day sizing rule**", "the stop k x T(d), rounded half up to whole ticks",
-              "standing aside on a day whose unrounded k x T(d) lies outside `lever_space.stop_caps()`",
-              "the contracts from S3 or S4 and S5 at that day's stop", "**a refusing test holds the playbook's stop and "
-              "contracts equal to the route's, day by day, on synthetic bars**", "**the carried playbook is the design tested**"):
+    for x in ("**states the evaluation's execution, both stop and size**", "the stop k x T(d), rounded half up to whole ticks",
+              "the unrounded k x T(d) outside `lever_space.stop_caps()`", "**the carried playbook is the design tested**"):
         assert x in head, x
     assert "stop_ticks" in PB.COMPONENT_KEYS and "contracts" in PB.COMPONENT_KEYS, "today's fixed keys, named as rebuilt"
 
@@ -921,3 +920,59 @@ def test_v2_the_minors(text: str) -> None:
     assert "seeded by S2" not in f and "seeded by S0" not in f and "`SEED-2`'s fit" in f                     # m-13
     assert "a fresh H3-D part id registered for the successor declaration" in s9
     assert "each read on the re-read indices 16 to 79, paired with its candidate" in _flat(_section(text, 13))
+
+
+# ------------------------------------------ the lead's ruling on the third read's V3-B1 (E-308) and its minors
+
+
+def test_v3_b1_the_playbook_is_the_evaluations_execution_stop_and_size(text: str) -> None:
+    """V3-B1, read under E-308: the contracts are `modes_rules.size` at the account's state, never a fixed size; the
+    route's three stand-aside reasons exactly; T(d) per session; the refusing test against the route's stops and the
+    firm path's taken-trade log, in three account states, with a state-blind mutant writer failing it."""
+    import inspect
+
+    from extended import modes_rules as MR, s1_range as S1, survey_route as SR
+
+    head = _head(text)
+    for x in ("**`extended.modes_rules.size(st, r, s, mix, schedule, kind)` at the account's state when the trade is "
+              "placed**", "the same call with the same arguments the evaluation makes", "S3 in the evaluation, S4 when "
+              "funded, S5's mix", "the room to the floor in force (D-313)", "the daily limit where one binds",
+              "the scaling-plan allowance and the headroom (D-117)", "D-212's and D-272's stand-aside", "**C-1's end**",
+              "**never a fixed size**", "a lookup the user follows by the account's state",
+              "**the route's three stand-aside reasons, exactly `survey_route.STAND_ASIDE`**",
+              "**read per session** as `s1_range.LEVER_SESSIONS`", "`ny` for both NY AM and NY PM",
+              "the playbook's stop equals the route's `survey_route.stops`",
+              "**the playbook's contracts equal the firm path's taken-trade log, trade by trade**",
+              "**synthetic accounts in three states -- near the floor, in a lower scaling tier, and with the daily limit "
+              "binding**", "a mutant writer that ignores the account's state fails it"):
+        assert x in head, x
+    for gone in ("the contracts from S3 or S4 and S5 at that day's stop", "stop and contracts equal to the route's"):
+        assert gone not in _flat(text), gone
+    # the names the text cites, against the merged code
+    assert tuple(inspect.signature(MR.size).parameters) == ("st", "r", "s", "mix", "schedule", "kind")
+    assert SR.STAND_ASIDE == ("no_trail", "below_floor", "above_cap")
+    for reason in SR.STAND_ASIDE:
+        assert f"`{reason}`" in head, reason
+    assert S1.LEVER_SESSIONS["ny_am"] == S1.LEVER_SESSIONS["ny_pm"] == "ny"
+    assert "a reading of E-305 (5) B-3 under the lead's ruling E-308" in _flat(text.replace("**", ""))
+
+
+def test_v3_the_minors_n1_to_n5(text: str) -> None:
+    f = _flat(text)
+    s4 = _flat(_section(text, 4))
+    row = next(r for r in _rows(_section(text, 4)) if r[0].startswith("no entry before 07:35:00 CT"))[1]
+    for p in NEWS_CALENDARS:                                                                                 # n-1
+        assert f"`{p}`" in row, p
+    assert "the five files `features.load_calendars` reads" in row
+    assert "the firm is busy, one position or working order at a time across the firm" in s4               # n-2
+    assert "an account is busy" not in f
+    head = _head(text)
+    for x in ("**its size:** 4096 points", "**its seed the unit tests' role**", "32 of those points run end to end "
+              "through `survey_route.route_simulate`", "**the accepted residual:**", "a stall, never a wrong result"):  # n-3
+        assert x in head, x
+    s9 = _flat(_section(text, 9))
+    assert "**equal to it in expectation**" in s9 and "within the plateau's tolerance" not in s9            # n-4
+    s7 = _flat(_section(text, 7))
+    assert ("**and `survey.choose_finalists` refuses a candidate whose plateau neighbour is refused by the book or fails "
+            "a gate**") in s7 and "**and the power gate models it**" in s7                                   # n-5
+    assert "a candidate refused when a plateau neighbour fails a gate" in s9
