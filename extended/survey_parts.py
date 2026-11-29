@@ -70,7 +70,8 @@ TASK = "Q-234"
 BOUND_TOL = 1e-12
 #: the survey-spec block's space parameters this build supports (section 3): the held levers and their cells, and the
 #: design-wide levers
-HELD = {"T7": "off", "A1": "steady", "A2": "steady"}
+HELD = {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}   # S5 fixed at `mixed` (E-315 (2): the draw
+#                                                                        prices fees by the mini-mix only, D-324)
 DESIGN_WIDE = ("S2",)
 HELD_LABEL = "held by the declaration (F-13 section 3): fixed at its declared cell, never a dimension"
 #: section 7's declared bound on the plateau's largest axes neighbourhood (`k_max` refuses a space above it)
@@ -146,8 +147,22 @@ def _narrow(base: SS.Space, sources: Mapping[str, Sequence[str]], held: Mapping[
     if not placed:
         dims.append(wide)
     return SS.Space(tuple(dims), fixed=fixed, refused=dict(base.refused), slots=base.slots,
-                    constraints=base.constraints, lever_checks=base.lever_checks, firm=base.firm, starts=base.starts,
-                    days=base.days, held=labels)
+                    constraints=tuple(base.constraints) + (SS.Constraint(CROSS_NAME, "rule", uncrossed),),
+                    lever_checks=base.lever_checks, firm=base.firm, starts=base.starts, days=base.days, held=labels)
+
+
+#: E-315 (6): RD-03's crossing rule in the space (`levers_path.Levers`, levers_path.py 222-227: Back2Funded and house
+#: money never together) -- A12 above zero only with A10 at `replace`, A10 at `house_stop` or `house_zero` only with
+#: A12 at zero; refused by the space's check (class `rule`) before any run, never at the path
+CROSS_NAME = "A10 x A12 uncrossed (E-315 (6))"
+CROSS_FREE = "replace"
+
+
+def uncrossed(design: Mapping[str, Any]) -> str | None:
+    a10, a12 = design.get("A10", CROSS_FREE), design.get("A12", 0)
+    if a10 is not None and a12 is not None and a10 != CROSS_FREE and int(a12) > 0:
+        return f"A10 = {a10!r} with A12 = {a12!r}: house money and Back2Funded are never crossed (RD-03 2.5)"
+    return None
 
 
 def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]], held: Mapping[str, str],

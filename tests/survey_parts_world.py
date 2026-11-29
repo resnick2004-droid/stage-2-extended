@@ -25,5 +25,9 @@ def derived(stream: int, i: int = 0) -> int:
     return int(np.random.SeedSequence([int(k) for k in key]).generate_state(1)[0])
 
 
-def bars() -> pd.DataFrame:
-    return SB.generate(SB.Spec(start=RW.START, end=RW.END, seed=derived(BARS)))
+#: a longer span for the replay's lever cases (passes, payouts and funded losses need months of trading)
+LONG_END = RW.END.replace(month=12, day=30)
+
+
+def bars(long: bool = False) -> pd.DataFrame:
+    return SB.generate(SB.Spec(start=RW.START, end=LONG_END if long else RW.END, seed=derived(BARS)))

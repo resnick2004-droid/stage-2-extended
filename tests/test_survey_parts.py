@@ -75,8 +75,8 @@ def test_the_space_is_the_loaders_narrowed_by_the_declaration(spaces):
     # every other dimension is the loader's, unchanged and in the loader's order
     same = [d for d in rsp.dims if d.lever not in ("T1", "S2") and d.lever not in SP.HELD]
     assert [d.name for d in sp.dims if d.lever not in ("T1", "S2")] == [d.name for d in same]
-    # the plateau's largest neighbourhood: the draft's 74, inside the declared 75
-    assert SP.k_max(sp) == 74
+    # the plateau's largest neighbourhood: 73 with S5 held at mixed (E-315 (2); the draft's 74 less S5), inside 75
+    assert SP.k_max(sp) == 73
     from extended import survey as SV
     SV.check_levers(sp)                                     # every dimension a searched lever (F-8)
     assert SV.space_digest(sp) == SV.space_digest(SP._narrow(rsp, SOURCES, SP.HELD, ["S2"]))
@@ -311,3 +311,25 @@ def test_a_mutant_gate_admits_its_planted_violation(monkeypatch, old, new, key):
     except SP.PartsRefused:
         got = "refused"
     assert got is None, f"the mutant {key} still refused: {got}"
+
+
+# ------------------------------------------------------------------------------------------------ E-315 (6)
+
+
+def test_the_space_refuses_a10_crossed_with_a12_before_any_run(spaces):
+    sp, rsp = spaces
+    with RW.s1_loaded():
+        got = SP.reachability(sp, rsp, 512, seed=int(SVS.issue("survey_topstep_tests")), side_rules=SIDE_RULES,
+                              source_params=SOURCE_PARAMS)
+    designs = got["designs"]
+    assert not any(d["A10"] != "replace" and d["A12"] > 0 for d in designs)          # never sampled
+    assert any(d["A10"] != "replace" for d in designs) and any(d["A12"] > 0 for d in designs)
+    base = next(d for d in designs if d["A10"] == "replace" and d["A12"] > 0)
+    crossed = dict(base, A10="house_stop")                                           # the planted control
+    why = sp.check(crossed)
+    assert why is not None and why[0] == "rule" and "never crossed" in why[1]
+    assert SP.uncrossed(dict(base, A12=0, A10="house_zero")) is None and SP.uncrossed(base) is None
+    with pytest.raises(SR.RouteRefused, match="survey's space refuses"):
+        SP.to_route(sp, rsp, crossed)
+    m = _edit("uncrossed", "int(a12) > 0", "int(a12) > 99")
+    assert m(crossed) is None                                                        # the mutant admits it: killed

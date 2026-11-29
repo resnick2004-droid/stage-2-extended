@@ -1,0 +1,125 @@
+"""Q-234 (E-315, the lead's ruling on A10 and A12): the survey's replay through RD-03's re-composed path, so a design's
+evaluation-purchase rule (A10) and Back2Funded reactivations (A12) act inside it. `extended/three_way_baseline.py` and
+every H3 build file are unchanged: this module copies `three_way_baseline.replay`'s few lines (602-628) with one
+difference -- the path is `extended.levers_path.simulate_lockstep_path(..., levers=lv)` (RD-03's copy of the vendored
+path, `levers_path.py:568`), which with every option off is the vendored path bit for bit (its docstring, (0)).
+
+    lv = SRP.levers_of(design)                        # A10 -> house, A12 -> reactivations (fee, window: RD-03's record)
+    rec = SRP.simulate(blocks, args, facts, start, seeds, horizon, levers=lv, dates=dates, seed=..., part=..., ...)
+
+**Each account's draw is wrapped exactly as the baseline mode wraps it**: through `three_way_baseline.RaceOver`, read
+at call time, so `survey_route.route_simulate`'s accounting swap (`AccountingDraw`) reaches it the same way.
+`simulate` is `three_way_baseline.simulate` itself, its one replay call pointed here for the call (a module swap under
+a lock, refused on entry unless the original is in place, restored whatever happens) -- the units, the coin lanes,
+the records and the logs are the baseline mode's own code.
+
+**The levers from the design** (`levers_of`): A10 `replace` -> `house="off"`, `house_stop` -> `"stop"`,
+`house_zero` -> `"zero"`; A12 n -> `reactivations=n` with its fee (`back2funded_reactivation_fee_50k`) and window
+(`back2funded_window_days`, and the window in sessions by `levers_terms.sessions_for_days`) from the record, as
+RD-03's cells source them (`extended/cl_reading.py` 142-143); A9 at `exp_none` -> `expiry="none"`. The counters are
+on (the identity reads them). **RD-03's crossing rule stands** (`Levers.__post_init__`, `levers_path.py` 222-227:
+Back2Funded and house money never together): a design with both is refused here (`ReplayRefused`), never re-mapped.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any, Mapping, Sequence
+
+from extended import levers_path as LP
+from extended import three_way_baseline as TB
+
+TASK = "Q-234"
+HOUSE = {"replace": "off", "house_stop": "stop", "house_zero": "zero"}
+EXPIRY = {"exp_none": "none"}
+#: the baseline mode's replay, captured at import: `simulate` swaps it under `_LOCK` and refuses unless it is in place
+REPLAY = TB.replay
+_LOCK = threading.Lock()
+
+
+class ReplayRefused(ValueError):
+    """A design or an input this replay cannot stand behind."""
+
+
+def levers_of(design: Mapping[str, Any], *, a9: str = "exp_none") -> LP.Levers:
+    """The design's path options: A10 and A12 (and A9's declared reading), every other option off; counters on."""
+    from extended import levers_terms as LT
+
+    house = design.get("A10", "replace")
+    if house not in HOUSE:
+        raise ReplayRefused(f"REFUSED: A10 = {house!r} maps to no house rule ({sorted(HOUSE)})")
+    if a9 not in EXPIRY:
+        raise ReplayRefused(f"REFUSED: A9 is read at {sorted(EXPIRY)} only, got {a9!r}")
+    n = design.get("A12", 0)
+    if isinstance(n, bool) or int(n) != n or int(n) < 0:
+        raise ReplayRefused(f"REFUSED: A12 is a whole number of reactivations, got {n!r}")
+    kw: dict[str, Any] = {"house": HOUSE[house], "expiry": EXPIRY[a9], "counters": True}
+    if int(n):
+        days = LT.reactivation_window_days()
+        kw.update(reactivations=int(n), reactivation_fee=LT.reactivation_fee(), reactivation_window_days=days,
+                  reactivation_window_sessions=LT.sessions_for_days(days))
+    try:
+        return LP.Levers(**kw)
+    except LP.LeverRefused as e:
+        raise ReplayRefused(f"REFUSED (RD-03's crossing rule, levers_path.Levers): {e}") from e
+
+
+def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, levers: LP.Levers,
+           dates: Sequence[str] | None = None, unit: Any = None, lane: int = 0, outcome: str = "race",
+           log: list | None = None, counts: dict | None = None, published: list | None = None) -> Any:
+    """`three_way_baseline.replay` with RD-03's path and the design's options (the module docstring)."""
+    lv = LP.check_levers(levers)
+    if lv is None:
+        raise ReplayRefused("REFUSED: the survey's replay takes the design's levers (Levers(), all off, at least)")
+    if outcome not in TB.OUTCOMES:
+        raise ValueError(f"outcome is one of {TB.OUTCOMES}, got {outcome!r}")
+    if outcome != "vendored" and unit is None:
+        raise ValueError("the race needs the unit's coin field and the trades' facts")
+    n = int(horizon)
+    if dates is not None:
+        lv = lv.with_dates(list(dates)[:n])
+    elif lv.reactivations:
+        raise ReplayRefused("REFUSED: a reactivation's window is read in calendar days: the replay needs its dates")
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.shared_days import SharedDayDraws
+
+    sd = SharedDayDraws({0: list(blocks[:n])}, seed=args["seed"], replay=True, **args["draws"])
+    kw = sd.lockstep_kwargs()
+    if "flip" in kw:
+        raise ValueError("REFUSED: a flip stream is not read on the baseline mode")
+    cf, ff = kw["combine_draw_factory"], kw["funded_draw_factory"]
+    book: dict = {"alerts": set(), "held": {}}
+    kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(cf(i, d), unit, lane, outcome, log, counts, book)
+    kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(ff(i, d), unit, lane, outcome, log, counts, book)
+    LP.take_published()
+    p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
+                                  **kw, levers=lv)
+    got = LP.take_published()
+    if published is not None:
+        published.append(got)
+    return p
+
+
+def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
+             seed_indices: Sequence[int], horizon: int, *, levers: LP.Levers, dates: Sequence[str] | None = None,
+             published: list | None = None, **kw: Any) -> Any:
+    """`three_way_baseline.simulate` with its replay this module's (the module docstring); `dates` are the job's
+    session dates (block day i's date `dates[i]`), as the baseline mode takes them."""
+    lv = LP.check_levers(levers)
+
+    def rp(sl, a, h, **k):
+        window = None if dates is None else list(dates)[int(start):int(start) + int(h)]
+        return replay(sl, a, h, levers=lv, dates=window, published=published, **k)
+
+    with _LOCK:
+        if TB.replay is not REPLAY:
+            raise ReplayRefused("REFUSED: three_way_baseline.replay is not the original captured at import")
+        TB.replay = rp
+        try:
+            return TB.simulate(blocks, args, facts, start, seed_indices, horizon, dates=dates, **kw)
+        finally:
+            TB.replay = REPLAY
+
+
+__all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "levers_of", "replay", "simulate"]
