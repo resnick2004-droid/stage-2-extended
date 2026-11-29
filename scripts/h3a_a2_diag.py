@@ -108,7 +108,12 @@ RUNNER_E305 = frozenset({"EXACT_BATCH", "_paid_key", "_lean_trade", "_Pages.<bod
 #: tree must be the run's -- every other line of it, the records it builds, checked as before
 RUNNER_E305_SUBST: dict[str, tuple[tuple[str, str], ...]] = {
     "a2_history": (("theta_pb_t = exact_centres_lean(f_sch, b_sch, task.rules, plan, on_step=mem.check)",
-                    "theta_pb_t = R.exact_centres(f_sch, b_sch, task.rules, plan)"),)}
+                    "theta_pb_t = R.exact_centres(f_sch, b_sch, task.rules, plan)"),),
+    # E-306: `main` names the part to the start-up commit check (its one line; `main` is not on A2's path)
+    "main": (("    commit = check_commit(args.commit, part)\n", "    commit = check_commit(args.commit)\n"),)}
+#: E-306's definitions in the runner: the start-up commit check bound to the part's report family (the families
+#: declared once, the files derived), replacing the free-form prefix list
+RUNNER_E306 = frozenset({"H3A_OUTPUTS", "REPORT_FAMILIES", "FAMILY_OF", "family_files", "check_commit"})
 #: the history the run refused at
 REFUSED_HISTORY = 5
 #: A2's records' name (`h3a_run.SLOT_SPEC["A2"]["out"]`)
@@ -635,10 +640,11 @@ def check_runner(root: Path = ROOT, ref: str = "HEAD") -> list[str]:
     other."""
     old_src, new_src = _git_text(root, RUN_COMMIT, RUNNER_FILE), _git_text(root, ref, RUNNER_FILE)
     changed = runner_changes(old_src, new_src)
-    bad = [k for k in changed if k not in RUNNER_E304 | RUNNER_E305 and not substituted_back(k, old_src, new_src)]
+    bad = [k for k in changed
+           if k not in RUNNER_E304 | RUNNER_E305 | RUNNER_E306 and not substituted_back(k, old_src, new_src)]
     if bad:
         raise REP.H3ReportRefused(f"REFUSED (Q-187): {RUNNER_FILE} differs from the run's {RUN_COMMIT[:7]} outside "
-                                  f"E-304's and E-305's definitions: {bad}")
+                                  f"E-304's, E-305's and E-306's definitions: {bad}")
     return changed
 
 

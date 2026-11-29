@@ -509,22 +509,22 @@ def test_the_runner_runs_from_one_named_commit(tmp_path) -> None:
     """c2 m-6: HEAD must be the named commit; an H3-A output already in results/ written from another commit, or
     dirty, refuses at the start; one from the named commit, clean, passes; `--commit` is required; a premise table
     with one failed deciding premise refuses (`_premises_hold`), a failed premise beside does not."""
-    head = HR.check_commit("HEAD", results_dir=tmp_path)
+    head = HR.check_commit("HEAD", "A1", results_dir=tmp_path)
     assert len(head) == 40
     with pytest.raises(REP.H3ReportRefused, match="not the named commit"):
-        HR.check_commit(REP.H3_BUILD_COMMIT, results_dir=tmp_path)
+        HR.check_commit(REP.H3_BUILD_COMMIT, "A1", results_dir=tmp_path)
     (tmp_path / "h3a_a1.csv").write_text("a\n1\n", encoding="utf-8")
     (tmp_path / "other.csv").write_text("a\n1\n", encoding="utf-8")
     seen = []
 
     def man(commit, dirty):
         return lambda f: (seen.append(f.name), {"git_commit": commit, "git_dirty": dirty})[1]
-    assert HR.check_commit("HEAD", results_dir=tmp_path, read_manifest=man(head, False)) == head
+    assert HR.check_commit("HEAD", "A1", results_dir=tmp_path, read_manifest=man(head, False)) == head
     assert seen == ["h3a_a1.csv"]
     with pytest.raises(REP.H3ReportRefused, match="written from"):
-        HR.check_commit("HEAD", results_dir=tmp_path, read_manifest=man("0" * 40, False))
+        HR.check_commit("HEAD", "A1", results_dir=tmp_path, read_manifest=man("0" * 40, False))
     with pytest.raises(REP.H3ReportRefused, match="written from"):
-        HR.check_commit("HEAD", results_dir=tmp_path, read_manifest=man(head, True))
+        HR.check_commit("HEAD", "A1", results_dir=tmp_path, read_manifest=man(head, True))
     with pytest.raises(SystemExit):
         HR.main(["--part", "A1", "--workers", "2"])
     cols = ["part", "history", "null_class", "composite", "pool", "check", "decides", "ok"]
