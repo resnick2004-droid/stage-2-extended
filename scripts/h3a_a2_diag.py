@@ -41,9 +41,10 @@ and, for histories 8, 10 and 12 under the fixed reader (E-304's measurement befo
 
 It refuses, before any draw, unless `OMP_NUM_THREADS` is 1 or 2, HEAD is the named commit, every file the path
 reaches except `extended/procmem.py` (the reader, chosen by the mode) and `scripts/h3a_run.py` equals `RUN_COMMIT`'s,
-`scripts/h3a_run.py` differs from `RUN_COMMIT`'s in E-304's definitions only (`RUNNER_E304`: the cap a worker follows
-the workers chosen; every other definition, `a2_history` and all it calls among them, compared by its syntax tree:
-`runner_changes`), the checkout is a clean run, `run.lock` is held by this job, and H3's preconditions hold
+`scripts/h3a_run.py` differs from `RUN_COMMIT`'s in E-304's and E-305's definitions only (`RUNNER_E304`: the cap a
+worker follows the workers chosen; `RUNNER_E305`: the exact program in batches) and in `a2_history` by one declared
+line (`RUNNER_E305_SUBST`: P_B's centre from `exact_centres_lean`), every other definition compared by its syntax tree
+(`runner_changes`), the checkout is a clean run, `run.lock` is held by this job, and H3's preconditions hold
 (`h3a_report.assert_h3_preconditions`). The run's cap a worker is replaced by the diagnostic's stop (`--abort-mb`; by
 default the cap a worker for the `--workers` it models, `h3a_run.worker_cap_mb`, E-304 -- at the default 1 worker,
 the cap in all): the point is each history's own peak, and the stop keeps the machine safe -- at the stop the stage
@@ -96,8 +97,27 @@ RUNNER_FILE = "scripts/h3a_run.py"
 #: parts' entry points). None is on `a2_history`'s path; `_Part._write_block` (the records file's frame) is not here.
 RUNNER_E304 = frozenset({"<docstring>", "WORKER_CAP_MB", "worker_cap_mb", "_cap_for", "_env_meta", "_Part.__init__",
                          "_projection_check", "run_a1", "run_a2", "run_a3_slice", "run_a4_slice"})
+#: E-305's definitions in the runner: the exact program in batches (A2's exact stages fit the declared cap in all), its
+#: states and moments the old program's bit for bit. `exact_moments` is the program's entry; the rest are new.
+RUNNER_E305 = frozenset({"EXACT_BATCH", "_paid_key", "_lean_trade", "_Pages.<body>", "_Pages.__init__", "_Pages.put",
+                         "_Pages.get", "_LeanMerge.<body>", "_LeanMerge.__init__", "_LeanMerge.add",
+                         "_LeanMerge.finish", "_rebatch", "_lean_session", "exact_moments", "expect_lean",
+                         "exact_centres_lean"})
+#: E-305's one change inside a definition on A2's path, as text (new, old): `a2_history` takes P_B's centre from
+#: `exact_centres_lean` (`three_way_runner.exact_centres`, bit for bit, in batches); with the text put back, its syntax
+#: tree must be the run's -- every other line of it, the records it builds, checked as before
+RUNNER_E305_SUBST: dict[str, tuple[tuple[str, str], ...]] = {
+    "a2_history": (("theta_pb_t = exact_centres_lean(f_sch, b_sch, task.rules, plan, on_step=mem.check)",
+                    "theta_pb_t = R.exact_centres(f_sch, b_sch, task.rules, plan)"),),
+    # E-306: `main` names the part to the start-up commit check (its one line; `main` is not on A2's path)
+    "main": (("    commit = check_commit(args.commit, part)\n", "    commit = check_commit(args.commit)\n"),)}
+#: E-306's definitions in the runner: the start-up commit check bound to the part's report family (the families
+#: declared once, the files derived), replacing the free-form prefix list
+RUNNER_E306 = frozenset({"H3A_OUTPUTS", "REPORT_FAMILIES", "FAMILY_OF", "family_files", "check_commit"})
 #: the history the run refused at
 REFUSED_HISTORY = 5
+#: A2's records' name (`h3a_run.SLOT_SPEC["A2"]["out"]`)
+SLOT_OUT = "h3a_a2"
 #: the run's two workers' sequences, read from the order its records were written (the manifests' timestamps: 1, 2,
 #: 3 by one worker and 0, 4 by the other, then 5 by the first free) -- an inference; `replicate` tests it
 SEQUENCES = ((1, 2, 3, 5), (0, 4))
@@ -115,7 +135,7 @@ SIZE_KEYS = frozenset({
     "rows_sha256", "run_refusal", "memory_detail", "mem_peak_mb", "retained_traced_mb", "ws_before_mb",
     "ws_after_mb", "M", "starts", "horizon", "projected_worker_mb", "worker_cap_mb", "total_cap_mb", "abort_mb",
     "commit", "run_commit", "exact_only", "part", "where", "mb", "count", "exit", "mode", "plan", "sequence",
-    "position", "procmem_calls", "max_walks_in_window", "workers"})
+    "position", "procmem_calls", "max_walks_in_window", "workers", "ref_match", "refs_n", "file"})
 
 
 def _mb(x: float) -> float:
@@ -270,7 +290,9 @@ def instrumented(trace: Trace) -> Iterator[None]:
     orig = {"unit_values": RUN.unit_values, "exact_arm": RUN.exact_arm, "exact_moments": RUN.exact_moments,
             "merge_paid": RUN._merge_paid, "size_counts": REP.size_counts, "exact_centres": R.exact_centres,
             "simulate": J.simulate, "expect": J.expect, "trade_dp": J._trade_dp, "merge": J._merge,
-            "concat": J.Lanes.__dict__["concat"], "walk_law": RD.walk_law}
+            "concat": J.Lanes.__dict__["concat"], "walk_law": RD.walk_law, "lean_trade": RUN._lean_trade,
+            "lean_session": RUN._lean_session, "expect_lean": RUN.expect_lean,
+            "centres_lean": RUN.exact_centres_lean}
 
     def unit_values(schedule, rules, plan, arm, guard, on_start=None):
         with trace.in_stage("mc", schedule.name):
@@ -297,6 +319,34 @@ def instrumented(trace: Trace) -> Iterator[None]:
     def expect(schedule, rules, start, horizon, **kw):
         with trace.in_start(schedule, start, horizon):
             return orig["expect"](schedule, rules, start, horizon, **kw)
+
+    def centres_lean(f, b, rules, plan, arm=J.ArmSpec(), on_step=None):
+        with trace.in_stage("centres", f"{f.name}-{b.name}"):
+            return orig["centres_lean"](f, b, rules, plan, arm, on_step)
+
+    def expect_lean(schedule, rules, start, horizon, **kw):
+        with trace.in_start(schedule, start, horizon):
+            return orig["expect_lean"](schedule, rules, start, horizon, **kw)
+
+    def lean_trade(P, t, rules, arm, laws, limit):
+        # E-305: a trade on one batch (into and out of it: a batch's states); the laws new to this start, read as the
+        # growth of its law cache while the trade's branches are read
+        trace.note("max_states_into_trade", len(P))
+        before, out = len(laws), 0
+        for item in orig["lean_trade"](P, t, rules, arm, laws, limit):
+            out += len(item[3])
+            yield item
+        trace.note("max_states_out_of_trade", out)
+        trace.note("max_walk_laws_a_trade", len(laws) - before)
+        trace.sample("trade")
+
+    def lean_session(*a, **kw):
+        # E-305: the whole close's pre-merge count (never held at once) and the merged states
+        out = orig["lean_session"](*a, **kw)
+        trace.note("max_states_pre_merge", out[2])
+        trace.note("max_states_post_merge", len(out[0]))
+        trace.sample("merge")
+        return out
 
     def size_counts(*a, **kw):
         with trace.in_stage("counts"):
@@ -339,6 +389,8 @@ def instrumented(trace: Trace) -> Iterator[None]:
     RUN._merge_paid, REP.size_counts, R.exact_centres = merged(orig["merge_paid"]), size_counts, exact_centres
     J.simulate, J.expect, J._trade_dp, J._merge = simulate, expect, trade_dp, merged(orig["merge"])
     J.Lanes.concat, RD.walk_law = staticmethod(concat), walk_law
+    RUN._lean_trade, RUN._lean_session, RUN.expect_lean = lean_trade, lean_session, expect_lean
+    RUN.exact_centres_lean = centres_lean
     try:
         yield
     finally:
@@ -346,6 +398,8 @@ def instrumented(trace: Trace) -> Iterator[None]:
         RUN._merge_paid, REP.size_counts, R.exact_centres = orig["merge_paid"], orig["size_counts"], orig["exact_centres"]
         J.simulate, J.expect, J._trade_dp, J._merge = orig["simulate"], orig["expect"], orig["trade_dp"], orig["merge"]
         J.Lanes.concat, RD.walk_law = orig["concat"], orig["walk_law"]
+        RUN._lean_trade, RUN._lean_session = orig["lean_trade"], orig["lean_session"]
+        RUN.expect_lean, RUN.exact_centres_lean = orig["expect_lean"], orig["centres_lean"]
 
 
 # ----------------------------------------------------------------------------------------- the history
@@ -376,7 +430,7 @@ def exact_only(task: RUN.HistoryTask) -> dict:
     try:
         RUN.exact_arm(f_sch, task.rules, plan, mem.check)
         RUN.exact_arm(b_sch, task.rules, plan, mem.check)
-        R.exact_centres(f_sch, b_sch, task.rules, plan)
+        RUN.exact_centres_lean(f_sch, b_sch, task.rules, plan, on_step=mem.check)
     except Exception as exc:                                # noqa: BLE001 -- only the recorded refusals
         if not RUN._caught(exc):
             raise
@@ -566,14 +620,31 @@ def _git_text(root: Path, ref: str, path: str) -> str:
     return r.stdout
 
 
+def substituted_back(name: str, old_src: str, new_src: str) -> bool:
+    """E-305: whether the definition `name` at `new_src`, with its declared substitutions put back (each new text found
+    exactly once), has the syntax tree of `old_src`'s."""
+    subs = RUNNER_E305_SUBST.get(name)
+    if not subs:
+        return False
+    back = new_src
+    for new, old in subs:
+        if back.count(new) != 1:
+            return False
+        back = back.replace(new, old)
+    return _definitions(back).get(name) == _definitions(old_src).get(name)
+
+
 def check_runner(root: Path = ROOT, ref: str = "HEAD") -> list[str]:
-    """E-304: the runner at `ref` differs from `RUN_COMMIT`'s in `RUNNER_E304`'s definitions only; returns those that
-    differ, refuses any other."""
-    changed = runner_changes(_git_text(root, RUN_COMMIT, RUNNER_FILE), _git_text(root, ref, RUNNER_FILE))
-    bad = [k for k in changed if k not in RUNNER_E304]
+    """E-304 and E-305: the runner at `ref` differs from `RUN_COMMIT`'s in `RUNNER_E304`'s and `RUNNER_E305`'s
+    definitions only, and in `a2_history` by `RUNNER_E305_SUBST`'s text alone; returns those that differ, refuses any
+    other."""
+    old_src, new_src = _git_text(root, RUN_COMMIT, RUNNER_FILE), _git_text(root, ref, RUNNER_FILE)
+    changed = runner_changes(old_src, new_src)
+    bad = [k for k in changed
+           if k not in RUNNER_E304 | RUNNER_E305 | RUNNER_E306 and not substituted_back(k, old_src, new_src)]
     if bad:
         raise REP.H3ReportRefused(f"REFUSED (Q-187): {RUNNER_FILE} differs from the run's {RUN_COMMIT[:7]} outside "
-                                  f"E-304's definitions: {bad}")
+                                  f"E-304's, E-305's and E-306's definitions: {bad}")
     return changed
 
 
@@ -627,6 +698,41 @@ def _parse_list(s: str) -> list[int]:
     return out
 
 
+def read_refs(paths: Sequence[Path]) -> dict[int, str]:
+    """E-305's references: each history's `rows_sha256` from earlier diagnostics' logs (their `DIAG ` history lines
+    with a hash; read only). A history read twice must have one hash, else refused."""
+    refs: dict[int, str] = {}
+    for path in paths:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if not line.startswith(PREFIX):
+                continue
+            r = json.loads(line[len(PREFIX):])
+            if r.get("kind") != "history" or not r.get("rows_sha256"):
+                continue
+            h, sha = int(r["history"]), str(r["rows_sha256"])
+            if refs.setdefault(h, sha) != sha:
+                raise REP.H3ReportRefused(f"REFUSED (E-305): history {h} has two references in the logs")
+    return refs
+
+
+def ref_line(rec: dict, refs: dict[int, str]) -> dict | None:
+    """The reference check of a history line: whether its `rows_sha256` is its reference's (None: no reference)."""
+    if rec.get("kind") != "history" or int(rec["history"]) not in refs:
+        return None
+    return {"kind": "ref", "history": int(rec["history"]), "ref_match": rec.get("rows_sha256") == refs[rec["history"]]}
+
+
+def check_results(results_dir: Path, refs: dict[int, str]) -> list[dict]:
+    """E-305's acceptance on a run's records: each A2 history's file (`h3a_a2_hNNN.csv`, as the runner writes it) in
+    `results_dir`, its sha256 against its reference; every referenced history must have its file."""
+    out = []
+    for h in sorted(refs):
+        f = Path(results_dir) / f"{SLOT_OUT}_h{h:03d}.csv"
+        sha = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else ""
+        out.append({"kind": "ref", "history": h, "file": f.name, "ref_match": sha == refs[h]})
+    return out
+
+
 def check_histories(s: str) -> list[int]:
     """`--history`'s list (`_parse_list`: commas, ranges): at least one, each once, each one of A2's histories."""
     hs = _parse_list(s)
@@ -669,6 +775,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--top", type=int, default=12)
     ap.add_argument("--frames", type=int, default=3)
     ap.add_argument("--report", default=None, help="also write the lines here (outside the checkout, a new file)")
+    ap.add_argument("--refs", default="", help="E-305: earlier diagnostics' logs, ';' apart: each history line is "
+                                                  "checked against its reference rows_sha256 (exit 3 on a mismatch)")
+    ap.add_argument("--check-results", default=None,
+                    help="E-305: compare a run's A2 records in this folder with --refs, and stop (light: no draw)")
     ap.add_argument("--child", default=None, help=argparse.SUPPRESS)      # "isolate:<mode>:<h>" or "replicate:<mode>:<seq>"
     args = ap.parse_args(argv)
     histories = check_histories(args.history)
@@ -676,6 +786,9 @@ def main(argv: list[str] | None = None) -> int:
     abort_mb = RUN.worker_cap_mb(workers) if args.abort_mb is None else float(args.abort_mb)
     report = check_report_path(Path(args.report) if args.report else None)
     lines: list[dict] = []
+    ref_paths = [Path(x) for x in args.refs.split(";") if x.strip()]
+    refs = read_refs(ref_paths)
+    mismatched: list[int] = []
 
     def emit(rec: dict) -> None:
         bad = set(rec) - SIZE_KEYS
@@ -683,6 +796,22 @@ def main(argv: list[str] | None = None) -> int:
             raise REP.H3ReportRefused(f"REFUSED (Q-187): a line would print a key outside the sizes {sorted(bad)}")
         lines.append(rec)
         print(PREFIX + json.dumps(RUN._jsonable(rec), sort_keys=True), flush=True)
+        chk = ref_line(rec, refs) if refs else None
+        if chk is not None:
+            if not chk["ref_match"]:
+                mismatched.append(chk["history"])
+            lines.append(chk)
+            print(PREFIX + json.dumps(chk, sort_keys=True), flush=True)
+
+    if args.check_results is not None:
+        if not refs:
+            raise REP.H3ReportRefused("REFUSED (E-305): --check-results needs --refs")
+        for rec in check_results(Path(args.check_results), refs):
+            emit(rec)
+            if not rec["ref_match"]:
+                mismatched.append(rec["history"])
+        emit({"kind": "child", "plan": "check_results", "refs_n": len(refs), "exit": 3 if mismatched else 0})
+        return 3 if mismatched else 0
 
     commit = check_gates(args.commit)
     part_id, roles = S.PARTS["A2"], RUN.PART_ROLES["A2"]
@@ -698,8 +827,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise REP.H3ReportRefused(f"REFUSED (Q-187): an isolate child runs one history, not {one}")
             rec, trace = diagnose(make_task(one[0]), abort_mb=abort_mb, emit=emit, exact=args.exact_only,
                                   top=args.top, frames=args.frames, mode=mode)
-            return 2 if refused(rec, trace) else 0
-        return replicate(_parse_list(rest[0]), mode=mode, make_task=make_task, abort_mb=abort_mb, emit=emit)
+            return 2 if refused(rec, trace) else (3 if mismatched else 0)
+        code = replicate(_parse_list(rest[0]), mode=mode, make_task=make_task, abort_mb=abort_mb, emit=emit)
+        return code or (3 if mismatched else 0)
 
     emit({"kind": "setup", "commit": commit, "run_commit": RUN_COMMIT, "part": "A2", "M": H.SEEDS,
           "starts": len(H.STARTS), "horizon": H.HORIZON, "workers": workers,
@@ -718,7 +848,7 @@ def main(argv: list[str] | None = None) -> int:
     code = 0
     base = [sys.executable, str(Path(__file__).resolve()), "--commit", commit, "--history", str(histories[0]),
             "--workers", str(workers), "--abort-mb", repr(abort_mb), "--top", str(args.top), "--frames",
-            str(args.frames), "--sizes", ""]
+            str(args.frames), "--sizes", "", "--refs", args.refs]
     for kind, m, child in children:
         cmd = base + ["--child", child] + (["--exact-only"] if args.exact_only and kind == "isolate" else [])
         with subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, text=True, encoding="utf-8") as proc:

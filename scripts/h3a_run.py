@@ -4,7 +4,8 @@ Runs one declared H3-A slot at a time from a clean checkout of ONE named commit 
 1, refused above 2; at most 2 workers; the lock reserves the declared memory cap, 2.5 GB in all -- Appendix A's
 `memory: cap 2.5 GB over 2 workers` -- the parent process counted inside it). Every line names the same `<sha>`
 twice: `run_clean.py` checks it out, and the runner refuses at its start unless HEAD is that commit and every H3-A
-output already in `results/` was written from it (`check_commit`; the red team's c2 m-6):
+output of its report family already in `results/` was written from it (`check_commit`; the red team's c2 m-6;
+E-306):
 
     python scripts/run_clean.py --name h3a-a1   --commit <sha> --hours 7.5 --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A1   --workers 2 --commit <sha>
     python scripts/run_clean.py --name h3a-a2   --commit <sha> --hours <h> --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A2   --workers 1 --commit <sha>
@@ -27,6 +28,17 @@ chosen, the declared cap in all split over them (`worker_cap_mb`: 1 worker, the 
 runs in the parent's process, so its peak is the total, counted once (`total_mb`); its reading after a history is the
 process's peak so far, as a reused worker's was. A2's `<h>` is the lead's projection from Q-187's diagnostic (each
 history's seconds in one process).
+
+**A2's exact program in batches (E-305).** One worker did not suffice: on some histories the exact program's day,
+every trade branched before the close's merge, held more states than the cap in all (Q-187's diagnostic). The cap is
+not amended; the program is made lean with its outcomes unchanged: `exact_moments` and P_B's centre
+(`exact_centres_lean`, `three_way_runner.exact_centres` with `expect_lean` for the build's `expect`) run each session
+by `_lean_session` -- the day's trades a batch at a time (`_lean_trade`, `_trade_dp`'s arithmetic), each closed batch
+handed to the close's merge (`_LeanMerge`), which keeps one state a group and, a state, only its group, its place in
+the old program's order and its terms -- so the pre-merge set is never held whole. The merged states, the payout law,
+and so every moment and every record, are the old program's bit for bit (`_LeanMerge`'s docstring; the tests against
+`exact_moments(..., lean=False)` and `three_way_journey.expect`). A2 alone reads the exact program; A1, A3 and A4 do
+not.
 
 **Seeds (B-3).** Every per-history worker takes its seed **roles** and its part id as arguments (`HistoryTask`); only
 `main()` passes H3-A's declared roles (`h3a_histories`, `h3a_coins`) with their declared parts, and the workers refuse
@@ -295,24 +307,386 @@ def _merge_paid(L: J.Lanes, rules: J.ToyRules, budget: float | None) -> J.Lanes:
     return out
 
 
+#: E-305: the exact program's batch -- at most this many states are branched by a trade, closed, or keyed at once
+#: (`_lean_session`); the pre-merge set is never held whole
+EXACT_BATCH: int = 1 << 17
+
+
+def _paid_key(L: J.Lanes, rules: J.ToyRules, budget: float | None) -> np.ndarray:
+    """`_merge_paid`'s state key (`three_way_journey._state_key` and the payout bit `first_pay > 0`), as it is built."""
+    return np.column_stack([J._state_key(L, rules, budget), (np.asarray(L.first_pay) > 0).astype(float)])
+
+
+def _lean_trade(P: J.Lanes, t: J.Trade, rules: J.ToyRules, arm: J.ArmSpec, laws: dict, limit: int):
+    """`three_way_journey._trade_dp` on a batch `P`, its branches yielded one at a time instead of concatenated:
+    `(lv, code, parent, Q)` -- the branch's label (the floor barrier `lv` a walk's outcomes are grouped by, `-inf` for
+    the states that do not take the trade, 0 for a race; `code` the outcome's place: win 0 and loss 1, or the walk's
+    outcome in its law's order), each state's row in `P`, and the branch's states. **The arithmetic is `_trade_dp`'s,
+    expression for expression** (its classes, its in-place fill failures and day stops, its `_settle`; a walk's law
+    from `three_way_redraw.walk_law` at the same arguments, read once a law: `laws`), so every state is the one
+    `_trade_dp` makes, bit for bit; only the grouping into arrays differs. `_trade_dp`'s output is the concatenation
+    of the branches in label order -- the non-takers, then the race's win and loss, or each walk barrier ascending with
+    its outcomes in order -- each branch in `P`'s order; `_lean_session` keeps that order by the labels."""
+    if arm.missed_q > 0 or arm.reading != "martingale":
+        raise ValueError("the exact program reads the martingale-outcome reading with no missed signal")
+    act = ~(P.dead | P.stopped)
+    if not act.any():
+        yield -np.inf, 0, np.arange(len(P)), P
+        return
+    extra = float(arm.worse_ticks) * t.tvn
+    e = t.entry_cost + extra
+    xt, xs, xf = t.x_target + extra, t.x_stop + extra, t.x_flat + extra
+    room = J._room(P, rules)
+    Lt, normal, fail, stop_day = J._classes(t, act, room, P.bal - P.floor, extra)
+    P.stopped = P.stopped | stop_day
+    if fail.any():                                          # failed at the fill: one branch, certain (in place)
+        P.ffail = P.ffail + fail.astype(np.int64)
+        J._settle(P, fail, -room, rules)
+    if not normal.any():
+        yield -np.inf, 0, np.arange(len(P)), P
+        return
+    kept = np.flatnonzero(~normal)
+    gone = np.flatnonzero(normal)
+    go = P.take(gone)
+    Lg = Lt[normal]
+    rg = room[normal]
+    G = t.target(e, xt)
+    if len(kept):
+        yield -np.inf, 0, kept, P.take(kept)
+    if t.law == "race":
+        p = np.minimum(Lg / (Lg + G) + arm.plant_eps, 1.0)
+        for code, win in ((0, True), (1, False)):
+            b = go.take(np.arange(len(go)))
+            b.w = b.w * (p if win else 1.0 - p)
+            ch = (G * t.tvn - xt) if win else (-Lg * t.tvn - xs)
+            J._settle(b, np.ones(len(b), bool), -e + ch, rules)
+            yield 0.0, code, gone, b
+        return
+    s = int(t.walk_step)
+    for Lv in np.unique(Lg):
+        sel = np.flatnonzero(Lg == Lv)
+        key = (float(G), float(Lv), s, int(t.walk_n))
+        if key not in laws:
+            laws[key] = J.RD.walk_law(G, float(Lv), s, int(t.walk_n))
+        for code, ((k, v), pr) in enumerate(laws[key].items()):
+            b = go.take(sel)
+            b.w = b.w * float(pr)
+            cost = {"target": xt, "stop": xs, "time": xf}[k]
+            ch = np.maximum(np.full(len(b), -e + float(v) * t.tvn - cost), -rg[sel])   # the engine's clip
+            J._settle(b, np.ones(len(b), bool), ch, rules)
+            yield float(Lv), code, gone[sel], b
+
+
+class _Pages:
+    """Arrays indexed by a group, written and read at random, grown a page of `1 << BITS` rows at a time (no copy on
+    growth, at most a page unused); one dtype a name."""
+
+    BITS = 16
+
+    def __init__(self) -> None:
+        self.pages: dict[str, list[np.ndarray]] = {}
+
+    def put(self, name: str, idx: np.ndarray, vals: np.ndarray) -> None:
+        if not len(idx):
+            return
+        lst = self.pages.setdefault(name, [])
+        if lst and lst[0].dtype != vals.dtype:
+            raise REP.H3ReportRefused(f"REFUSED (E-305): the merge's field {name} changed dtype within a close")
+        pg = idx >> self.BITS
+        while len(lst) <= int(pg.max()):
+            lst.append(np.empty(((1 << self.BITS),) + vals.shape[1:], vals.dtype))
+        mask = (1 << self.BITS) - 1
+        for q in np.unique(pg):
+            sel = pg == q
+            lst[int(q)][idx[sel] & mask] = vals[sel]
+
+    def get(self, name: str, idx: np.ndarray) -> np.ndarray:
+        lst = self.pages[name]
+        out = np.empty((len(idx),) + lst[0].shape[1:], lst[0].dtype)
+        pg = idx >> self.BITS
+        mask = (1 << self.BITS) - 1
+        for q in np.unique(pg):
+            sel = pg == q
+            out[sel] = lst[int(q)][idx[sel] & mask]
+        return out
+
+
+class _LeanMerge:
+    """One close's merge, fed in batches (`add`) and finished once (`finish`): the merge `_merge_paid` (or
+    `three_way_journey._merge`, by its key) of the whole pre-merge set, which is never held whole.
+
+    **Why it is the same merge, bit for bit.** The pre-merge set's order is fixed by the labels: `_trade_dp` lays out
+    a trade's output as its branches in label order, each branch in its input's order, so a state's place after the
+    day's trades is the lexicographic order of (the last trade's label, ..., the first's, its row `i0` in the merged
+    set before the day) -- the most significant the last trade's. Each state carries those labels. The merge is then:
+    (1) the groups -- the states whose rounded keys are equal (`np.unique(axis=0)` compares floats, so -0.0 and 0.0
+    are one key; here the keys are normalised by adding 0.0 and compared as bytes, the same equivalence: no key may be
+    NaN); (2) each group's representative -- its first state in that order, kept with every field (`take(first)`);
+    (3) the probabilities added and the fill failures' w-weighted sums, by `np.add.at` in that order (it adds one
+    term at a time, in index order: so the same terms in the same order give the same sum); (4) the payout mass
+    read before the merge, `w[first_pay == k].sum()`, summed over the same terms in the same order (numpy's pairwise
+    sum depends on the array alone); (5) the groups in the sorted order of their keys (`np.unique(axis=0)` on one row
+    a group). Every value is made by the same operations on the same operands as `_merge_paid` makes it, so the
+    merged states are equal, field for field and bit for bit. Held by the tests against the old program
+    (`exact_moments(..., lean=False)`), states and moments, byte for byte."""
+
+    def __init__(self, n_trades: int, key: Callable[[J.Lanes, J.ToyRules, float | None], np.ndarray],
+                 rules: J.ToyRules, budget: float | None, pay_close: int | None):
+        self.n_trades, self.key, self.rules, self.budget, self.pay_close = int(n_trades), key, rules, budget, pay_close
+        self.skeys: np.ndarray | None = None                # the keys seen, sorted as bytes (the lookup)
+        self.sgid = np.zeros(0, np.int64)                   # each sorted key's group
+        self.ncol = 0                                       # the key's columns
+        self.n = 0                                          # the groups so far
+        self.lv: list[dict[float, int]] = [{} for _ in range(self.n_trades)]
+        self.rep = _Pages()                                 # each group's representative: its fields, and its place
+        self.fields: list[str] = []
+        self.parts: list[tuple] = []                        # each batch's per-state terms
+        self.lanes = 0
+        self.single: J.Lanes | None = None
+
+    def add(self, P: J.Lanes, i0: np.ndarray, labels: Sequence[tuple[np.ndarray, np.ndarray]]) -> None:
+        """One batch of the pre-merge set (closed, `day`, `dead` and `stopped` dropped), each state with its row `i0`
+        and its labels a trade (`(lv, code)`, the first trade first)."""
+        n = len(P)
+        if n == 0:
+            return
+        self.lanes += n
+        self.single = P if self.lanes == 1 else None
+        M = self.key(P, self.rules, self.budget)
+        if not np.isfinite(M).all():
+            raise REP.H3ReportRefused("REFUSED (E-305): a state key is not finite; the byte grouping would split it")
+        M = np.ascontiguousarray(M + 0.0)
+        V = M.view(np.dtype((np.void, M.shape[1] * M.itemsize))).ravel()
+        U, first_u, inv = np.unique(V, return_index=True, return_inverse=True)
+        gid_u = np.empty(len(U), np.int64)
+        if self.skeys is None:
+            hit = np.zeros(len(U), bool)
+            pos = np.zeros(len(U), np.int64)
+        else:
+            pos = np.searchsorted(self.skeys, U)
+            inb = pos < len(self.skeys)
+            hit = np.zeros(len(U), bool)
+            hit[inb] = self.skeys[pos[inb]] == U[inb]
+            gid_u[hit] = self.sgid[pos[hit]]
+        miss = np.flatnonzero(~hit)
+        new = np.arange(self.n, self.n + len(miss), dtype=np.int64)
+        gid_u[miss] = new
+        if self.skeys is None:
+            self.skeys, self.sgid = U[miss], new
+        else:
+            self.skeys = np.insert(self.skeys, pos[miss], U[miss])
+            self.sgid = np.insert(self.sgid, pos[miss], new)
+        self.ncol = M.shape[1]
+        n_before = self.n
+        self.n += len(miss)
+        gid = gid_u[inv.ravel()]
+        # the place of each state: the last trade's label most significant, i0 least (`np.lexsort`: the last key first)
+        lv = [np.asarray(a, float) for a, _ in labels]
+        code = [np.asarray(c, np.int64) for _, c in labels]
+        order_cols = [x for j in reversed(range(self.n_trades)) for x in (lv[j], code[j])] + [np.asarray(i0, np.int64)]
+        o = np.lexsort(tuple(reversed(order_cols)))
+        g_o = gid[o]
+        ug, fpos = np.unique(g_o, return_index=True)
+        cand = o[fpos]
+        self.fields = [f for f, v in P.__dict__.items() if v is not None]
+        old = ug < n_before
+        put = ~old
+        if old.any():
+            gi, ci = ug[old], cand[old]
+            less = np.zeros(len(gi), bool)
+            eq = np.ones(len(gi), bool)
+            for j, col in enumerate(order_cols):
+                a, b = col[ci], self.rep.get(f"order{j}", gi)
+                less |= eq & (a < b)
+                eq &= a == b
+            if eq.any():
+                raise REP.H3ReportRefused("REFUSED (E-305): two pre-merge states share one place")
+            put[np.flatnonzero(old)[less]] = True
+        gi, ci = ug[put], cand[put]
+        for f in self.fields:
+            self.rep.put(f, gi, getattr(P, f)[ci])
+        for j, col in enumerate(order_cols):
+            self.rep.put(f"order{j}", gi, col[ci])
+        lvid = []
+        for j in range(self.n_trades):
+            vals, back = np.unique(lv[j], return_inverse=True)
+            ids = np.array([self.lv[j].setdefault(float(x), len(self.lv[j])) for x in vals], np.int32)
+            lvid.append(ids[back.ravel()])
+        if any(len(c) and int(c.max()) >= 2 ** 15 for c in code):
+            raise REP.H3ReportRefused("REFUSED (E-305): a walk's outcome place does not fit its label")
+        flag = (np.asarray(P.first_pay) == self.pay_close) if self.pay_close is not None else np.zeros(n, bool)
+        ff = np.asarray(P.ffail, float)
+        nz = np.flatnonzero(ff != 0)                        # a zero term adds nothing (the sums start at +0.0)
+        self.parts.append({"gid": gid.astype(np.int32), "i0": np.asarray(i0, np.int32), "lvid": lvid,
+                           "code": [c.astype(np.int16) for c in code], "w": P.w.copy(), "flag": flag,
+                           "nz": nz, "wf": P.w[nz] * ff[nz]})
+
+    def finish(self) -> tuple[J.Lanes, float]:
+        """The merged states (in `np.unique`'s key order) and the payout mass read before the merge."""
+        if self.lanes <= 1:                                 # `_merge_paid`'s `len(L) <= 1`: the state unchanged
+            L = self.single
+            pay = float(L.w[np.asarray(L.first_pay) == self.pay_close].sum()) if self.pay_close is not None else 0.0
+            return L, pay
+        parts, self.parts = self.parts, []
+        sizes = np.cumsum([0] + [len(p["w"]) for p in parts])
+
+        def cat(name):
+            out = np.concatenate([p[name] for p in parts])
+            for p in parts:
+                p[name] = None
+            return out
+        gid, w, flag = cat("gid"), cat("w"), cat("flag")
+        nz = np.concatenate([p["nz"] + sizes[i] for i, p in enumerate(parts)])
+        wf_terms = cat("wf")
+        keys = [cat("i0")]
+        for j in range(self.n_trades):
+            vals = np.array(sorted(self.lv[j]), float)
+            rank = np.empty(len(vals), np.int32)
+            rank[np.array([self.lv[j][float(x)] for x in vals], np.int64)] = np.arange(len(vals), dtype=np.int32)
+            keys.append(np.concatenate([p["code"][j] for p in parts]))
+            keys.append(rank[np.concatenate([p["lvid"][j] for p in parts])])
+        del parts
+        keys = tuple(keys)                                  # `np.lexsort`: the last key the most significant
+
+        def in_order(idx):
+            return idx[np.lexsort(tuple(k[idx] for k in keys))]
+        fz = in_order(np.flatnonzero(flag)) if self.pay_close is not None else np.zeros(0, np.int64)
+        pay = float(w[fz].sum()) if self.pay_close is not None else 0.0
+        nzo = in_order(nz)
+        perm = np.lexsort(keys)
+        del keys, flag
+        wsum = np.zeros(self.n)
+        step = 1 << 20
+        for lo in range(0, len(perm), step):                # in the pre-merge order, one term at a time
+            pc = perm[lo: lo + step]
+            np.add.at(wsum, gid[pc], w[pc])
+        del perm
+        wf = np.zeros(self.n)
+        np.add.at(wf, gid[nzo], wf_terms[np.searchsorted(nz, nzo)])
+        del gid, w
+        ncol = self.ncol
+        rows = self.skeys.view(np.float64).reshape(-1, ncol)
+        # `np.unique(axis=0)`'s order: the rows compared field by field as floats, the first column first -- on
+        # distinct rows with no NaN and no -0.0 the lexicographic numeric order, which `np.lexsort` gives (the last key
+        # the most significant), without `np.unique`'s copies of every row
+        order = np.lexsort(tuple(rows[:, c] for c in reversed(range(ncol))))
+        if len(order) != self.n or len(self.sgid) != self.n:
+            raise REP.H3ReportRefused("REFUSED (E-305): the groups' keys are not distinct")
+        g = self.sgid[order]
+        out = J.Lanes(**{f: (self.rep.get(f, g) if f in self.fields else None) for f in J.Lanes.__dataclass_fields__})
+        out.w = wsum[g]
+        wfo = wf[g]
+        out.ffail = np.where(out.w > 0, wfo / np.where(out.w > 0, out.w, 1.0), 0.0)
+        return out, pay
+
+
+def _rebatch(stream, limit: int):
+    """Join a stream of batches `(P, i0, labels)` into batches of `limit` to `2 limit` states (the last smaller), in the
+    stream's order, a branch larger than `limit` cut first (so no batch grows from one trade to the next)."""
+    buf: list = []
+    size = 0
+
+    def cut(item):
+        P, i0, labels = item
+        if len(P) <= limit:
+            yield item
+            return
+        for lo in range(0, len(P), limit):
+            idx = np.arange(lo, min(lo + limit, len(P)))
+            yield P.take(idx), i0[idx], [(a[idx], c[idx]) for a, c in labels]
+
+    def flush():
+        if len(buf) == 1:
+            return buf[0]
+        P = J.Lanes.concat([b[0] for b in buf])
+        i0 = np.concatenate([b[1] for b in buf])
+        labels = [(np.concatenate([b[2][j][0] for b in buf]), np.concatenate([b[2][j][1] for b in buf]))
+                  for j in range(len(buf[0][2]))]
+        return P, i0, labels
+    for whole in stream:
+        for item in cut(whole):
+            buf.append(item)
+            size += len(item[0])
+            if size >= limit:
+                yield flush()
+                buf, size = [], 0
+    if buf:
+        yield flush()
+
+
+def _lean_session(L: J.Lanes, trades: Sequence[J.Trade], k: int, rules: J.ToyRules, arm: J.ArmSpec,
+                  budget: float | None, key: Callable, laws: dict, limit: int = EXACT_BATCH,
+                  pay_close: int | None = None) -> tuple[J.Lanes, float, int]:
+    """One session of the exact program and its close's merge, in batches of at most about `limit` states:
+    `three_way_journey._session(..., dp=True)` then the merge by `key`, the same states bit for bit (`_LeanMerge`).
+    The merged states before the day are cut into batches (their rows `i0`); each trade branches a batch at a time
+    (`_lean_trade`) and its branches are joined into batches again (`_rebatch`); each closed batch
+    (`three_way_journey._close`, element by element when no payout can be denied) goes to the merge. Returns the merged
+    states, the payout mass at close `pay_close` read before the merge, and the pre-merge count."""
+    if arm.enforcement_q > 0:
+        raise ValueError("REFUSED (E-305): the lean session's close does not branch (no denial ladder)")
+
+    def start():
+        for lo in range(0, len(L), limit):
+            idx = np.arange(lo, min(lo + limit, len(L)))
+            P = L.take(idx)
+            P.day = np.zeros(len(P))
+            P.dead = np.zeros(len(P), bool)
+            P.stopped = np.zeros(len(P), bool)
+            yield P, idx, []
+
+    def through(stream, t):
+        for P, i0, labels in stream:
+            for lv, code, parent, Q in _lean_trade(P, t, rules, arm, laws, limit):
+                yield Q, i0[parent], [(a[parent], c[parent]) for a, c in labels] + [
+                    (np.full(len(Q), lv), np.full(len(Q), code, np.int64))]
+
+    stream = start()
+    for t in trades:
+        stream = _rebatch(through(stream, t), limit)
+    mg = _LeanMerge(len(trades), key, rules, budget, pay_close)
+    for P, i0, labels in stream:
+        n = len(P)
+        P = J._close(P, k, rules, arm, budget, None, True)
+        if len(P) != n:
+            raise REP.H3ReportRefused("REFUSED (E-305): a close branched in the lean session")
+        P.day = P.dead = P.stopped = None
+        mg.add(P, i0, labels)
+    n_pre = mg.lanes
+    out, pay = mg.finish()
+    return out, pay, n_pre
+
+
 def exact_moments(schedule: J.Schedule, rules: J.ToyRules, start: int, horizon: int, *, block_sessions: int,
                   budget: float | None, arm: J.ArmSpec = J.ArmSpec(), merge: Callable | None = None,
-                  on_step: Callable[[], None] | None = None) -> dict[str, float]:
+                  on_step: Callable[[], None] | None = None, lean: bool = True,
+                  limit: int = EXACT_BATCH) -> dict[str, float]:
     """One start's exact expectations of the toy composite's per-unit values (the note's 2.4): the forward program of
-    `three_way_journey.expect` (its `_session` step, unedited) with the merge `_merge_paid`, reading the probability of
-    the first payout at each close k as the mass whose `first_pay` became k at that close, before the merge. Returns
-    E[P_B's value], P(paid by h) (the indicator's probability), E[sessions saved] = sum over k of P(first payout at
-    k) (h + 1 - k), and the total probability. `merge` replaces the merge (a test's control only)."""
+    `three_way_journey.expect` with the merge `_merge_paid`, reading the probability of the first payout at each close
+    k as the mass whose `first_pay` became k at that close, before the merge. Returns E[P_B's value], P(paid by h) (the
+    indicator's probability), E[sessions saved] = sum over k of P(first payout at k) (h + 1 - k), and the total
+    probability. `merge` replaces the merge (a test's control only).
+
+    **E-305: the lean program** (default): each session and its merge by `_lean_session`, in batches, so the day's
+    pre-merge set is never held whole; the states and moments are those of the program before it (`lean=False`: the
+    build's `_session` step, unedited, then `_merge_paid`), bit for bit (`_LeanMerge`). The old program runs when a
+    merge is given or a payout can be denied (`enforcement_q`, which A2 never sets)."""
     J.check_window(start, horizon, block_sessions)
     J.check_costs(schedule, rules, arm)
+    lean = bool(lean) and merge is None and not arm.enforcement_q > 0
     mg = _merge_paid if merge is None else merge
     L = J.fresh(1, rules)
     pay = np.zeros(horizon + 1)
+    laws: dict = {}
     for k in range(1, horizon + 1):
-        L = J._session(L, schedule.by_session.get(start + k - 1, ()), k, rules, arm, budget, None, dp=True)
-        L.day = L.dead = L.stopped = None
-        pay[k] = float(L.w[np.asarray(L.first_pay) == k].sum())
-        L = mg(L, rules, budget)
+        trades = schedule.by_session.get(start + k - 1, ())
+        if lean:
+            L, pay[k], _ = _lean_session(L, trades, k, rules, arm, budget, _paid_key, laws, limit, pay_close=k)
+        else:
+            L = J._session(L, trades, k, rules, arm, budget, None, dp=True)
+            L.day = L.dead = L.stopped = None
+            pay[k] = float(L.w[np.asarray(L.first_pay) == k].sum())
+            L = mg(L, rules, budget)
         if on_step is not None:
             on_step()
     tot = float(L.w.sum())
@@ -333,6 +707,42 @@ def exact_arm(schedule: J.Schedule, rules: J.ToyRules, plan: R.Plan,
     rows = [exact_moments(schedule, rules, s, plan.horizon, block_sessions=plan.block_sessions, budget=plan.budget,
                           on_step=on_step) for s in plan.starts]
     return {k: np.array([r[k] for r in rows]) for k in DIM_NAMES}
+
+
+def expect_lean(schedule: J.Schedule, rules: J.ToyRules, start: int, horizon: int, *, block_sessions: int,
+                arm: J.ArmSpec = J.ArmSpec(), budget: float | None = None, limit: int = EXACT_BATCH,
+                on_step: Callable[[], None] | None = None) -> dict[str, float]:
+    """E-305: `three_way_journey.expect` (the build's exact program, unedited), each session and its merge
+    (`three_way_journey._merge`, by the build's key `_state_key`) by `_lean_session`: the same states and the same
+    returns, bit for bit, without the day's pre-merge set held whole. A payout that can be denied runs the build's
+    own (`enforcement_q`, which A2 never sets)."""
+    if arm.enforcement_q > 0:
+        return J.expect(schedule, rules, start, horizon, block_sessions=block_sessions, arm=arm, budget=budget)
+    J.check_window(start, horizon, block_sessions)
+    J.check_costs(schedule, rules, arm)
+    L = J.fresh(1, rules)
+    biggest = 1
+    laws: dict = {}
+    for k in range(1, horizon + 1):
+        L, _, _ = _lean_session(L, schedule.by_session.get(start + k - 1, ()), k, rules, arm, budget, J._state_key,
+                                laws, limit)
+        biggest = max(biggest, len(L))
+        if on_step is not None:
+            on_step()
+    tot = float(L.w.sum())
+    return {"p_b": float((L.w * L.ahead).sum() / 3.0), "passed": float((L.w * (L.first_pass > 0)).sum()),
+            "fill_failures": float((L.w * np.asarray(L.ffail, float)).sum()), "total": tot, "states": biggest}
+
+
+def exact_centres_lean(f: J.Schedule, b: J.Schedule, rules: J.ToyRules, plan: R.Plan, arm: J.ArmSpec = J.ArmSpec(),
+                       on_step: Callable[[], None] | None = None) -> np.ndarray:
+    """E-305: `three_way_runner.exact_centres` (P_B's centre of the asymmetric null, each start's E[a(f, u) - a(b, u) |
+    H]), its expression unchanged, with `expect_lean` for `three_way_journey.expect`: the same array, bit for bit;
+    `on_step` (the memory guard) after every close."""
+    return np.array([expect_lean(f, rules, s, plan.horizon, block_sessions=plan.block_sessions, arm=arm,
+                                 budget=plan.budget, on_step=on_step)["p_b"]
+                     - expect_lean(b, rules, s, plan.horizon, block_sessions=plan.block_sessions, arm=arm,
+                                   budget=plan.budget, on_step=on_step)["p_b"] for s in plan.starts])
 
 
 # ----------------------------------------------------------------------------------------- the tasks
@@ -510,7 +920,8 @@ def a2_history(task: HistoryTask) -> dict:
         Xf, fff = unit_values(f_sch, task.rules, plan, J.ArmSpec(), guard, mem.check)
         Xb, ffb = unit_values(b_sch, task.rules, plan, J.ArmSpec(), guard, mem.check)
         ef, eb = exact_arm(f_sch, task.rules, plan, mem.check), exact_arm(b_sch, task.rules, plan, mem.check)
-        theta_pb_t = R.exact_centres(f_sch, b_sch, task.rules, plan)
+        # E-305: three_way_runner.exact_centres, bit for bit, in batches (its whole pre-merge set does not fit)
+        theta_pb_t = exact_centres_lean(f_sch, b_sch, task.rules, plan, on_step=mem.check)
         if np.max(np.abs(theta_pb_t - (ef["P_B"] - eb["P_B"]))) > 1e-9:
             raise REP.H3ReportRefused("the first-payout program's P_B disagrees with three_way_runner.exact_centres")
         toy = tuple(H.TOY_COMPOSITE)
@@ -1184,14 +1595,40 @@ def check_threads(env: Mapping[str, str] | None = None) -> int:
 
 
 #: every H3-A output this runner writes (the outputs a later slot finds already in results/)
-H3A_OUTPUTS = ("h3a_a1", "h3a_a2", "h3a_a3", "h3a_a4", "h3a_summary")
+#: E-306: each report and the slots whose outputs it reads (`verify_inputs` binds a report's inputs to one commit, c2
+#: m-6), with the report's own outputs -- declared once; a part's start-up check reads its family's files alone
+REPORT_FAMILIES: dict[str, dict[str, tuple[str, ...]]] = {
+    "report": {"parts": ("A1", "A2", "report"), "outputs": ("h3a_summary", "h3a_summary_per_history")},
+    "report_a3": {"parts": ("A3_1", "A3_2", "report_a3"), "outputs": ("h3a_a3_summary",)},
+    "report_a4": {"parts": ("A4_1", "A4_2", "report_a4"), "outputs": ("h3a_a4_rates", "h3a_a4_mdl")},
+}
+#: each part's family, derived
+FAMILY_OF: dict[str, str] = {part: fam for fam, spec in REPORT_FAMILIES.items() for part in spec["parts"]}
 
 
-def check_commit(commit: str, *, root: Path = ROOT, results_dir: Path = RESULTS_DIR,
+def family_files(family: str) -> frozenset[str]:
+    """Every result file name a report family's parts can write (derived from `SLOT_SPEC` and `REPORT_FAMILIES`): a
+    slot's pooled file, its premise table, and its per-history files and P1's lowers at each of its histories (a block's
+    file is named by its first history); the report's outputs."""
+    spec = REPORT_FAMILIES[family]
+    names = {f"{o}.csv" for o in spec["outputs"]}
+    for part in spec["parts"]:
+        slot = SLOT_SPEC[part]
+        if "histories" not in slot:
+            continue
+        out = slot["out"]
+        names |= {f"{out}.csv", f"{out}_premises.csv"}
+        for h in range(*slot["histories"]):
+            names |= {f"{out}_h{h:03d}.csv", f"{out}_h{h:03d}_p1.csv"}
+    return frozenset(names)
+
+
+def check_commit(commit: str, part: str, *, root: Path = ROOT, results_dir: Path = RESULTS_DIR,
                  read_manifest: Callable[[Path], Mapping] | None = None) -> str:
-    """c2 m-6, at the runner's start: HEAD is the named commit, and every H3-A output already in `results_dir` was
-    written from it, clean -- so the slots of H3-A all run from one commit and a mixed set refuses at its first slot,
-    not at the report. Returns the full sha."""
+    """c2 m-6, at the runner's start: HEAD is the named commit, and every output of the part's report family
+    (`FAMILY_OF`, `family_files`) already in `results_dir` was written from it, clean -- so a report's slots run from
+    one commit and a mixed set refuses at its first slot, not at the report (E-306: another family's outputs, from
+    their own commit, do not bind this part). Returns the full sha."""
     import subprocess
 
     def sha(ref: str) -> str:
@@ -1203,9 +1640,12 @@ def check_commit(commit: str, *, root: Path = ROOT, results_dir: Path = RESULTS_
     want, head = sha(str(commit)), sha("HEAD")
     if head != want:
         raise REP.H3ReportRefused(f"REFUSED (c2 m-6): HEAD {head[:7]} is not the named commit {want[:7]}")
+    if part not in FAMILY_OF:
+        raise REP.H3ReportRefused(f"REFUSED (c2 m-6): {part!r} is in no report family")
+    names = family_files(FAMILY_OF[part])
     rd = read_manifest or REP.manifest_of
     for f in sorted(Path(results_dir).glob("h3a_*.csv")):
-        if not f.name.startswith(H3A_OUTPUTS):
+        if f.name not in names:
             continue
         m = rd(f)
         if str(m.get("git_commit", "")) != want or m.get("git_dirty") is not False:
@@ -1233,7 +1673,7 @@ def main(argv: list[str] | None = None) -> int:
     part = args.part
     check_rulings(part)
     threads = check_threads()
-    commit = check_commit(args.commit)
+    commit = check_commit(args.commit, part)
     is_report = part.startswith("report")
     pre = check_runtime_gates(part, require_lock=not is_report)
     t0 = time.perf_counter()
