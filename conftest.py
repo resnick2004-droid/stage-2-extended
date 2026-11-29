@@ -14,6 +14,13 @@ Q-211: once each test's protocol has ended (its reports logged, its teardown don
 raised exception pytest keeps in `sys.last_*` (an expected failure's frames and locals) and, when the test was its
 file's last, runs one `gc.collect()` (`extended.suite_memory`). It releases memory no test uses any more; it changes
 no test, report or outcome.
+
+E-306: git's variables that name a repository, an index or a work tree (`extended/git_env.py`'s `REPO_VARS`) are removed
+from this process's environment when this file is loaded -- before any test module is imported -- and again before
+every test (ahead of its fixtures, so a test's own `monkeypatch.setenv` still holds). Every git a test runs, through a
+helper of tests/ or the code under test, then works on the repository its working directory names: a `GIT_DIR`
+exported in the shell that started pytest once made a test's `git add` in its `tmp_path` stage into the main tree's
+index (`tests/test_git_env.py`).
 """
 from __future__ import annotations
 
@@ -25,6 +32,15 @@ import pytest
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from extended import git_env as GIT_ENV  # noqa: E402  (E-306; the package import changes nothing else)
+
+GIT_ENV.scrub()                                       # E-306: before any test module is imported
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    GIT_ENV.scrub()                                   # E-306: before the test's fixtures, so its own setenv holds
 
 
 def pytest_collection_modifyitems(config, items):

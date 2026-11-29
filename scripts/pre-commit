@@ -19,6 +19,17 @@
 # rerun serially; the commit passes only if each passed in one or the other, and the verdict line names every test
 # that passed only serially (an isolation defect to fix). Same selection, same markers.
 #
+# THE PREFLIGHT (Q-231, E-305 (8)). Before the fast tier, `scripts/hook_preflight.py` runs the guard and scan tests
+# (its DECLARED list plus every test file holding the whole-tree seed-block scans, `nowhere_else`) serially with -x, under
+# the same lock and selection. A failure refuses the commit there, naming the failing test, and the fast tier does not
+# run; a pass lets the fast tier follow, unchanged: every test still runs. A tree without the script runs the fast tier
+# alone, as before.
+#
+# THE INDEX (E-306). The commit's index tree is written when the hook starts (the verdict's key) and again after the
+# preflight and after the fast tier; if it changed -- something staged into, or out of, the index the commit records
+# while the checks ran -- the commit is refused and the paths are named. The tree tested and the tree git commits (git
+# re-reads the index after this hook) must be one tree.
+#
 # THE VERDICT (Q-161). A commit is written only when the fast tier itself returned 0.
 #   * Git for Windows reads a hook's exit status as the LOW BYTE of its Windows exit code, and the MSYS runtime gives a
 #     shell killed by signal N the exit code N << 8 (SIGTERM 0xF00, SIGKILL 0x900, SIGPIPE 0xD00): a killed hook reads
@@ -50,6 +61,7 @@ set -e
 # ------------------------------------------------------------------------------------------------ signals first
 CHILD=
 PENDING=
+STAGE="the checks"
 
 kill_tree() {
     # The child's whole process tree. On Windows a native child (python, and pytest under it) is killed with
@@ -68,7 +80,7 @@ kill_tree() {
 
 on_signal() {
     trap '' HUP INT QUIT TERM
-    echo "pre-commit: killed by SIG$1 before the fast tier returned; the commit is REFUSED (exit $2)." >&2 || :
+    echo "pre-commit: killed by SIG$1 during $STAGE, before the fast tier returned; the commit is REFUSED (exit $2)." >&2 || :
     if [ -n "$CHILD" ]; then
         kill_tree "$CHILD"
     fi
@@ -116,6 +128,28 @@ COMMIT_INDEX="${GIT_INDEX_FILE:-}"
 TREE=$(git write-tree) || refuse "cannot write the index's tree (unmerged paths?); the commit is refused."
 PENDING="$GITDIR/fasttier-pending"
 printf '%s\n' "$TREE" > "$PENDING" || refuse "cannot write $PENDING; the commit is refused."
+
+# E-306: the commit's index tree again, from the same index (COMMIT_INDEX, or the tree's default one when git named
+# none), after a stage of checks; refused, the paths named, if it is no longer TREE.
+index_tree() {
+    if [ -n "$COMMIT_INDEX" ]; then
+        GIT_INDEX_FILE="$COMMIT_INDEX" git write-tree
+    else
+        git write-tree
+    fi
+}
+check_index() {
+    _now=$(index_tree) || refuse "cannot write the commit's index tree after $1; the commit is refused."
+    if [ "$_now" != "$TREE" ]; then
+        echo "pre-commit: REFUSED -- the commit's index changed during $1: its tree was $TREE when the hook started" \
+            "and is $_now now. The tree tested is not the tree git would commit. The paths (hook start -> now):" >&2 || :
+        git diff-tree -r --no-commit-id --name-status "$TREE" "$_now" 2>/dev/null | while IFS= read -r _ln; do
+            echo "pre-commit:     $_ln" >&2 || :
+        done
+        refuse "something staged into or out of this tree's index while the checks ran (a test's git reaching it, or a" \
+            "hand): see git status --short, restore the index you mean to commit, and commit again. No verdict is recorded."
+    fi
+}
 
 # The worktree that owns GITDIR: a linked worktree's git directory names it in its `gitdir` file (<tree>/.git); the
 # main repository's is core.worktree or the parent of its .git.
@@ -210,6 +244,31 @@ if [ ! -f scripts/check_price_levels.py ]; then
 fi
 run_child "$PYTHON" scripts/check_price_levels.py --index "$COMMIT_INDEX" || price_level_failed
 
+echo "--- preflight: the guard and scan tests first, stopping at the first failure (scripts/hook_preflight.py) ---"
+# Q-231: through the same lock wrapper and selection as the fast tier, its output in this tree's own git directory. A
+# failure refuses here, naming the first failing test; the fast tier is not started. The index is checked after it.
+if [ -f scripts/hook_preflight.py ] && [ -f scripts/fasttier_lock.py ]; then
+    PF_OUT="$GITDIR/fasttier-preflight.log"
+    rm -f "$PF_OUT"
+    S2X_FASTTIER_TEE=$PF_OUT
+    export S2X_FASTTIER_TEE
+    STAGE="the preflight"
+    set +e
+    run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/hook_preflight.py -m "$FAST_TIER"
+    PF_RC=$?
+    set -e
+    unset S2X_FASTTIER_TEE
+    check_index "the preflight"
+    if [ "$PF_RC" -ne 0 ]; then
+        PF_FAILED=$(grep -E '^hook_preflight: FAILED ' "$PF_OUT" 2>/dev/null | head -n 1 | tr -d '\r' | sed 's/^hook_preflight: FAILED //') || PF_FAILED=
+        refuse "the preflight FAILED (exit $PF_RC) at ${PF_FAILED:-no test named (an interrupted run, or the lock's wait ran out)}." \
+            "The fast tier did NOT run; the commit is refused. Fix that test and commit again. Its output: $PF_OUT"
+    fi
+    echo "pre-commit: preflight passed; the fast tier follows and runs every test."
+else
+    echo "pre-commit: no scripts/hook_preflight.py in this tree (merge master, Q-231): the fast tier alone, every test."
+fi
+
 echo "--- tests, fast tier (one at a time on the machine: scripts/fasttier_lock.py) ---"
 # Several trees' fast tiers at once ran the machine out of memory (MemoryError, OpenBLAS, WinError 1455; Q-155). The
 # wrapper holds the lock for exactly the pytest run, releases it on every exit, and returns pytest's own exit code; a
@@ -230,6 +289,7 @@ export S2X_FASTTIER_TEE
 # passes only if each passed in one or the other (a test that passed only serially is named in the verdict as an
 # isolation defect). The selection is the same either way. A tree without the script runs the serial command, as
 # before (not checked by less: it is the command that tree always ran).
+STAGE="the fast tier"
 set +e
 if [ -f scripts/fasttier_xdist.py ]; then
     run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-xdist" -m "$FAST_TIER"
@@ -239,6 +299,8 @@ fi
 FT_RC=$?
 set -e
 unset S2X_FASTTIER_TEE
+STAGE="the verdict"
+check_index "the fast tier (exit $FT_RC)"
 if [ "$FT_RC" -ne 0 ]; then
     refuse "the fast tier FAILED (exit $FT_RC); the commit is refused. Its output: $FT_OUT"
 fi
