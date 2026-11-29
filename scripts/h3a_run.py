@@ -4,7 +4,8 @@ Runs one declared H3-A slot at a time from a clean checkout of ONE named commit 
 1, refused above 2; at most 2 workers; the lock reserves the declared memory cap, 2.5 GB in all -- Appendix A's
 `memory: cap 2.5 GB over 2 workers` -- the parent process counted inside it). Every line names the same `<sha>`
 twice: `run_clean.py` checks it out, and the runner refuses at its start unless HEAD is that commit and every H3-A
-output already in `results/` was written from it (`check_commit`; the red team's c2 m-6):
+output of its report family already in `results/` was written from it (`check_commit`; the red team's c2 m-6;
+E-306):
 
     python scripts/run_clean.py --name h3a-a1   --commit <sha> --hours 7.5 --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A1   --workers 2 --commit <sha>
     python scripts/run_clean.py --name h3a-a2   --commit <sha> --hours <h> --mem-gb 2.5 --task Q-187 -- python scripts/h3a_run.py --part A2   --workers 1 --commit <sha>
@@ -1594,14 +1595,40 @@ def check_threads(env: Mapping[str, str] | None = None) -> int:
 
 
 #: every H3-A output this runner writes (the outputs a later slot finds already in results/)
-H3A_OUTPUTS = ("h3a_a1", "h3a_a2", "h3a_a3", "h3a_a4", "h3a_summary")
+#: E-306: each report and the slots whose outputs it reads (`verify_inputs` binds a report's inputs to one commit, c2
+#: m-6), with the report's own outputs -- declared once; a part's start-up check reads its family's files alone
+REPORT_FAMILIES: dict[str, dict[str, tuple[str, ...]]] = {
+    "report": {"parts": ("A1", "A2", "report"), "outputs": ("h3a_summary", "h3a_summary_per_history")},
+    "report_a3": {"parts": ("A3_1", "A3_2", "report_a3"), "outputs": ("h3a_a3_summary",)},
+    "report_a4": {"parts": ("A4_1", "A4_2", "report_a4"), "outputs": ("h3a_a4_rates", "h3a_a4_mdl")},
+}
+#: each part's family, derived
+FAMILY_OF: dict[str, str] = {part: fam for fam, spec in REPORT_FAMILIES.items() for part in spec["parts"]}
 
 
-def check_commit(commit: str, *, root: Path = ROOT, results_dir: Path = RESULTS_DIR,
+def family_files(family: str) -> frozenset[str]:
+    """Every result file name a report family's parts can write (derived from `SLOT_SPEC` and `REPORT_FAMILIES`): a
+    slot's pooled file, its premise table, and its per-history files and P1's lowers at each of its histories (a block's
+    file is named by its first history); the report's outputs."""
+    spec = REPORT_FAMILIES[family]
+    names = {f"{o}.csv" for o in spec["outputs"]}
+    for part in spec["parts"]:
+        slot = SLOT_SPEC[part]
+        if "histories" not in slot:
+            continue
+        out = slot["out"]
+        names |= {f"{out}.csv", f"{out}_premises.csv"}
+        for h in range(*slot["histories"]):
+            names |= {f"{out}_h{h:03d}.csv", f"{out}_h{h:03d}_p1.csv"}
+    return frozenset(names)
+
+
+def check_commit(commit: str, part: str, *, root: Path = ROOT, results_dir: Path = RESULTS_DIR,
                  read_manifest: Callable[[Path], Mapping] | None = None) -> str:
-    """c2 m-6, at the runner's start: HEAD is the named commit, and every H3-A output already in `results_dir` was
-    written from it, clean -- so the slots of H3-A all run from one commit and a mixed set refuses at its first slot,
-    not at the report. Returns the full sha."""
+    """c2 m-6, at the runner's start: HEAD is the named commit, and every output of the part's report family
+    (`FAMILY_OF`, `family_files`) already in `results_dir` was written from it, clean -- so a report's slots run from
+    one commit and a mixed set refuses at its first slot, not at the report (E-306: another family's outputs, from
+    their own commit, do not bind this part). Returns the full sha."""
     import subprocess
 
     def sha(ref: str) -> str:
@@ -1613,9 +1640,12 @@ def check_commit(commit: str, *, root: Path = ROOT, results_dir: Path = RESULTS_
     want, head = sha(str(commit)), sha("HEAD")
     if head != want:
         raise REP.H3ReportRefused(f"REFUSED (c2 m-6): HEAD {head[:7]} is not the named commit {want[:7]}")
+    if part not in FAMILY_OF:
+        raise REP.H3ReportRefused(f"REFUSED (c2 m-6): {part!r} is in no report family")
+    names = family_files(FAMILY_OF[part])
     rd = read_manifest or REP.manifest_of
     for f in sorted(Path(results_dir).glob("h3a_*.csv")):
-        if not f.name.startswith(H3A_OUTPUTS):
+        if f.name not in names:
             continue
         m = rd(f)
         if str(m.get("git_commit", "")) != want or m.get("git_dirty") is not False:
@@ -1643,7 +1673,7 @@ def main(argv: list[str] | None = None) -> int:
     part = args.part
     check_rulings(part)
     threads = check_threads()
-    commit = check_commit(args.commit)
+    commit = check_commit(args.commit, part)
     is_report = part.startswith("report")
     pre = check_runtime_gates(part, require_lock=not is_report)
     t0 = time.perf_counter()

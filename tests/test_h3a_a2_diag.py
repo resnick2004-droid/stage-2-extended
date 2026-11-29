@@ -392,8 +392,10 @@ def test_the_runner_differs_from_the_runs_in_e304s_definitions_only(monkeypatch)
         pytest.skip("the run's commit is not in this clone")
     new = (ROOT / DIAG.RUNNER_FILE).read_text(encoding="utf-8")
     changed = DIAG.runner_changes(old, new)
-    assert set(changed) - {"a2_history"} <= DIAG.RUNNER_E304 | DIAG.RUNNER_E305 and "_Part._write_block" not in changed
-    assert DIAG.substituted_back("a2_history", old, new)            # E-305's one line, and nothing else, in it
+    subst = {k for k in changed if DIAG.substituted_back(k, old, new)}
+    assert subst == {"a2_history", "main"}                           # E-305's and E-306's one line each, nothing else
+    assert set(changed) - subst <= DIAG.RUNNER_E304 | DIAG.RUNNER_E305 | DIAG.RUNNER_E306
+    assert "_Part._write_block" not in changed
     assert DIAG.runner_changes(old, old) == []
     assert DIAG.runner_changes(old, old.replace("\n\n\n", "\n\n\n# a comment\n\n\n", 1)) == []   # text, not syntax
     plants = {"a2_history": ('    mem = MemoryGuard(task.cap_mb)\n', '    mem = MemoryGuard(task.cap_mb * 2)\n'),
@@ -528,3 +530,18 @@ def test_a_child_checks_its_history_against_its_reference(walk_history, monkeypa
             if ln.startswith(DIAG.PREFIX)]
     assert [r["ref_match"] for r in recs if r["kind"] == "ref"] == [True, False]
     assert all(set(r) <= DIAG.SIZE_KEYS for r in recs)
+
+
+def test_main_is_admitted_by_its_one_e306_line_only() -> None:
+    """E-306: `main` names the part to the commit check, its one declared line; any other change in `main` is not
+    admitted, and E-306's definitions are named in the gate."""
+    try:
+        old = DIAG._git_text(ROOT, DIAG.RUN_COMMIT, DIAG.RUNNER_FILE)
+    except REP.H3ReportRefused:
+        pytest.skip("the run's commit is not in this clone")
+    new = (ROOT / DIAG.RUNNER_FILE).read_text(encoding="utf-8")
+    assert "main" in DIAG.runner_changes(old, new) and DIAG.substituted_back("main", old, new)
+    two = new.replace('    ap.add_argument("--workers", type=int, default=2)',
+                      '    ap.add_argument("--workers", type=int, default=1)')
+    assert two != new and not DIAG.substituted_back("main", old, two)
+    assert {"check_commit", "REPORT_FAMILIES", "FAMILY_OF", "family_files"} <= DIAG.RUNNER_E306
