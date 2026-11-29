@@ -58,7 +58,8 @@ def _task(h: int, cap: float = 1e9, starts=STARTS) -> HR.HistoryTask:
 
 def _originals():
     return (HR.unit_values, HR.exact_arm, HR.exact_moments, HR._merge_paid, REP.size_counts, R.exact_centres,
-            J.simulate, J.expect, J._trade_dp, J._merge, J.Lanes.__dict__["concat"], RD.walk_law)
+            J.simulate, J.expect, J._trade_dp, J._merge, J.Lanes.__dict__["concat"], RD.walk_law, HR._lean_trade,
+            HR._lean_session, HR.expect_lean, HR.exact_centres_lean)
 
 
 @pytest.fixture(scope="module")
@@ -244,8 +245,8 @@ def test_a_reused_process_reproduces_each_history_bit_for_bit(walk_history) -> N
 
 def test_the_run_reader_is_called_at_every_guard_reading_and_leaves_its_classes_behind(walk_history, traced) -> None:
     """The mechanism, on the run's own reader (git's copy at the run's commit): the path reads memory once a simulated
-    start, once a close of the exact program and once at the end -- 2 T + 2 T h + 1 for T starts and horizon h (the
-    full path, untraced), 2 T h + 1 for the exact stages alone --, and with the run's reader every such reading stays
+    start, once a close of the exact program and of the centres (E-305) and once at the end -- 2 T + 4 T h + 1 for T
+    starts and horizon h (the full path, untraced), 4 T h + 1 for the exact stages alone --, and with the run's reader every such reading stays
     traced after the history; with this commit's it does not."""
     try:
         run_read = DIAG.run_reader()
@@ -257,9 +258,10 @@ def test_the_run_reader_is_called_at_every_guard_reading_and_leaves_its_classes_
     DIAG.diagnose(_task(walk_history), abort_mb=1e9, emit=lines.append, mode="run", trace_malloc=False,
                   start_lines=False)
     full = [ln for ln in lines if ln["kind"] == "history"][0]
-    assert full["procmem_calls"] == 2 * len(STARTS) + 2 * len(STARTS) * H.HORIZON + 1
+    # E-305: the centres read the guard after every close too (`exact_centres_lean(..., on_step=mem.check)`)
+    assert full["procmem_calls"] == 2 * len(STARTS) + 4 * len(STARTS) * H.HORIZON + 1
     one = (STARTS[0],)
-    calls = 2 * H.HORIZON + 1
+    calls = 4 * H.HORIZON + 1
     out = {}
     for mode in ("fixed", "run", "fixed"):
         lines = []
@@ -380,16 +382,18 @@ def test_an_isolate_child_runs_the_history_it_names_at_the_stop_given(walk_histo
 
 
 def test_the_runner_differs_from_the_runs_in_e304s_definitions_only(monkeypatch) -> None:
-    """The gate's runner check: the runner on this branch against the run's commit differs in `RUNNER_E304` alone
-    (every definition on `a2_history`'s path and the records file's frame unchanged), and a planted change on the
-    path (in `a2_history`, in `_Part._write_block`, a declared constant) is caught and refused."""
+    """The gate's runner check: the runner on this branch against the run's commit differs in `RUNNER_E304` and
+    `RUNNER_E305` alone and in `a2_history` by E-305's declared line alone (every other definition on its path and
+    the records file's frame unchanged), and a planted change on the path (elsewhere in `a2_history`, in
+    `_Part._write_block`, a declared constant) is caught and refused."""
     try:
         old = DIAG._git_text(ROOT, DIAG.RUN_COMMIT, DIAG.RUNNER_FILE)
     except REP.H3ReportRefused:
         pytest.skip("the run's commit is not in this clone")
     new = (ROOT / DIAG.RUNNER_FILE).read_text(encoding="utf-8")
     changed = DIAG.runner_changes(old, new)
-    assert set(changed) <= DIAG.RUNNER_E304 and "a2_history" not in changed and "_Part._write_block" not in changed
+    assert set(changed) - {"a2_history"} <= DIAG.RUNNER_E304 | DIAG.RUNNER_E305 and "_Part._write_block" not in changed
+    assert DIAG.substituted_back("a2_history", old, new)            # E-305's one line, and nothing else, in it
     assert DIAG.runner_changes(old, old) == []
     assert DIAG.runner_changes(old, old.replace("\n\n\n", "\n\n\n# a comment\n\n\n", 1)) == []   # text, not syntax
     plants = {"a2_history": ('    mem = MemoryGuard(task.cap_mb)\n', '    mem = MemoryGuard(task.cap_mb * 2)\n'),
@@ -449,3 +453,78 @@ def test_the_gate_refuses_a_runner_changed_outside_e304_before_the_clean_run_che
         out[arg] = proc.stdout
     assert "GATE" in out["plant"] and "outside E-304" in out["plant"] and "a2_history" in out["plant"]
     assert "GATE" in out["branch"] and "outside E-304" not in out["branch"] and "clean run" in out["branch"]
+
+
+def test_the_substitution_admits_its_line_only() -> None:
+    """E-305's substitution: `a2_history` with its one declared line put back is the run's; a second change in it, or
+    the line changed otherwise, is not admitted."""
+    try:
+        old = DIAG._git_text(ROOT, DIAG.RUN_COMMIT, DIAG.RUNNER_FILE)
+    except REP.H3ReportRefused:
+        pytest.skip("the run's commit is not in this clone")
+    new = (ROOT / DIAG.RUNNER_FILE).read_text(encoding="utf-8")
+    assert DIAG.substituted_back("a2_history", old, new)
+    (line, _), = DIAG.RUNNER_E305_SUBST["a2_history"]
+    assert not DIAG.substituted_back("a2_history", old, new.replace(line, line.replace("on_step=mem.check", "")))
+    two = new.replace("    rec[\"fill\"] = {\"a2_x1\": fill_summary(fff), \"a2_x2\": fill_summary(ffb)}",
+                      "    rec[\"fill\"] = {\"a2_x1\": fill_summary(ffb), \"a2_x2\": fill_summary(fff)}")
+    assert two != new and not DIAG.substituted_back("a2_history", old, two)
+    assert not DIAG.substituted_back("exact_arm", old, new)            # no other definition has a substitution
+
+
+# --------------------------------------------------------------------------------------------- E-305: the references
+
+
+def _log(path: Path, hist: dict[int, str]) -> Path:
+    import json
+    path.write_text("".join(DIAG.PREFIX + json.dumps({"kind": "history", "history": h, "rows_sha256": sha}) + "\n"
+                            for h, sha in hist.items()) + "not a diag line\n", encoding="utf-8")
+    return path
+
+
+def test_the_references_are_read_from_the_logs_and_a_conflict_refuses(tmp_path) -> None:
+    a = _log(tmp_path / "a.log", {0: "aa", 1: "bb"})
+    b = _log(tmp_path / "b.log", {1: "bb", 2: "cc"})
+    assert DIAG.read_refs([a, b]) == {0: "aa", 1: "bb", 2: "cc"}
+    c = _log(tmp_path / "c.log", {2: "zz"})
+    with pytest.raises(REP.H3ReportRefused, match="two references"):
+        DIAG.read_refs([b, c])
+    assert DIAG.ref_line({"kind": "history", "history": 1, "rows_sha256": "bb"}, {1: "bb"})["ref_match"] is True
+    assert DIAG.ref_line({"kind": "history", "history": 1, "rows_sha256": "xx"}, {1: "bb"})["ref_match"] is False
+    assert DIAG.ref_line({"kind": "history", "history": 3, "rows_sha256": "xx"}, {1: "bb"}) is None
+    assert DIAG.ref_line({"kind": "stage"}, {1: "bb"}) is None
+
+
+def test_a_runs_records_are_checked_against_the_references(tmp_path) -> None:
+    import hashlib
+    d = tmp_path / "results"
+    d.mkdir()
+    (d / "h3a_a2_h000.csv").write_bytes(b"x,y\n1,2\n")
+    (d / "h3a_a2_h001.csv").write_bytes(b"x,y\n1,3\n")
+    good = hashlib.sha256(b"x,y\n1,2\n").hexdigest()
+    got = DIAG.check_results(d, {0: good, 1: good, 2: good})
+    assert [(r["history"], r["ref_match"]) for r in got] == [(0, True), (1, False), (2, False)]   # 2: no file
+    assert all(set(r) <= DIAG.SIZE_KEYS for r in got)
+    refs = _log(tmp_path / "r.log", {0: good})
+    assert DIAG.main(["--commit", "x", "--sizes", "", "--refs", str(refs), "--check-results", str(d)]) == 0
+    refs = _log(tmp_path / "r2.log", {0: good, 1: good})
+    assert DIAG.main(["--commit", "x", "--sizes", "", "--refs", str(refs), "--check-results", str(d)]) == 3
+
+
+def test_a_child_checks_its_history_against_its_reference(walk_history, monkeypatch, capsys, tmp_path) -> None:
+    """A replicate child with `--refs`: its history's line is followed by a `ref` line, exit 0 when the hash is the
+    reference's and 3 when not (the history itself unrefused)."""
+    import json
+    monkeypatch.setattr(DIAG, "check_gates", lambda commit, root=ROOT: "0" * 40)
+    task = _task(walk_history)
+    monkeypatch.setattr(DIAG, "a2_task", lambda h, **kw: task)
+    lines: list[dict] = []
+    DIAG.diagnose(task, abort_mb=1e9, emit=lines.append, trace_malloc=False, start_lines=False)
+    sha = [ln for ln in lines if ln["kind"] == "history"][0]["rows_sha256"]
+    base = ["--commit", "x", "--sizes", "", "--child", f"replicate:fixed:{walk_history}"]
+    assert DIAG.main(base + ["--refs", str(_log(tmp_path / "ok.log", {walk_history: sha}))]) == 0
+    assert DIAG.main(base + ["--refs", str(_log(tmp_path / "no.log", {walk_history: "0" * 64}))]) == 3
+    recs = [json.loads(ln[len(DIAG.PREFIX):]) for ln in capsys.readouterr().out.splitlines()
+            if ln.startswith(DIAG.PREFIX)]
+    assert [r["ref_match"] for r in recs if r["kind"] == "ref"] == [True, False]
+    assert all(set(r) <= DIAG.SIZE_KEYS for r in recs)
