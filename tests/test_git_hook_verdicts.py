@@ -20,7 +20,8 @@ pytest-like summary and exits with a chosen code -- never the real suite, never 
   tree and recorded no verdict;
 - a closed output pipe (`git commit | head -1`) refuses rather than passes;
 - inherited git variables that point the commit and the tested tree at different trees are refused; consistent ones
-  are allowed and labelled with the tree committed into;
+  are allowed and labelled with the tree committed into; inherited configuration (`GIT_CONFIG_PARAMETERS`,
+  `GIT_CONFIG_COUNT` and its pairs, Q-232) does not reach the checks;
 - the preflight (Q-231) runs first: a failure refuses, names the failing test and starts no fast tier; a pass is
   followed by the fast tier; a preflight killed by SIGTERM or outright reads as a refusal; a tree without it runs the
   fast tier alone;
@@ -96,6 +97,12 @@ log = os.environ["STUB_LOG"]
 with open(log, "a", encoding="utf-8") as f:
     f.write(f"{tag}start {os.getpid()} {os.getcwd()}\n")
 print("stub preflight running" if pf else "stub fast tier running", flush=True)
+if os.environ.get("STUB_ENV_LOG"):              # Q-232: what of git's configuration reaches the checks
+    names = sorted(k for k in os.environ if k.upper().startswith("GIT_CONFIG"))
+    got = [subprocess.run(["git", "config", "--get", k], capture_output=True, text=True).stdout.strip()
+           for k in ("s2x.planted", "s2x.counted")]
+    with open(os.environ["STUB_ENV_LOG"], "a", encoding="utf-8") as f:
+        f.write(f"{tag}names {','.join(names)}\n{tag}values {'|'.join(got)}\n")
 if os.environ.get(P + "STAGE"):
     name = os.environ[P + "STAGE"]
     with open(name, "w", encoding="utf-8") as f:
@@ -441,6 +448,38 @@ def test_inherited_git_variables_that_cross_two_trees_are_refused(two_trees, tmp
     assert p.returncode != 0, f"a crossed commit was allowed: {p.stdout}{p.stderr}"
     assert (head(a), head(b)) == (ha, hb)
     assert _tested_trees(tmp_path) == [], "the fast tier ran on a tree the commit is not made in"
+
+
+#: Q-232: configuration planted on the commit's environment, as `git -c` and GIT_CONFIG_COUNT would give it
+PLANTED_CONFIG = {"GIT_CONFIG_PARAMETERS": "'s2x.planted'='by -c'", "GIT_CONFIG_COUNT": "1",
+                  "GIT_CONFIG_KEY_0": "s2x.counted", "GIT_CONFIG_VALUE_0": "by count"}
+
+
+def _env_log(tmp_path: Path) -> list[str]:
+    p = tmp_path / "stub_env.log"
+    return p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+
+
+@needs_sh
+def test_inherited_git_configuration_does_not_reach_the_checks(repo, tmp_path):
+    """Committed with git's configuration planted (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` and its pair): the
+    commit passes, and the preflight and the fast tier the hook starts see none of the variables and neither setting.
+    The positive control: the same recorder, run under the planted environment outside the hook, sees both."""
+    env = stub_env(tmp_path, STUB_RC=0, STUB_ENV_LOG=tmp_path / "stub_env.log", **PLANTED_CONFIG)
+    probe = subprocess.run([sys.executable, str(repo / "scripts" / "fasttier_lock.py"), "run", "--"], cwd=repo,
+                           env=env, capture_output=True, text=True, timeout=LIMIT)
+    assert probe.returncode == 0, probe.stdout + probe.stderr
+    seen = _env_log(tmp_path)
+    assert seen == ["names GIT_CONFIG_COUNT,GIT_CONFIG_KEY_0,GIT_CONFIG_PARAMETERS,GIT_CONFIG_VALUE_0",
+                    "values by -c|by count"], seen                    # the recorder sees them: the check can fail
+    (tmp_path / "stub_env.log").unlink()
+    (tmp_path / "stub.log").unlink()
+    stage_change(repo)
+    p = subprocess.run([GIT, "commit", "-q", "-m", "planted configuration"], cwd=repo, env=env, capture_output=True,
+                       text=True, timeout=LIMIT)
+    assert p.returncode == 0, p.stdout + p.stderr
+    log = _env_log(tmp_path)
+    assert log == ["pf-names ", "pf-values |", "names ", "values |"], log
 
 
 @needs_sh

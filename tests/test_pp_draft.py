@@ -398,7 +398,8 @@ def _text_files(base: Path, *, skip: tuple[Path, ...] = ()) -> list[Path]:
 
 
 def _occurrences(seed: int, files) -> list[str]:
-    pat = re.compile(rb"\b" + str(seed).encode() + rb"\b")
+    from extended import seed_literal as SL  # Q-218: word-bounded, a match part of a decimal number excluded
+    pat = SL.compiled(str(seed), word=True, binary=True)
     return [str(p.relative_to(ROOT)) for p in files if pat.search(p.read_bytes())]
 
 

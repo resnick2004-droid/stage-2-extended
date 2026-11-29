@@ -180,6 +180,13 @@ fi
 # provenance code, `git ls-files` in tests/test_vendor_integrity.py -- at this commit's index (Stage 2 saw a fixture's
 # `git add` stage its file into the real index). The checks must see the environment a shell gives them.
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+# Q-232: git's configuration from its command line (`git -c`: GIT_CONFIG_PARAMETERS) and from the environment
+# (GIT_CONFIG_COUNT and its GIT_CONFIG_KEY_<n> / GIT_CONFIG_VALUE_<n> pairs) would set core.hooksPath, core.worktree,
+# core.bare or any setting in every nested git of the checks; they are cleared too (extended/git_env.py's CONFIG_VARS).
+unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+for _cfg in $(env | sed -n -E 's/^(GIT_CONFIG_(KEY|VALUE)_[0-9]+)=.*/\1/p'); do
+    unset "$_cfg"
+done
 
 REPO_ROOT=$TOP
 cd "$REPO_ROOT"
