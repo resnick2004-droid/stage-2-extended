@@ -279,7 +279,8 @@ def _text_files(base: Path, *, skip: tuple[Path, ...] = ()) -> list[Path]:
 
 def _occurrences_of(seeds, files) -> dict[int, list[str]]:
     """Each seed's word-bounded occurrences, each file read once (the one-pass form of RD-01's T-0, Q-96)."""
-    pats = {s: (str(s).encode(), re.compile(rb"\b" + str(s).encode() + rb"\b")) for s in seeds}
+    from extended import seed_literal as SL  # Q-218: word-bounded, a match part of a decimal number excluded
+    pats = {s: (str(s).encode(), SL.compiled(str(s), word=True, binary=True)) for s in seeds}
     out: dict[int, list[str]] = {s: [] for s in seeds}
     for p in files:
         data = p.read_bytes()

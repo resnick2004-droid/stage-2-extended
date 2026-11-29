@@ -20,7 +20,9 @@ from this process's environment when this file is loaded -- before any test modu
 every test (ahead of its fixtures, so a test's own `monkeypatch.setenv` still holds). Every git a test runs, through a
 helper of tests/ or the code under test, then works on the repository its working directory names: a `GIT_DIR`
 exported in the shell that started pytest once made a test's `git add` in its `tmp_path` stage into the main tree's
-index (`tests/test_git_env.py`).
+index (`tests/test_git_env.py`). Q-232: so are git's configuration variables (`CONFIG_VARS`, `GIT_CONFIG_PARAMETERS`
+from `git -c` and `GIT_CONFIG_COUNT`, and every `GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_VALUE_<n>`), which would set any
+setting -- `core.hooksPath`, `core.worktree`, `core.bare` -- in every nested git.
 """
 from __future__ import annotations
 

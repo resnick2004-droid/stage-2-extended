@@ -1,5 +1,6 @@
-"""Mutation probes of E-306's two guards and Q-231's preflight. Not collected by pytest; run by hand when the root
-conftest's scrub, `extended/git_env.py`, `scripts/pre-commit` or `scripts/hook_preflight.py` change:
+"""Mutation probes of E-306's two guards, Q-231's preflight and Q-232's configuration scrub. Not collected by
+pytest; run by hand when the root conftest's scrub, `extended/git_env.py`, `scripts/pre-commit` or
+`scripts/hook_preflight.py` change:
 
     python tests/hook_guard_mutants.py            # prints KILLED / SURVIVED per mutant and the count
     python tests/hook_guard_mutants.py G1 G2      # only the mutants with these ids
@@ -24,6 +25,7 @@ PF = "scripts/hook_preflight.py"
 ENV_T = ["tests/test_git_env.py"]
 HOOK_T = ["tests/test_git_hook_verdicts.py", "-k", "index or staged or unstaged or preflight"]
 PF_T = ["tests/test_hook_preflight.py"]
+CFG_T = ["tests/test_git_hook_verdicts.py", "-k", "configuration"]
 
 #: (id and what, file, [(old, new), ...], the tests)
 MUTANTS = [
@@ -32,12 +34,25 @@ MUTANTS = [
        "pass"),
       ("    GIT_ENV.scrub()                                   # E-306: before the test's fixtures", "    pass  #")],
      ENV_T),
-    ("G1b the helper removes nothing", GE, [("    return name.upper() in REPO_VARS", "    return False")], ENV_T),
+    ("G1b the helper removes nothing", GE,
+     [("    return n in REPO_VARS or n in CONFIG_VARS or CONFIG_PAIR.fullmatch(n) is not None", "    return False")],
+     ENV_T),
+    ("G1c the helper keeps the configuration variables (Q-232)", GE,
+     [("    return n in REPO_VARS or n in CONFIG_VARS or CONFIG_PAIR.fullmatch(n) is not None",
+       "    return n in REPO_VARS")], ENV_T),
+    ("G1d the helper keeps the counted pairs (Q-232)", GE,
+     [("    return n in REPO_VARS or n in CONFIG_VARS or CONFIG_PAIR.fullmatch(n) is not None",
+       "    return n in REPO_VARS or n in CONFIG_VARS")], ENV_T),
     ("G2 the index-tree comparison skipped (after the preflight and after the fast tier)", HK,
      [('    check_index "the preflight"\n', "    :\n"), ('check_index "the fast tier (exit $FT_RC)"\n', ":\n")],
      HOOK_T),
     ("G2b the comparison made after the preflight only", HK,
      [('check_index "the fast tier (exit $FT_RC)"\n', ":\n")], HOOK_T),
+    ("G3 the hook skips the configuration variables (Q-232)", HK,
+     [("unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT\n", ":\n"),
+      ('    unset "$_cfg"\n', "    :\n")], CFG_T),
+    ("G3b the hook clears the count and git -c's, not the pairs (Q-232)", HK,
+     [('    unset "$_cfg"\n', "    :\n")], CFG_T),
     ("P1 the scan files not added to the list", PF, [("    for rel in scan_files(root):", "    for rel in []:")], PF_T),
     ("P2 the run does not stop at the first failure", PF,
      [('PYTEST = ("-m", "pytest", "-o", "addopts=", "-q", "-x",', 'PYTEST = ("-m", "pytest", "-o", "addopts=", "-q",')],

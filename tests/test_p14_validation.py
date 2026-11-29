@@ -38,19 +38,27 @@ def test_the_adapters_are_the_vendored_parts_on_synthetic_data():
 def test_q18s_seeds_are_used_nowhere_else():
     """Each seed Q-18 fixed is fresh (the brief's range, Stage 2 D-663's practice): no other code, configuration or
     result manifest of this repository or the vendored tree holds it. Documents may cite it."""
-    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
-    pat = re.compile("|".join(SEEDS))
+    found = _q18_found(ROOT)
+    assert not found, found
+
+
+def _q18_found(root: Path = ROOT) -> list[str]:
+    """The tracked code, configuration and manifest files of `root` outside SEED_HOMES holding one of the seeds -- a
+    match that is part of a decimal number excluded (Q-218; a digit adjacent, `digit.` before, `.digit` after)."""
+    from extended import seed_literal as SL
+    out = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines()
+    pat = SL.compiled(SL.alternation(SEEDS))
     found = []
     for rel in out:
         if not re.search(r"\.(py|ya?ml|toml|json|jsonl|cfg|ini)$", rel) or rel in SEED_HOMES:
             continue
         try:
-            text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+            text = (Path(root) / rel).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
         if pat.search(text):
             found.append(rel)
-    assert not found, found
+    return found
 
 
 @pytest.mark.slow
