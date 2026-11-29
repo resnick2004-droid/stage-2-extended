@@ -116,6 +116,12 @@ STOP_TICKS = 50
 CUTOFF = W.slot(14, 30)
 LAST = "2023-12-29"                       # the search years' last day (E-208); nothing later is read
 LATENCY = 0.0                            # latency-free: (30)'s screen hours read no wait (H4's P-16 / P-15 value)
+#: the cost ticks the design declares (Q-188b follow-up: the convention H4's oracle re-derives each sampled trade's
+#: costs from, `HA.verify_race_trade_row`'s `cost_ticks`): no entry tick on a resting fill -- "a trade through by at
+#: least 1 tick, at the limit's price, never better" (the draft, line 566; `design_trades`: a resting fill's slippage is
+#: in its price) -- and the exits "Stage 2's at the stop; exit ticks 1 / 0 / 2" (line 573: stop, target, flatten).
+#: From the declaration, never from the logged rows; H4's own `HA.H4_COST_TICKS` adds a market entry's tick.
+COST_TICKS: dict[str, float] = {"entry": 0.0, "target": 0.0, "stop": 1.0, "flatten": 2.0}
 
 # ------------------------------------------------------------------------------------------------ the seeds
 #: the early look's own block (Q-213; searched 2026-11-27 on every ref, worktree and the main tree: no token of it)
@@ -252,7 +258,7 @@ def run_chunk(starts: list[int]) -> dict[str, Any]:
                 rows = _h4()._format_sampled_trade_rows(DESIGN, "off", W42.READING, int(s), dates[s], int(ci), dates,
                                                         blocks, facts, c["subs"], J.ArmSpec(), lg)
                 for tr in rows:
-                    HA.verify_race_trade_row(tr, seed=coin, part=PART, history=0)
+                    HA.verify_race_trade_row(tr, seed=coin, part=PART, history=0, cost_ticks=COST_TICKS)
                     oracle += 1
                 trades.extend(rows)
     return {"units": units, "trades": trades, "oracle": oracle, "keys": guard.checked}
