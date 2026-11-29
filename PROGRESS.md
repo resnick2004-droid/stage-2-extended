@@ -249,3 +249,7 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 | 2026-11-29 | lead | E-309: A1 and A2 re-run from d00152b, A2's 20 records equal to their references; Q-218 and Q-232 merged; H4's streamed auditor merged, its real audits after H4-C and the price-scan diagnosis; one machine for now; the token rework. |
 | 2026-11-29 | lead | E-310: H3-A's stop report audited (PASS WITH NOTES) and collected; history 10's antithetic pool queued for an exploratory machinery check (Q-233). |
 | 2026-11-29 | lead | E-311: F-13's content passed the gatekeeper; its pin waits on W42-R2's fill, H3-D, the build before the pin and the challenger brief (Q-234, Q-235 queued). |
+| 2026-11-29 | lead | E-312: Q-233 merged -- history 10's antithetic pool built as declared, its shared base arm with the disjoint pool ruled harmless to the stop; H3-D's draft dispatched (Q-235). |
+| 2026-11-29 | lead | E-313: F-13's build stopped on two conflicts of draft and code, both ruled (the seed block in its own module; the playbook sized as the evaluation sizes); BEA's calendar sourced, its raw check queued (Q-234a). |
+| 2026-11-29 | lead | E-314: H3-D drafted and blocked by its first red-team read; the order ruled -- H3-D pins first, before Q-189 and F-13; corrective cycle 1 sent. |
+| 2026-11-29 | lead | E-315: F-13's build stopped on A10 and A12 having no path in the route's engine; ruled through this repository's lever path with its identity, S5 fixed at the mix, the survey's job given the room and the stand-aside. |
