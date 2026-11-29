@@ -66,9 +66,17 @@ protocol against the declaration's protocol sha256, Q-192); `read_design` (held-
 book per path and the gate on its declared keys before any measure; the composite and limits through the door);
 `run_rounds`; `choose_finalists` -- **the floors before ranking** (V-4, in order: the no-harm floor, the
 `not_paid_within_B` limit, the do-nothing floor; a cell failing one is recorded, never ranked), the first `candidates`
-by selection reading, each re-read on the fresh seeds and kept only if it beats each baseline by more than delta* on
-the t law (F-7), every limit's re-read point estimate inside (F-3), the no-harm and do-nothing floors hold again, and
-the plateau accepts it; `emit` (the readings, the candidates, the finalists' list, then the variants rows). **The
+by selection reading, each re-read on the fresh seeds and kept only if its re-read point estimate beats each baseline's
+on the composite (Q-234 item 4, F-13's keep rule: the point estimate governs, the one-sided check at `RESOLVE_Z` beside),
+every limit's re-read point estimate inside (F-3), the no-harm and do-nothing floors hold again, and the plateau
+accepts it; `emit` (the readings, the candidates, the finalists' list, then the variants rows). **Two reading sizes**
+(Q-234 item 3; F-13 section 6): with the survey-spec block's optional `screen` key, the survey and the first rounds
+(its `roles`) are read at the screen's own seeds on every `start_stride`-th start (`search_space.Screen`, bound in the
+protocol's sha256; the ledger's `current` protocol), each screen round proposed from screen readings only; then
+`promote` switches the ledger to the deciding size once and re-reads the best `promote` screened cells passing the
+floors on their screen reading; every later round, the selection reading of every cell (`_keep`: the deciding reading
+governs) and the finalist order read the deciding size only; `check_starts` holds each size to one start set, the
+screen's the deciding size's every k-th; the memo is keyed by the design, the seeds and the starts read. **The
 do-nothing floor is strict and not passed by rounding** (M-2): the composite (the float mean over seeds) must exceed
 the floor by more than W42-R1's `DO_NOTHING_EPS` (1e-9, far above one rounding unit), decided by `above_floor` itself,
 so the screen and the held-out verdict apply one comparator. A refusal after the first cell writes the variants rows
@@ -177,6 +185,11 @@ SPEC_KEYS: dict[str, tuple[str, ...] | None] = {
     "plateau": ("rule", "seed", "box_seed"),
     "parts": PART_NAMES + ("engine",),
 }
+#: Q-234 item 3 (F-13 section 6, the two reading sizes): the survey-spec block's optional `screen` key -- the screen's
+#: seeds and start stride and offset, the roles read at it (the survey and the first rounds), and the promotion's count
+SCREEN_KEYS = ("seeds", "start_stride", "start_offset", "roles", "promote")
+SCREEN = "screen"
+DECIDING = "deciding"
 
 
 class SurveyRefused(RuntimeError):
@@ -648,6 +661,8 @@ class Spec:
     plateau_seed: int
     plateau_box_seed: int | None
     parts: Mapping[str, Any]
+    #: Q-234 item 3: the screen's declared size (`SCREEN_KEYS`), or None (one size: every read the deciding one)
+    screen: Mapping[str, Any] | None = None
 
 
 def _block(raw: bytes) -> dict[str, Any]:
@@ -666,8 +681,9 @@ def _block(raw: bytes) -> dict[str, Any]:
 def load_spec(raw: bytes | str) -> Spec:
     """The one survey-spec block of a declaration's bytes (the module docstring), or `SpecRefused`."""
     s = _block(raw.encode("utf-8") if isinstance(raw, str) else raw)
-    if set(s) != set(SPEC_KEYS):
-        raise SpecRefused(f"the survey-spec keys are exactly {sorted(SPEC_KEYS)}, got {sorted(s)}")
+    if set(s) not in (set(SPEC_KEYS), set(SPEC_KEYS) | {SCREEN}):
+        raise SpecRefused(f"the survey-spec keys are exactly {sorted(SPEC_KEYS)}, with the optional {SCREEN!r} (Q-234), "
+                          f"got {sorted(s)}")
     for k, want in SPEC_KEYS.items():
         if want is not None and (not isinstance(s[k], dict) or set(s[k]) != set(want)):
             got = sorted(s[k]) if isinstance(s[k], dict) else type(s[k]).__name__
@@ -726,10 +742,36 @@ def load_spec(raw: bytes | str) -> Spec:
                no_harm_margin=margin, margin_row=nh["margin_row"], values_row=ob["values_row"],
                plateau_rule=dict(rule), plateau_seed=_int(pl["seed"], "the plateau seed"),
                plateau_box_seed=None if pl["box_seed"] is None else _int(pl["box_seed"], "the box seed"),
-               parts=dict(parts))
+               parts=dict(parts), screen=_screen_spec(s.get(SCREEN), seeds, reread, _int(rd["count"], "the rounds")))
     if out.rounds < 0 or out.candidates < 1 or out.survey_n < 1:
         raise SpecRefused("the rounds a count, the survey and the candidates at least one")
     return out
+
+
+def _screen_spec(sc: Any, seeds: Sequence[int], reread: Sequence[int], rounds: int) -> Mapping[str, Any] | None:
+    """Q-234 item 3: the screen key checked -- its own seeds (disjoint from the deciding and the re-read seeds), a
+    start stride of at least one and an offset below it, its roles the survey and the first rounds in order (fewer
+    than every round, so a deciding round follows), and at least one cell promoted."""
+    if sc is None:
+        return None
+    if not isinstance(sc, dict) or set(sc) != set(SCREEN_KEYS):
+        raise SpecRefused(f"survey-spec {SCREEN} holds exactly {sorted(SCREEN_KEYS)}, got {sc!r}")
+    ss = _ints(sc["seeds"], "a screen seed")
+    if len(set(ss)) != len(ss) or set(ss) & (set(seeds) | set(reread)):
+        raise SpecRefused("the screen's seeds are distinct and its own: disjoint from the deciding and re-read seeds")
+    stride, offset = _int(sc["start_stride"], "the screen's start stride"), _int(sc["start_offset"], "its offset")
+    if stride < 1 or not 0 <= offset < stride:
+        raise SpecRefused(f"the screen's start stride is at least one and its offset below it, got {stride}, {offset}")
+    roles = sc["roles"]
+    want = ["survey"] + [f"round-{i}" for i in range(1, len(roles) if isinstance(roles, list) else 0)]
+    if not isinstance(roles, list) or roles != want or len(roles) - 1 >= rounds:
+        raise SpecRefused(f"the screen's roles are the survey and the first rounds in order, fewer than every round "
+                          f"({rounds}), got {roles!r}")
+    promote = _int(sc["promote"], "the promotion's count")
+    if promote < 1:
+        raise SpecRefused("the promotion re-reads at least one cell")
+    return MappingProxyType({"seeds": ss, "start_stride": stride, "start_offset": offset, "roles": tuple(roles),
+                             "promote": promote})
 
 
 def fixture_pin(path: Path | str) -> str:
@@ -1306,12 +1348,6 @@ def limit_value(ctx: "Context", arm: Mapping[str, Any], sl: Sequence[int], lim: 
     return point, per
 
 
-def t_threshold(z: float, n: int) -> float:
-    """The declared z read as its one-sided level, then the t quantile at n - 1 degrees of freedom (F-7)."""
-    from scipy import stats
-    return float(stats.t.ppf(stats.norm.cdf(z), n - 1))
-
-
 # ------------------------------------------------------------------------------------------------ the context
 
 
@@ -1343,8 +1379,17 @@ class Context:
     rounds: list[Any] = field(default_factory=list)
     records: list[dict[str, Any]] = field(default_factory=list)
     floored: list[dict[str, Any]] = field(default_factory=list)
-    memo: dict[tuple[str, tuple[int, ...]], dict[str, Any]] = field(default_factory=dict)
+    memo: dict[tuple[str, tuple[int, ...], tuple[int, int]], dict[str, Any]] = field(default_factory=dict)
     _pos: dict[str, int] = field(default_factory=dict)
+    #: Q-234 item 3: the engine's `Screen` (None: one size), the screen's readings, limit readings and selection kept
+    #: apart from the deciding size's (`readings`, `limit_readings`, `selection`), the cells promoted, and the starts
+    #: each size's runs reported
+    screen_obj: Any = None
+    screen_readings: list[Any] = field(default_factory=list)
+    screen_limit_readings: dict[str, list[Any]] = field(default_factory=dict)
+    screen_selection: dict[str, dict[str, Any]] = field(default_factory=dict)
+    promoted: list[dict[str, Any]] = field(default_factory=list)
+    size_starts: dict[tuple[int, int], tuple[str, ...]] = field(default_factory=dict)
 
     @property
     def limit_names(self) -> tuple[str, ...]:
@@ -1432,6 +1477,7 @@ def _check_output(ctx: Context, out: Any, protocol: Any) -> np.ndarray:
             or out.horizon != protocol.horizon:
         raise SurveyRefused("the runner ran off the protocol it was given (seeds, blocks or horizon)")
     sl = sessions_left(ctx, out.starts)
+    check_starts(ctx, protocol, out.starts)
     need = set(ctx.W.REQUIRED)
     missing = [a for a in (DESIGN_ARM,) + ctx.spec.baselines if a not in out.arms or not need <= set(out.arms[a])]
     if missing or not set(ctx.gate_keys) <= set(out.arms.get(DESIGN_ARM, {})):
@@ -1455,6 +1501,20 @@ def _check_output(ctx: Context, out: Any, protocol: Any) -> np.ndarray:
             [(f"real path {k}", v) for k, v in out.real_path.items()]:
         validate_values(ctx, name, arm, sl)
     return sl
+
+
+def check_starts(ctx: Context, protocol: Any, starts: Sequence[str]) -> None:
+    """Q-234 item 3: every run of one size reports the same starts, and the screen's are the deciding size's every
+    `start_stride`-th from `start_offset` (in calendar order) -- else the run refuses."""
+    key = tuple(getattr(protocol, "starts", (1, 0)))
+    got = tuple(str(x) for x in starts)
+    seen = ctx.size_starts.setdefault(key, got)
+    if seen != got:
+        raise SurveyRefused(f"the runner read other starts at one size ({key}): a size reads one start set")
+    full = ctx.size_starts.get((1, 0))
+    for (stride, offset), sub in ctx.size_starts.items():
+        if full is not None and (stride, offset) != (1, 0) and tuple(full[offset::stride]) != sub:
+            raise SurveyRefused(f"the screen's starts are not every {stride}th of the deciding size's from {offset}")
 
 
 def book_check(out: RunOutput) -> None:
@@ -1520,8 +1580,8 @@ def _rows_of(ctx: Context, role: str, design: Mapping[str, Any], got: Mapping[st
 def read_design(ctx: Context, design: Mapping[str, Any], protocol: Any, role: str) -> dict[str, Any]:
     """Steps 3-5 (the module docstring): {measure: Reading} for the design and each limit, `BASELINE_ROLE`:
     {baseline: Reading}, `"out"`: the run, `"sl"`: its sessions left; `_Refused` when the book or the gate refuses."""
-    reread = tuple(protocol.seeds) != tuple(ctx.protocol.seeds)
-    key = (ctx.E.SS.design_id(design), tuple(protocol.seeds))
+    reread = tuple(protocol.seeds) == tuple(ctx.spec.reread_seeds)
+    key = (ctx.E.SS.design_id(design), tuple(protocol.seeds), tuple(getattr(protocol, "starts", (1, 0))))
     if key in ctx.memo:
         got = ctx.memo[key]
         _rows_of(ctx, f"{role}(memo)", design, got)                        # n-d: every read reported
@@ -1547,18 +1607,28 @@ def read_design(ctx: Context, design: Mapping[str, Any], protocol: Any, role: st
     return got
 
 
-def _keep(ctx: Context, got: Mapping[str, Any]) -> None:
+def _keep(ctx: Context, got: Mapping[str, Any], size: str = DECIDING) -> None:
+    """A reading kept at its size (Q-234 item 3): the screen's apart, never governing; at the deciding size the
+    deciding reading is the cell's selection reading (assigned, so a cell's screen reading never stands for it)."""
     r = got[ctx.spec.measure]
+    if size == SCREEN:
+        ctx.screen_readings.append(r)
+        ctx.screen_selection.setdefault(r.id, dict(got))
+        for name in ctx.limit_names:
+            ctx.screen_limit_readings.setdefault(name, []).append(got[name])
+        return
     ctx.readings.append(r)
-    ctx.selection.setdefault(r.id, dict(got))
+    ctx.selection[r.id] = dict(got)
     for name in ctx.limit_names:
         ctx.limit_readings.setdefault(name, []).append(got[name])
 
 
 def read_all(ctx: Context, designs: Sequence[Mapping[str, Any]], role: str) -> None:
+    """Every design read at the ledger's current size (the screen's until the promotion, Q-234)."""
+    size, protocol = ctx.ledger.size, ctx.ledger.current
     for d in designs:
         try:
-            _keep(ctx, read_design(ctx, d, ctx.protocol, role))
+            _keep(ctx, read_design(ctx, d, protocol, role), size)
         except _Refused:
             continue
 
@@ -1567,9 +1637,10 @@ def draw_survey(ctx: Context) -> list[dict[str, Any]]:
     """Step 2: the space-filling survey, every cell counted under ``survey``, whose `begin` checks the protocol, the
     re-read seeds and the limit measures against the declaration's protocol sha256 (Q-192)."""
     s = ctx.spec
+    kw = {"screen": ctx.screen_obj} if ctx.screen_obj is not None else {}
     return ctx.E.SS.Sampler(ctx.space, seed=s.survey_seed, method=s.method).survey(
         s.survey_n, ledger=ctx.ledger, protocol=ctx.protocol, reread_seeds=s.reread_seeds,
-        measures=ctx.limit_names, declaration_sha256=s.protocol_sha256, max_proposals=s.max_proposals)
+        measures=ctx.limit_names, declaration_sha256=s.protocol_sha256, max_proposals=s.max_proposals, **kw)
 
 
 def check_engine_rereads(ctx: Context) -> None:
@@ -1592,28 +1663,73 @@ def record_baselines(ctx: Context) -> None:
 
 
 def run_rounds(ctx: Context) -> None:
-    """Step 6: exactly the declared rounds, each proposed from the surrogate and read."""
+    """Step 6: exactly the declared rounds, each proposed from the surrogate and read. **Two sizes** (Q-234 item 3;
+    F-13 section 6): a round of the screen's roles is proposed from the screen's readings only and read at the
+    screen's size; before the first round past them, the promotion (`promote`); every later round is proposed from the
+    deciding size's readings only (never mixed)."""
     P = ctx.E.P
     spec = P.RoundSpec(**ctx.spec.round_kw)
+    screen_roles = set(ctx.spec.screen["roles"]) if ctx.spec.screen is not None else set()
     for i in range(1, ctx.spec.rounds + 1):
-        rnd = P.propose(ctx.space, ctx.readings, spec=spec, round_index=i, seed=ctx.spec.round_seed,
+        role = f"round-{i}"
+        at_screen = role in screen_roles
+        if not at_screen and ctx.ledger.size == SCREEN:
+            promote(ctx)
+        readings = ctx.screen_readings if at_screen else ctx.readings
+        limit_readings = ctx.screen_limit_readings if at_screen else ctx.limit_readings
+        rnd = P.propose(ctx.space, readings, spec=spec, round_index=i, seed=ctx.spec.round_seed,
                         ledger=ctx.ledger, limits=ctx.limits,
-                        limit_readings=dict(ctx.limit_readings) if ctx.limits else None)
+                        limit_readings=dict(limit_readings) if ctx.limits else None)
         ctx.rounds.append(rnd)
-        read_all(ctx, rnd.designs, f"round-{i}")
+        read_all(ctx, rnd.designs, role)
+    if ctx.ledger.size == SCREEN:
+        promote(ctx)
+
+
+def promote(ctx: Context) -> None:
+    """Q-234 item 3 (F-13 section 6, the promotion): the ledger switched to the deciding size once; the screened cells
+    passing the floors on their screen reading, by screen composite (best first, ties by id), the first `promote` of
+    them re-read at the deciding size -- readings of counted cells, never new designs. None passing closes the search
+    (`every-design-failed-a-gate`)."""
+    ctx.ledger.promote()
+    seen: dict[str, Any] = {}
+    for r in ctx.screen_readings:
+        seen.setdefault(r.id, r)
+    passing = []
+    for r in sorted(seen.values(), key=lambda r: (float(r.value), r.id)):
+        ok, first, info = passes_floors(ctx, ctx.screen_selection[r.id])
+        if ok:
+            passing.append(r)
+        else:
+            ctx.floored.append({"id": r.id, "selection_value": float(r.value), "design": dict(r.design),
+                                "reason": f"at the screen, fails {first} (not promoted)", **info})
+    if not passing:
+        raise SurveyRefused("REFUSED (every-design-failed-a-gate): no screened cell passes the floors on its screen "
+                            "reading; nothing is promoted")
+    for r in passing[:int(ctx.spec.screen["promote"])]:
+        ctx.promoted.append({"id": r.id, "screen_value": float(r.value)})
+        try:
+            _keep(ctx, read_design(ctx, r.design, ctx.protocol, "promotion"), DECIDING)
+        except _Refused:
+            continue
 
 
 def beats_baselines(ctx: Context, got: Mapping[str, Any]) -> tuple[bool, dict[str, Any]]:
-    """On the re-read: each baseline's paired gap (baseline - candidate, minimised units) past delta* on the t law."""
+    """**The keep rule at the point estimate** (Q-234 item 4; F-13's section 7, CHARTER 2's convention, E-221, the
+    lead's O-5 ruling): on the re-read, a candidate beats a baseline when its re-read composite's point estimate is
+    above the baseline's -- each baseline's paired gap (baseline - candidate, in the minimised units, so the composite
+    difference) above zero, every baseline at once. **Beside, never deciding:** the gap's coin-noise standard error,
+    its z, and whether it resolves at `wave42.RESOLVE_Z` (W42-R1's one-sided check, carried by W42-R2); no margin, no
+    t law, no delta* (the held-out test, not the search, bounds coin luck)."""
     mine = np.asarray(got[ctx.spec.measure].per_seed, float)
-    thr = t_threshold(ctx.spec.z, len(mine))
+    zc = float(ctx.W.RESOLVE_Z)
     gaps, ok = {}, True
     for b in ctx.spec.baselines:
         diff = np.asarray(got[BASELINE_ROLE][b].per_seed, float) - mine
         d = float(diff.mean())
-        se = float(diff.std(ddof=1) / math.sqrt(len(diff)))
-        t = (d - ctx.obj.delta) / se if se > 0 else (math.inf if d > ctx.obj.delta else -math.inf)
-        gaps[b] = {"gap": d, "se": se, "t": t, "threshold": thr, "beaten": bool(t > thr)}
+        se = float(diff.std(ddof=1) / math.sqrt(len(diff))) if len(diff) > 1 else 0.0
+        z = d / se if se > 0 else (math.inf if d > 0 else (-math.inf if d < 0 else 0.0))
+        gaps[b] = {"gap": d, "se": se, "z": z, "check_z": zc, "resolved_beside": bool(z > zc), "beaten": bool(d > 0)}
         ok = ok and gaps[b]["beaten"]
     return ok, {"gaps": gaps}
 
@@ -1986,9 +2102,11 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
     check_levers(parts["space"])
     protocol = E.SS.Protocol(spec.measure, spec.blocks, spec.seeds, spec.horizon)       # refuses held-out blocks
     limit_names = tuple(lim["name"] for lim in obj.limits)
-    if E.SS.protocol_sha256(protocol, spec.reread_seeds, limit_names) != spec.protocol_sha256:
+    screen_obj = None if spec.screen is None else E.SS.Screen(**dict(spec.screen))     # Q-234 item 3
+    if E.SS.protocol_sha256(protocol, spec.reread_seeds, limit_names,
+                            **({"screen": screen_obj} if screen_obj is not None else {})) != spec.protocol_sha256:
         raise SpecRefused("REFUSED: the declared protocol sha256 is not the protocol's (Q-192's protocol_sha256 of the "
-                          f"measure, blocks, seeds, horizon, re-read seeds and {W42_RULE}'s limits)")
+                          f"measure, blocks, seeds, horizon, re-read seeds, {W42_RULE}'s limits and the screen)")
     bad = heldout_problems(_existing_rows(out_dir / "variants.jsonl"))
     if bad:
         raise HeldOutRow(f"REFUSED: the variants ledger in {out_dir} already holds a held-out row: {bad[:3]}")
@@ -1997,6 +2115,7 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
     ctx = Context(spec, E, W, obj, tuple(str(d) for d in cal.dates), cal, parts["space"], parts["gate"], tuple(spec.parts["gate"]["keys"]),
                   parts["schedule_builder"], parts["runner"], parts["playbook"], new_ledger(E), protocol, limits, sha,
                   writer, variants_writer, fixture)
+    ctx.screen_obj = screen_obj
     params = {"declaration_sha256": sha, "pin_row": pin_row, **process, "protocol_sha256": spec.protocol_sha256,
               "spec": spec.raw, "bindings": bound, "space_digest": spec.parts["space"]["digest"],
               "objective": {"values_sha256": obj.values_sha256, "values_row": spec.values_row,
@@ -2047,7 +2166,7 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
     return out
 
 
-__all__ = ["TASK", "ENGINE_COMMIT", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
+__all__ = ["TASK", "ENGINE_COMMIT", "SCREEN_KEYS", "SCREEN", "DECIDING", "check_starts", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",
            "ONCE_FILE", "INVOCATION_ENV", "VALUES_NAME", "DRIVER_MODULE", "PART_NAMES",
@@ -2060,7 +2179,7 @@ __all__ = ["TASK", "ENGINE_COMMIT", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "O
            "margin_row_carries", "values_row_carries", "check_rows", "check_once", "once_location_problem",
            "head_pinned_commit", "once_marker", "check_once_record", "record_once", "known_local_appdata",
            "localappdata_problem", "lock_problem", "read_values", "values_provenance_problems", "load_objective",
-           "load_calendar", "composite", "limit_value", "t_threshold", "new_ledger", "sessions_left", "validate_values", "book_check", "gate_check", "screen",
+           "load_calendar", "composite", "limit_value", "new_ledger", "sessions_left", "validate_values", "book_check", "gate_check", "screen",
            "read_design", "read_all", "draw_survey", "check_engine_rereads", "record_baselines", "run_rounds",
            "beats_baselines", "limits_inside", "no_harm", "do_nothing_floor", "not_paid_floor", "passes_floors",
            "finalist_candidates", "plateau_step", "choose_finalists", "heldout_problems",
