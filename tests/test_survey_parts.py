@@ -333,3 +333,71 @@ def test_the_space_refuses_a10_crossed_with_a12_before_any_run(spaces):
         SP.to_route(sp, rsp, crossed)
     m = _edit("uncrossed", "int(a12) > 0", "int(a12) > 99")
     assert m(crossed) is None                                                        # the mutant admits it: killed
+
+
+# ------------------------------------------------------------------------------------------------ E-321 (3): A18 x A5
+
+
+def _a18_rule(sp, design):
+    from extended import plateau as PL
+
+    steps = {d.name: (PL.CELLS if d.kind == SS.CAT else (d.step or (float(d.hi) - float(d.lo)) / 16.0))
+             for d in sp.dims if sp.active(d, design)}
+    return PL.PlateauRule(steps=steps, radius=1, tolerance_se=3.0, margin=0.0, side="worse", min_share=1.0,
+                          min_neighbours=1, min_per_lever=1)
+
+
+def _on_design(sp, a5):
+    d = {n: None for n in sp.names()}
+    for dim in sp.dims:
+        if dim.slot is None:
+            d[dim.name] = dim.values[0] if dim.kind == SS.CAT else (int(dim.lo) if dim.kind == SS.INT
+                                                                   else float(dim.lo))
+    d.update({"A4": "standard", "A12": 0, "A10": "replace", "A5": a5})
+    for dim in sp.dims:                                      # every slot off: the slot dimensions inactive
+        if dim.slot is not None:
+            d[dim.name] = SS.OFF if dim.name.endswith(".on") else None
+    d = RW.with_slot(sp, d, "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120, S1=0.2)
+    return sp.repair(d, ["A5", "ny_am.0.on"])
+
+
+def _without_conditional(monkeypatch):
+    monkeypatch.setattr(SP, "CONDITIONAL", {})
+    with RW.s1_loaded():
+        return SP.make_space(slots=SLOTS, sources=SOURCES, held=SP.HELD, design_wide=["S2"])
+
+
+def test_a18_lock_with_a5_consistency_is_one_cell(spaces, monkeypatch):
+    """E-321 (3): A18 is active only on the Standard path; A5 x A18 is three cells, a Consistency design holds A18
+    None (refused with a value), and `expand` gives the route the cell that runs there. The mutant space without the
+    condition counts four cells and is caught."""
+    sp, rsp = spaces
+    assert sp.dim("A18").active_if == ("A5", "standard")
+    assert SP.cells(sp, ("A5", "A18")) == 3
+    cons = _on_design(sp, "consistency")
+    assert cons["A18"] is None and sp.check(cons) is None
+    assert sp.check({**cons, "A18": "lock"})[0] == "invalid"
+    assert SP.expand(rsp, cons)["A18"] == SP.A18_INACTIVE
+    assert SP.k_max(sp) == 73                                 # unchanged: the largest design is a Standard one
+    mut = _without_conditional(monkeypatch)
+    assert SP.cells(mut, ("A5", "A18")) == 4                  # the mutant counts the cell twice: killed
+
+
+def test_the_plateau_takes_no_a18_step_from_a_consistency_design(spaces, monkeypatch):
+    """E-321 (3): the axes neighbourhood of a Consistency design has no A18 step (one neighbour fewer than its Standard
+    twin's), and its A5 step to the Standard path re-activates A18 at a cell; the mutant space without the condition
+    reads the A18 step and is caught."""
+    from extended import plateau as PL
+
+    sp, _ = spaces
+    cons, std = _on_design(sp, "consistency"), _on_design(sp, "standard")
+    nc, _, _ = PL.neighbours(sp, cons, _a18_rule(sp, std))
+    ns, _, _ = PL.neighbours(sp, std, _a18_rule(sp, std))
+    assert not any("A18" in lv for _, _, lv in nc)
+    assert any("A18" in lv for _, _, lv in ns) and len(ns) == len(nc) + 1
+    a5 = [nb for nb, _, lv in nc if lv == ("A5",)]
+    assert len(a5) == 1 and a5[0]["A5"] == "standard" and a5[0]["A18"] is not None and sp.check(a5[0]) is None
+    mut = _without_conditional(monkeypatch)
+    mc = {**cons, "A18": "elig"}
+    nm, _, _ = PL.neighbours(mut, mc, _a18_rule(mut, mc))
+    assert any("A18" in lv for _, _, lv in nm)                # the mutant steps A18 from a Consistency design: killed

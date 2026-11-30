@@ -89,9 +89,50 @@ def policy_rrs(args: Mapping[str, Any]) -> tuple[float, ...]:
     return tuple(sorted(out))
 
 
+#: the vendored source the causal threshold relies on (E-321's ruling on the open point): the cache's construction and
+#: its hand-over to each draw (`SharedDayDraws.__init__`, `draw_for`, shared_days.py 787, 824), and the draw taking it
+#: and reading it (`TierSizedDraw.__init__`, `_min_offered_rpc`, sizing.py 460, 465-481) -- LF sha256 of each
+#: function's `inspect.getsource` text, pinned; any change refuses the fill
+CACHE_SOURCES_SHA256 = {
+    "SharedDayDraws.__init__": "3d7a211c1c02ad76150e680a1690604be17353b55cfb1f712e930d1ee54394e5",
+    "SharedDayDraws.draw_for": "4b0c1604b745f2c11fd781b3a785f7754dae50cce493d27c4a4df64e7f8e1ba6",
+    "TierSizedDraw.__init__": "b1c401880ee37401b0ea2f21ee9bbd8af6c6569a596454de9292ebb820e41c7b",
+    "TierSizedDraw._min_offered_rpc": "2ab6708355915b7c25721e15fda9003a4d534340cd4fe6a168b4fc4dea1d2cbf",
+}
+
+
+def cache_sources() -> dict[str, Any]:
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.shared_days import SharedDayDraws
+    from propedge.campaign.sizing import TierSizedDraw
+
+    return {"SharedDayDraws.__init__": SharedDayDraws.__init__, "SharedDayDraws.draw_for": SharedDayDraws.draw_for,
+            "TierSizedDraw.__init__": TierSizedDraw.__init__,
+            "TierSizedDraw._min_offered_rpc": TierSizedDraw._min_offered_rpc}
+
+
+def cache_source_problems(source: Any = None) -> list[str]:
+    """Each pinned function's source against its pin; `source(fn)` overrides `inspect.getsource` (a planted change)."""
+    import hashlib
+    import inspect
+
+    get = source or inspect.getsource
+    out = []
+    for name, fn in cache_sources().items():
+        got = hashlib.sha256(get(fn).replace("\r\n", "\n").encode("utf-8")).hexdigest()
+        if got != CACHE_SOURCES_SHA256[name]:
+            out.append(f"{name}: its source hashes to {got}, not the pinned {CACHE_SOURCES_SHA256[name]}")
+    return out
+
+
 def causal_offered(sd: Any, rrs: Sequence[float], min_rpc: float) -> dict:
     """Fill the draws' shared smallest-offered-stop cache with the declared `min_rpc` at every R in `rrs` (the module
     docstring); returns the cache, to be checked by `check_offered` after the path."""
+    bad = cache_source_problems()
+    if bad:
+        raise ReplayRefused(f"REFUSED: the vendored offered cache's source changed: {bad}")
     v = float(min_rpc)
     if not (v > 0 and v == v and v != float("inf")):
         raise ReplayRefused(f"REFUSED: the causal threshold is a positive risk a micro, got {min_rpc!r}")
@@ -177,4 +218,4 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
 
 
 __all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "levers_of", "policy_rrs", "causal_offered",
-           "check_offered", "replay", "simulate"]
+           "check_offered", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate"]

@@ -88,6 +88,7 @@ def toy_design(sp, **over) -> dict:
     d.update(over)
     for n in sp.names():
         d.setdefault(n, None)
+    d = sp.repair(d, list(over))                        # a conditional lever (A18 under A5, E-321 (3)) settled
     why = sp.check(d)
     if why is not None:
         raise AssertionError(f"the toy design is refused by the space: {why}")

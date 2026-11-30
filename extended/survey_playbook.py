@@ -250,6 +250,8 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
     a18 = "lock" if cls is not None and getattr(cls, "LOCK", False) else "elig"
     a18_text = {"elig": "ask the first payout at the first eligible close",
                 "lock": "ask the first payout only once the funded loss limit has locked"}[a18]
+    if pr.payout_path == "consistency":
+        a18_text += " (on the Consistency path the first-request rule is inactive: one cell, E-321 (3))"
     a8 = "off" if path["stop_buying_when_queued"] else "on"
     rows = [
         ("S2", _num(pr.combine_rr), f"the target is {_num(pr.combine_rr)} x the stop, both modes"),

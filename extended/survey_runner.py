@@ -290,6 +290,9 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
         raise RunnerRefused(f"REFUSED: A8 is one of {sorted(A8_STOP_BUYING)}, got {a8!r}")
     sub, act = prices(str(_lever(design, "A4")))
     budget = _whole(_lever(design, "A11"), "A11", 1)
+    if a5 == "consistency" and str(_lever(design, "A18")) != "elig":
+        raise RunnerRefused("REFUSED (E-321 (3)): A18 is inactive on the Consistency path (one cell, the vendored "
+                            f"account); the design carries {design['A18']!r}")
     cls = funded_class(str(_lever(design, "A18")))
     tpd = _whole(trades_per_day, "trades_per_day", 1)
     params = dict(PROTOCOL_PARAMS)

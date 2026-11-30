@@ -140,6 +140,12 @@ def _narrow(base: SS.Space, sources: Mapping[str, Sequence[str]], held: Mapping[
         if d.slot is not None and not placed:
             dims.append(wide)
             placed = True
+        if d.name in CONDITIONAL and d.slot is None:          # E-321 (3): active only under its parent's cell
+            if d.kind != SS.CAT or d.active_if is not None:
+                raise PartsRefused(f"REFUSED: {d.name} is not an unconditional categorical the declaration can condition")
+            import dataclasses
+
+            d = dataclasses.replace(d, active_if=CONDITIONAL[d.name])
         if d.lever == "T1" and d.slot is not None:
             sess = next(sl.session for sl in base.slots if sl.name == d.slot)
             want = tuple(sources[sess])
@@ -153,6 +159,14 @@ def _narrow(base: SS.Space, sources: Mapping[str, Sequence[str]], held: Mapping[
     return SS.Space(tuple(dims), fixed=fixed, refused=dict(base.refused), slots=base.slots,
                     constraints=tuple(base.constraints) + (SS.Constraint(CROSS_NAME, "rule", uncrossed),),
                     lever_checks=base.lever_checks, firm=base.firm, starts=base.starts, days=base.days, held=labels)
+
+
+#: E-321 (3): A18 `lock` with A5 `consistency` is one cell (`PPLock` overrides the Standard path's eligibility only), so
+#: A18 is a dimension active only on the Standard payout path -- on a Consistency design it holds None, the space's
+#: inactive value (one cell), the plateau never steps it (`plateau._stepped` reads active levers only) and `expand`
+#: gives the route's space the cell that runs there (`A18_INACTIVE`: the vendored account, no lock)
+CONDITIONAL: dict[str, tuple[str, Any]] = {"A18": ("A5", "standard")}
+A18_INACTIVE = "elig"
 
 
 #: E-315 (6): RD-03's crossing rule in the space (`levers_path.Levers`, levers_path.py 222-227: Back2Funded and house
@@ -213,6 +227,10 @@ def expand(rspace: SS.Space, design: Mapping[str, Any]) -> dict[str, Any]:
     """The survey's design on the route's space, without the survey space's own check (`to_route`'s second half):
     every on slot's S2 the design's one w, each held lever at its declared cell; the route's space must admit it."""
     out = {k: v for k, v in design.items() if k != "S2"}
+    if "A18" in design and design["A18"] is None and "A18" in rspace.names():
+        if design.get(CONDITIONAL["A18"][0]) == CONDITIONAL["A18"][1]:
+            raise SR.RouteRefused("REFUSED (a defect of survey_parts.expand): A18 is None on a Standard-path design")
+        out["A18"] = A18_INACTIVE                        # E-321 (3): the one cell a Consistency design runs
     w = design.get("S2")
     for sl in rspace.slots:
         key = SS.slot_dim(sl.name, "S2")
@@ -252,20 +270,49 @@ def _largest_cells(space: SS.Space, d: SS.Dim) -> int:
     return max(len(d.cells_of({src: x})) for x in space.dim(src).every_value())
 
 
+def _neighbours_of(space: SS.Space, d: SS.Dim) -> int:
+    if d.kind == SS.CAT:
+        return (len(d.values) if d.cells is None else _largest_cells(space, d)) - 1
+    return 2
+
+
 def k_max(space: SS.Space) -> int:
     """The plateau's largest axes neighbourhood on the built space: each real or integer dimension two neighbours,
-    each categorical one less than its cells (a dependent one at its largest cell set); refused above
-    `K_MAX_DECLARED` (section 7)."""
+    each categorical one less than its cells (a dependent one at its largest cell set), a conditional dimension counted
+    only under its parent's cell (E-321 (3)): for each parent the cell whose active children give the most, its
+    children counted once; refused above `K_MAX_DECLARED` (section 7)."""
     total = 0
+    groups: dict[str, dict[Any, int]] = {}
     for d in space.dims:
-        if d.kind == SS.CAT:
-            total += (len(d.values) if d.cells is None else _largest_cells(space, d)) - 1
+        if d.active_if is None:
+            total += _neighbours_of(space, d)
         else:
-            total += 2
+            parent, cell = d.active_if
+            groups.setdefault(parent, {})
+            groups[parent][cell] = groups[parent].get(cell, 0) + _neighbours_of(space, d)
+    total += sum(max(by.values()) for by in groups.values())
     if total > K_MAX_DECLARED:
         raise PartsRefused(f"REFUSED: the space's largest neighbourhood is {total}, above the declared "
                            f"{K_MAX_DECLARED}")
     return total
+
+
+def cells(space: SS.Space, levers: Sequence[str]) -> int:
+    """The distinct cells of the design-wide categorical `levers` the space admits (each combination repaired by the
+    space, conditional dimensions to None where inactive): E-321 (3)'s count of A5 x A18."""
+    dims = [space.dim(x) for x in levers]
+    if any(d.kind != SS.CAT or d.slot is not None for d in dims):
+        raise PartsRefused(f"REFUSED: {list(levers)} are not design-wide categoricals")
+    import itertools
+
+    seen = set()
+    for combo in itertools.product(*[d.values for d in dims]):
+        part = {d.name: v for d, v in zip(dims, combo)}
+        for d in dims:
+            if not space.active(d, part):
+                part[d.name] = None
+        seen.add(tuple(part[d.name] for d in dims))
+    return len(seen)
 
 
 # ------------------------------------------------------------------------------------------------ item 2: the gate

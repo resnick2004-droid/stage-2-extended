@@ -95,3 +95,25 @@ def test_the_replay_refuses_without_levers_and_a_reactivation_without_dates():
     with pytest.raises(SRP.ReplayRefused, match="needs its dates"):
         SRP.replay([], {"seed": 1, "draws": {}}, 1, levers=SRP.levers_of({"A10": "replace", "A12": 1}),
                    outcome="vendored")
+
+
+def test_the_vendored_offered_cache_source_is_pinned_and_a_change_refuses(monkeypatch):
+    """E-321's ruling on the causal threshold: the source of the cache's construction and hand-over
+    (`SharedDayDraws.__init__`, `draw_for`) and of the draw taking and reading it (`TierSizedDraw.__init__`,
+    `_min_offered_rpc`) equals its pin; a planted change to the hand-over line trips it, and the fill then refuses."""
+    import inspect
+
+    assert SRP.cache_source_problems() == []
+    assert set(SRP.CACHE_SOURCES_SHA256) == {"SharedDayDraws.__init__", "SharedDayDraws.draw_for",
+                                              "TierSizedDraw.__init__", "TierSizedDraw._min_offered_rpc"}
+
+    def planted(fn):
+        src = inspect.getsource(fn)
+        old = "offered_cache=self._offered[g]"
+        return src.replace(old, "offered_cache={}") if old in src else src
+
+    bad = SRP.cache_source_problems(planted)
+    assert len(bad) == 1 and bad[0].startswith("SharedDayDraws.draw_for")
+    monkeypatch.setattr(SRP, "cache_source_problems", lambda source=None: bad)
+    with pytest.raises(SRP.ReplayRefused, match="source changed"):
+        SRP.causal_offered(object(), (1.5,), 22.5)
