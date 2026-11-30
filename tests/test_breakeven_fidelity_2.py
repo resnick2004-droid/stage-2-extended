@@ -58,10 +58,13 @@ if str(ROOT) not in sys.path:
 
 from extended import breakeven_readings as BR  # noqa: E402
 from extended import git_scan as GS  # noqa: E402
+from extended import seed_literal as SL  # noqa: E402
 
 CHECKS = ROOT / "tests" / "breakeven2_checks.py"
 SCRIPT = ROOT / "scripts" / "breakeven_fidelity_2.py"
-BLOCK = re.compile(r"(?<!\d)2026226\d(?!\d)")
+#: Q-218: digit-bounded as before, and a match that is part of a decimal number (`digit.` before, `.digit` after)
+#: excluded as well
+BLOCK = SL.compiled("2026226[0-9]")
 #: the code and tests that may hold a seed of the block
 DECLARING = {"extended/breakeven_readings.py", "scripts/breakeven_fidelity_2.py", "tests/test_breakeven_fidelity_2.py"}
 
@@ -176,10 +179,10 @@ def test_the_logs_head():
     assert line.startswith(f"provenance: commit {st['commit']} (clean {st['clean']}")
 
 
-def _tracked_with_block() -> set[str]:
-    r = GS.run(["git", "grep", "-IlE", "2026226[0-9]", "--", "."], cwd=ROOT, text=True)      # Q-156: limited
+def _tracked_with_block(root: Path = ROOT) -> set[str]:
+    r = GS.run(["git", "grep", "-IlE", "2026226[0-9]", "--", "."], cwd=root, text=True)      # Q-156: limited
     files = {x.strip().replace("\\", "/") for x in r.stdout.splitlines() if x.strip()}
-    return {f for f in files if BLOCK.search((ROOT / f).read_text(encoding="utf-8", errors="replace"))}
+    return {f for f in files if BLOCK.search((Path(root) / f).read_text(encoding="utf-8", errors="replace"))}
 
 
 def test_the_seed_block_is_this_readings_alone():

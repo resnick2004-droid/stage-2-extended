@@ -150,7 +150,8 @@ it pushes only that run's result files to a private `mac/<run>` branch after the
 order, never touches `master`, never re-runs a failed part. In Terminal, on the Mac:
 
 1. **Start it once by hand** (checks that fetching and pushing work without a password prompt):
-   `cd ~/stage2x/stage-2-extended && git pull --ff-only && source ~/stage2x/venv/bin/activate`
+   `cd ~/stage2x/stage-2-extended && git checkout master && git pull --ff-only && source ~/stage2x/venv/bin/activate`
+   (the clone was left on the branch `wt-mac`; `git checkout master` puts it back on `master` first)
    then `python scripts/mac_agent.py --status` and then `python scripts/mac_agent.py`
    (it runs one part, or says there is nothing to run, and exits).
 2. **Install the timer** (it wakes at load and every 30 minutes; keep the Mac on power with the lid open):

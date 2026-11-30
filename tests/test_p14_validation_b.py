@@ -38,18 +38,26 @@ def test_the_parts_on_synthetic_data():
 
 
 def test_q18bs_seed_is_used_nowhere_else():
-    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    found = _q18b_found(ROOT)
+    assert not found, found
+
+
+def _q18b_found(root: Path = ROOT) -> list[str]:
+    """The tracked code, configuration and manifest files of `root` outside SEED_HOMES holding the seed -- a match that
+    is part of a decimal number excluded (Q-218; a digit adjacent, `digit.` before, `.digit` after)."""
+    from extended import seed_literal as SL
+    out = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True).stdout.splitlines()
     found = []
     for rel in out:
         if not re.search(r"\.(py|ya?ml|toml|json|jsonl|cfg|ini)$", rel) or rel in SEED_HOMES:
             continue
         try:
-            text = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
+            text = (Path(root) / rel).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if SEED in text:
+        if SEED in text and SL.holds(text, SEED):
             found.append(rel)
-    assert not found, found
+    return found
 
 
 def test_the_existing_runner_is_the_one_its_file_was_made_by():

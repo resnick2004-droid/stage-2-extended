@@ -163,24 +163,39 @@ def test_seeds_come_by_role_and_spares_refuse():
     assert not (set(EL.SEED_BLOCK) & (set(S.BLOCK) | set(S.H4_BLOCK)))
 
 
-def _block_hits() -> list[tuple[str, str]]:
+def _block_hits(root: Path = ROOT) -> list[tuple[str, str]]:
     pat = "|".join(str(s) for s in EL.SEED_BLOCK)
     out = []
-    r = GS.git("grep", "--untracked", "-l", "-I", "-w", "-E", pat, cwd=ROOT, text=True, encoding="utf-8",
+    r = GS.git("grep", "--untracked", "-l", "-I", "-w", "-E", pat, cwd=root, text=True, encoding="utf-8",
                errors="replace")
     if r.returncode not in (0, 1):
         raise RuntimeError(r.stderr)
     out += [("working tree", ln.strip().replace("\\", "/")) for ln in r.stdout.splitlines() if ln.strip()]
-    refs = GS.git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags", cwd=ROOT,
+    refs = GS.git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags", cwd=root,
                   text=True, encoding="utf-8")
     names = [x for x in refs.stdout.split() if x and not x.endswith("/HEAD")]
-    for ref, rest in GS.grep_refs(ROOT, ["-l", "-I", "-w", "-E", pat], names, encoding="utf-8", errors="replace"):
+    for ref, rest in GS.grep_refs(root, ["-l", "-I", "-w", "-E", pat], names, encoding="utf-8", errors="replace"):
         out.append((ref, rest.strip().replace("\\", "/")))
     return out
 
 
+def _strays(root: Path = ROOT) -> list[str]:
+    """`_block_hits` outside the declared uses and the run's own results, each confirmed on its text (Q-218): a match
+    that is part of a decimal number is not a seed. A working file is read from disk, a ref's file as git stores it."""
+    from extended import seed_literal as SL
+    core = SL.alternation(EL.SEED_BLOCK)
+    out = []
+    for where, p in _block_hits(root):
+        if p in DECLARED_USES or OWN_RESULTS.match(p):
+            continue
+        if (SL.file_holds(Path(root) / p, core, word=True) if where == "working tree"
+                else SL.blob_holds(root, where, p, core, word=True)):
+            out.append(f"{p} ({where})")
+    return out
+
+
 def test_the_seed_block_appears_in_no_other_file():
-    bad = [f"{p} ({where})" for where, p in _block_hits() if p not in DECLARED_USES and not OWN_RESULTS.match(p)]
+    bad = _strays(ROOT)
     assert not bad, "the early look's seed block named outside its declared uses:\n" + "\n".join(sorted(set(bad)))
 
 

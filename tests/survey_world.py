@@ -334,7 +334,8 @@ def q_of(kind: str, d: Mapping[str, Any], a_near: float) -> float:
 def make_runner(kind: str = "plateau", tag: str = "search", blocks: list | None = None, horizon: int | None = None,
                 shift: float = 0.0, harm: float = 0.0, steady_weight: float = 1.0, hot_tag: str | None = None,
                 base_q: float = 0.0, a_near: float = A_NEAR, meagre: dict | None = None, fee_unit: float = 50.0,
-                late_start: str | None = None, report_seeds: list | None = None, report_data: dict | None = None):
+                late_start: str | None = None, report_seeds: list | None = None, report_data: dict | None = None,
+                ignore_stride: bool = False):
     def runner(schedule, protocol):
         from extended import components as C
         from extended import search_space as SS
@@ -353,7 +354,11 @@ def make_runner(kind: str = "plateau", tag: str = "search", blocks: list | None 
             extra["accounts"] = 4.0
         if kind == "floor" and hot or kind == "risky" and hot and fresh:
             extra["taken"] = 6.0
-        n = len(STARTS)
+        stride, off = getattr(protocol, "starts", (1, 0))          # Q-234: a screen reads every k-th start
+        if ignore_stride:                                           # Q-234's planted defect: every start, always
+            stride, off = 1, 0
+        idx = list(range(len(STARTS)))[off::stride]
+        n = len(idx)
         q = q_of(kind, design, a_near) + float(shift) + float(base_q)
         if kind == "mixed" and design["k"] == "b":
             q += 0.5 * bump(design)
@@ -369,7 +374,7 @@ def make_runner(kind: str = "plateau", tag: str = "search", blocks: list | None 
             pick = (np.arange(arm["accounts_max"].size).reshape(arm["accounts_max"].shape) % 5) == 0   # a fifth
             arm["accounts_max"] = np.where(pick, 8.0, np.minimum(arm["accounts_max"], 2.5))
         if kind == "censor" and hot:
-            arm["taken_mean"] = np.where(np.asarray(STARTS_LEFT)[:, None] < 126, 0.0, arm["taken_mean"])
+            arm["taken_mean"] = np.where(np.asarray(STARTS_LEFT)[idx][:, None] < 126, 0.0, arm["taken_mean"])
         if kind == "range" and hot:
             arm["share_months_positive"] = np.full_like(arm["share_months_positive"], 1.5)
         arm["supply"] = np.full((n, len(seeds)), 0.0 if (kind == "gated" and hot) else 1.0)
@@ -394,7 +399,7 @@ def make_runner(kind: str = "plateau", tag: str = "search", blocks: list | None 
                     p.append(C.Position("topstep", "a2", s, 12, 18, -1 if kind == "hedge" else 1,
                                         ref=f"{did}/s{s}c{c}/2"))
                 pos[f"s{s}c{c}"] = p
-        starts = list(STARTS)
+        starts = [STARTS[i] for i in idx]
         if kind == "offcal" and hot:
             starts[0] = "2020-01-03" if "2020-01-03" not in CAL else "2020-01-04"
         if late_start:

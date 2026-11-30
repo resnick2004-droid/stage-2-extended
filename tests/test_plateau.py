@@ -517,3 +517,56 @@ def test_mutation_inactive_levers_stepped_is_caught(monkeypatch):
                         lambda space, rule, design: [d.name for d in space.dims if d.name in rule.steps])
     with pytest.raises((TypeError, AssertionError)):     # the named test fails: an inactive lever is stepped
         test_inactive_levers_are_never_stepped()
+
+
+# ------------------------------------------------------------------------------------------------ E-323 m2-4
+
+
+def _inert_c(nb, centre):
+    """The toy's inert rule: a neighbour that moved only the categorical `c` (a lever the plateau surface ignores)."""
+    return {k for k in nb if nb[k] != centre.get(k)} == {"c"}
+
+
+def test_an_inert_neighbour_is_recorded_beside_and_never_counted(monkeypatch):
+    """E-323 m2-4: a neighbour whose journey equals the finalist's is marked inert beside the verdict and never counts
+    toward the minimum neighbours, a lever's minimum or the share; the mutant that counts it is killed."""
+    import inspect
+    import textwrap
+
+    full, _ = run(plateau_fn, sd=0.0)
+    n_all = full.evaluated
+    r = rule(min_neighbours=n_all)
+    v, _ = run(plateau_fn, sd=0.0, r=r, inert=_inert_c)
+    assert v.inert and all(x["inert"] and x["levers"] == ["c"] for x in v.inert)
+    assert v.evaluated == n_all - len(v.inert) and not v.accepted and "neighbour(s) read" in v.reason
+    assert all(not x["inert"] for x in v.neighbours)
+    assert v.per_lever.get("c", 0) == 0
+    src = textwrap.dedent(inspect.getsource(PL._check))
+    old = '    rows = [r for r in rows if not r["inert"]]'
+    assert src.count(old) == 1
+    ns: dict = {}
+    exec(compile("from __future__ import annotations\n" + src.replace(old, "    pass"), PL.__file__, "exec"),
+         PL.__dict__, ns)
+    monkeypatch.setattr(PL, "_check", ns["_check"])
+    m, _ = run(plateau_fn, sd=0.0, r=r, inert=_inert_c)
+    assert m.accepted and m.evaluated == n_all                   # the mutant counts the inert neighbour: killed
+
+
+def test_the_surveys_inert_check_reads_the_runs_journey():
+    """E-323 m2-4 in the survey: `same_journey` compares the design arm's every key, start by seed, of two designs
+    already read on the protocol; equal is inert, one cell different is not, a design not read refuses."""
+    from types import SimpleNamespace
+
+    from extended import survey as SV
+
+    proto = TY.PROTOCOL
+    a, b, c = dict(CENTRE), dict(CENTRE, c="a"), dict(CENTRE, x1=0.55)
+    arm = {"net_month_12": np.arange(6.0).reshape(2, 3), "first_pass_days": np.array([[1.0, np.nan, 3.0]] * 2)}
+    other = {**arm, "net_month_12": arm["net_month_12"] + np.eye(2, 3)}
+    ctx = SimpleNamespace(E=SimpleNamespace(SS=SS), memo={})
+    for d, arms in ((a, arm), (b, {k: v.copy() for k, v in arm.items()}), (c, other)):
+        ctx.memo[SV.memo_key(ctx, d, proto)] = {"out": SimpleNamespace(arms={SV.DESIGN_ARM: arms})}
+    assert SV.same_journey(ctx, b, a, proto) is True
+    assert SV.same_journey(ctx, c, a, proto) is False
+    with pytest.raises(SV.SurveyRefused):
+        SV.same_journey(ctx, dict(CENTRE, x2=0.6), a, proto)

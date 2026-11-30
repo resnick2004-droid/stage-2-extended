@@ -676,21 +676,31 @@ def _allowed(path: str) -> bool:
     return path.lower().endswith(".md") and not path.startswith(("prereg/", "docs/calibration/"))
 
 
-def test_the_blocks_appear_in_no_other_file():
+def _block_strays(root: Path = ROOT) -> list[str]:
     """The working tree (tracked and untracked, not ignored: the licensed data's junctions are ignored) and every
-    branch, remote and tag, word-bounded."""
-    r = _git("grep", "--untracked", "-l", "-I", "-w", "-E", SEED_PATTERN)
+    branch, remote and tag, word-bounded; each file found outside `_allowed` confirmed on its text (Q-218): a match
+    that is part of a decimal number is not a seed."""
+    from extended import seed_literal as SL
+    r = GS.git("grep", "--untracked", "-l", "-I", "-w", "-E", SEED_PATTERN, cwd=root, text=True, encoding="utf-8",
+               errors="replace")
     assert r.returncode in (0, 1), r.stderr
-    hits = [f"working tree: {p}" for p in r.stdout.splitlines() if not _allowed(p)]
-    refs = _git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags").stdout.split()
+    hits = [f"working tree: {p}" for p in r.stdout.splitlines() if not _allowed(p)
+            and SL.file_holds(Path(root) / p, SEED_PATTERN, word=True)]
+    refs = GS.git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags", cwd=root,
+                  text=True, encoding="utf-8", errors="replace").stdout.split()
     refs = [x for x in refs if not x.endswith("/HEAD")]
     # Q-156: each distinct commit the refs name grepped once, its hits given under every ref naming it (the same pairs
     # as grepping the ref names); a git failure raises, a stall raises on the limit
-    for ref, path in GS.grep_refs(ROOT, ["-l", "-I", "-w", "-E", SEED_PATTERN], refs, text=True, encoding="utf-8",
+    for ref, path in GS.grep_refs(root, ["-l", "-I", "-w", "-E", SEED_PATTERN], refs, text=True, encoding="utf-8",
                                   errors="replace"):
-        if not _allowed(path):
+        if not _allowed(path) and SL.blob_holds(root, ref, path, SEED_PATTERN, word=True):
             hits.append(f"{ref}: {path}")
-    assert not hits, "\n".join(sorted(set(hits)))
+    return sorted(set(hits))
+
+
+def test_the_blocks_appear_in_no_other_file():
+    hits = _block_strays(ROOT)
+    assert not hits, "\n".join(hits)
 
 
 def test_the_scan_finds_a_seed_where_it_is():

@@ -1,0 +1,255 @@
+"""Q-234 (E-315, the lead's ruling on A10 and A12): the survey's replay through RD-03's re-composed path, so a design's
+evaluation-purchase rule (A10) and Back2Funded reactivations (A12) act inside it. `extended/three_way_baseline.py` and
+every H3 build file are unchanged: this module copies `three_way_baseline.replay`'s few lines (602-628) with one
+difference -- the path is `extended.levers_path.simulate_lockstep_path(..., levers=lv)` (RD-03's copy of the vendored
+path, `levers_path.py:568`), which with every option off is the vendored path bit for bit (its docstring, (0)).
+
+    lv = SRP.levers_of(design)                        # A10 -> house, A12 -> reactivations (fee, window: RD-03's record)
+    rec = SRP.simulate(blocks, args, facts, start, seeds, horizon, levers=lv, dates=dates, seed=..., part=..., ...)
+
+**Each account's draw is wrapped exactly as the baseline mode wraps it**: through `three_way_baseline.RaceOver`, read
+at call time, so `survey_route.route_simulate`'s accounting swap (`AccountingDraw`) reaches it the same way.
+`simulate` is `three_way_baseline.simulate` itself, its one replay call pointed here for the call (a module swap under
+a lock, refused on entry unless the original is in place, restored whatever happens) -- the units, the coin lanes,
+the records and the logs are the baseline mode's own code.
+
+**The causal out-of-room threshold** (Q-234's fix round, E-321 ruling 1; the red team's B-3). The vendored D-318 end
+(`TierSizedDraw.out_of_room`, `sizing.py` 483-488) ends a room-capped evaluation whose room buys no micro at the
+smallest stop **anywhere in its log** (`_min_offered_rpc`, 465-481) -- on a replay, later days included, a look-ahead
+once stops scale with the day's range (S1). With `min_rpc` given, `causal_offered` fills the draws' shared cache of that
+minimum (`SharedDayDraws`' per-group `offered_cache`, which every `TierSizedDraw` of the path reads before it would scan
+the log) with the smallest risk a micro the design's own rule can ever issue, fixed before the run from the
+declaration, at every R the policy asks for; after the path the cache is checked unchanged (a scan of the log -- a key
+the policy did not declare -- refuses). An account that cannot trade under it sits until a rule ends it. With
+`min_rpc` has no default (E-323 m2-2): the vendored rule runs only when a caller names it, `VENDORED_D318` (the
+identities), and every draw the path builds is checked to read the shared declared cache, at its construction and
+after the path (`check_shared`, m2-1).
+
+**The levers from the design** (`levers_of`): A10 `replace` -> `house="off"`, `house_stop` -> `"stop"`,
+`house_zero` -> `"zero"`; A12 n -> `reactivations=n` with its fee (`back2funded_reactivation_fee_50k`) and window
+(`back2funded_window_days`, and the window in sessions by `levers_terms.sessions_for_days`) from the record, as
+RD-03's cells source them (`extended/cl_reading.py` 142-143); A9 at `exp_none` -> `expiry="none"`. The counters are
+on (the identity reads them). **RD-03's crossing rule stands** (`Levers.__post_init__`, `levers_path.py` 222-227:
+Back2Funded and house money never together): a design with both is refused here (`ReplayRefused`), never re-mapped.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any, Mapping, Sequence
+
+from extended import levers_path as LP
+from extended import three_way_baseline as TB
+
+TASK = "Q-234"
+HOUSE = {"replace": "off", "house_stop": "stop", "house_zero": "zero"}
+EXPIRY = {"exp_none": "none"}
+#: the baseline mode's replay, captured at import: `simulate` swaps it under `_LOCK` and refuses unless it is in place
+REPLAY = TB.replay
+_LOCK = threading.Lock()
+
+
+class ReplayRefused(ValueError):
+    """A design or an input this replay cannot stand behind."""
+
+
+def levers_of(design: Mapping[str, Any], *, a9: str = "exp_none") -> LP.Levers:
+    """The design's path options: A10 and A12 (and A9's declared reading), every other option off; counters on."""
+    from extended import levers_terms as LT
+
+    house = design.get("A10", "replace")
+    if house not in HOUSE:
+        raise ReplayRefused(f"REFUSED: A10 = {house!r} maps to no house rule ({sorted(HOUSE)})")
+    if a9 not in EXPIRY:
+        raise ReplayRefused(f"REFUSED: A9 is read at {sorted(EXPIRY)} only, got {a9!r}")
+    n = design.get("A12", 0)
+    if isinstance(n, bool) or int(n) != n or int(n) < 0:
+        raise ReplayRefused(f"REFUSED: A12 is a whole number of reactivations, got {n!r}")
+    kw: dict[str, Any] = {"house": HOUSE[house], "expiry": EXPIRY[a9], "counters": True}
+    if int(n):
+        days = LT.reactivation_window_days()
+        kw.update(reactivations=int(n), reactivation_fee=LT.reactivation_fee(), reactivation_window_days=days,
+                  reactivation_window_sessions=LT.sessions_for_days(days))
+    try:
+        return LP.Levers(**kw)
+    except LP.LeverRefused as e:
+        raise ReplayRefused(f"REFUSED (RD-03's crossing rule, levers_path.Levers): {e}") from e
+
+
+def policy_rrs(args: Mapping[str, Any]) -> tuple[float, ...]:
+    """The R values the job's policy asks for (its trading leaves'); refused when a trading leaf asks for none."""
+    from extended import survey_route as SR
+
+    out = set()
+    for leaf, _ in SR._policy_leaves(args["path"]["risk_policy"]):
+        if bool(getattr(leaf, "abandon", False)) or float(leaf.risk) <= 0 or leaf.max_trades == 0:
+            continue
+        if leaf.rr is None:
+            raise ReplayRefused("REFUSED: a trading leaf asks for no R: the causal threshold is declared per R")
+        out.add(float(leaf.rr))
+    if not out:
+        raise ReplayRefused("REFUSED: the policy has no trading leaf")
+    return tuple(sorted(out))
+
+
+#: the vendored source the causal threshold relies on (E-321's ruling on the open point): the cache's construction and
+#: its hand-over to each draw (`SharedDayDraws.__init__`, `draw_for`, shared_days.py 787, 824), and the draw taking it
+#: and reading it (`TierSizedDraw.__init__`, `_min_offered_rpc`, sizing.py 460, 465-481) -- LF sha256 of each
+#: function's `inspect.getsource` text, pinned; any change refuses the fill
+CACHE_SOURCES_SHA256 = {
+    "SharedDayDraws.__init__": "3d7a211c1c02ad76150e680a1690604be17353b55cfb1f712e930d1ee54394e5",
+    "SharedDayDraws.draw_for": "4b0c1604b745f2c11fd781b3a785f7754dae50cce493d27c4a4df64e7f8e1ba6",
+    "TierSizedDraw.__init__": "b1c401880ee37401b0ea2f21ee9bbd8af6c6569a596454de9292ebb820e41c7b",
+    "TierSizedDraw._min_offered_rpc": "2ab6708355915b7c25721e15fda9003a4d534340cd4fe6a168b4fc4dea1d2cbf",
+    # E-323 m2-1: the path's link to the draws and the reader that keys and compares it
+    "SharedDayDraws.factories": "77f13be4085f8256e45b37185d26a968cb1c22cf81a59094d72bcb5c940f6e3b",
+    "SharedDayDraws.lockstep_kwargs": "172489da0c4237959c067283b7041e84bf09bc86c5b871a6ab77613076d837a7",
+    "TierSizedDraw.out_of_room": "82fb9b17a716adcb1fb09e019bcb638c9d37715dc8b96f88c66efcca3f3fd496",
+    "TierSizedDraw.set_risk": "5d0e5b2e9ce8eb5e4784f12a0492335f78243444f2d7a162799e56298dfd1908",
+}
+#: E-323 m2-2: the explicit name a caller gives to run the vendored D-318 threshold (the log's minimum, a look-ahead on
+#: range-scaled stops); `min_rpc` has no default, and the survey's runner refuses this value
+VENDORED_D318 = "vendored_d318_log_minimum"
+
+
+def cache_sources() -> dict[str, Any]:
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.shared_days import SharedDayDraws
+    from propedge.campaign.sizing import TierSizedDraw
+
+    return {"SharedDayDraws.__init__": SharedDayDraws.__init__, "SharedDayDraws.draw_for": SharedDayDraws.draw_for,
+            "TierSizedDraw.__init__": TierSizedDraw.__init__,
+            "TierSizedDraw._min_offered_rpc": TierSizedDraw._min_offered_rpc,
+            "SharedDayDraws.factories": SharedDayDraws.factories,
+            "SharedDayDraws.lockstep_kwargs": SharedDayDraws.lockstep_kwargs,
+            "TierSizedDraw.out_of_room": TierSizedDraw.out_of_room, "TierSizedDraw.set_risk": TierSizedDraw.set_risk}
+
+
+def check_shared(draws: Sequence[Any], cache: Any) -> None:
+    """E-323 m2-1: every draw the path built reads the shared, declared cache (its `_min_rpc` is the cache itself), at
+    its construction and again after the path -- a draw holding a cache of its own would read its log."""
+    for dr in draws:
+        if getattr(dr, "_min_rpc", None) is not cache:
+            raise ReplayRefused(f"REFUSED: a draw ({getattr(dr, 'key', None)}) does not read the shared declared "
+                                "out-of-room cache: it would read its own log's smallest stop")
+
+
+def cache_source_problems(source: Any = None) -> list[str]:
+    """Each pinned function's source against its pin; `source(fn)` overrides `inspect.getsource` (a planted change)."""
+    import hashlib
+    import inspect
+
+    get = source or inspect.getsource
+    out = []
+    for name, fn in cache_sources().items():
+        got = hashlib.sha256(get(fn).replace("\r\n", "\n").encode("utf-8")).hexdigest()
+        if got != CACHE_SOURCES_SHA256[name]:
+            out.append(f"{name}: its source hashes to {got}, not the pinned {CACHE_SOURCES_SHA256[name]}")
+    return out
+
+
+def causal_offered(sd: Any, rrs: Sequence[float], min_rpc: float) -> dict:
+    """Fill the draws' shared smallest-offered-stop cache with the declared `min_rpc` at every R in `rrs` (the module
+    docstring); returns the cache, to be checked by `check_offered` after the path."""
+    bad = cache_source_problems()
+    if bad:
+        raise ReplayRefused(f"REFUSED: the vendored offered cache's source changed: {bad}")
+    v = float(min_rpc)
+    if not (v > 0 and v == v and v != float("inf")):
+        raise ReplayRefused(f"REFUSED: the causal threshold is a positive risk a micro, got {min_rpc!r}")
+    caches = getattr(sd, "_offered", None)
+    if not isinstance(caches, dict) or set(caches) != {0} or not isinstance(caches[0], dict) or caches[0]:
+        raise ReplayRefused("REFUSED: the draws' offered cache is not one empty per-group dict (SharedDayDraws D-319)")
+    caches[0].update({float(r): v for r in rrs})
+    return caches[0]
+
+
+def check_offered(cache: Mapping[float, float], rrs: Sequence[float], min_rpc: float) -> None:
+    """After the path: the cache holds the declared threshold at the declared R values only (else the log was read)."""
+    want = {float(r): float(min_rpc) for r in rrs}
+    if dict(cache) != want:
+        raise ReplayRefused(f"REFUSED: the out-of-room threshold left its declared value {want}: {dict(cache)} -- the "
+                            "log's smallest stop was read")
+
+
+def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, levers: LP.Levers,
+           dates: Sequence[str] | None = None, unit: Any = None, lane: int = 0, outcome: str = "race",
+           log: list | None = None, counts: dict | None = None, published: list | None = None,
+           min_rpc: Any) -> Any:
+    """`three_way_baseline.replay` with RD-03's path and the design's options (the module docstring)."""
+    lv = LP.check_levers(levers)
+    if lv is None:
+        raise ReplayRefused("REFUSED: the survey's replay takes the design's levers (Levers(), all off, at least)")
+    if outcome not in TB.OUTCOMES:
+        raise ValueError(f"outcome is one of {TB.OUTCOMES}, got {outcome!r}")
+    if outcome != "vendored" and unit is None:
+        raise ValueError("the race needs the unit's coin field and the trades' facts")
+    n = int(horizon)
+    if dates is not None:
+        lv = lv.with_dates(list(dates)[:n])
+    elif lv.reactivations:
+        raise ReplayRefused("REFUSED: a reactivation's window is read in calendar days: the replay needs its dates")
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.shared_days import SharedDayDraws
+
+    sd = SharedDayDraws({0: list(blocks[:n])}, seed=args["seed"], replay=True, **args["draws"])
+    cache = None
+    if min_rpc is None or (isinstance(min_rpc, str) and min_rpc != VENDORED_D318):
+        raise ReplayRefused(f"REFUSED (E-323 m2-2): min_rpc is the declared threshold or {VENDORED_D318!r}, got "
+                            f"{min_rpc!r}")
+    if min_rpc != VENDORED_D318:
+        rrs = policy_rrs(args)
+        cache = causal_offered(sd, rrs, min_rpc)
+    kw = sd.lockstep_kwargs()
+    if "flip" in kw:
+        raise ValueError("REFUSED: a flip stream is not read on the baseline mode")
+    cf, ff = kw["combine_draw_factory"], kw["funded_draw_factory"]
+    book: dict = {"alerts": set(), "held": {}}
+    built: list = []
+
+    def own(draw):                                       # E-323 m2-1: every draw on the shared declared cache
+        if cache is not None:
+            check_shared([draw], cache)
+            built.append(draw)
+        return draw
+
+    kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(cf(i, d)), unit, lane, outcome, log, counts, book)
+    kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(ff(i, d)), unit, lane, outcome, log, counts, book)
+    LP.take_published()
+    p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
+                                  **kw, levers=lv)
+    got = LP.take_published()
+    if cache is not None:
+        check_shared(built, cache)
+        check_offered(cache, rrs, min_rpc)
+    if published is not None:
+        published.append(got)
+    return p
+
+
+def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
+             seed_indices: Sequence[int], horizon: int, *, levers: LP.Levers, dates: Sequence[str] | None = None,
+             published: list | None = None, min_rpc: Any, **kw: Any) -> Any:
+    """`three_way_baseline.simulate` with its replay this module's (the module docstring); `dates` are the job's
+    session dates (block day i's date `dates[i]`), as the baseline mode takes them."""
+    lv = LP.check_levers(levers)
+
+    def rp(sl, a, h, **k):
+        window = None if dates is None else list(dates)[int(start):int(start) + int(h)]
+        return replay(sl, a, h, levers=lv, dates=window, published=published, min_rpc=min_rpc, **k)
+
+    with _LOCK:
+        if TB.replay is not REPLAY:
+            raise ReplayRefused("REFUSED: three_way_baseline.replay is not the original captured at import")
+        TB.replay = rp
+        try:
+            return TB.simulate(blocks, args, facts, start, seed_indices, horizon, dates=dates, **kw)
+        finally:
+            TB.replay = REPLAY
+
+
+__all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "levers_of", "policy_rrs", "causal_offered",
+           "check_offered", "check_shared", "VENDORED_D318", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate"]

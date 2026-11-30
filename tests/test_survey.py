@@ -31,6 +31,7 @@ import importlib.util
 import inspect
 import io
 import json
+import math
 import os
 import re
 import subprocess
@@ -145,7 +146,10 @@ def protocol_sha(eng, spec_over=None) -> str:
     pr = dict(W.SPEC["protocol"], **((spec_over or {}).get("protocol", {})))
     fi = dict(W.SPEC["finalists"], **((spec_over or {}).get("finalists", {})))
     p = eng.SS.Protocol(pr["measure"], tuple(tuple(b) for b in pr["blocks"]), tuple(pr["seeds"]), pr["horizon"])
-    return eng.SS.protocol_sha256(p, tuple(fi["reread_seeds"]), tuple(lim.name for lim in W42.LIMITS))
+    sc = (spec_over or {}).get("screen")                    # Q-234 item 3: the screen joins the protocol's sha256
+    kw = {"screen": eng.SS.Screen(sc["seeds"], sc["start_stride"], sc["start_offset"], sc["roles"], sc["promote"])} \
+        if sc is not None else {}
+    return eng.SS.protocol_sha256(p, tuple(fi["reread_seeds"]), tuple(lim.name for lim in W42.LIMITS), **kw)
 
 
 def declare(eng, tmp: Path, kind="plateau", *, spec_over=None, parts=None, values_row="fixture", **part_kw) -> Path:
@@ -224,7 +228,7 @@ def audit(out, spec=W.SPEC) -> list[str]:
         if vals != sorted(vals):
             probs.append("the finalists are not in the declared order")
         for f in out.finalists:
-            if set(f["gaps"]) != set(SV.BASELINES) or not all(g["t"] > g["threshold"] for g in f["gaps"].values()):
+            if set(f["gaps"]) != set(SV.BASELINES) or not all(g["gap"] > 0 and g["beaten"] for g in f["gaps"].values()):
                 probs.append(f"finalist {f['id']} does not beat each baseline")
             if not all(v["inside"] for v in f["limits"].values()) or not f["no_harm"]["held"] or \
                     not f["do_nothing"]["held"] or not f["plateau"]["accepted"]:
@@ -268,19 +272,61 @@ def _none(kind, bite, root="default", spec_over=None, **runner):
     return sc
 
 
+def _none_hot(kind, bite, root="default", **runner):
+    """Q-234 item 4: no finalist in the planted region (every planted design refused), while a design equal to the
+    baselines elsewhere may stand at the point estimate -- the keep rule bounds no coin luck; the held-out test does."""
+    def sc(eng, tmp, roots):
+        params = dict(runner, kind=kind)
+        if "harm" in params:
+            params.update(harm=params["harm"] * W.NO_HARM_MARGIN,
+                          steady_weight=roots[root]["values"]["weights"]["steady"])
+        out = survey(eng, tmp, roots, kind, root=root, runner=params)
+        return not any(hot(f["design"]) for f in out.finalists) and audit(out) == [] and bite(out, roots[root])
+    return sc
+
+
 def _spike_bites(out, r):
     return any("plateau" in c for c in out.candidates if abs(c["design"]["x"] - 0.3) < 1e-9)
 
 
-def _near_bites(out, r):  # a candidate past delta* on every gap and past the t threshold without delta*, not with it
-    d = r["values"]["delta_star"]["value"]
-    return any(c.get("gaps") and all(g["gap"] > d and g["gap"] / g["se"] > g["threshold"] for g in c["gaps"].values())
-               for c in out.candidates)
+def _some(kind, bite, root="default", spec_over=None, **runner):
+    """Q-234 item 4 (the keep rule at the point estimate): a world whose correct verdict is at least one finalist."""
+    def sc(eng, tmp, roots):
+        params = dict(runner, kind=kind)
+        out = survey(eng, tmp, roots, kind, root=root, runner=params, spec_over=spec_over)
+        return bool(out.finalists) and audit(out) == [] and bite(out, roots[root])
+    return sc
 
 
-def _near6_bites(out, r):  # a candidate past the normal z on every gap, short of t(5)'s threshold on one
-    return any(c.get("gaps") and 3.0 < min(g["t"] for g in c["gaps"].values()) < c["gaps"]["p16"]["threshold"]
-               for c in out.candidates)
+def _faint_bites(out, r):  # a finalist kept at its point estimate whose gap does not resolve beside on some baseline
+    return any(min(g["z"] for g in f["gaps"].values()) < g0["check_z"]
+               for f in out.finalists for g0 in [next(iter(f["gaps"].values()))])
+
+
+def _worse_bites(out, r):  # a candidate below every baseline at its point estimate
+    return any(c.get("gaps") and not any(g["beaten"] for g in c["gaps"].values()) for c in out.candidates)
+
+
+def _old_rule(ctx, got):
+    """The keep rule before Q-234 (each gap past delta* on the t law at the declared z): a mutant now."""
+    from scipy import stats
+    mine = np.asarray(got[ctx.spec.measure].per_seed, float)
+    thr = float(stats.t.ppf(stats.norm.cdf(ctx.spec.z), len(mine) - 1))
+    gaps, ok = {}, True
+    for b in ctx.spec.baselines:
+        diff = np.asarray(got[SV.BASELINE_ROLE][b].per_seed, float) - mine
+        d, se = float(diff.mean()), float(diff.std(ddof=1) / math.sqrt(len(diff)))
+        z = (d - ctx.obj.delta) / se if se > 0 else (math.inf if d > ctx.obj.delta else -math.inf)
+        gaps[b] = {"gap": d, "se": se, "z": z, "check_z": thr, "resolved_beside": z > thr, "beaten": bool(z > thr)}
+        ok = ok and gaps[b]["beaten"]
+    return ok, {"gaps": gaps}
+
+
+def _beside_decides(orig):
+    def m(ctx, got):
+        ok, info = orig(ctx, got)
+        return ok and all(g["resolved_beside"] for g in info["gaps"].values()), info
+    return m
 
 
 def _strong_bites(out, r):
@@ -1145,23 +1191,19 @@ def sc_entry_prints(eng, tmp, roots):
 
 SCENARIOS = {
     "planted": sc_planted,
-    "noise": _none("noise", lambda out, r: any(c.get("limits") and all(v["inside"] for v in c["limits"].values())
-                                               and c["no_harm"]["held"] and c["do_nothing"]["held"]
-                                               and not all(g["beaten"] for g in c["gaps"].values())
-                                               for c in out.candidates), shift=0.25),
+    "noise": _none("noise", _worse_bites, shift=-0.25),
+    "faint": _some("noise", _faint_bites, shift=0.15),
     "spike": _none("spike", _spike_bites),
-    "near": _none("near", _near_bites, root="wide"),
-    "near6": _none("near", _near6_bites, root="wide", a_near=W.A_NEAR6,
-                   spec_over={"finalists": dict(W.SPEC["finalists"], reread_seeds=list(range(201, 207)))}),
+    "near": _some("near", lambda out, r: True, root="wide"),
     "strong": _none("strong", _strong_bites),
     "ceiling": _none("ceiling", _limit_bites("accounts_max_p90")),
     "floor": _none("floor", _limit_bites("taken_mean_p10")),
     "risky": _none("risky", _limit_bites("taken_mean_p10", selection_inside=True)),
     "tail": _none("tail", _limit_bites("accounts_max_p90")),
     "censor": sc_censor,
-    "harm_mid": _none("harm", lambda out, r: "no-harm" in reasons(out), harm=1.5),
+    "harm_mid": _none_hot("harm", lambda out, r: "no-harm" in reasons(out), harm=1.5),
     "harm_small": sc_harm_small,
-    "coin_side": _none("coin_side", lambda out, r: "no-harm" in reasons(out)),
+    "coin_side": _none_hot("coin_side", lambda out, r: "no-harm" in reasons(out)),
     "hedge": _none("hedge", _refused_rows("tier1")),
     "overlap": _none("overlap", _refused_rows("overlap")),
     "gated": _none("gated", _refused_rows("gate")),
@@ -1361,11 +1403,11 @@ MUTANTS = {
     "order-reversed": (SV, "finalist_candidates", lambda o: (lambda ctx: list(reversed(sorted(
         {r.id: r for r in ctx.readings}.values(), key=lambda r: (float(r.value), r.id))))[:ctx.spec.candidates]),
         "planted", ()),
-    "baselines-ignored": (SV, "beats_baselines", lambda o: (lambda ctx, got: (True, o(ctx, got)[1])), "noise", ()),
-    "margin-ignored": (SV, "beats_baselines", lambda o: (lambda ctx, got: o(_with(ctx, delta=1e-12), got)), "near",
-                       ()),
-    "z-ignored": (SV, "beats_baselines", lambda o: (lambda ctx, got: o(_with(ctx, z=-8.0), got)), "near", ()),
-    "t-as-normal": (SV, "t_threshold", lambda o: (lambda z, n: float(z)), "near6", ()),
+    "baselines-ignored": (SV, "beats_baselines", lambda o: (lambda ctx, got: (True, o(ctx, got)[1])), "strong", ()),
+    # Q-234 item 4: the keep rule is the point estimate; the old delta* t rule and the beside check deciding are
+    # mutants now
+    "keep-old-t-rule": (SV, "beats_baselines", lambda o: _old_rule, "faint", ()),
+    "keep-beside-decides": (SV, "beats_baselines", _beside_decides, "faint", ()),
     "first-baseline-only": (SV, "beats_baselines", lambda o: (lambda ctx, got: o(_with(
         ctx, baselines=ctx.spec.baselines[:1]), got)), "strong", ()),
     "limits-ignored": (SV, "limits_inside", lambda o: (lambda ctx, rr, sel: (True, o(ctx, rr, sel)[1])), "ceiling",
@@ -2294,3 +2336,166 @@ def test_the_survey_is_bound_to_w42_r2_never_w42_r1(roots, tmp_path, monkeypatch
         (root / "results" / SV.VALUES_NAME).unlink()
         with pytest.raises(SV.SpecRefused, match="both required"):  # W42-R1's file by its own name is never read
             SV.load_objective(rule)
+
+
+# ------------------------------------------------------------------------------------------------ Q-234 item 3
+
+
+#: the fixture's screen: two seeds of its own, every second start, the survey and round 1 at the screen, eight cells
+#: promoted before round 2 (the deciding size)
+SS_MOD = SV.Engine.default().SS
+_REAL_READ_DESIGN = SV.read_design
+SCREEN_SPEC = {"seeds": [301, 302], "start_stride": 2, "start_offset": 0, "roles": ["survey", "round-1"],
+               "promote": 8}
+
+
+def _sized(eng, tmp, roots, *, runner=None, screen=SCREEN_SPEC):
+    return survey(eng, tmp, roots, "plateau", runner=runner or {"kind": "plateau"}, spec_over={"screen": screen})
+
+
+def _size_problems(out) -> list[str]:
+    """What a two-size survey holds whatever its world (F-13 section 6)."""
+    probs = []
+    led = out.ledger
+    if led.size != SV.DECIDING or led.screen is None:
+        probs.append("the ledger did not end at the deciding size")
+    rows = csv(out.readings_path)
+    comp = rows[(rows["measure"] == "composite") & (rows["refused"] == "")]
+    by_role = {r: [len(json.loads(x)) for x in g["per_seed"]] for r, g in comp.groupby("role")}
+    n_s, n_d, n_r = len(SCREEN_SPEC["seeds"]), len(W.SPEC["protocol"]["seeds"]), len(W.SPEC["finalists"]["reread_seeds"])
+    for role in ("survey", "round-1"):
+        if set(by_role.get(role, [])) != {n_s}:
+            probs.append(f"{role} is not read at the screen's {n_s} seeds")
+    for role in ("round-2", "promotion"):
+        if set(by_role.get(role, [])) != {n_d}:
+            probs.append(f"{role} is not read at the deciding size's {n_d} seeds")
+    if set(by_role.get("reread", [])) - {n_r}:
+        probs.append("the re-read is not on the re-read seeds")
+    if not 1 <= len(by_role.get("promotion", [])) <= SCREEN_SPEC["promote"]:
+        probs.append("the promotion did not re-read between one and its declared count")
+    deciding = {(r["id"], float(r["value"])) for _, r in comp.iterrows() if r["role"] in ("round-2", "promotion")}
+    for c in out.candidates:
+        if (c["id"], float(c["selection_value"])) not in deciding:
+            probs.append(f"candidate {c['id']} is ranked on a reading that is not a deciding-size one")
+    if not out.candidates:
+        probs.append("no candidate: the deciding size ranked nothing")
+    # the promotion's floors: this fixture's screen floors some cells (not_paid_within_B), and none of them is promoted
+    at_screen = {f["id"] for f in out.floored if "at the screen" in str(f.get("reason", ""))}
+    promoted = set(comp[comp["role"] == "promotion"]["id"])
+    if not at_screen or at_screen & promoted:
+        probs.append("the promotion did not apply the floors on the screen reading")
+    return probs
+
+
+def test_q234_two_sizes_screen_then_promotion_then_the_deciding_size(eng, tmp_path, roots):
+    out = _sized(eng, tmp_path, roots)
+    assert _size_problems(out) == []
+    assert audit(out) == []
+    assert out.finalists and all(in_region(f["design"]) for f in out.finalists)
+
+
+def test_q234_the_screen_reads_every_kth_start_or_the_run_refuses(eng, tmp_path, roots):
+    with pytest.raises(SV.SurveyRefused, match="every 2th of the deciding size"):
+        _sized(eng, tmp_path, roots, runner={"kind": "plateau", "ignore_stride": True})
+
+
+#: Q-234 item 3's code points (the red team's m-2), each a mutant made from the function it replaces
+SIZE_MUTANTS = {
+    "keep-ignores-size": (SV, "_keep", lambda o: (lambda ctx, got, size=SV.DECIDING: o(ctx, got, SV.DECIDING))),
+    "rounds-mix-sizes": (SV, "run_rounds", _edit("run_rounds", "readings = ctx.screen_readings if at_screen else "
+                                                 "ctx.readings", "readings = ctx.screen_readings + ctx.readings")),
+    "candidates-from-screen": (SV, "finalist_candidates", _edit("finalist_candidates", "    for r in ctx.readings:\n",
+                                                                "    for r in ctx.screen_readings + ctx.readings:\n")),
+    "promotion-skipped": (SV, "promote", lambda o: (lambda ctx: ctx.ledger.promote())),
+    "promotion-without-floors": (SV, "promote", _edit("promote", "        if ok:\n", "        if True:\n")),
+    "screen-starts-unchecked": (SV, "check_starts", lambda o: (lambda ctx, protocol, starts: None)),
+    "ledger-one-protocol": (SS_MOD, "CellLedger", None),
+}
+MEMO_MUTANT = _edit("memo_key", 'return (ctx.E.SS.design_id(design), tuple(protocol.seeds), '
+                    'tuple(getattr(protocol, "starts", (1, 0))))', "return (ctx.E.SS.design_id(design), "
+                    "tuple(protocol.seeds))")              # E-323: the key is `memo_key`'s, read_design's and the inert check's
+
+
+class _OneProtocolLedger(SS_MOD.CellLedger):
+    """The engine's ledger with one protocol for every size (the m-2 code point): `current` the declared one."""
+
+    @property
+    def current(self):
+        return self.protocol
+
+
+def _size_mutant(name):
+    mod, fn, how = SIZE_MUTANTS[name]
+    if name == "ledger-one-protocol":
+        return _OneProtocolLedger
+    return how(getattr(mod, fn))
+
+
+@pytest.mark.parametrize("name", sorted(SIZE_MUTANTS))
+def test_q234_a_mutant_of_each_size_code_point_is_killed(eng, tmp_path, roots, monkeypatch, name):
+    mod, fn, _ = SIZE_MUTANTS[name]
+    monkeypatch.setattr(mod, fn, _size_mutant(name))
+    ignore = name == "screen-starts-unchecked"
+    runner = {"kind": "plateau", "ignore_stride": True} if ignore else None
+    try:
+        out = _sized(eng, tmp_path, roots, runner=runner)
+    except (SV.SurveyRefused, eng.SS.ReadingRefused, eng.SS.LedgerRefused, eng.P.ProposerRefused, KeyError) as e:
+        assert not ignore, f"the mutant still refused the unstrided screen: {e}"
+        return                                                     # killed: the run refuses
+    assert ignore or _size_problems(out), f"the mutant {name} survived"   # the unstrided screen ran: killed
+
+
+def test_q234_the_memo_keys_carry_each_reads_starts(eng, tmp_path, roots, monkeypatch):
+    """The memo key is the design, the seeds and the starts read (stride, offset); the mutant keyed without the
+    starts fails here."""
+    def spying(inner, keys):
+        def spy(ctx, design, protocol, role):
+            got = inner(ctx, design, protocol, role)
+            keys.extend(ctx.memo)
+            return got
+        return spy
+
+    keys: list = []
+    monkeypatch.setattr(SV, "read_design", spying(SV.read_design, keys))
+    _sized(eng, tmp_path, roots)
+    assert keys and all(len(k) == 3 for k in keys) and {k[2] for k in keys} == {(2, 0), (1, 0)}
+    bad: list = []
+    monkeypatch.setattr(SV, "memo_key", MEMO_MUTANT(SV.memo_key))
+    monkeypatch.setattr(SV, "read_design", spying(_REAL_READ_DESIGN, bad))
+    _sized(eng, tmp_path / "m", roots)
+    assert bad and not all(len(k) == 3 for k in bad), "the mutant's memo keys carry the starts"
+
+
+@pytest.mark.parametrize("bad,match", [
+    ({**SCREEN_SPEC, "seeds": [101, 302]}, "its own"),
+    ({**SCREEN_SPEC, "seeds": [201, 302]}, "its own"),
+    ({**SCREEN_SPEC, "roles": ["survey", "round-2"]}, "first rounds in order"),
+    ({**SCREEN_SPEC, "roles": ["survey", "round-1", "round-2"]}, "fewer than every round"),
+    ({**SCREEN_SPEC, "start_offset": 2}, "offset below it"),
+    ({**SCREEN_SPEC, "promote": 0}, "at least one"),
+    ({k: v for k, v in SCREEN_SPEC.items() if k != "promote"}, "holds exactly"),
+])
+def test_q234_a_malformed_screen_is_refused_by_the_spec(eng, tmp_path, bad, match):
+    block = SV.declare_parts(W.parts_of("plateau"), eng)
+    s = W.spec(block, protocol_sha256="0" * 64, code_sha256="0" * 64, screen=bad)
+    with pytest.raises(SV.SpecRefused, match=match):
+        SV.load_spec(W.declaration(s))
+    ok = W.spec(block, protocol_sha256="0" * 64, code_sha256="0" * 64, screen=SCREEN_SPEC)
+    assert SV.load_spec(W.declaration(ok)).screen["roles"] == ("survey", "round-1")
+
+
+def test_q234_the_protocol_sha256_binds_the_screen(eng):
+    p = eng.SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (0, 1), 0)
+    sc = eng.SS.Screen((80, 81), 4, 0, ("survey", "round-1"), 32)
+    base = eng.SS.protocol_sha256(p, tuple(range(16, 24)))
+    with_sc = eng.SS.protocol_sha256(p, tuple(range(16, 24)), screen=sc)
+    assert base != with_sc
+    for other in (eng.SS.Screen((80, 81), 2, 0, ("survey", "round-1"), 32),
+                  eng.SS.Screen((80, 81), 4, 1, ("survey", "round-1"), 32),
+                  eng.SS.Screen((80, 82), 4, 0, ("survey", "round-1"), 32),
+                  eng.SS.Screen((80, 81), 4, 0, ("survey",), 32),
+                  eng.SS.Screen((80, 81), 4, 0, ("survey", "round-1"), 16)):
+        assert eng.SS.protocol_sha256(p, tuple(range(16, 24)), screen=other) != with_sc
+    # a protocol declared without a screen hashes as before Q-234 (every earlier declaration's figure stands)
+    rec = eng.SS.protocol_record(p, tuple(range(16, 24)))
+    assert "screen" not in rec and "start_stride" not in rec

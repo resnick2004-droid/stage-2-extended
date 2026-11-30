@@ -14,6 +14,15 @@
   child process of its own; prints
   every peak and the streamed merge's projection (`project_merge_peak_mb`) beside it, and a straight-line fit of the
   peak on the scale with its value at scale 1 (the real parts' sizes): the projection's method.
+* `measure-audit` -- **heavy at the real sizes: refused unless run.lock is held by its job**. Q-188c: for each
+  `--shape BASELINE=UNITS_BYTES:TRADES_BYTES` (a baseline's merged files' sizes) and each `--scales`, `synth-audit`
+  builds the auditor's inputs (synthetic merged files of those sizes' rows, the probe files, the collection stubbed)
+  and `run-audit` runs each auditor (`--impls stream,whole`; the whole one only up to `--memory-max-scale`) in a child
+  process of its own without the replay, printing each peak, the streamed auditor's projection beside it, and whether
+  the two returned the same result.
+* `audit-prefix-identity` -- Q-188c: the first rows of real held parts copied into a temporary folder, merged by the
+  streamed merge, and audited by both auditors (each in its own process, H4's own checks recorded, no replay); prints
+  their results or refusals and the recorded inputs' sha256. The copies are deleted after.
 * `prefix-identity` -- copies the first `--units-rows` / `--trades-rows` rows of real held parts (copies of prefixes,
   into a temporary folder; the sources are only read) with manifests of their own, runs both merges on the copies (each
   in its own folder, its own process) and prints each output's raw sha256 pair; deletes the copies after.
@@ -99,6 +108,9 @@ TRADE_SOMETIMES_BLANK = frozenset(("L_ticks", "exit_code", "p", "s1", "n1", "s2"
 TEXT_WORD = "abc"
 #: the merged files a merge writes
 OUT_NAMES = ("h4_units_{b}.csv", "h4_readings_{b}.csv", "h4_trades_{b}.csv")
+#: an audit-sample unit's taken trades in the synthetic log (H4-B samples about 1 % of the units; each sampled unit's
+#: log holds its year's trades: hundreds of rows)
+SAMPLE_UNIT_ROWS = 800
 #: a real units part's mean bytes a row and a trades part's (H4-B's parts on this machine: their sizes over their rows)
 UNIT_ROW_BYTES = 1370
 TRADE_ROW_BYTES = 231
@@ -197,9 +209,12 @@ def units_frame(baseline: str, dates: Sequence[str], lo: int, hi: int, n_seeds: 
 
 
 def trades_frame(baseline: str, dates: Sequence[str], lo: int, hi: int, rows: int, *, drop: Sequence[str] = (),
-                 blank_ints: Sequence[str] = (), text_in: Sequence[str] = ()) -> pd.DataFrame:
+                 blank_ints: Sequence[str] = (), text_in: Sequence[str] = (), unit_seeds: int | None = None
+                 ) -> pd.DataFrame:
     """`rows` synthetic audit-sample trade rows over starts `[lo, hi)`. `drop`, `blank_ints` as `units_frame`;
-    `text_in` puts a word in one row of a numeric column (so this part reads it as text)."""
+    `text_in` puts a word in one row of a numeric column (so this part reads it as text); `unit_seeds`, when given,
+    gives the rows to the units as H4-B's audit sample does: a run of `SAMPLE_UNIT_ROWS` rows a unit (one arm, one
+    start, a seed in `0 .. unit_seeds - 1`), the units spread over the arms and starts."""
     k = np.arange(rows, dtype=np.int64)
     span = max(1, hi - lo)
     s_idx = lo + (k * span) // max(1, rows)
@@ -229,6 +244,12 @@ def trades_frame(baseline: str, dates: Sequence[str], lo: int, hi: int, rows: in
                 v = np.where((k + j) % 4 == 0, np.nan, v)
         cols[c] = v
     df = pd.DataFrame(cols, columns=list(TRADE_COLS))
+    if unit_seeds is not None:
+        u = k // SAMPLE_UNIT_ROWS                                       # the unit a row belongs to
+        df["arm"] = np.array([a for a, _ in ARMS], dtype=object)[u % len(ARMS)]
+        df["reading"] = np.array([r for _, r in ARMS], dtype=object)[u % len(ARMS)]
+        df["seed_index"] = (u // len(ARMS)) % int(unit_seeds)
+        df["start"] = lo + (u // (len(ARMS) * int(unit_seeds))) % span
     for c in blank_ints:
         df[c] = df[c].astype(float)
         if len(df):
@@ -278,7 +299,7 @@ def stub_merge_inputs(dates: Sequence[str]) -> None:
 
 
 def synth_parts(folder: Path, baseline: str, units_bytes: Sequence[int], trades_bytes: Sequence[int], *,
-                n_seeds: int = 128) -> dict[str, Any]:
+                n_seeds: int = 128, unit_keys: bool = False) -> dict[str, Any]:
     """Synthetic parts in `folder` with the rows real files of `units_bytes[i]` / `trades_bytes[i]` bytes hold (at the
     real files' bytes a row, `UNIT_ROW_BYTES` / `TRADE_ROW_BYTES`), the starts split as the sizes are; returns the tags
     and the dates (the stubbed calendar)."""
@@ -293,7 +314,8 @@ def synth_parts(folder: Path, baseline: str, units_bytes: Sequence[int], trades_
         u = units_frame(baseline, dates, lo, hi, n_seeds, n_sessions=300)
         write_part_file(u, folder / f"h4_units_{baseline}_{tag}.csv", part_parameters(lo, hi))
         del u
-        t = trades_frame(baseline, dates, lo, hi, max(1, int(tb // TRADE_ROW_BYTES)))
+        t = trades_frame(baseline, dates, lo, hi, max(1, int(tb // TRADE_ROW_BYTES)),
+                         unit_seeds=n_seeds if unit_keys else None)
         write_part_file(t, folder / f"h4_trades_{baseline}_{tag}.csv", part_parameters(lo, hi))
         del t
         tags.append(tag)
@@ -357,6 +379,219 @@ def run_merge(folder: Path, impl: str) -> dict[str, Any]:
     return out
 
 
+# --------------------------------------------------------------------------------------------- the audit (Q-188c)
+
+
+def synth_audit_inputs(folder: Path, baseline: str, units_bytes: int, trades_bytes: int, n_parts: int = 3
+                       ) -> dict[str, Any]:
+    """The auditor's inputs for one baseline in `folder`: merged files of about the rows a real merged file of
+    `units_bytes` / `trades_bytes` holds (synthetic parts merged by the streamed merge, the parts then removed; every
+    trade row one of the units'), the H4-0 and H4-A files with their manifests, and H4-C's collection stubbed to the
+    units' own deciding-arm matrices (`audit_readings.npz`, the sidecar naming the units file's sha256)."""
+    from extended import wave42 as W42
+    from scripts import h4_rebaseline as H4R
+
+    spec = synth_parts(folder, baseline, [max(1, units_bytes // n_parts)] * n_parts,
+                       [max(1, trades_bytes // n_parts)] * n_parts, unit_keys=True)
+    stub_merge_inputs(spec["dates"])
+    H4R.merge_h4_b_parts(baseline, spec["tags"], results_dir=folder)
+    for tag in spec["tags"]:
+        for kind in ("units", "trades"):
+            q = folder / f"h4_{kind}_{baseline}_{tag}.csv"
+            q.unlink()
+            Path(f"{q}.manifest.json").unlink()
+    _audit_side_files(folder, baseline, spec)
+    return spec
+
+
+def _audit_side_files(folder: Path, baseline: str, spec: dict[str, Any]) -> None:
+    """The auditor's inputs beside a baseline's merged files in `folder`: H4-C's collection stubbed to the units' own
+    deciding-arm matrices (`audit_readings.npz`; its sidecar names the starts and the units file's sha256), the H4-0
+    and H4-A files with their manifests, and `parts.json` (the spec, the merged files' sizes)."""
+    from extended import wave42 as W42
+
+    up = folder / f"h4_units_{baseline}.csv"
+    off = []
+    for ch in pd.read_csv(up, chunksize=200_000, usecols=["arm", "reading", "start", "seed", *W42.REQUIRED]):
+        off.append(ch[(ch["arm"] == W42.ARM) & (ch["reading"] == W42.READING)])
+    o = pd.concat(off).sort_values(["start", "seed"], kind="stable")
+    np.savez(folder / "audit_readings.npz", **{k: o.pivot(index="start", columns="seed", values=k)
+                                                .loc[spec["dates"]].to_numpy(dtype=float) for k in W42.REQUIRED})
+    del off, o
+    for name, text, pm in (("h4_0_probe.csv", "x\nsealed\n", {}),
+                           ("h4_as_traded.csv", "x\nas_traded\n", {"h4_0_sealed_hash_matched": True}),
+                           (W42.COLLECTION_RESULT, "x\ncollection\n",
+                            {"starts": list(spec["dates"]), "units_files_sha256": {baseline: sha256_file(up)}})):
+        q = folder / name
+        q.write_text(text, encoding="utf-8")
+        Path(f"{q}.manifest.json").write_text(json.dumps({"sha256": sha256_file(q), "parameters": pm}),
+                                              encoding="utf-8")
+    spec["units_bytes"] = int(up.stat().st_size)
+    spec["trades_bytes"] = int((folder / f"h4_trades_{baseline}.csv").stat().st_size)
+    (folder / "parts.json").write_text(json.dumps(spec), encoding="utf-8")
+
+
+def _norm(v: Any) -> Any:
+    """A value as the checks read it: a number as a float (blank as None), anything else as text."""
+    if v is None:
+        return None
+    if isinstance(v, (bool, np.bool_)):
+        return bool(v)
+    if isinstance(v, (int, float, np.integer, np.floating)):
+        return None if np.isnan(float(v)) else float(v)
+    return str(v)
+
+
+def run_audit(folder: Path, impl: str, real_checks: bool = False) -> dict[str, Any]:
+    """One audit (`--impl stream|whole`) of the inputs in `folder`, in this process, without the replay (it reads the
+    bars). By default the overlap count, the oracle and the price scan pass every input (synthetic values are not
+    trades), so the run measures the reading; with `real_checks` they are H4's own, each wrapped by a recorder that
+    keeps every input it is handed. Its peak working set, result (or refusal) and the recorded inputs' sha256."""
+    from extended import h4_audit as HA
+    from extended import h4_collect as HC
+    from extended import procmem as PM
+    from scripts import h4_rebaseline as H4R
+
+    spec = json.loads((folder / "parts.json").read_text(encoding="utf-8"))
+    stub_merge_inputs(spec["dates"])
+    with np.load(folder / "audit_readings.npz") as z:
+        mats = {k: z[k] for k in z.files}
+    H4R.BASELINES = (spec["baseline"],)                                  # type: ignore[assignment]
+    HC.w42_readings = lambda csv_path, sidecar: {spec["baseline"]: mats}  # type: ignore[assignment]
+    rec: dict[str, Any] = {"overlap": hashlib.sha256(), "oracle": hashlib.sha256(), "price": hashlib.sha256(),
+                           "summary": hashlib.sha256()}
+    n = {k: 0 for k in rec}
+    real = {"ov": HA.count_strict_overlaps, "orc": HA.verify_race_trade_row, "price": H4R.check_h4_price_levels,
+            "summ": H4R.summarise_baseline_readings}
+
+    def _add(k: str, item: Any) -> None:
+        rec[k].update(json.dumps(item, sort_keys=True, default=str).encode("utf-8"))
+        n[k] += 1
+
+    if real_checks:
+        def ov_rec(recs: Any, **kw: Any) -> int:
+            _add("overlap", [{k: _norm(v) for k, v in r.items()} for r in recs])
+            return real["ov"](recs, **kw)
+
+        def orc_rec(row: Any, **kw: Any) -> float:
+            _add("oracle", {"row": {k: _norm(v) for k, v in row.items()}, **{k: _norm(v) for k, v in kw.items()}})
+            return real["orc"](row, **kw)
+
+        def price_rec(rdir: Path, root: Path = ROOT) -> list[str]:
+            _add("price", sorted(q.name for q in Path(rdir).glob("h4_*.csv")))
+            return real["price"](rdir, root)
+
+        HA.count_strict_overlaps = ov_rec                                # type: ignore[assignment]
+        HA.verify_race_trade_row = orc_rec                               # type: ignore[assignment]
+        H4R.check_h4_price_levels = price_rec                            # type: ignore[assignment]
+    else:
+        HA.count_strict_overlaps = lambda recs, **kw: 0                  # type: ignore[assignment]
+        HA.verify_race_trade_row = lambda row, **kw: 0.0                 # type: ignore[assignment]
+        H4R.check_h4_price_levels = lambda rdir, root=ROOT: sorted(q.name for q in Path(rdir).glob("h4_*.csv"))  # type: ignore
+
+    def summ_rec(*a: Any, **k: Any) -> pd.DataFrame:
+        out = real["summ"](*a, **k)
+        _add("summary", hashlib.sha256(out.to_csv(index=False).encode("utf-8")).hexdigest())
+        return out
+
+    H4R.summarise_baseline_readings = summ_rec                           # type: ignore[assignment]
+    fn = {"stream": H4R.run_h4_audit, "whole": H4R._run_h4_audit_whole}[impl]
+    before = float(PM.working_set_mb(peak=True))
+    t0 = time.perf_counter()
+    out: dict[str, Any] = {"impl": impl}
+    try:
+        out["result"] = fn(results_dir=folder, verify_replay=False)
+    except Exception as exc:                                               # noqa: BLE001 -- recorded, not hidden
+        out["refused"] = f"{type(exc).__name__}: {str(exc)[:300]}".replace(str(folder), "<folder>")
+    out.update({"elapsed_s": round(time.perf_counter() - t0, 1), "peak_before_mb": round(before, 1),
+                "peak_mb": round(float(PM.working_set_mb(peak=True)), 1),
+                "projected_mb": round(H4R.project_audit_peak_mb(int(spec["units_bytes"]), len(H4R.ARM_SPECS)), 1),
+                "recorded": {k: v.hexdigest() for k, v in rec.items()}, "recorded_n": n})
+    return out
+
+
+def audit_prefix_identity(sources: Sequence[Path], units_rows: int, trades_rows: int, work: Path, baseline: str
+                          ) -> dict[str, Any]:
+    """Copy the first rows of each real part into `work/m` (copies of prefixes, manifests of their own), merge them
+    with the streamed merge, add the auditor's other inputs (`_audit_side_files`), and run the whole-frame and the
+    streamed auditor each on its own copy in its own process with H4's own overlap count, oracle and price scan
+    (recorded), without the replay. Returns each one's result or refusal and its recorded inputs' sha256. The copies
+    are deleted after."""
+    m = work / "m"
+    m.mkdir(parents=True, exist_ok=True)
+    tags, starts = [], set()
+    try:
+        for i, up in enumerate(sources, 1):
+            tp = up.with_name(up.name.replace("h4_units_", "h4_trades_"))
+            tag = f"x{i}"
+            for src, kind, nrows in ((up, "units", units_rows), (tp, "trades", trades_rows)):
+                with open(src, "rb") as fh:
+                    head = b"".join(fh.readline() for _ in range(nrows + 1))
+                man = json.loads(Path(f"{src}.manifest.json").read_text(encoding="utf-8"))
+                dst = m / f"h4_{kind}_{baseline}_{tag}.csv"
+                dst.write_bytes(head)
+                Path(f"{dst}.manifest.json").write_text(
+                    json.dumps(dict(man, sha256=hashlib.sha256(head).hexdigest(), result_file=dst.name)),
+                    encoding="utf-8")
+                if kind == "units":
+                    u = pd.read_csv(dst)
+                    starts |= set(u.loc[(u["arm"] == "off") & (u["reading"] == "martingale_outcome"), "start"].astype(str))
+            tags.append(tag)
+        spec = {"baseline": baseline, "tags": tags, "dates": sorted(starts)}
+        (m / "parts.json").write_text(json.dumps(spec), encoding="utf-8")
+        _child(["run", "--dir", str(m), "--impl", "stream"])
+        for tag in tags:
+            for kind in ("units", "trades"):
+                q = m / f"h4_{kind}_{baseline}_{tag}.csv"
+                q.unlink()
+                Path(f"{q}.manifest.json").unlink()
+        _audit_side_files(m, baseline, spec)
+        out: dict[str, Any] = {"sources": [str(x) for x in sources], "units_rows": units_rows,
+                               "trades_rows": trades_rows}
+        for impl in ("whole", "stream"):
+            d = work / impl
+            shutil.copytree(m, d)
+            r = _child(["run-audit", "--dir", str(d), "--impl", impl, "--real-checks"])
+            out[impl] = {k: r.get(k) for k in ("result", "refused", "recorded", "recorded_n")}
+        w, st = out["whole"], out["stream"]
+        out["identical"] = (w["result"] == st["result"] and w["refused"] == st["refused"]
+                            and w["recorded"] == st["recorded"] and w["recorded_n"] == st["recorded_n"])
+        return out
+    finally:
+        for d in (m, work / "whole", work / "stream"):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def measure_audit(shapes: Sequence[tuple[str, int, int]], scales: Sequence[float], impls: Sequence[str],
+                  whole_max_scale: float, work: Path) -> list[dict[str, Any]]:
+    rows = []
+    for name, ub, tb in shapes:
+        for sc in scales:
+            folder = work / f"audit_{name}_s{sc:g}"
+            if folder.exists():
+                shutil.rmtree(folder)
+            _child(["synth-audit", "--dir", str(folder), "--baseline", name, "--units-bytes", str(int(ub * sc)),
+                    "--trades-bytes", str(int(tb * sc))])
+            spec = json.loads((folder / "parts.json").read_text(encoding="utf-8"))
+            results = {}
+            for impl in impls:
+                if impl == "whole" and sc > whole_max_scale:
+                    continue
+                r = _child(["run-audit", "--dir", str(folder), "--impl", impl])
+                results[impl] = r["result"]
+                rows.append({"shape": name, "scale": sc, "impl": impl, "units_mb": round(spec["units_bytes"] / 2**20, 1),
+                             "trades_mb": round(spec["trades_bytes"] / 2**20, 1), "peak_mb": r["peak_mb"],
+                             "base_mb": r["peak_before_mb"], "elapsed_s": r["elapsed_s"],
+                             "projected_mb": r["projected_mb"] if impl == "stream" else None,
+                             "phases": [ln.split("] ", 1)[-1] for ln in r["log"]]})
+                print(json.dumps(rows[-1]), flush=True)
+            if len(results) == 2:
+                print(json.dumps({"shape": name, "scale": sc, "same_result": results["stream"] == results["whole"]}),
+                      flush=True)
+            shutil.rmtree(folder)
+    return rows
+
+
 def real_sizes(folder: Path, baseline: str, tags: Sequence[str]) -> tuple[list[int], list[int]]:
     """The byte sizes of a baseline's real part files (`stat` only; nothing is read)."""
     ub = [int((folder / f"h4_units_{baseline}_{t}.csv").stat().st_size) for t in tags]
@@ -370,7 +605,7 @@ def _child(args: list[str]) -> dict[str, Any]:
     if out.returncode:
         raise RuntimeError(f"child {args} failed:\n{out.stdout[-3000:]}\n{out.stderr[-3000:]}")
     res = json.loads(out.stdout.strip().splitlines()[-1])
-    res["log"] = [ln.strip() for ln in out.stdout.splitlines() if "[H4-B merge" in ln]
+    res["log"] = [ln.strip() for ln in out.stdout.splitlines() if "[H4-B merge" in ln or "[H4 audit" in ln]
     return res
 
 
@@ -488,10 +723,14 @@ def prefix_identity(sources: Sequence[Path], units_rows: int, trades_rows: int, 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("mode", choices=("synth", "run", "measure", "prefix-identity"))
+    ap.add_argument("mode", choices=("synth", "run", "measure", "prefix-identity", "synth-audit", "run-audit",
+                                     "measure-audit", "audit-prefix-identity"))
+    ap.add_argument("--real-checks", action="store_true", help="run-audit: H4's own overlap count, oracle, price scan")
     ap.add_argument("--dir", type=Path)
     ap.add_argument("--baseline", default="p14")
-    ap.add_argument("--impl", choices=("stream", "memory", "memory_v0"), default="stream")
+    ap.add_argument("--impl", choices=("stream", "memory", "memory_v0", "whole"), default="stream")
+    ap.add_argument("--shape", action="append", default=[], metavar="BASELINE=UNITS_BYTES:TRADES_BYTES",
+                    help="measure-audit: a baseline's merged files' sizes (repeatable)")
     ap.add_argument("--units-bytes", default="")
     ap.add_argument("--trades-bytes", default="")
     ap.add_argument("--sizes-from", action="append", default=[], metavar="BASELINE=FOLDER:TAG,TAG,...",
@@ -511,6 +750,35 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"tags": spec["tags"], "starts": len(spec["dates"])}))
     elif a.mode == "run":
         print(json.dumps(run_merge(a.dir, a.impl)))
+    elif a.mode == "synth-audit":
+        spec = synth_audit_inputs(a.dir, a.baseline, int(a.units_bytes), int(a.trades_bytes))
+        print(json.dumps({"starts": len(spec["dates"]), "units_bytes": spec["units_bytes"]}))
+    elif a.mode == "run-audit":
+        print(json.dumps(run_audit(a.dir, a.impl, real_checks=a.real_checks), default=str))
+    elif a.mode == "audit-prefix-identity":
+        work = Path(tempfile.mkdtemp(prefix="h4audit_prefix_"))
+        try:
+            print(json.dumps(audit_prefix_identity(a.source, a.units_rows, a.trades_rows, work, a.baseline), default=str))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    elif a.mode == "measure-audit":
+        from extended import RESULTS_DIR
+        from extended import h4_audit as HA
+
+        HA.check_run_lock(ROOT)              # heavy at the real sizes: only as the holder of run.lock (as `measure`)
+        shapes = []
+        for item in a.shape:
+            name, rest = item.split("=", 1)
+            ub, tb = rest.split(":", 1)
+            shapes.append((name, int(ub), int(tb)))
+        work = Path(tempfile.mkdtemp(prefix="h4audit_mem_"))
+        if RESULTS_DIR.resolve() in work.resolve().parents:
+            raise SystemExit("REFUSED: the measurement's folder is under results/")
+        try:
+            measure_audit(shapes, [float(x) for x in a.scales.split(",")], a.impls.split(","), a.memory_max_scale,
+                          work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     elif a.mode == "measure":
         from extended import RESULTS_DIR
         from extended import h4_audit as HA
