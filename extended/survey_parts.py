@@ -41,6 +41,10 @@ row, E-022 (1), E-032), `stop_band` (the scheduled trades outside the stop band:
 largest resting component's share of fills the pair rule settled: above `pair_cap` refuses). The gate reads nothing
 else (F-10).
 
+**The runner and the playbook (item 2; Q-234, E-317).** `make_runner(coin_role=, side_rules=, source_params=)` is
+`survey_runner.DesignRunner` at its declared parameters (each design's job, its units, the stress arms;
+`extended/survey_runner.py`); `make_playbook()` is `survey_playbook.write` (`extended/survey_playbook.py`).
+
 **The reachability check (item 2; section 6's one rule for a `RouteRefused`).** `reachability(space, rspace, n, seed=,
 side_rules=, source_params=)` draws `n` points of the declared space by `search_space.Sampler` (Sobol) on a ledger of
 its own and routes each through `survey_route.route` (no bars); it returns the count and every refusal. The declared
@@ -298,6 +302,25 @@ def make_gate(*, pair_cap: float) -> Any:
     gate.keys = GATE_KEYS                                   # type: ignore[attr-defined]
     gate.line = line                                        # type: ignore[attr-defined]
     return gate
+
+
+# ------------------------------------------------------------------------------------------------ item 2: runner, playbook
+
+
+def make_runner(*, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]]) -> Any:
+    """The runner part (F-13's survey-spec block, `parts.runner`): `survey_runner.DesignRunner` at its declared
+    parameters (the coin role, the playbook side rules, RL3's kind and cutoff)."""
+    from extended import survey_runner as RN
+
+    return RN.DesignRunner(coin_role=coin_role, side_rules=side_rules, source_params=source_params)
+
+
+def make_playbook() -> Any:
+    """The playbook part (its declared parameters none): `survey_playbook.write`, a design's playbook from its runner
+    job, stating the evaluation's stop and size."""
+    from extended import survey_playbook as PBW
+
+    return PBW.write
 
 
 # ------------------------------------------------------------------------------------------------ item 2: reachability

@@ -1,0 +1,139 @@
+"""Q-234 (E-315, E-317): F-13's design runner (`extended/survey_runner.py`), items 2, 3 and 5 of the draft's head list,
+on synthetic bars only (the child `tests/survey_runner_child.py`, the vendored tree on its path):
+
+* every design-wide searched lever reaches the job, each moved alone, and the runner's map is the declared space's
+  design-wide levers exactly (its held and refused levers too); **the room cap and the stand-aside are set in every
+  design** of a 64-point declared-space sample, the registered job's sizing, and a sizing without them refuses;
+* **an evaluation at zero contracts with room left ends** (C-1): every out-of-room end holds a positive room that buys
+  no micro; some occur on the toy; a job without the room cap refuses;
+* E-317 (2) (b) on the runner: A7, A8 or A4 crossed with house money and Back2Funded off equals the baseline mode's
+  vendored path at the same arguments, every record field and log;
+* the stress arms are H4's runner's (`ARM_SPECS`) and reach the race;
+* item 3's calls: a mismatched R refused before the facts, a flip leaf refused by name before the table, every lane's
+  log through `check_taken_rr`, and each mutant runner (a call dropped, the route bypassed) caught;
+* statically: the runner names none of the vendored pnl channel's readers and reaches the engine only through the
+  route's `facts` and `route_simulate` (a planted bypass fails the scan).
+"""
+from __future__ import annotations
+
+import ast
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+CHILD = ROOT / "tests" / "survey_runner_child.py"
+RUNNER = ROOT / "extended" / "survey_runner.py"
+
+
+def _child(arg: str) -> dict:
+    r = subprocess.run([sys.executable, str(CHILD), arg], cwd=ROOT, capture_output=True, text=True, timeout=1500)
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert (r.returncode == 0) == bool(out["ok"]), r.stderr[-1500:]
+    return out
+
+
+def test_every_searched_lever_reaches_the_job_and_every_design_sets_the_room_and_the_stand_aside():
+    out = _child("mapping")
+    assert out["ok"], out["problems"]
+    assert out["sample"] == 64 and out["sizing_set"] == 64 and out["moves"] == 14
+
+
+def test_an_evaluation_at_zero_contracts_with_room_left_ends():
+    out = _child("out-of-room")
+    assert out["ok"], out["problems"]
+    assert out["ended_out_of_room"] > 0
+
+
+def test_crossed_inventory_and_pricing_with_house_and_back2funded_off_equal_the_vendored_path():
+    out = _child("crossed-identity")
+    assert out["ok"], out["problems"]
+    assert out["cases"] == 3
+
+
+def test_the_stress_arms_are_h4s_and_reach_the_race():
+    out = _child("arms")
+    assert out["ok"], out["problems"]
+    assert out["worse_checked"] > 0 and 0.05 < out["missed_share"] < 0.15
+
+
+def test_the_boundary_calls_and_their_mutants():
+    out = _child("calls")
+    assert out["ok"], out["problems"]
+    assert out["taken_rr_calls"] == 3
+    assert set(out["mutants"]) == {"policy-check-dropped", "flip-admitted", "route-bypassed"}
+    assert all(out["mutants"].values())
+
+
+# ------------------------------------------------------------------------------------------------ the static scan
+
+#: names a runner must never call: the vendored pnl channel's readers (`survey_route.PNL_READERS`) and the engine
+#: reached around the route (`design_trades.facts_for`, the baseline mode's `simulate`)
+FORBIDDEN_ATTRS = {"SharedDayDraw", "EmpiricalDraw", "shifted_blocks", "mean_r", "facts_for"}
+FORBIDDEN_MODULES = {"extended.three_way_baseline", "extended.design_trades", "extended.gate"}
+REQUIRED_CALLS = {("SR", "facts"), ("SR", "route_simulate"), ("SR", "check_policy_reads"), ("SR", "build"),
+                  ("SR", "refuse_pnl_reader")}
+
+
+def scan(src: str) -> list[str]:
+    tree = ast.parse(src)
+    out = []
+    calls = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_ATTRS:
+            out.append(f"names {node.attr}")
+        if isinstance(node, ast.ImportFrom) and node.module:
+            names = {f"{node.module}.{a.name}" for a in node.names} | {node.module}
+            if names & FORBIDDEN_MODULES:
+                out.append(f"imports {sorted(names & FORBIDDEN_MODULES)}")
+        if isinstance(node, ast.Import):
+            out += [f"imports {a.name}" for a in node.names if a.name in FORBIDDEN_MODULES]
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+            calls.add((node.func.value.id, node.func.attr))
+            if node.func.attr == "simulate" and node.func.value.id != "SR":
+                out.append(f"calls {node.func.value.id}.simulate around the route")
+        if isinstance(node, ast.keyword) and node.arg == "outcome":
+            out.append("passes an outcome")
+    out += [f"never calls {a}.{b}" for a, b in sorted(REQUIRED_CALLS - calls)]
+    return out
+
+
+def test_the_runner_reaches_the_engine_only_through_the_route():
+    assert scan(RUNNER.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize("old,new", [
+    ("    facts = SR.facts(table, dates, tick_value=tick_value)",
+     "    from extended import design_trades as DT\n    facts = DT.facts_for(table.trades, table.aux, dates)"),
+    ("    rec, acct = SR.route_simulate(prep.table, prep.blocks,", "    acct = {}\n    rec = SRP.simulate(prep.blocks,"),
+    ("    report = SR.check_policy_reads(job.args[\"path\"][\"risk_policy\"], table)", "    report = {}"),
+], ids=["facts-around-the-route", "engine-around-the-route", "policy-check-dropped"])
+def test_a_planted_bypass_fails_the_scan(old, new):
+    src = RUNNER.read_text(encoding="utf-8")
+    assert src.count(old) == 1, old
+    assert scan(src.replace(old, new))
+
+
+# ------------------------------------------------------------------------------------------------ the parts
+
+
+def test_the_runner_and_playbook_parts_take_their_declared_parameters_only():
+    from extended import survey_parts as SP
+    from extended import survey_playbook as PBW
+    from extended import survey_runner as RN
+    from extended import walker as W
+
+    good = dict(coin_role="survey_topstep_coins", side_rules={"p14": "with_breakout", "rl3": "fade"},
+                source_params={"rl3": {"kind": "pd", "cutoff": W.slot(14, 30)}})
+    rn = SP.make_runner(**good)
+    assert isinstance(rn, RN.DesignRunner)
+    for bad in ({"coin_role": "survey_topstep_tests"}, {"side_rules": {"p14": "with_breakout", "rl3": "with"}},
+                {"source_params": {"rl3": {"kind": "pd", "cutoff": W.slot(14, 0)}}}):
+        with pytest.raises(RN.RunnerRefused):
+            SP.make_runner(**{**good, **bad})
+    with pytest.raises(RN.RunnerRefused, match="not built"):
+        rn({}, None)
+    assert SP.make_playbook() is PBW.write
