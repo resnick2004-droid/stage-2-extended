@@ -40,7 +40,8 @@ def test_the_playbook_is_the_design_tested_on_the_taken_trade_log_in_three_state
     assert out["variant_passed_offers"] > 0
     assert out["mutants"] == {k: True for k in ("state_blind", "room_blind", "tier_blind", "ceiling_blind", "never_end",
                                                 "end_at_trade_stop", "never_stand_aside", "stop_rounds_down")}
-    assert out["page_mutants"] == {k: True for k in ("drop_A11", "drop_A7", "drop_A10", "drop_rl3_cutoff")}
+    assert out["page_mutants"] == {k: True for k in ("drop_A11", "drop_A7", "drop_A10", "drop_rl3_cutoff",
+                                                     "house_stop_activation", "a7_ceiling", "sitting_unnamed")}
 
 
 # ------------------------------------------------------------------------------------------------ in process

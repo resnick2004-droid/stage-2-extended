@@ -134,6 +134,9 @@ from extended import reader as R
 
 TASK = "Wave 5"
 ENGINE_COMMIT = "3452952"                               # Wave 3.4 with Q-192, Q-192b and rm3-b (1024 midpoints)
+#: E-323 m2-10: what the engine carries since 3452952 -- Q-234's screen (`search_space.Screen`, `Protocol.start_stride`,
+#: `CellLedger.promote`, 94f4d40) and the plateau's inert neighbours (E-323 m2-4); the label only, `engine_sha` binds
+ENGINE_LABEL = f"wave34+q192@{ENGINE_COMMIT}+q234-screen@94f4d40+e323-inert-neighbours"
 W42_RULE = "W42-R2"                                     # E-296, E-299: the rule applied to H4; W42-R1 never is
 W42_SCRIPT = "scripts/wave42_r2_apply.py"                # W42-R2's application (pinned at 5ae351d, E-299)
 ENTRY_SCRIPT = "scripts/survey_run.py"
@@ -1577,11 +1580,38 @@ def _rows_of(ctx: Context, role: str, design: Mapping[str, Any], got: Mapping[st
             _row_of(ctx, role, design, k, r)
 
 
+def memo_key(ctx: Context, design: Mapping[str, Any], protocol: Any) -> tuple:
+    """A reading's memo key: the design, the seeds and the starts read (Q-234 item 3)."""
+    return (ctx.E.SS.design_id(design), tuple(protocol.seeds), tuple(getattr(protocol, "starts", (1, 0))))
+
+
+def _same(a: Any, b: Any) -> bool:
+    x, y = np.asarray(a), np.asarray(b)
+    if x.shape != y.shape:
+        return False
+    if x.dtype.kind in "fc" and y.dtype.kind in "fc":
+        return bool(np.array_equal(x, y, equal_nan=True))
+    return bool(np.array_equal(x, y))
+
+
+def same_journey(ctx: Context, design: Mapping[str, Any], centre: Mapping[str, Any], protocol: Any) -> bool:
+    """E-323 m2-4: whether `design`'s journey equals `centre`'s on every replay of `protocol` -- the run's design arm,
+    every key, start by seed, equal (both read already: refused otherwise, never read here)."""
+    got = []
+    for d in (design, centre):
+        k = memo_key(ctx, d, protocol)
+        if k not in ctx.memo:
+            raise SurveyRefused(f"the plateau's inert check reads a design not read on the re-read protocol ({k[0]})")
+        got.append(ctx.memo[k]["out"].arms[DESIGN_ARM])
+    a, b = got
+    return set(a) == set(b) and all(_same(a[k], b[k]) for k in a)
+
+
 def read_design(ctx: Context, design: Mapping[str, Any], protocol: Any, role: str) -> dict[str, Any]:
     """Steps 3-5 (the module docstring): {measure: Reading} for the design and each limit, `BASELINE_ROLE`:
     {baseline: Reading}, `"out"`: the run, `"sl"`: its sessions left; `_Refused` when the book or the gate refuses."""
     reread = tuple(protocol.seeds) == tuple(ctx.spec.reread_seeds)
-    key = (ctx.E.SS.design_id(design), tuple(protocol.seeds), tuple(getattr(protocol, "starts", (1, 0))))
+    key = memo_key(ctx, design, protocol)
     if key in ctx.memo:
         got = ctx.memo[key]
         _rows_of(ctx, f"{role}(memo)", design, got)                        # n-d: every read reported
@@ -1828,8 +1858,11 @@ def plateau_step(ctx: Context, finalist: Any) -> Any:
     def evaluate(design: Mapping[str, Any], *, protocol: Any) -> Any:
         return read_design(ctx, design, protocol, "plateau")[protocol.measure]      # the composite or a limit
 
+    def inert(design: Mapping[str, Any], centre: Mapping[str, Any]) -> bool:   # E-323 m2-4
+        return same_journey(ctx, design, centre, ctx.ledger.reread)
+
     return PL.check(finalist, ctx.space, rule, evaluate, ledger=ctx.ledger, ledger_seed=ctx.spec.plateau_seed,
-                    seed=ctx.spec.plateau_box_seed)
+                    seed=ctx.spec.plateau_box_seed, inert=inert)
 
 
 def choose_finalists(ctx: Context) -> list[dict[str, Any]]:
@@ -2162,11 +2195,11 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
         if k == "space":
             v["digest"] = space_digest(build_part(v, fixture=True))
         out[k] = dict(v, sha256=part_sha(v))
-    out["engine"] = {"id": f"wave34+q192@{ENGINE_COMMIT}", "sha256": engine_sha(engine or Engine.default())}
+    out["engine"] = {"id": ENGINE_LABEL, "sha256": engine_sha(engine or Engine.default())}
     return out
 
 
-__all__ = ["TASK", "ENGINE_COMMIT", "SCREEN_KEYS", "SCREEN", "DECIDING", "check_starts", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
+__all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "check_starts", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",
            "ONCE_FILE", "INVOCATION_ENV", "VALUES_NAME", "DRIVER_MODULE", "PART_NAMES",

@@ -352,6 +352,32 @@ def causal_min_rpc(rt: Any, tick_value: float) -> float:
     return int(LS.stop_caps()["floor_ticks"]) * float(tick_value)
 
 
+#: E-323 m2-3: each baseline arm's declared stop rule, the source its least stop is read from
+ARM_STOP_RULES = {"p14": "propedge.research.resolved_coin.RUNGS (FV3-C's rungs in MNQ ticks), agreeing with the least "
+                         "of vendor/stage2/config/fv3_corrected_portfolio.yaml ladder.stops_ticks"}
+
+
+def arm_min_rpc(arm: str, tick_value: float) -> float:
+    """E-323 m2-3: the causal threshold of a baseline arm -- the least stop its own declared rule can issue, read from
+    its declaration, times a micro's dollars a tick. P-14: the least of FV3-C's rungs (`resolved_coin.RUNGS`), which
+    must agree with the least rung of the registered ladder (`fv3_corrected_portfolio.yaml` `ladder.stops_ticks`). Any
+    other arm refuses until its declaration's source is named (the reading item)."""
+    if arm != "p14":
+        raise RunnerRefused(f"REFUSED: no declared stop rule is read for arm {arm!r} yet ({sorted(ARM_STOP_RULES)})")
+    from extended import VENDOR_STAGE2, use_vendored_stage2
+
+    use_vendored_stage2()
+    import score_fv3_grid as gf
+
+    from propedge.research import resolved_coin as rc
+
+    rungs = [int(x) for x in rc.RUNGS]
+    ladder = [int(x) for x in gf.config(VENDOR_STAGE2 / REGISTERED_CONFIG)["ladder"]["stops_ticks"].values()]
+    if not rungs or min(rungs) != min(ladder):
+        raise RunnerRefused(f"REFUSED: P-14's rungs {rungs} and the registered ladder {ladder} disagree on the least")
+    return min(rungs) * float(tick_value)
+
+
 # ------------------------------------------------------------------------------------------------ item 3: the calls
 
 
@@ -396,12 +422,16 @@ def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str]
     """The route's table (`survey_route.build`), the policy checked against it **before** the job is built (a flip
     leaf refused by name first), the facts through `survey_route.facts` only, and the blocks; the protocol's slots
     raised to the table's busiest day."""
-    refuse_flip(job.args["path"]["risk_policy"])
+    if news_windows is None or not callable(news_windows):
+        raise RunnerRefused("REFUSED (E-323 m2-11): the route takes the declared news windows, a callable of the day "
+                            "(one returning none where none reaches the firm's accounts), never None by default")
+    checked = job.args["path"]["risk_policy"]
+    refuse_flip(checked)
     table = SR.build(job.route, hist, cal=cal, day_kinds=day_kinds, news_windows=news_windows,
                      fee_for_stop=fee_for_stop, tick_value=tick_value, market_entry_ticks=market_entry_ticks)
     if not len(table.trades):
         raise RunnerRefused("REFUSED: the design's route gives no trade on this history")
-    report = SR.check_policy_reads(job.args["path"]["risk_policy"], table)
+    report = SR.check_policy_reads(checked, table)
     dates = tuple(str(d) for d in hist.days)
     facts = SR.facts(table, dates, tick_value=tick_value)
     blocks = _gate_blocks(table, dates, tick_value)
@@ -410,7 +440,7 @@ def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str]
     if int(proto.trades_per_day) < busiest:
         proto = dataclasses.replace(proto, trades_per_day=busiest)
     args = {**job.args, "draws": {**job.args["draws"], "protocol": proto}}
-    if args["path"]["risk_policy"] is not job.args["path"]["risk_policy"]:
+    if args["path"]["risk_policy"] is not checked:       # E-323 m2-7: the object the run uses, by identity
         raise RunnerRefused("REFUSED: the policy that runs is not the policy checked")
     check_sizing(args["draws"]["sizing"], tick_value)
     return Prepared(job, table, facts, blocks, dates, args, report)
@@ -514,5 +544,5 @@ class DesignRunner:
 __all__ = ["TASK", "REGISTERED_CONFIG", "ARMS", "POINT", "RUNNER_MAP", "HELD_CELLS", "DECLARED_READINGS",
            "RunnerRefused", "registered_sizing", "micro_tick_value", "BaseJob", "base_job", "check_sizing", "prices",
            "month_sessions", "funded_class", "policy_for", "DesignJob", "job_args", "design_job", "refuse_flip",
-           "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
+           "ARM_STOP_RULES", "arm_min_rpc", "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
            "DesignRunner"]

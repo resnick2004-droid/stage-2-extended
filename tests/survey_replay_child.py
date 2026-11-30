@@ -112,12 +112,13 @@ def _eq(a, b, path="") -> list[str]:
 
 #: the identity's mutants of `survey_replay.replay` (one exact text each): each must make the identity fail
 REPLAY_MUTANTS = {
-    "combine-draw-unwrapped": ('    kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(cf(i, d), unit, lane, outcome, '
-                               'log, counts, book)\n', ""),
-    "funded-draw-unwrapped": ('    kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(ff(i, d), unit, lane, outcome, '
-                              'log, counts, book)\n', ""),
+    "combine-draw-unwrapped": ('    kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(cf(i, d)), unit, lane, '
+                               'outcome, log, counts, book)\n', ""),
+    "funded-draw-unwrapped": ('    kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(ff(i, d)), unit, lane, '
+                              'outcome, log, counts, book)\n', ""),
     "horizon-short": ("horizon_days=n + 1", "horizon_days=n"),
-    "outcome-as-walked": ("TB.RaceOver(ff(i, d), unit, lane, outcome,", "TB.RaceOver(ff(i, d), unit, lane, \"as_walked\","),
+    "outcome-as-walked": ("TB.RaceOver(own(ff(i, d)), unit, lane, outcome,",
+                          "TB.RaceOver(own(ff(i, d)), unit, lane, \"as_walked\","),
 }
 
 
@@ -145,6 +146,7 @@ def identity(mutant: str | None = None) -> dict:
     pub: list = []
     try:
         got = SRP.simulate(blocks, args, facts, start, SEEDS, horizon, levers=lv, keep_paths=True, log=True,
+                           min_rpc=SRP.VENDORED_D318,
                            published=pub, **run)
     except Exception as e:                                          # a mutant may also crash: killed
         SRP.replay = orig
@@ -160,6 +162,33 @@ def identity(mutant: str | None = None) -> dict:
             "published": len(pub), "lever_counts_zero": counts_zero}
 
 
+def path_identity(mutant: str | None) -> dict:
+    """E-323 m2-8: a mutant of the replay against the baseline mode's replay, lane by lane, **path for path** (every
+    field of the vendored `LockstepPath`), before any record is built -- so a mutant is killed by the identity's own
+    comparison, never by a later reshape. Returns its differences (0: the mutant survives) and any error."""
+    from extended import three_way_journey as J
+
+    blocks, args, facts, start, horizon, run = job()
+    sl = blocks[start:start + horizon]
+    fn = _mutated_replay(mutant) if mutant else SRP.replay           # None: the replay itself, the control
+    lv = SRP.levers_of({"A10": "replace", "A12": 0})
+    diffs, err = [], None
+    for lane in range(len(SEEDS)):
+        def unit():
+            coins = J.CoinLanes(run["seed"], run["part"], run["history"], start, SEEDS, None, False)
+            return TB._Unit(facts, blocks, start, coins, J.ArmSpec())
+        cnt = {k: 0 for k in ("move_trades", "b_redrawn", "b_historical", "be_differs", "be_unrecorded", "overlaps")}
+        base = TB.replay(sl, args, horizon, unit=unit(), lane=lane, outcome="race", log=[], counts=dict(cnt))
+        try:
+            got = fn(sl, args, horizon, levers=lv.with_dates(list(run["dates"])[start:start + horizon]),
+                     unit=unit(), lane=lane, outcome="race", log=[], counts=dict(cnt), min_rpc=SRP.VENDORED_D318)
+        except Exception as e:                                       # recorded, never counted as a kill
+            err = f"{type(e).__name__}: {e}"[:200]
+            break
+        diffs += [f"lane {lane}{d}" for d in _eq(base, got, "")]
+    return {"n_diffs": len(diffs), "diffs": diffs[:4], "error": err}
+
+
 def levers() -> dict:
     out: dict = {}
     cases = {"house_stop": ({"A10": "house_stop", "A12": 0}, "house_triggered"),
@@ -171,6 +200,7 @@ def levers() -> dict:
             blocks, args, facts, start, horizon, run = job(risk, long=True)
             pub: list = []
             SRP.simulate(blocks, args, facts, start, SEEDS, horizon, levers=SRP.levers_of(design), published=pub,
+                         min_rpc=SRP.VENDORED_D318,
                          **run)
             res[label] = int(sum(int((c or {}).get(key, 0)) for c in pub))
         out[name] = {"key": key, **res}
@@ -188,9 +218,12 @@ def main(argv: list[str]) -> int:
     if argv == ["identity"]:
         out = identity()
     elif argv == ["identity-mutants"]:
-        out = {name: identity(mutant=name) for name in REPLAY_MUTANTS}
-        out = {"mutants": {k: {"killed": not v["ok"], "n_diffs": v["n_diffs"]} for k, v in out.items()}}
-        out["ok"] = all(v["killed"] for v in out["mutants"].values())
+        got = {name: path_identity(name) for name in REPLAY_MUTANTS}
+        out = {"mutants": {k: {"killed": v["n_diffs"] > 0 and v["error"] is None, "n_diffs": v["n_diffs"],
+                               "error": v["error"]} for k, v in got.items()}}
+        ctl = path_identity(None)
+        out["control"] = {"n_diffs": ctl["n_diffs"], "error": ctl["error"]}
+        out["ok"] = all(v["killed"] for v in out["mutants"].values()) and ctl["n_diffs"] == 0 and ctl["error"] is None
     elif argv == ["levers"]:
         out = levers()
     else:

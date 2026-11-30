@@ -55,6 +55,7 @@ def test_the_out_of_room_threshold_is_causal():
     assert out["ok"], out["problems"]
     assert out["fixed_stop_ends"] > 0
     assert out["log_min_mutant_killed"] == {"by_later_days": True, "by_the_run": True}
+    assert out["own_cache_mutant_killed"] == {"by_the_pin": True, "by_the_draws_check": True}   # E-323 m2-1
     c, m = out["thresholds"]["causal"], out["thresholds"]["log_min"]
     assert c[0] == c[1] and m[0] != m[1] and m[0] > c[0]
 
@@ -64,6 +65,7 @@ def test_a3_as_run_and_the_refused_values():
     out = _child("a3-refusals")
     assert out["ok"], out["problems"]
     assert out["max_trades_an_account_day_one"] == 1
+    assert out["p14_min_rpc"] > 0                                     # E-323 m2-3: P-14's least rung, declared
 
 
 def test_the_path_seed_is_inert_on_the_replay():
@@ -89,7 +91,7 @@ def test_the_boundary_calls_and_their_mutants():
     out = _child("calls")
     assert out["ok"], out["problems"]
     assert out["taken_rr_calls"] == 3
-    assert set(out["mutants"]) == {"policy-check-dropped", "flip-admitted", "route-bypassed"}
+    assert set(out["mutants"]) == {"policy-check-dropped", "flip-admitted", "route-bypassed", "runs-another-policy"}
     assert all(out["mutants"].values())
 
 
@@ -133,7 +135,7 @@ def test_the_runner_reaches_the_engine_only_through_the_route():
     ("    facts = SR.facts(table, dates, tick_value=tick_value)",
      "    from extended import design_trades as DT\n    facts = DT.facts_for(table.trades, table.aux, dates)"),
     ("    rec, acct = SR.route_simulate(prep.table, prep.blocks,", "    acct = {}\n    rec = SRP.simulate(prep.blocks,"),
-    ("    report = SR.check_policy_reads(job.args[\"path\"][\"risk_policy\"], table)", "    report = {}"),
+    ("    report = SR.check_policy_reads(checked, table)", "    report = {}"),
 ], ids=["facts-around-the-route", "engine-around-the-route", "policy-check-dropped"])
 def test_a_planted_bypass_fails_the_scan(old, new):
     src = RUNNER.read_text(encoding="utf-8")

@@ -214,11 +214,16 @@ def controls() -> list[str]:
 
     if SP.uncrossed({"A10": "house_stop", "A12": 1}) is None:
         out.append("control: the space admits A10 with A12")
-    try:
+    try:                                                         # E-323 m2-9: its refusal type and its term only
         LS.check_design({"A4": "naf", "A12": 1})
         out.append("control: the lever loader admits A4 naf with A12 above zero")
-    except Exception:                                            # noqa: BLE001 -- the loader's refusal, by its key
-        pass
+    except LS.UnverifiedTerm as e:
+        if "back2funded_fee_by_pricing_path" not in str(e):
+            out.append(f"control: the naf refusal names another term: {e}")
+    try:
+        LS.check_design({"A4": "naf", "A12": 0})
+    except LS.UnverifiedTerm as e:
+        out.append(f"control: the loader refuses A4 naf with A12 zero: {e}")
     return out
 
 

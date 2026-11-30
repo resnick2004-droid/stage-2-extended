@@ -173,6 +173,7 @@ class Playbook:
     levers: tuple[tuple[str, str, str], ...]       # (lever, value, what the user does), every lever of the design
     gap_minutes: float = 0.0                       # D-429: minutes flat after an exit before the next entry, firm-wide
     limit_minutes: int = 0                         # T6: how long a limit order works
+    combine_max_days: int = 0                      # the path's limit on an evaluation's trading days
 
     def component(self, name: str) -> Component:
         for c in self.components:
@@ -238,8 +239,11 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
                "cap": ("an evaluation stops for the day once its gain reaches the day's consistency allowance and "
                        "closes a winning trade there (D-313); funded accounts trade on")}[a3]
     house = {"off": "a failed evaluation is replaced; no house-money rule",
-             "stop": "once net cash rises above the bankroll, buy no more evaluations and pay no rebill (house money)",
-             "zero": "once net cash rises above the bankroll, pay a fee only if net cash stays above zero after it"}
+             "stop": ("once net cash rises above the bankroll, buy no more evaluations and pay no rebill (house "
+                      "money); activate a pass only if net cash stays above zero after its fee, else it waits"),
+             "zero": ("once net cash rises above the bankroll, pay a fee -- a purchase, a rebill or an activation -- only "
+                      "if net cash stays above zero after it; else the purchase is not made, the evaluation lapses "
+                      "at its rebill, or the pass waits")}
     a10 = {"off": "replace", "stop": "house_stop", "zero": "house_zero"}[lv.house]
     if lv.reactivations:
         a12 = (f"reactivate a funded account lost before its first payout up to {lv.reactivations} times, at "
@@ -263,7 +267,9 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
         ("A6", str(path["max_concurrent_accounts"]),
          f"at most {path['max_concurrent_accounts']} funded accounts at once"),
         ("A7", str(path["max_concurrent_combines"]),
-         f"at most {path['max_concurrent_combines']} evaluations running at once; no cap on all accounts together"),
+         f"keep {path['max_concurrent_combines']} evaluations running: buy one each evening a slot is free, the cash, "
+         "the purchase budget (A11), the house rule (A10) and banking (A8) permitting; no cap on all accounts "
+         "together"),
         ("A8", a8, {"on": "keep buying evaluations while a pass waits for a funded seat",
                     "off": "buy no evaluation while a pass waits for a funded seat"}[a8]),
         ("A10", a10, house[lv.house]),
@@ -308,7 +314,7 @@ def write(job: Any) -> Playbook:
     if gap is None:
         raise PlaybookRefused("REFUSED: the job's draws hold no one-position-at-a-time rule (D-429)")
     return Playbook(job.route.design_id, tuple(comps), size_rule(job), lever_lines(job), float(gap),
-                    int(T.LIMIT_WINDOW))
+                    int(T.LIMIT_WINDOW), int(job.args["path"]["combine_max_days"]))
 
 
 def _ct(slot: int) -> str:
@@ -354,7 +360,9 @@ def render(pb: Playbook) -> str:
             "the session's start; an account that cannot take it passes it to the next and does not end.",
             f"- An evaluation ends when, at a session's start or close, its room above the floor is under "
             f"{s.floor_rpc:g} dollars (one micro at the smallest stop this design issues); one whose room buys a "
-            "micro there but not at today's stops sits until a rule ends it."]
+            "micro there but not at today's stops sits -- still billed and holding an evaluation slot -- until a "
+            f"rebill withheld under house money (A10), its {pb.combine_max_days} trading days' limit, or the horizon "
+            "ends it."]
     out += ["", "Execution:", f"- One position at a time across the firm, each trade on one account; {pb.gap_minutes:g} "
             "minutes flat after an exit before the next entry. Never two positions, never opposite sides."]
     srcs = {(c.source, c.session) for c in pb.components}
@@ -518,6 +526,16 @@ def page_problems(pb: Playbook, job: Any, text: str) -> list[str]:
         out.append("the page lacks T6")
     if f"under {_num(job.min_rpc)} dollars" not in text:
         out.append("the page lacks the end's threshold")
+    # E-323 m2-5: what the engine does, in the user's words
+    if f"keep {path['max_concurrent_combines']} evaluations running: buy one each evening a slot is free" not in text:
+        out.append("the page states A7 as a ceiling, not the evenings' filling of free slots")
+    if lv.house == "stop" and "activate a pass only if net cash stays above zero after its fee" not in text:
+        out.append("the page omits house_stop's activation rule")
+    if lv.house == "zero" and "a purchase, a rebill or an activation" not in text:
+        out.append("the page omits house_zero's activation rule")
+    if (f"until a rebill withheld under house money (A10), its {int(path['combine_max_days'])} trading days' limit, "
+            "or the horizon ends it") not in text:
+        out.append("the page names no rule that ends a sitting evaluation")
     return out
 
 

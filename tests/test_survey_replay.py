@@ -37,7 +37,10 @@ def test_every_lever_off_equals_the_baseline_mode_path_for_path():
 
 def test_each_mutant_of_the_replay_fails_the_identity():
     out = _child("identity-mutants")
-    assert out["ok"] and len(out["mutants"]) == 4 and all(v["killed"] for v in out["mutants"].values())
+    assert out["ok"] and len(out["mutants"]) == 4
+    # E-323 m2-8: each killed by the identity's own path comparison, never by a crash
+    assert all(v["killed"] and v["n_diffs"] > 0 and v["error"] is None for v in out["mutants"].values()), out
+    assert out["control"] == {"n_diffs": 0, "error": None}           # the replay itself: no difference
 
 
 def test_each_lever_on_alone_moves_its_counters_and_stays_zero_when_not_triggered():
@@ -91,9 +94,10 @@ def test_a_mutant_lever_map_fails(old, new, design, check):
 
 def test_the_replay_refuses_without_levers_and_a_reactivation_without_dates():
     with pytest.raises(SRP.ReplayRefused, match="takes the design's levers"):
-        SRP.replay([], {}, 1, levers=None)
+        SRP.replay([], {}, 1, levers=None, min_rpc=SRP.VENDORED_D318)
     with pytest.raises(SRP.ReplayRefused, match="needs its dates"):
         SRP.replay([], {"seed": 1, "draws": {}}, 1, levers=SRP.levers_of({"A10": "replace", "A12": 1}),
+                   min_rpc=SRP.VENDORED_D318,
                    outcome="vendored")
 
 
@@ -105,7 +109,9 @@ def test_the_vendored_offered_cache_source_is_pinned_and_a_change_refuses(monkey
 
     assert SRP.cache_source_problems() == []
     assert set(SRP.CACHE_SOURCES_SHA256) == {"SharedDayDraws.__init__", "SharedDayDraws.draw_for",
-                                              "TierSizedDraw.__init__", "TierSizedDraw._min_offered_rpc"}
+                                              "TierSizedDraw.__init__", "TierSizedDraw._min_offered_rpc",
+                                              "SharedDayDraws.factories", "SharedDayDraws.lockstep_kwargs",
+                                              "TierSizedDraw.out_of_room", "TierSizedDraw.set_risk"}
 
     def planted(fn):
         src = inspect.getsource(fn)

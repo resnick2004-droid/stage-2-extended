@@ -2411,9 +2411,9 @@ SIZE_MUTANTS = {
     "screen-starts-unchecked": (SV, "check_starts", lambda o: (lambda ctx, protocol, starts: None)),
     "ledger-one-protocol": (SS_MOD, "CellLedger", None),
 }
-MEMO_MUTANT = _edit("read_design", 'key = (ctx.E.SS.design_id(design), tuple(protocol.seeds), '
-                    'tuple(getattr(protocol, "starts", (1, 0))))', "key = (ctx.E.SS.design_id(design), "
-                    "tuple(protocol.seeds))")
+MEMO_MUTANT = _edit("memo_key", 'return (ctx.E.SS.design_id(design), tuple(protocol.seeds), '
+                    'tuple(getattr(protocol, "starts", (1, 0))))', "return (ctx.E.SS.design_id(design), "
+                    "tuple(protocol.seeds))")              # E-323: the key is `memo_key`'s, read_design's and the inert check's
 
 
 class _OneProtocolLedger(SS_MOD.CellLedger):
@@ -2460,9 +2460,8 @@ def test_q234_the_memo_keys_carry_each_reads_starts(eng, tmp_path, roots, monkey
     _sized(eng, tmp_path, roots)
     assert keys and all(len(k) == 3 for k in keys) and {k[2] for k in keys} == {(2, 0), (1, 0)}
     bad: list = []
-    monkeypatch.setattr(SV, "read_design", spying(MEMO_MUTANT(SV.read_design.__wrapped__)
-                                                  if hasattr(SV.read_design, "__wrapped__") else
-                                                  MEMO_MUTANT(_REAL_READ_DESIGN), bad))
+    monkeypatch.setattr(SV, "memo_key", MEMO_MUTANT(SV.memo_key))
+    monkeypatch.setattr(SV, "read_design", spying(_REAL_READ_DESIGN, bad))
     _sized(eng, tmp_path / "m", roots)
     assert bad and not all(len(k) == 3 for k in bad), "the mutant's memo keys carry the starts"
 

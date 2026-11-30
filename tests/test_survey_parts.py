@@ -206,9 +206,11 @@ def test_32_points_run_end_to_end_through_the_routes_engine_path():
     assert m.returncode == 0 and got["ok"] and "asks for R" in got["refused"], got
 
 
-def test_the_route_decisions_of_the_reached_points_are_shift_invariant(spaces):
-    """feature-rules section 2 for the parts' use of the bars: every decision the route takes for day i of a reached
-    point, at or before minute t, is unchanged when every bar stamped t or later is replaced by a fixed-seed walk."""
+def _parts_shift(spaces):
+    """feature-rules section 2 for the parts' use of the bars (E-323 m2-6): every decision the route takes for day i of
+    a reached point with alert at or before minute t (`<=`), the stop records included, unchanged when every bar
+    stamped t or later is replaced by a fixed-seed walk; the cuts are fixed slots and the day's own offers' alerts.
+    Returns (problems, checked, moved)."""
     from extended import triggers as T
 
     sp, rsp = spaces
@@ -222,14 +224,16 @@ def test_the_route_decisions_of_the_reached_points_are_shift_invariant(spaces):
         rts = [SP.route_point(sp, rsp, d, side_rules=SIDE_RULES, source_params=SOURCE_PARAMS) for d in designs]
     days = list(hist.days)
     picks = [len(days) // 3, len(days) // 2, len(days) - 3]          # inside the roll and the clock change's months
-    cuts = (W.slot(1, 0), W.slot(8, 0), W.slot(9, 35), W.slot(12, 30))
-    n_checked = n_moved = 0
+    fixed = (W.slot(1, 0), W.slot(8, 0), W.slot(9, 35), W.slot(12, 30))
+    bad, n_checked, n_moved = [], 0, 0
     for k, rt in enumerate(rts):
         for i in picks:
             base = SR.decisions(rt, hist, i, cal=cal, day_kinds=kinds, news_windows=None)
+            alerts = sorted({int(r["alert"]) for r in base if r["kind"] == "offer"})
+            cuts = sorted(set(fixed) | set(alerts[:2]) | set(alerts[-1:]))
             for c, t in enumerate(cuts):
                 ts = RW.ts_of_slot(days[i], t)
-                rng = np.random.default_rng(PW.derived(PW.SHIFT, k * len(cuts) + c))
+                rng = np.random.default_rng(PW.derived(PW.SHIFT, (k * len(picks) + picks.index(i)) * 64 + c))
                 b2 = bars.copy()
                 late = b2["ts"].to_numpy() >= ts
                 walk = 15000.0 + np.cumsum(rng.normal(0.0, 3.0, int(late.sum())))
@@ -239,11 +243,29 @@ def test_the_route_decisions_of_the_reached_points_are_shift_invariant(spaces):
                 b2.loc[late, "low"] = walk - 1.0
                 h2 = T.History.from_bars(b2)
                 got = SR.decisions(rt, h2, i, cal=cal, day_kinds=kinds, news_windows=None)
-                keep = lambda rows: [r for r in rows if r["kind"] == "stop" or r["alert"] < t]  # noqa: E731
-                assert keep(got) == keep(base), (rt.design_id, days[i], t)
+                keep = lambda rows: [r for r in rows if r["kind"] == "stop" or r["alert"] <= t]  # noqa: E731
+                if json.dumps(keep(got), sort_keys=True, default=str) != json.dumps(keep(base), sort_keys=True,
+                                                                                      default=str):
+                    bad.append((rt.design_id, days[i], t))
                 n_checked += 1
                 n_moved += got != base                     # the replacement bites on the later decisions
-    assert n_checked == len(rts) * len(picks) * len(cuts) and n_moved > 0
+    return bad, n_checked, n_moved
+
+
+def test_the_route_decisions_of_the_reached_points_are_shift_invariant(spaces):
+    bad, n_checked, n_moved = _parts_shift(spaces)
+    assert bad == [] and n_checked >= 8 * 3 * 4 and n_moved > 0
+
+
+def test_a_one_bar_look_ahead_fails_the_parts_shift_test(spaces, monkeypatch):
+    """E-323 m2-6's mutant: the volatility at the alert read one bar later (the bar stamped at the alert) is caught at
+    `alert <= t` with the alerts among the cuts."""
+    from extended import h4_coin_source as CS
+
+    real = CS.alert_sigma_cross_session
+    monkeypatch.setattr(CS, "alert_sigma_cross_session", lambda closes, i, alert, **kw: real(closes, i, alert + 1, **kw))
+    bad, _, _ = _parts_shift(spaces)
+    assert bad, "the one-bar look-ahead passed the shift test"
 
 
 # ------------------------------------------------------------------------------------------------ the gate

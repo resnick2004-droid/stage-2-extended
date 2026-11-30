@@ -60,6 +60,11 @@ TOY = {"A4": "standard", "A12": 0, "A10": "replace", "S2": 1.5, "S3": 1500.0, "S
 SAMPLE = 64                                                    # declared-space points checked for the sizing
 
 
+def NO_NEWS(i: int) -> tuple:
+    """The toys' declared news windows: none (F-13 section 4: no verified news window reaches Topstep's accounts)."""
+    return ()
+
+
 def coin_seed() -> int:
     return int(SVS.issue("survey_topstep_tests"))
 
@@ -115,7 +120,7 @@ def prepared(sp, rsp, b=None, **over):
     w = world()
     job = RN.design_job(toy_design(sp, **over), rsp, base=b or base(), side_rules=RW.SIDE_RULES,
                         source_params={"rl3": RW.RL3_PARAMS})
-    return RN.prepare(job, w["hist"], cal=w["cal"], day_kinds=w["kinds"], news_windows=None,
+    return RN.prepare(job, w["hist"], cal=w["cal"], day_kinds=w["kinds"], news_windows=NO_NEWS,
                       fee_for_stop=lambda s: RW.FEE, tick_value=RW.TICK_VALUE, market_entry_ticks=RW.ENTRY_TICKS)
 
 
@@ -281,10 +286,22 @@ def spy_engine():
         return out
 
     TSD.can_take, TSD.out_of_room, TSD.begin_session, TSD.__call__ = can_take, out_of_room, begin_session, call
+    # the spy is the test's instrument: the source pin (E-323 m2-1) still reads the vendored functions themselves
+    from extended import survey_replay as SRP_
+
+    real_sources = SRP_.cache_sources
+
+    def sources():
+        got = real_sources()
+        got["TierSizedDraw.out_of_room"] = orig["out_of_room"]
+        return got
+
+    SRP_.cache_sources = sources
 
     def undo():
         for k, v in orig.items():
             setattr(TSD, k, v)
+        SRP_.cache_sources = real_sources
 
     return rec, undo
 
@@ -441,6 +458,38 @@ def threshold() -> dict:
         SRP.causal_offered = orig
     killed = by_move and by_run
     out["log_min_mutant_killed"] = {"by_later_days": by_move, "by_the_run": by_run}
+    # (c2) E-323 m2-1: the red team's probe -- every draw built on a cache of its own (the path's link to draw_for):
+    # the shared cache untouched, each draw reading its log; killed by the draws' check at construction
+    orig_f = SharedDayDraws.factories
+
+    def own_cache(self):
+        def mk(kind):
+            def f(index, start_day):
+                d = self.draw_for(kind, index, start_day)
+                d._min_rpc = {}
+                return d
+            return f
+        return mk("combine"), mk("funded")
+
+    SharedDayDraws.factories = own_cache
+    kills = {}
+    real_pin = SRP.cache_source_problems
+    try:
+        for how in ("by_the_pin", "by_the_draws_check"):
+            if how == "by_the_draws_check":                          # the pin silenced: the draws' own check alone
+                SRP.cache_source_problems = lambda source=None: []
+            kills[how] = False
+            try:
+                unit(prep)
+            except SRP.ReplayRefused as e:
+                kills[how] = ("source changed" in str(e)) if how == "by_the_pin" else ("shared declared" in str(e))
+    finally:
+        SharedDayDraws.factories = orig_f
+        SRP.cache_source_problems = real_pin
+    own_killed = all(kills.values())
+    out["own_cache_mutant_killed"] = kills
+    if not own_killed:
+        problems.append("(c2) a draw on a cache of its own passes")
     if not killed:
         problems.append("(c) the mutant restoring the log minimum passes")
     return {"ok": not problems, "problems": problems, **out}
@@ -453,6 +502,7 @@ def crossed_identity() -> dict:
     """E-317 (2) (b) on the runner: A7, A8 and A4 crossed, A10 replace and A12 0 -- the survey's path (RD-03's, the
     design's levers off) equals the baseline mode's vendored path at the same arguments, every record field and log."""
     import survey_replay_child as RC
+    from extended import survey_replay as SRP_
 
     sp, rsp = toy_space()
     problems, cases = [], 0
@@ -463,7 +513,7 @@ def crossed_identity() -> dict:
                   dates=list(prep.dates), calendar=frozenset(date.fromisoformat(x) for x in prep.dates),
                   keep_paths=True)
         mine, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, start, list(SEEDS), horizon,
-                                    levers=prep.job.levers, **kw)
+                                    levers=prep.job.levers, min_rpc=SRP_.VENDORED_D318, **kw)
         theirs, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, start, list(SEEDS), horizon,
                                       levers=None, **kw)
         d = RC._eq(theirs, mine, "records")
@@ -655,11 +705,22 @@ def playbook() -> dict:
         page_killed[f"drop_{lever}"] = bool(PBW.page_problems(pb, job, dropped))
     dropped = "\n".join(x for x in text.split("\n") if "Parameter cutoff" not in x)
     page_killed["drop_rl3_cutoff"] = bool(PBW.page_problems(pb, job, dropped))
+    # E-323 m2-5: the three corrected sentences, each dropped from its page, caught
+    js = RN.design_job(toy_design(sp, A10="house_stop"), rsp, base=base(), side_rules=RW.SIDE_RULES,
+                       source_params={"rl3": RW.RL3_PARAMS})
+    ts = PBW.render(PBW.write(js))
+    for name, cut in (("house_stop_activation", "; activate a pass only if net cash stays above zero after its fee, "
+                                                "else it waits"),
+                      ("a7_ceiling", "keep "), ("sitting_unnamed", "until a rebill withheld under house money (A10)")):
+        if cut not in ts:
+            problems.append(f"the page lacks {cut!r}")
+        page_killed[name] = bool(PBW.page_problems(PBW.write(js), js, ts.replace(cut, "", 1)))
     for name, k in page_killed.items():
         if not k:
             problems.append(f"the mutant page {name} passes")
     # every lever's value moves the page: a design moved on each searched lever renders its new value
-    for lever, over in (("A7", {"A7": 6}), ("A11", {"A11": 9}), ("A10", {"A10": "house_zero"}), ("A12", {"A12": 2}),
+    for lever, over in (("A7", {"A7": 6}), ("A11", {"A11": 9}), ("A10", {"A10": "house_zero"}),
+                        ("A10", {"A10": "house_stop"}), ("A12", {"A12": 2}),
                         ("A5", {"A5": "consistency"}), ("A3", {"A3": "cap"}), ("A18", {"A18": "lock"}),
                         ("A4", {"A4": "naf"}), ("A6", {"A6": 3}), ("A8", {"A8": "on"})):
         j2 = RN.design_job(toy_design(sp, **over), rsp, base=base(), side_rules=RW.SIDE_RULES,
@@ -720,10 +781,34 @@ def a3_and_refusals() -> dict:
             pass
     prep = prepared(sp, rsp)
     start, horizon = window(prep)
-    for kw in ({"outcome": "as_walked"}, {"outcome": "rebooked"}, {"outcome": "vendored"}, {"min_rpc": 1.0}):
+    for kw in ({"outcome": "as_walked"}, {"outcome": "rebooked"}, {"outcome": "vendored"}, {"min_rpc": 1.0},
+               {"min_rpc": "vendored_d318_log_minimum"}):
         try:
             RN.run_unit(prep, start, SEEDS, horizon, seed=coin_seed(), part=SVS.PARTS["SV-T"], history=0, **kw)
             problems.append(f"run_unit admitted {kw}")
+        except RN.RunnerRefused:
+            pass
+    # m2-11: the route's news windows declared, never None
+    job = RN.design_job(toy_design(sp), rsp, base=base(), side_rules=RW.SIDE_RULES,
+                        source_params={"rl3": RW.RL3_PARAMS})
+    w = world()
+    try:
+        RN.prepare(job, w["hist"], cal=w["cal"], day_kinds=w["kinds"], news_windows=None,
+                   fee_for_stop=lambda s: RW.FEE, tick_value=RW.TICK_VALUE, market_entry_ticks=RW.ENTRY_TICKS)
+        problems.append("prepare admitted news_windows=None")
+    except RN.RunnerRefused:
+        pass
+    # m2-3: P-14's causal threshold from its declaration (the least rung), another arm refused until declared
+    from propedge.research import resolved_coin as rc
+
+    got = RN.arm_min_rpc("p14", RW.TICK_VALUE)
+    out["p14_min_rpc"] = got
+    if got != min(int(x) for x in rc.RUNGS) * RW.TICK_VALUE or got == max(int(x) for x in rc.RUNGS) * RW.TICK_VALUE:
+        problems.append(f"P-14's threshold {got} is not its least rung's")
+    for arm in ("p15", "p16", "naive_coin"):
+        try:
+            RN.arm_min_rpc(arm, RW.TICK_VALUE)
+            problems.append(f"arm {arm} given a threshold with no declared source")
         except RN.RunnerRefused:
             pass
     return {"ok": not problems, "problems": problems, **out}
@@ -769,7 +854,7 @@ def calls() -> dict:
     w = world()
     job = RN.design_job(toy_design(sp), rsp, base=base(), side_rules=RW.SIDE_RULES,
                         source_params={"rl3": RW.RL3_PARAMS})
-    kw = dict(cal=w["cal"], day_kinds=w["kinds"], news_windows=None, fee_for_stop=lambda s: RW.FEE,
+    kw = dict(cal=w["cal"], day_kinds=w["kinds"], news_windows=NO_NEWS, fee_for_stop=lambda s: RW.FEE,
               tick_value=RW.TICK_VALUE, market_entry_ticks=RW.ENTRY_TICKS)
     pr = job.args["draws"]["protocol"]
     wrong = RiskPolicy(id="wrong-r", root=Phase(combine=Leaf("c", pr.combine_risk, 2.0),
@@ -813,9 +898,14 @@ def calls() -> dict:
         if not (why.startswith("runner:") and "flip leaf" in why and c["build"] == 0):
             problems.append(f"a flip leaf is not refused by name before the table is built ({why}, {c})")
         mutants = {
+            "runs-another-policy": (_runner_mutant(
+                "prepare", '    args = {**job.args, "draws": {**job.args["draws"], "protocol": proto}}',
+                '    args = {**job.args, "draws": {**job.args["draws"], "protocol": proto}, "path": {**job.args["path"], '
+                '"risk_policy": policy_for(proto, "all")}}'),
+                job.args["path"]["risk_policy"], lambda why, c: why == "ran"),
             "policy-check-dropped": (_runner_mutant("prepare", "    report = SR.check_policy_reads(", "    report = {} or ("),
                                      wrong, lambda why, c: why.startswith("route:") and c["facts"] == 0),
-            "flip-admitted": (_runner_mutant("prepare", "    refuse_flip(job.args[\"path\"][\"risk_policy\"])\n", ""),
+            "flip-admitted": (_runner_mutant("prepare", "    refuse_flip(checked)\n", ""),
                               flip, lambda why, c: why.startswith("runner:") and "flip leaf" in why and c["build"] == 0),
         }
         killed = {}
