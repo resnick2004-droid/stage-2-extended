@@ -19,25 +19,32 @@ lever path's options, never crossed with each other (the space refuses the cross
 protocol's one R (both legs), S3 and S4 its dollar risks, A5 its payout path, A6 the funded seats (the path's
 `max_concurrent_accounts`), A11 the purchase budget (D-501's `(K, window)`, the window RD-05's month), A18 the funded
 account's class (RD-02's `payout_policy`: `elig` the vendored account, `lock` `PPLock`), A3 the session rule on the
-policy's leaves and the protocol's consistency cap. The held and fixed levers hold their declared cells. **A3 is
-mapped provisionally** (a conflict of the draft and the code, reported for the lead's ruling): the engine limits an
-account's trades a trading day (`Leaf.max_trades`), not a market session's, and caps a day by the consistency
-allowance in the evaluation only (D-313, `CombineAccount.trade_day`), so `one` is read as one trade an account a
-trading day and `cap` as the evaluation's cap, the funded Consistency path's day cap having no path.
+policy's leaves and the protocol's consistency cap. The held and fixed levers hold their declared cells. **A3, as
+E-321 (5) rules it**: the engine limits an account's trades a trading day (`Leaf.max_trades`; D-162, the engine's
+session is the trading day) and caps a day by the consistency allowance in the evaluation only (D-313,
+`CombineAccount.trade_day`), so `one` is one trade an account a trading day, `all` applies neither, and `cap` is the
+evaluation's cap, its funded part parked. A9 and A19 are read at their declared readings; a design carrying any other
+value refuses (m-3).
 
 **The sizing is the registered job's** (E-315 (3); E-313 (2)): every design's draw sizes by
 `score_fv3_grid.sizing_rule` on the registered configuration (`vendor/stage2/config/fv3_corrected_portfolio.yaml`,
 `vendor/stage2/scripts/score_fv3_grid.py` 1237-1257), so **`room_cap` and `stand_aside` are set in every design**
 (D-313's room on the evaluation, D-212's and D-272's stand-aside on both legs), with the allowance, the headroom (D-117)
-and the fee at the contracts held (D-324: S5 held at the mix). A room-capped evaluation whose room buys no micro ends
-(C-1's end: `sizing.py` 821-823, the path's out-of-room end `levers_path.py` 1033-1036). `check_sizing` refuses a job
-whose rule differs.
+and the fee at the contracts held (D-324: S5 held at the mix). `check_sizing` refuses a job whose rule differs.
+
+**The out-of-room end, causal** (E-321 ruling 1; the red team's B-3). The path ends a room-capped evaluation at the
+session's start when its room buys no micro at the smallest stop it can be offered (D-318, `levers_path.py` 1031-1036);
+the vendored draw reads that smallest stop from its whole log, later days included. The runner passes instead the
+smallest risk a micro the design's own rule can ever issue (`causal_min_rpc`: S1's stop floor, `lever_space.stop_caps()`,
+times a micro's dollars a tick), fixed before the run, through `survey_replay.causal_offered`. An evaluation whose
+room still buys a micro at that floor but not at today's stops sits: under `able` routing its trades pass to the next
+account (D-318), until a rule ends it.
 
 **The boundary calls (item 3).** `run_unit` calls `survey_route.check_policy_reads` before it builds the job, refuses a
 flip leaf by name first (`refuse_flip`), reads facts only through `survey_route.facts`, reaches the engine only through
 `survey_route.route_simulate` (which runs `check_taken_rr` on every lane's log against `own_rr` and reconciles the
 accounting), reads each trade per R (the policy's leaves at the design's w), and hands no route table to a reader of
-`survey_route.PNL_READERS` (`outcome="vendored"` refused here). **The stress arms (item 5)**: `ARMS`, H4's runner's
+`survey_route.PNL_READERS`: `run_unit` admits the race's outcome only (m-8), every other refused. **The stress arms (item 5)**: `ARMS`, H4's runner's
 `worse_1` and `missed_0.1` exactly (`scripts/h4_rebaseline.py` `ARM_SPECS`), beside the deciding `off`.
 """
 from __future__ import annotations
@@ -61,18 +68,19 @@ REGISTERED_CONFIG = "config/fv3_corrected_portfolio.yaml"
 ARMS: dict[str, J.ArmSpec] = {"off": J.ArmSpec(), "worse_1": J.ArmSpec(worse_ticks=1),
                               "missed_0.1": J.ArmSpec(missed_q=0.10)}
 POINT = "off"
+RACE = "race"
 #: where each design-wide searched lever goes (E-317 (2)); the slot levers are the route's
 RUNNER_MAP: dict[str, str] = {
     "S2": "protocol: combine_rr = funded_rr = w (the design's one R; every trading leaf asks for it)",
     "S3": "protocol: combine_risk (dollars at the stop, evaluation)",
     "S4": "protocol: funded_risk (dollars at the stop, funded)",
     "A3": "policy: every leaf's max_trades (one: 1 a day; all, cap: the protocol's); protocol: consistency_cap_exits "
-          "(cap: the evaluation's D-313 cap) -- PROVISIONAL: the draft's `one` (a market session's first trade) and "
-          "`cap`'s funded half (the Consistency path's day cap) have no engine path (Q-234's hand-back)",
+          "(cap: the evaluation's D-313 cap) -- ruled (E-321 (5)): the engine's session is the trading day (D-162); "
+          "`cap`'s funded half is parked",
     "A4": "path: subscription, activation (levers_terms' standard or naf prices) -- the vendored arguments",
     "A5": "protocol: payout_path (standard, consistency)",
     "A6": "path: max_concurrent_accounts (funded seats); protocol: max_concurrent_accounts",
-    "A7": "path: max_concurrent_combines -- the vendored argument",
+    "A7": "path: max_concurrent_combines -- the vendored argument; the joint cap lifted (JOINT_CAP)",
     "A8": "path: stop_buying_when_queued (on: False, off: True) -- the vendored argument",
     "A10": "levers: house (survey_replay.levers_of)",
     "A11": "path: purchase_budget = (A11, RD-05's month in sessions)",
@@ -82,6 +90,16 @@ RUNNER_MAP: dict[str, str] = {
 #: the held and fixed levers the runner reads, at their declared cells (the survey space's `fixed`)
 HELD_CELLS: dict[str, Any] = {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed", "A15": "longest_waiting",
                               "A16": "dealt", "A17": "none", "A20": "every_eligible_close", "A21": "aeropay"}
+#: what runs for the held levers whose cell names more than the engine's switch (the red team's B-1: A15)
+HELD_TEXT: dict[str, str] = {
+    "A15": ("held at 'longest_waiting' as the order; the routing that runs is D-318's `able` (the registered "
+            "fidelity.routing): each trade goes to the longest-waiting account that can take it, and one an account "
+            "cannot take passes to the next"),
+}
+#: the joint cap (the red team's m-1): every design runs with it lifted, RD-03 2.2's inventory lever; the baselines keep
+#: their registered cap (scripts/h4_rebaseline.py)
+JOINT_CAP = ("max_total_accounts None: the joint cap on evaluations, passes and funded accounts together lifted in "
+             "every design (RD-03 2.2's inventory lever, which A7's row cites); the baselines keep their registered cap")
 #: the refused levers' declared readings (A9's U-1 deciding reading; A19 held at the maximum request)
 DECLARED_READINGS: dict[str, str] = {"A9": "exp_none", "A19": "max"}
 #: the protocol's parameters every design carries (the registered fidelity: D-306's need-aware exits)
@@ -212,7 +230,7 @@ def funded_class(a18: str) -> type | None:
 def policy_for(protocol: Any, a3: str) -> Any:
     """The design's risk policy: the protocol's two legs at its R (every leaf reads it, `with_rr`), each leaf's session
     trade limit A3's (`one`: one trade an account an engine session, the trading day; `all` and `cap`: the protocol's
-    slots) -- A3 provisional (the module docstring)."""
+    slots) -- A3 as E-321 (5) rules it (the module docstring)."""
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
@@ -238,6 +256,7 @@ class DesignJob:
     args: Mapping[str, Any]
     levers: Any
     provenance: Mapping[str, str]
+    min_rpc: float = 0.0                       # the causal out-of-room threshold (`causal_min_rpc`)
 
 
 def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, name: str = "survey"
@@ -248,6 +267,11 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
     use_vendored_stage2()
     from propedge.campaign.protocols import Protocol
 
+    for lever, cell in DECLARED_READINGS.items():
+        got = design.get(lever, cell)
+        if got != cell:
+            raise RunnerRefused(f"REFUSED: {lever} is read at its declared {cell!r}; the design carries {got!r}, which "
+                                "no path maps")
     for lever, cell in HELD_CELLS.items():
         got = design.get(lever, cell)
         got = got[0] if isinstance(got, (tuple, list)) and len(got) == 1 else got   # a fixed lever's one cell
@@ -291,7 +315,8 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
     except SRP.ReplayRefused as e:
         raise RunnerRefused(str(e)) from e
     prov = {k: RUNNER_MAP[k] for k in RUNNER_MAP}
-    prov.update({k: f"held at {v!r}" for k, v in HELD_CELLS.items()})
+    prov.update({k: HELD_TEXT.get(k, f"held at {v!r}") for k, v in HELD_CELLS.items()})
+    prov["joint_cap"] = JOINT_CAP
     prov.update({k: f"declared reading {v!r}" for k, v in DECLARED_READINGS.items()})
     return {"seed": int(base.seed), "draws": draws, "path": path}, lv, prov
 
@@ -310,7 +335,18 @@ def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, si
     if ws != [float(_lever(design, "S2"))]:
         raise RunnerRefused(f"REFUSED: the route's components read the w {ws}, not the design's one S2")
     args, lv, prov = job_args({**rt.firm_levers, "S2": design["S2"]}, base, trades_per_day=trades_per_day)
-    return DesignJob(dict(design), rt, args, lv, prov)
+    return DesignJob(dict(design), rt, args, lv, prov, causal_min_rpc(rt, base.tick_value))
+
+
+def causal_min_rpc(rt: Any, tick_value: float) -> float:
+    """The smallest risk a micro the design's own rule can ever issue (E-321 ruling 1): every component's stop is
+    S1's k x T(d), issued only at or above the stop caps' floor (`survey_route.stop_on`, `lever_space.stop_caps()`),
+    so the floor's ticks times a micro's dollars a tick -- fixed from the declaration, before any day is read."""
+    from extended import lever_space as LS
+
+    if not rt.slots or any(not (sl.k > 0) for sl in rt.slots):
+        raise RunnerRefused("REFUSED: a component without S1's range-scaled stop: no causal threshold is declared")
+    return int(LS.stop_caps()["floor_ticks"]) * float(tick_value)
 
 
 # ------------------------------------------------------------------------------------------------ item 3: the calls
@@ -370,9 +406,9 @@ def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str]
     proto = job.args["draws"]["protocol"]
     if int(proto.trades_per_day) < busiest:
         proto = dataclasses.replace(proto, trades_per_day=busiest)
-    a3 = str(job.design.get("A3", "all"))
-    path = {**job.args["path"], "risk_policy": policy_for(proto, a3)}
-    args = {**job.args, "draws": {**job.args["draws"], "protocol": proto}, "path": path}
+    args = {**job.args, "draws": {**job.args["draws"], "protocol": proto}}
+    if args["path"]["risk_policy"] is not job.args["path"]["risk_policy"]:
+        raise RunnerRefused("REFUSED: the policy that runs is not the policy checked")
     check_sizing(args["draws"]["sizing"], tick_value)
     return Prepared(job, table, facts, blocks, dates, args, report)
 
@@ -414,13 +450,16 @@ def run_unit(prep: Prepared, start: int, seed_indices: Sequence[int], horizon: i
     design's A10 and A12 on the lever path, at the arm `arm` (`ARMS`)."""
     if arm not in ARMS:
         raise RunnerRefused(f"REFUSED: the arm is one of {sorted(ARMS)}, got {arm!r}")
-    if kw.get("outcome", "race") == "vendored":
-        SR.refuse_pnl_reader("three_way_baseline outcome='vendored'", prep.table)
+    if kw.get("outcome", RACE) != RACE:                  # m-8: the route's declared outcome only
+        raise RunnerRefused(f"REFUSED: the runner reads the race only, got outcome {kw.get('outcome')!r}")
+    if "min_rpc" in kw:
+        raise RunnerRefused("REFUSED: the out-of-room threshold is the design's declared one (causal_min_rpc)")
     check_sizing(prep.args["draws"]["sizing"], micro_tick_value())
     rec, acct = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, int(start), list(seed_indices),
                                   int(horizon), dates=list(prep.dates), levers=prep.job.levers, seed=int(seed),
                                   part=int(part), history=int(history), block_sessions=len(prep.dates),
-                                  calendar=calendar, arm=ARMS[arm], keep_paths=True, **kw)
+                                  calendar=calendar, arm=ARMS[arm], keep_paths=True,
+                                  min_rpc=float(prep.job.min_rpc), **kw)
     return UnitRun(rec, acct, taken_log(rec.paths), arm)
 
 

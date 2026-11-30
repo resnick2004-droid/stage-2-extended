@@ -13,6 +13,16 @@ at call time, so `survey_route.route_simulate`'s accounting swap (`AccountingDra
 a lock, refused on entry unless the original is in place, restored whatever happens) -- the units, the coin lanes,
 the records and the logs are the baseline mode's own code.
 
+**The causal out-of-room threshold** (Q-234's fix round, E-321 ruling 1; the red team's B-3). The vendored D-318 end
+(`TierSizedDraw.out_of_room`, `sizing.py` 483-488) ends a room-capped evaluation whose room buys no micro at the
+smallest stop **anywhere in its log** (`_min_offered_rpc`, 465-481) -- on a replay, later days included, a look-ahead
+once stops scale with the day's range (S1). With `min_rpc` given, `causal_offered` fills the draws' shared cache of that
+minimum (`SharedDayDraws`' per-group `offered_cache`, which every `TierSizedDraw` of the path reads before it would scan
+the log) with the smallest risk a micro the design's own rule can ever issue, fixed before the run from the
+declaration, at every R the policy asks for; after the path the cache is checked unchanged (a scan of the log -- a key
+the policy did not declare -- refuses). An account that cannot trade under it sits until a rule ends it. With
+`min_rpc` None the vendored rule runs unchanged (the identities).
+
 **The levers from the design** (`levers_of`): A10 `replace` -> `house="off"`, `house_stop` -> `"stop"`,
 `house_zero` -> `"zero"`; A12 n -> `reactivations=n` with its fee (`back2funded_reactivation_fee_50k`) and window
 (`back2funded_window_days`, and the window in sessions by `levers_terms.sessions_for_days`) from the record, as
@@ -63,9 +73,47 @@ def levers_of(design: Mapping[str, Any], *, a9: str = "exp_none") -> LP.Levers:
         raise ReplayRefused(f"REFUSED (RD-03's crossing rule, levers_path.Levers): {e}") from e
 
 
+def policy_rrs(args: Mapping[str, Any]) -> tuple[float, ...]:
+    """The R values the job's policy asks for (its trading leaves'); refused when a trading leaf asks for none."""
+    from extended import survey_route as SR
+
+    out = set()
+    for leaf, _ in SR._policy_leaves(args["path"]["risk_policy"]):
+        if bool(getattr(leaf, "abandon", False)) or float(leaf.risk) <= 0 or leaf.max_trades == 0:
+            continue
+        if leaf.rr is None:
+            raise ReplayRefused("REFUSED: a trading leaf asks for no R: the causal threshold is declared per R")
+        out.add(float(leaf.rr))
+    if not out:
+        raise ReplayRefused("REFUSED: the policy has no trading leaf")
+    return tuple(sorted(out))
+
+
+def causal_offered(sd: Any, rrs: Sequence[float], min_rpc: float) -> dict:
+    """Fill the draws' shared smallest-offered-stop cache with the declared `min_rpc` at every R in `rrs` (the module
+    docstring); returns the cache, to be checked by `check_offered` after the path."""
+    v = float(min_rpc)
+    if not (v > 0 and v == v and v != float("inf")):
+        raise ReplayRefused(f"REFUSED: the causal threshold is a positive risk a micro, got {min_rpc!r}")
+    caches = getattr(sd, "_offered", None)
+    if not isinstance(caches, dict) or set(caches) != {0} or not isinstance(caches[0], dict) or caches[0]:
+        raise ReplayRefused("REFUSED: the draws' offered cache is not one empty per-group dict (SharedDayDraws D-319)")
+    caches[0].update({float(r): v for r in rrs})
+    return caches[0]
+
+
+def check_offered(cache: Mapping[float, float], rrs: Sequence[float], min_rpc: float) -> None:
+    """After the path: the cache holds the declared threshold at the declared R values only (else the log was read)."""
+    want = {float(r): float(min_rpc) for r in rrs}
+    if dict(cache) != want:
+        raise ReplayRefused(f"REFUSED: the out-of-room threshold left its declared value {want}: {dict(cache)} -- the "
+                            "log's smallest stop was read")
+
+
 def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, levers: LP.Levers,
            dates: Sequence[str] | None = None, unit: Any = None, lane: int = 0, outcome: str = "race",
-           log: list | None = None, counts: dict | None = None, published: list | None = None) -> Any:
+           log: list | None = None, counts: dict | None = None, published: list | None = None,
+           min_rpc: float | None = None) -> Any:
     """`three_way_baseline.replay` with RD-03's path and the design's options (the module docstring)."""
     lv = LP.check_levers(levers)
     if lv is None:
@@ -85,6 +133,10 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     from propedge.campaign.shared_days import SharedDayDraws
 
     sd = SharedDayDraws({0: list(blocks[:n])}, seed=args["seed"], replay=True, **args["draws"])
+    cache = None
+    if min_rpc is not None:
+        rrs = policy_rrs(args)
+        cache = causal_offered(sd, rrs, min_rpc)
     kw = sd.lockstep_kwargs()
     if "flip" in kw:
         raise ValueError("REFUSED: a flip stream is not read on the baseline mode")
@@ -96,6 +148,8 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
                                   **kw, levers=lv)
     got = LP.take_published()
+    if cache is not None:
+        check_offered(cache, rrs, min_rpc)
     if published is not None:
         published.append(got)
     return p
@@ -103,14 +157,14 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
 
 def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
              seed_indices: Sequence[int], horizon: int, *, levers: LP.Levers, dates: Sequence[str] | None = None,
-             published: list | None = None, **kw: Any) -> Any:
+             published: list | None = None, min_rpc: float | None = None, **kw: Any) -> Any:
     """`three_way_baseline.simulate` with its replay this module's (the module docstring); `dates` are the job's
     session dates (block day i's date `dates[i]`), as the baseline mode takes them."""
     lv = LP.check_levers(levers)
 
     def rp(sl, a, h, **k):
         window = None if dates is None else list(dates)[int(start):int(start) + int(h)]
-        return replay(sl, a, h, levers=lv, dates=window, published=published, **k)
+        return replay(sl, a, h, levers=lv, dates=window, published=published, min_rpc=min_rpc, **k)
 
     with _LOCK:
         if TB.replay is not REPLAY:
@@ -122,4 +176,5 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
             TB.replay = REPLAY
 
 
-__all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "levers_of", "replay", "simulate"]
+__all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "levers_of", "policy_rrs", "causal_offered",
+           "check_offered", "replay", "simulate"]

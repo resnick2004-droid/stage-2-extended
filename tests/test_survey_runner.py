@@ -45,7 +45,32 @@ def test_every_searched_lever_reaches_the_job_and_every_design_sets_the_room_and
 def test_an_evaluation_at_zero_contracts_with_room_left_ends():
     out = _child("out-of-room")
     assert out["ok"], out["problems"]
-    assert out["ended_out_of_room"] > 0
+    assert out["ended_out_of_room"] > 0 and out["sat"] > 0
+
+
+def test_the_out_of_room_threshold_is_causal():
+    """E-321 ruling 1: (a) fixed-stop jobs equal the vendored path; (b) the threshold unmoved by later days' stops;
+    (c) the log minimum restored is killed on a range-scaled toy."""
+    out = _child("threshold")
+    assert out["ok"], out["problems"]
+    assert out["fixed_stop_ends"] > 0
+    assert out["log_min_mutant_killed"] == {"by_later_days": True, "by_the_run": True}
+    c, m = out["thresholds"]["causal"], out["thresholds"]["log_min"]
+    assert c[0] == c[1] and m[0] != m[1] and m[0] > c[0]
+
+
+def test_a3_as_run_and_the_refused_values():
+    """m-2, m-3, m-8."""
+    out = _child("a3-refusals")
+    assert out["ok"], out["problems"]
+    assert out["max_trades_an_account_day_one"] == 1
+
+
+def test_the_path_seed_is_inert_on_the_replay():
+    """m-7."""
+    out = _child("seed-inert")
+    assert out["ok"], out["problems"]
+    assert out["trades"] > 0
 
 
 def test_crossed_inventory_and_pricing_with_house_and_back2funded_off_equal_the_vendored_path():
@@ -74,8 +99,7 @@ def test_the_boundary_calls_and_their_mutants():
 #: reached around the route (`design_trades.facts_for`, the baseline mode's `simulate`)
 FORBIDDEN_ATTRS = {"SharedDayDraw", "EmpiricalDraw", "shifted_blocks", "mean_r", "facts_for"}
 FORBIDDEN_MODULES = {"extended.three_way_baseline", "extended.design_trades", "extended.gate"}
-REQUIRED_CALLS = {("SR", "facts"), ("SR", "route_simulate"), ("SR", "check_policy_reads"), ("SR", "build"),
-                  ("SR", "refuse_pnl_reader")}
+REQUIRED_CALLS = {("SR", "facts"), ("SR", "route_simulate"), ("SR", "check_policy_reads"), ("SR", "build")}
 
 
 def scan(src: str) -> list[str]:

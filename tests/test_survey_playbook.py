@@ -35,8 +35,12 @@ def test_the_playbook_is_the_design_tested_on_the_taken_trade_log_in_three_state
     assert out["ok"], out["problems"]
     assert out["checked"] > 0 and all(out["states"][s] > 0 for s in PBW.STATES)
     assert set(PBW.STATES) == {"near_floor", "lower_tier", "eval_ceiling"}
-    assert out["mutants"] == {"state_blind": True, "room_blind": True, "tier_blind": True, "ceiling_blind": True,
-                              "stop_rounds_down": True}
+    c = out["counts"]
+    assert c["offers_pass"] > 0 and c["sessions_end"] > 0 and c["booked"] > 0
+    assert out["variant_passed_offers"] > 0
+    assert out["mutants"] == {k: True for k in ("state_blind", "room_blind", "tier_blind", "ceiling_blind", "never_end",
+                                                "end_at_trade_stop", "never_stand_aside", "stop_rounds_down")}
+    assert out["page_mutants"] == {k: True for k in ("drop_A11", "drop_A7", "drop_A10", "drop_rl3_cutoff")}
 
 
 # ------------------------------------------------------------------------------------------------ in process
@@ -61,7 +65,7 @@ def test_the_stop_rule(trail, want):
 SIZE = PBW.SizeRule(risk={"combine": 1000.0, "funded": 900.0}, tick_value=0.5, combine_micros=50,
                     tiers=((0.0, 20), (1500.0, 30), (2000.0, 50)), headroom=1.0,
                     stand_aside={"combine": (0.0, 22.5), "funded": (0.0, 22.5)}, room_capped=("combine",),
-                    mode="current_tier")
+                    mode="current_tier", floor_rpc=22.5)
 
 
 def test_the_size_lookup():
@@ -72,8 +76,9 @@ def test_the_size_lookup():
     assert SIZE.contracts("combine", 0.0, 2000.0, 45) == (min(math.floor(1000 / 22.5), 50), "")
     # the room binds: 300 dollars of room at 25 dollars a micro -> 12
     assert SIZE.contracts("combine", 0.0, 300.0, 50) == (12, "")
-    # C-1: room left, none bought -> the account ends
-    assert SIZE.contracts("combine", 0.0, 20.0, 50) == (0, PBW.OUT_OF_ROOM)
+    # room left, none bought at this stop: no trade (the account ends only by the causal rule, `ends`)
+    assert SIZE.contracts("combine", 0.0, 20.0, 50) == (0, PBW.UNSIZED)
+    assert SIZE.ends("combine", 22.4) and not SIZE.ends("combine", 22.5) and not SIZE.ends("funded", 1.0)
     # funded: the tier of the balance at the session's start; the room not capped there
     assert SIZE.contracts("funded", 0.0, 1.0, 45) == (20, "")
     assert SIZE.contracts("funded", 1500.0, 1.0, 45) == (30, "")

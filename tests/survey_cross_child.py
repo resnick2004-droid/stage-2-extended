@@ -44,12 +44,17 @@ HORIZON = 253
 EDGE = 0.05                                        # RD-03's toys' edge (`tests/cl_synthetic.py`): passes, payouts, losses
 BASE = {"S2": 2.0, "S3": 1000.0, "S4": 1000.0, "A3": "all", "A4": "standard", "A5": "standard", "A6": 5, "A7": 5,
         "A8": "off", "A10": "replace", "A11": 20, "A12": 0, "A18": "elig"}
-#: the inventory and pricing settings crossed (each with its toy's other settings), the lever each moves
-INVENTORY = {"A7": {"A7": 7}, "A8": {"A8": "on", "A6": 1}, "A4": {"A4": "naf"}}
+#: the inventory and pricing settings crossed (each with its toy's other settings), the lever each moves; E-321 m-6
+#: adds the other vendored arguments the space admits crossed: A5, A6, A11 and A18
+INVENTORY = {"A7": {"A7": 7}, "A8": {"A8": "on", "A6": 1}, "A4": {"A4": "naf"}, "A5": {"A5": "consistency"},
+             "A6": {"A6": 1}, "A11": {"A11": 8, "A7": 7}, "A18": {"A18": "lock", "S4": 150.0}}
+#: the settings each m-6 lever is compared against (the base's own)
+UNCROSSED = {"A5": {"A5": "standard"}, "A6": {"A6": 5}, "A11": {"A11": 20}, "A18": {"A18": "elig"}}
 HOUSE = ("house_stop", "house_zero")
 B2F = (1, 2)
 #: the admitted pairs (E-315 (6): A10 with A12 refused; the space: A4 naf with A12 above zero refused)
-PAIRS = [(inv, "A10", h) for inv in INVENTORY for h in HOUSE] + [(inv, "A12", n) for inv in ("A7", "A8") for n in B2F]
+PAIRS = ([(inv, "A10", h) for inv in INVENTORY for h in HOUSE]
+         + [(inv, "A12", n) for inv in INVENTORY if inv != "A4" for n in B2F])
 SEEDS = 3
 _BASE_JOB: list = []
 
@@ -134,8 +139,15 @@ def bought_while_queued(c: dict) -> int:
     return int(sum(1 for d in days if d < len(acts) and int(acts[d][2]) > 0))
 
 
-def lever_acts(inv: str, d: dict, lp, c: dict) -> str | None:
+def lever_acts(inv: str, d: dict, lp, c: dict, k: int = 0, **kw) -> str | None:
     """The crossed inventory or pricing lever acting in its toy (else the case does not cross)."""
+    if inv in UNCROSSED:
+        if inv == "A6" and int(c["max_funded_live"]) != 1:
+            return f"max_funded_live {c['max_funded_live']} is not A6 1"
+        if inv == "A11" and not int(lp.purchase_budget.get("purchase_days_blocked", 0)):
+            return "the purchase budget blocks no purchase day"
+        other, _ = run({**d, **UNCROSSED[inv]}, k, **kw)
+        return None if diff(lp, other, "path") is not None else f"{inv} = {d[inv]} runs as {UNCROSSED[inv]}"
     if inv == "A7":
         return None if int(c["max_running"]) == int(d["A7"]) else f"max_running {c['max_running']} is not A7 {d['A7']}"
     if inv == "A8":
@@ -159,6 +171,8 @@ def case_a(inv: str, lever: str, value, k: int, *, path_fn=None, job_args=None) 
         out.append(f"{tag}: house money never triggers")
     if lever == "A12" and int(c["reactivations"]) < 1:
         out.append(f"{tag}: no reactivation")
+    if lever == "A10" and value == "house_stop" and int(c["house_purchases_after_trigger"]):
+        out.append(f"{tag}: house_purchases_after_trigger = {c['house_purchases_after_trigger']} under house_stop")
     if lever == "A12" and abs(float(c["reactivation_fees"]) - LT.reactivation_fee() * int(c["reactivations"])) > 1e-6:
         out.append(f"{tag}: the reactivation fees are not the record's price a reactivation")
     for key in ("house_fees_not_ahead", "house_closes_not_ahead"):
@@ -169,7 +183,7 @@ def case_a(inv: str, lever: str, value, k: int, *, path_fn=None, job_args=None) 
     cash = np.asarray(lp.path.cash_series, float)
     if abs((lp.path.initial_bankroll - cash[-1]) + lp.path.total_payouts - lp.path.total_fees) > 1e-6:
         out.append(f"{tag}: cash and total_fees are not debited together")
-    why = lever_acts(inv, d, lp, c)
+    why = lever_acts(inv, d, lp, c, k, path_fn=path_fn, job_args=job_args)
     if why:
         out.append(f"{tag}: {why}")
     return out
@@ -185,16 +199,26 @@ def case_b(inv: str, k: int, *, path_fn=None, job_args=None) -> list[str]:
 
 
 def controls() -> list[str]:
-    """The checks bite: A8 off buys nothing while a pass waits on the same toy; A4 standard's subscriptions are not
-    naf's; the space refuses A4 naf with A12 above zero and A10 with A12."""
+    """The checks bite: A8 off buys nothing while a pass waits on the same toy; A4 standard's fees fail the naf-price
+    check on the same toy; the space refuses A10 with A12, and the lever loader A4 naf with A12 above zero."""
     out = []
     lp, c = run(design("A8", "A10", "house_zero", A8="off"), 0)
     if bought_while_queued(c):
         out.append("control: A8 off bought an evaluation while a pass waited")
+    d = design("A4", "A10", "house_stop", A4="standard")
+    lp, c = run(d, 0)
+    if lever_acts("A4", d, lp, c) is None:
+        out.append("control: A4 standard's fees pass the naf-price check")
+    from extended import lever_space as LS
     from extended import survey_parts as SP
 
     if SP.uncrossed({"A10": "house_stop", "A12": 1}) is None:
         out.append("control: the space admits A10 with A12")
+    try:
+        LS.check_design({"A4": "naf", "A12": 1})
+        out.append("control: the lever loader admits A4 naf with A12 above zero")
+    except Exception:                                            # noqa: BLE001 -- the loader's refusal, by its key
+        pass
     return out
 
 
@@ -254,6 +278,10 @@ def _job_args_mutant(old: str, new: str):
     return ns["job_args"]
 
 
+HOUSE_BUDGET = "            and not _budget_spent(day)                       # D-501: the self-imposed purchase budget\n"
+HOUSE_CHECK = "            and not (lv is not None and lv.withholds_purchase(cash, subscription))  # Q-119\n"
+
+
 def mutants() -> dict:
     """Each planted defect, and the cases it must fail."""
     act_old = "                cash -= activation\n                total_fees += activation\n"
@@ -271,6 +299,9 @@ def mutants() -> dict:
             {"job_args": _job_args_mutant("max_concurrent_combines=combines,",
                                           "max_concurrent_combines=combines if design['A10'] == 'replace' else 1,")},
             [("a", ("A7", "A10", "house_stop"))]),
+        "house-purchase-check-removed": (                   # the red team's m-5: the purchase loop's house check
+            {"path_fn": _path_mutant(HOUSE_BUDGET + HOUSE_CHECK, HOUSE_BUDGET)},
+            [("a", ("A7", "A10", "house_stop")), ("a", ("A7", "A10", "house_zero"))]),
         "banking-inverted": (
             {"job_args": _job_args_mutant("stop_buying_when_queued=A8_STOP_BUYING[a8],",
                                           "stop_buying_when_queued=not A8_STOP_BUYING[a8],")},

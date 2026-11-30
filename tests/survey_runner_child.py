@@ -10,6 +10,9 @@
     python tests/survey_runner_child.py arms          # the stress arms reach the race as H4's runner reads them
     python tests/survey_runner_child.py playbook      # the playbook's stop and contracts against the taken-trade log
     python tests/survey_runner_child.py calls         # item 3: the boundary calls in order, and their mutants
+    python tests/survey_runner_child.py threshold     # E-321 ruling 1: the causal out-of-room threshold, (a) to (c)
+    python tests/survey_runner_child.py a3-refusals   # m-2, m-3, m-8: A3 as run; A9, A19, outcomes refused
+    python tests/survey_runner_child.py seed-inert    # m-7: the path's seed inert on the replay
 
 The race's coin field is the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T); the draws are none.
 """
@@ -143,6 +146,10 @@ def mapping() -> dict:
 
     a0, lv0 = args_of()
     p0, d0 = a0["path"], a0["draws"]
+    prov = RN.design_job(toy_design(sp), rsp, base=b, side_rules=RW.SIDE_RULES,
+                         source_params={"rl3": RW.RL3_PARAMS}).provenance
+    if prov.get("joint_cap") != RN.JOINT_CAP or "able" not in prov.get("A15", ""):
+        problems.append("the provenance does not name the lifted joint cap (m-1) or the able routing (B-1)")
     sub, act = LT.standard_prices()
     want0 = {"max_concurrent_combines": 3, "stop_buying_when_queued": True, "subscription": sub, "activation": act,
              "max_concurrent_accounts": 5, "purchase_budget": (20, RN.month_sessions()), "max_total_accounts": None}
@@ -236,14 +243,64 @@ def mapping() -> dict:
 # ------------------------------------------------------------------------------------------------ C-1's end
 
 
+def spy_engine():
+    """The engine's decisions of one run, recorded (a test spy on the vendored `TierSizedDraw`'s methods, this child
+    process only; nothing vendored is edited): every `can_take` (an offered trade's routing), every `out_of_room` (a
+    session's end check), every sizing call with a trade (taken, stood aside or unsized). Returns (records, undo)."""
+    from propedge.campaign.sizing import TierSizedDraw as TSD
+
+    rec: dict = {"offers": [], "sessions": [], "trades": []}
+    orig = {n: TSD.__dict__[n] for n in ("can_take", "out_of_room", "begin_session", "__call__")}
+
+    def can_take(self, h, j, balance, floor):
+        ok = orig["can_take"](self, h, j, balance, floor)
+        rec["offers"].append({"kind": self.kind, "h": int(h), "j": int(j), "balance": float(balance),
+                              "floor": float(floor), "ok": bool(ok)})
+        return ok
+
+    def out_of_room(self, balance, floor):
+        out = orig["out_of_room"](self, balance, floor)
+        rec["sessions"].append({"kind": self.kind, "balance": float(balance), "floor": float(floor), "out": bool(out)})
+        return out
+
+    def begin_session(self, balance, floor):
+        self.__dict__["_spy_session"] = (float(balance), float(floor))
+        return orig["begin_session"](self, balance=balance, floor=floor)
+
+    def call(self, n, day, slot, cushion, need=None, stretch=False):
+        before = int(self.stats.unsized)
+        out = orig["__call__"](self, n, day, slot, cushion, need=need, stretch=stretch)
+        lt = self.last_trade
+        if lt is not None:
+            why = "stood_aside" if lt.get("stood_aside") else ("unsized" if int(self.stats.unsized) > before else "")
+            rec["trades"].append({"kind": self.kind, "h": int(lt["historical_day"]), "j": int(lt["trade_index"]),
+                                  "session_balance": self.__dict__["_spy_session"][0],
+                                  "room": float(np.asarray(cushion, float).ravel()[0]),
+                                  "contracts": 0 if why else int(lt["contracts"]), "why": why})
+        return out
+
+    TSD.can_take, TSD.out_of_room, TSD.begin_session, TSD.__call__ = can_take, out_of_room, begin_session, call
+
+    def undo():
+        for k, v in orig.items():
+            setattr(TSD, k, v)
+
+    return rec, undo
+
+
 def out_of_room() -> dict:
-    """An evaluation at zero contracts with room left ends: on the toy job, every combine the path ends out of room
-    holds a positive room that buys no micro at the smallest stop its R is offered at; some do; and a job whose sizing
-    drops the room cap (a planted defect) never ends one."""
+    """C-1's end, causal (E-321 ruling 1): on the toy job every combine the path ends out of room holds a positive
+    room below one micro at the design's smallest issuable stop (`causal_min_rpc`); some do; some combines sit (a trade
+    passed while the room still buys a micro at the floor stop); and a job whose sizing drops the room cap is
+    refused."""
     sp, rsp = toy_space()
     prep = prepared(sp, rsp)
-    run, start = unit(prep)
-    rpc_min = float(np.min(prep.table.aux["stop_ticks"].to_numpy(float))) * RW.TICK_VALUE
+    rec, undo = spy_engine()
+    try:
+        run, start = unit(prep)
+    finally:
+        undo()
+    floor_rpc = float(prep.job.min_rpc)
     ended, problems = 0, []
     for p in run.records.paths:
         for c in p.combines:
@@ -251,10 +308,14 @@ def out_of_room() -> dict:
                 continue
             ended += 1
             room = float(c.balance) - float(c.floor)
-            if not (room > 0 and room + 1e-9 < rpc_min):
-                problems.append(f"an out-of-room end with room {room} (smallest stop's risk a micro {rpc_min})")
+            if not (room > 0 and room + 1e-9 < floor_rpc):
+                problems.append(f"an out-of-room end with room {room} (the causal threshold {floor_rpc})")
+    sat = sum(1 for r in rec["offers"] if r["kind"] == "combine" and not r["ok"]
+              and r["balance"] - r["floor"] >= floor_rpc)
     if ended == 0:
         problems.append("no evaluation ends out of room on the toy job")
+    if sat == 0:
+        problems.append("no evaluation sits (a trade passed with room for a micro at the floor stop)")
     mut = dataclasses.replace(prep, args={**prep.args, "draws": {**prep.args["draws"], "sizing": dataclasses.replace(
         prep.args["draws"]["sizing"], room_cap=None)}})
     refused = False
@@ -264,7 +325,124 @@ def out_of_room() -> dict:
         refused = True
     if not refused:
         problems.append("a job without the room cap ran (check_sizing did not refuse it)")
-    return {"ok": not problems, "problems": problems[:8], "ended_out_of_room": ended}
+    return {"ok": not problems, "problems": problems[:8], "ended_out_of_room": ended, "sat": sat,
+            "floor_rpc": floor_rpc}
+
+
+# ------------------------------------------------------------------------------------------------ ruling 1: causal
+
+
+def _fixed_stop_job(stop_ticks: int):
+    """A baseline-shaped job with one fixed stop (`early_look`'s RL3 toy at `stop_ticks`, the registered sizing): its
+    blocks, args, facts, window and the run's keywords."""
+    import importlib.util
+
+    import score_fv3_grid as gf
+
+    from extended import design_trades as DT
+    from extended import h4_coin_source as CS
+    from propedge.campaign.risk_policy import RiskPolicy
+
+    spec = importlib.util.spec_from_file_location("early_look_for_threshold", ROOT / "scripts" / "early_look.py")
+    el = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = el
+    spec.loader.exec_module(el)
+    days, arrays = el.toy_bars(260, PW.derived(THRESH, 0))
+    hist = DT.history_from_arrays(days, arrays)
+    sp_ = DT.rl3_spec(el.KIND, el.CUTOFF, el.RULE, int(stop_ticks), name="fixed_stop_toy")
+    ctxs = {i: T.DayContext(i, d) for i, d in enumerate(days)}
+    tv = RN.micro_tick_value()
+    built = DT.build_trades(sp_, hist, lambda i: ctxs[i], day_kinds={d: "n" for d in days}, rr_grid=CS.RR_GRID,
+                            fresh_rr=1.5, fee_micro_eq=1.22, tick_value=tv, market_entry_ticks=1.0)
+    blocks, _ = gf.gate_blocks(built.trades, days, tv, list(CS.RR_GRID), require_sides=True, require_exits=True)
+    facts = DT.facts_for(built.trades, built.aux, days, tick_value=tv, rr_cols=CS.RR_GRID, entry_ticks=0.0)
+    args = el.toy_args()
+    proto = dataclasses.replace(args["draws"]["protocol"], combine_risk=1500.0, funded_risk=1500.0, combine_rr=1.5,
+                                funded_rr=1.5, trades_per_day=max(1, max(len(b.pnl) for b in blocks)))
+    args["draws"] = {**args["draws"], "protocol": proto, "sizing": RN.registered_sizing(tv)}
+    args["path"] = {**args["path"], "risk_policy": RiskPolicy.from_protocol(proto, with_rr=True)}
+    first = min(facts)[0]
+    start = max(0, first - 1)
+    run = dict(seed=coin_seed(), part=SVS.PARTS["SV-T"], history=0, block_sessions=len(days), dates=days,
+               calendar=frozenset(date.fromisoformat(x) for x in days), keep_paths=True, log=True)
+    return list(blocks), args, facts, start, len(days) - start, run, int(stop_ticks) * tv
+
+
+#: this child's stream of the tests' role for the fixed-stop toys' bars
+THRESH = 3
+#: the range-scaled toy of (b) and (c): each component's k raised so the window's narrowest stop is above S1's floor
+WIDE = {"london.0.S1": 0.8, "ny_am.0.S1": 0.3, "ny_pm.0.S1": 0.25}
+
+
+def threshold() -> dict:
+    """E-321 ruling 1's tests, refusing: (a) on fixed-stop jobs the causal threshold (the fixed stop's own risk a micro)
+    leaves every field equal to the vendored path (the baseline mode, D-318's log minimum); (b) on the range-scaled toy
+    the threshold the draws read is unchanged when later days' stops are narrowed, and the run leaves it as declared;
+    (c) a mutant restoring the log minimum is killed there."""
+    import survey_replay_child as RC
+    from extended import survey_replay as SRP
+    from extended import three_way_baseline as TB
+    from propedge.campaign.shared_days import SharedDayDraws
+
+    problems: list[str] = []
+    out: dict = {}
+    # (a)
+    ends = 0
+    for st in (50, 80):
+        blocks, args, facts, start, horizon, run, rpc = _fixed_stop_job(st)
+        base = TB.simulate(blocks, args, facts, start, SEEDS, horizon, **run)
+        mine = SRP.simulate(blocks, args, facts, start, SEEDS, horizon, levers=SRP.levers_of({}), min_rpc=rpc, **run)
+        d = RC._eq(base, mine, "records")
+        if d:
+            problems.append(f"(a) fixed stop {st}: differs from the vendored path: {d[:3]}")
+        ends += sum(int(c.out_of_room) for p in base.paths for c in p.combines)
+    out["fixed_stop_ends"] = ends
+    if ends == 0:
+        problems.append("(a) no out-of-room end on the fixed-stop jobs: the identity is vacuous")
+    # (b) the threshold reads no day's trades (a toy whose narrowest stop lies above S1's floor, so the two differ)
+    sp, rsp = toy_space()
+    prep = prepared(sp, rsp, **WIDE)
+    start, horizon = window(prep)
+    w = float(prep.job.args["draws"]["protocol"].combine_rr)
+    n = len(prep.blocks)
+    cut = start + horizon // 2
+    later = [b if i < cut else dataclasses.replace(b, risk_per_contract=np.asarray(b.risk_per_contract, float) * 0.25)
+             for i, b in enumerate(prep.blocks)]
+
+    def threshold_of(blocks, fill) -> float:
+        sd = SharedDayDraws({0: list(blocks[start:start + horizon])}, seed=prep.args["seed"], replay=True,
+                            **prep.args["draws"])
+        fill(sd)
+        dr = sd.draw_for("combine", 0, 0)
+        dr.set_risk(float(prep.job.args["draws"]["protocol"].combine_risk), w)
+        return float(dr._min_offered_rpc(w))
+
+    causal = lambda sd: SRP.causal_offered(sd, SRP.policy_rrs(prep.args), prep.job.min_rpc)   # noqa: E731
+    log_min = lambda sd: None                                                                    # noqa: E731
+    t0, t1 = threshold_of(prep.blocks, causal), threshold_of(later, causal)
+    m0, m1 = threshold_of(prep.blocks, log_min), threshold_of(later, log_min)
+    out["thresholds"] = {"causal": [t0, t1], "log_min": [m0, m1]}
+    if not (t0 == t1 == float(prep.job.min_rpc)):
+        problems.append(f"(b) the causal threshold moved with later days' stops: {t0} -> {t1}")
+    if not m0 > float(prep.job.min_rpc):
+        problems.append(f"(b) on the toy the log minimum {m0} is not above the causal floor: the toy cannot tell them")
+    run, _ = unit(prep)                                          # the run leaves the cache as declared (check_offered)
+    # (c) the log minimum restored: killed by the threshold's move with later days and by the run's own check
+    by_move = m0 != m1
+    orig = SRP.causal_offered
+    SRP.causal_offered = lambda sd, rrs, v: sd._offered[0]          # the log fills it, as D-318 does
+    by_run = False
+    try:
+        unit(prep)
+    except SRP.ReplayRefused:
+        by_run = True
+    finally:
+        SRP.causal_offered = orig
+    killed = by_move and by_run
+    out["log_min_mutant_killed"] = {"by_later_days": by_move, "by_the_run": by_run}
+    if not killed:
+        problems.append("(c) the mutant restoring the log minimum passes")
+    return {"ok": not problems, "problems": problems, **out}
 
 
 # ------------------------------------------------------------------------------------------------ (b) on the runner
@@ -356,67 +534,142 @@ def arms() -> dict:
 # ------------------------------------------------------------------------------------------------ the playbook
 
 
+def _clone(pb, cls=None, **size_over):
+    cls = cls or type(pb)
+    kw = {f.name: getattr(pb, f.name) for f in dataclasses.fields(pb)}
+    if size_over:
+        kw["size"] = dataclasses.replace(pb.size, **size_over)
+    return cls(**kw)
+
+
+class _NeverEnd(PBW.Playbook):
+    def at_session(self, kind, room):
+        return PBW.TRADE
+
+
+class _EndAtTradeStop(PBW.Playbook):
+    """The red team's B-1 mutant: an evaluation ends when its room buys no micro at this trade's stop."""
+
+    def on_offer(self, kind, sb, room, st):
+        if kind in self.size.room_capped and int(math.floor(max(room, 0.0) / (st * self.size.tick_value) + 1e-9)) < 1:
+            return PBW.END
+        return super().on_offer(kind, sb, room, st)
+
+
+class _StateBlind(PBW.Playbook):
+    def at_trade(self, kind, sb, room, st):
+        return self.size.contracts(kind, 0.0, 1e12, st)
+
+    def on_offer(self, kind, sb, room, st):
+        return PBW.TAKE if self.size.contracts(kind, 0.0, 1e12, st)[0] >= 1 else PBW.PASS
+
+
+class _RoomBlind(PBW.Playbook):
+    def at_trade(self, kind, sb, room, st):
+        return self.size.contracts(kind, sb, 1e12, st)
+
+
+class _TierBlind(PBW.Playbook):
+    def at_trade(self, kind, sb, room, st):
+        return self.size.contracts(kind, 1e12, room, st)
+
+
 def _writers(pb):
-    s = pb.size
-
-    def state_blind(kind, sb, room, st):                   # one size: the plain risk at the entry allowance
-        rpc = st * s.tick_value
-        return min(int(math.floor(s.risk[kind] / rpc)), s.cap(kind, 0.0)), ""
-
-    def room_blind(kind, sb, room, st):
-        return s.contracts(kind, sb, 1e12, st)
-
-    def tier_blind(kind, sb, room, st):                    # the top tier always
-        return s.contracts(kind, 1e12, room, st)
-
-    def ceiling_blind(kind, sb, room, st):                 # the evaluation's ceiling ignored
-        sz = dataclasses.replace(s, combine_micros=10 ** 6)
-        return sz.contracts(kind, sb, room, st)
-
-    return {"state_blind": state_blind, "room_blind": room_blind, "tier_blind": tier_blind,
-            "ceiling_blind": ceiling_blind}
+    return {"state_blind": _clone(pb, _StateBlind), "room_blind": _clone(pb, _RoomBlind),
+            "tier_blind": _clone(pb, _TierBlind), "ceiling_blind": _clone(pb, combine_micros=10 ** 6),
+            "never_end": _clone(pb, _NeverEnd), "end_at_trade_stop": _clone(pb, _EndAtTradeStop),
+            "never_stand_aside": _clone(pb, stand_aside={})}
 
 
-#: the state each mutant writer must fail on
-MUTANT_STATES = {"state_blind": PBW.STATES, "room_blind": ("near_floor",), "tier_blind": ("lower_tier",),
-                 "ceiling_blind": ("eval_ceiling",)}
+def _checked(prep, pb_fn=None, args=None):
+    """One run of the toy job under the engine spy: the playbook (or `pb_fn`'s) against every decision."""
+    w = world()
+    rec, undo = spy_engine()
+    try:
+        start, horizon = window(prep)
+        rec_run, _ = SR.route_simulate(prep.table, prep.blocks, args or prep.args, prep.facts, start, list(SEEDS),
+                                       horizon, dates=list(prep.dates), levers=prep.job.levers, seed=coin_seed(),
+                                       part=SVS.PARTS["SV-T"], history=0, block_sessions=len(prep.dates),
+                                       calendar=frozenset(date.fromisoformat(x) for x in prep.dates), keep_paths=True,
+                                       min_rpc=float(prep.job.min_rpc))
+    finally:
+        undo()
+    trail = SR.trailing(w["hist"], day_kinds=w["kinds"], cal=w["cal"])
+    return rec, RN.taken_log(rec_run.paths), start, trail
 
 
 def playbook() -> dict:
-    """The playbook's stop equals the route's per component and day; its contracts equal the firm path's taken-trade
-    log trade by trade, each of the three account states present; each mutant writer fails on its state."""
+    """E-321 ruling 2: the playbook's stop equals the route's per component and day; its routing, end and size equal
+    the engine's on every offered trade, every session's end check and every sizing call, and its contracts the booked
+    ledger's, each of the three account states present; each mutant writer fails -- the state-, room-, tier- and
+    ceiling-blind ones and the never-end and end-at-this-trade's-stop ones on the registered job, the never-stand-aside
+    one on a variant job whose stand-aside binds (on the registered sizing it cannot: its cost floor is S1's stop
+    floor). Ruling 3: every lever's value, the components' parameters and T6 on the page, a page dropping one caught."""
     sp, rsp = toy_space()
     prep = prepared(sp, rsp)
-    run, start = unit(prep)
-    pb = PBW.write(prep.job)
-    w = world()
-    trail = SR.trailing(w["hist"], day_kinds=w["kinds"], cal=w["cal"])
+    job = dataclasses.replace(prep.job, args=prep.args)
+    pb = PBW.write(job)
+    rec, taken, start, trail = _checked(prep)
     problems = list(PBW.stop_problems(pb, prep.job.route, trail))
-    res = PBW.log_problems(pb, run.taken, prep.table, prep.dates, start, trail)
+    res = PBW.log_problems(pb, taken, prep.table, prep.dates, start, trail, rec)
     problems += res["problems"][:6]
     for st in PBW.STATES:
         if res["states"][st] < 1:
-            problems.append(f"the log holds no trade in the state {st}")
+            problems.append(f"the log holds no booked trade in the state {st}")
+    c = res["counts"]
+    if not (c["offers_pass"] and c["sessions_end"] and c["unsized"] >= 0 and c["booked"]):
+        problems.append(f"the toy does not exercise a pass and an end: {c}")
     killed = {}
-    for name, fn in _writers(pb).items():
-        r = PBW.log_problems(pb, run.taken, prep.table, prep.dates, start, trail, writer=fn)
+    for name, m in _writers(pb).items():
+        if name == "never_stand_aside":
+            continue
+        r = PBW.log_problems(m, taken, prep.table, prep.dates, start, trail, rec)
         killed[name] = bool(r["problems"])
-        if not r["problems"]:
-            problems.append(f"the mutant writer {name} passes")
+    # the variant job: a stand-aside floor above S1's (60 ticks a micro), so the stand-aside binds
+    sz = prep.args["draws"]["sizing"]
+    var_sa = tuple((k, s_, 60 * RW.TICK_VALUE) for k, s_, _ in sz.stand_aside)
+    vargs = {**prep.args, "draws": {**prep.args["draws"], "sizing": dataclasses.replace(sz, stand_aside=var_sa)}}
+    vpb = PBW.write(dataclasses.replace(prep.job, args=vargs))
+    vrec, vtaken, vstart, vtrail = _checked(prep, args=vargs)
+    vres = PBW.log_problems(vpb, vtaken, prep.table, prep.dates, vstart, vtrail, vrec)
+    problems += [f"variant: {x}" for x in vres["problems"][:4]]
+    stood = sum(1 for r in vrec["offers"] if not r["ok"])
+    vm = PBW.log_problems(_writers(vpb)["never_stand_aside"], vtaken, prep.table, prep.dates, vstart, vtrail, vrec)
+    killed["never_stand_aside"] = bool(vm["problems"])
     # the stop's mutant: a playbook rounding down
-    bad = dataclasses.replace(pb, components=tuple(dataclasses.replace(c, stop=_FloorStop(**dataclasses.asdict(c.stop)))
-                                                   for c in pb.components))
+    bad = dataclasses.replace(pb, components=tuple(dataclasses.replace(c_, stop=_FloorStop(**dataclasses.asdict(c_.stop)))
+                                                   for c_ in pb.components))
     killed["stop_rounds_down"] = bool(PBW.stop_problems(bad, prep.job.route, trail))
-    if not killed["stop_rounds_down"]:
-        problems.append("a playbook whose stop rounds down passes")
+    for name, k in killed.items():
+        if not k:
+            problems.append(f"the mutant writer {name} passes")
+    # ruling 3: the page
     text = PBW.render(pb)
-    for c in pb.components:
-        if c.name not in text:
-            problems.append(f"the page omits {c.name}")
+    problems += PBW.page_problems(pb, job, text)
     if "Skip NY PM alerts while an RL3 ticket" not in text or "One position at a time" not in text:
         problems.append("the page omits the firm-wide chain's execution rules")
-    return {"ok": not problems, "problems": problems[:12], "checked": res["checked"], "states": res["states"],
-            "mutants": killed}
+    page_killed = {}
+    for lever in ("A11", "A7", "A10"):
+        dropped = "\n".join(x for x in text.split("\n") if not x.startswith(f"- {lever} = "))
+        page_killed[f"drop_{lever}"] = bool(PBW.page_problems(pb, job, dropped))
+    dropped = "\n".join(x for x in text.split("\n") if "Parameter cutoff" not in x)
+    page_killed["drop_rl3_cutoff"] = bool(PBW.page_problems(pb, job, dropped))
+    for name, k in page_killed.items():
+        if not k:
+            problems.append(f"the mutant page {name} passes")
+    # every lever's value moves the page: a design moved on each searched lever renders its new value
+    for lever, over in (("A7", {"A7": 6}), ("A11", {"A11": 9}), ("A10", {"A10": "house_zero"}), ("A12", {"A12": 2}),
+                        ("A5", {"A5": "consistency"}), ("A3", {"A3": "cap"}), ("A18", {"A18": "lock"}),
+                        ("A4", {"A4": "naf"}), ("A6", {"A6": 3}), ("A8", {"A8": "on"})):
+        j2 = RN.design_job(toy_design(sp, **over), rsp, base=base(), side_rules=RW.SIDE_RULES,
+                           source_params={"rl3": RW.RL3_PARAMS})
+        t2 = PBW.render(PBW.write(j2))
+        bad2 = PBW.page_problems(PBW.write(j2), j2, t2)
+        if bad2 or t2 == text:
+            problems.append(f"{lever}: the page does not carry the moved value ({bad2[:2]})")
+    return {"ok": not problems, "problems": problems[:14], "checked": res["checked"], "states": res["states"],
+            "counts": c, "variant_passed_offers": stood, "variant_counts": vres["counts"], "mutants": killed,
+            "page_mutants": page_killed}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -426,6 +679,71 @@ class _FloorStop(PBW.StopRule):
         if s is None:
             return s, why
         return max(1, int(math.floor(float(self.k) * float(trail_pts) / float(self.tick)))), ""
+
+
+# ------------------------------------------------------------------------------------------------ the minors
+
+
+def a3_and_refusals() -> dict:
+    """m-2: `prepare` runs the policy it checks, at A3 `one` (at most one trade an account a trading day on the
+    ledger) and `cap` (the evaluation's consistency cap on); m-3: a design carrying A9 or A19 off their declared readings
+    refused; m-8: `run_unit` refuses every outcome but the race's, and a caller's own threshold."""
+    sp, rsp = toy_space()
+    problems: list[str] = []
+    out: dict = {}
+    for a3 in ("one", "cap"):
+        prep = prepared(sp, rsp, A3=a3)
+        pol = prep.args["path"]["risk_policy"]
+        if pol is not prep.job.args["path"]["risk_policy"]:
+            problems.append(f"A3 {a3}: the policy run is not the job's")
+        leaves = [lf for lf, _ in SR._policy_leaves(pol)]
+        if a3 == "one" and any(lf.max_trades != 1 for lf in leaves):
+            problems.append("A3 one: a leaf trades more than one a session")
+        if (prep.args["draws"]["protocol"].params.get("consistency_cap_exits") is True) != (a3 == "cap"):
+            problems.append(f"A3 {a3}: the consistency cap is set wrongly in the protocol that runs")
+        run, _ = unit(prep)
+        per = {}
+        for r in run.taken:
+            k = (r["lane"], r["kind"], r["index"], r["day"])
+            per[k] = per.get(k, 0) + 1
+        out[f"max_trades_an_account_day_{a3}"] = max(per.values())
+        if a3 == "one" and max(per.values()) != 1:
+            problems.append(f"A3 one: {max(per.values())} trades an account a day on the ledger")
+    b = base()
+    for lever, v in (("A9", "exp_30"), ("A19", "half")):
+        d = {**toy_design(sp), lever: v}
+        try:
+            RN.job_args(d, b, trades_per_day=1)
+            problems.append(f"{lever} = {v} not refused")
+        except RN.RunnerRefused:
+            pass
+    prep = prepared(sp, rsp)
+    start, horizon = window(prep)
+    for kw in ({"outcome": "as_walked"}, {"outcome": "rebooked"}, {"outcome": "vendored"}, {"min_rpc": 1.0}):
+        try:
+            RN.run_unit(prep, start, SEEDS, horizon, seed=coin_seed(), part=SVS.PARTS["SV-T"], history=0, **kw)
+            problems.append(f"run_unit admitted {kw}")
+        except RN.RunnerRefused:
+            pass
+    return {"ok": not problems, "problems": problems, **out}
+
+
+def seed_inert() -> dict:
+    """m-7: the path's seed (`base_job(seed=)`, the draws' and the path's `seed`) is inert on the replay: two seeds of
+    the tests' role's streams give every record field and log equal."""
+    import survey_replay_child as RC
+
+    sp, rsp = toy_space()
+    runs = []
+    for k in (5, 6):
+        prep = prepared(sp, rsp, b=RN.base_job(seed=PW.derived(SEEDS_STREAM, k), bankroll=1e6))
+        runs.append(unit(prep)[0])
+    d = RC._eq(runs[0].records, runs[1].records, "records")
+    return {"ok": not d and runs[0].taken == runs[1].taken, "problems": d[:4], "trades": len(runs[0].taken)}
+
+
+#: this child's stream of the tests' role for the path seeds of `seed_inert`
+SEEDS_STREAM = 4
 
 
 # ------------------------------------------------------------------------------------------------ item 3: the calls
@@ -533,7 +851,8 @@ def calls() -> dict:
 
 
 SECTIONS = {"mapping": mapping, "out-of-room": out_of_room, "crossed-identity": crossed_identity, "arms": arms,
-            "playbook": playbook, "calls": calls}
+            "playbook": playbook, "calls": calls, "threshold": threshold, "a3-refusals": a3_and_refusals,
+            "seed-inert": seed_inert}
 
 
 def main(argv: list[str]) -> int:
