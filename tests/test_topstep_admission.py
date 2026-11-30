@@ -1,0 +1,215 @@
+"""Q-237 step (b) (E-319 (2)(b), E-320 (3)): the vectorised Topstep path's admission checks on synthetic Topstep jobs
+(`tests/topstep_admission_checks.py`, its own process: both paths import the vendored engine). No bar, no result.
+
+- **Coverage**: every option of TB's call, the vendored `SharedDayDraws` and `simulate_lockstep_path`, the protocol,
+  its params, the legs' policies, the sizing rule, the rules, the conduct model, the risk policy's leaves, the arms and
+  the trades' facts is a row of `extended/topstep_coverage.py` (implemented, inert, supplied or refused); every option
+  the registered jobs' builder (`customer_slices.engine_args`, every optional argument set) hands out is a row; each
+  refused option refuses by name, and an option in no row refuses; the options at their inert values run.
+- **Branch fixtures** (`tests/topstep_fast_fixture.py`'s `BRANCH_FIXTURES`): each equals TB lane for lane at tolerance
+  zero, its declared branches fire on TB's side, and every compared branch count (`TB_EQUAL`: TB's records, its race
+  log and its draws' reports against the fast path's own counters) is equal.
+- **Logic mutants** (`topstep_fast.LOGIC_MUTANTS`): each changes some lane against TB on its fixtures, with no
+  exception -- killed by the identity, not by a crash.
+- **The second rung of one alert** without the strict rule: both paths refuse alike.
+- **The standing sampled TB audit** (`extended/topstep_audit.py`): a clean run passes and audits lanes; each mutant
+  planted in the fast path is refused by the audit (its difference from TB); a literal seed and a run auditing fewer
+  lanes than declared are refused.
+
+The fixtures, the mutants and the audit run TB, Stage 2's engine, for a few minutes: marked `slow` (pyproject's
+"runs Stage 2's engine"); the coverage checks are quick and stay in the fast tier.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+CHECKS = ROOT / "tests" / "topstep_admission_checks.py"
+sys.path.insert(0, str(ROOT / "tests"))
+
+
+def _checks(*argv: str, timeout: int = 1500) -> dict:
+    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    out = subprocess.run([sys.executable, str(CHECKS), *argv], capture_output=True, text=True, timeout=timeout,
+                         cwd=str(ROOT), env=env)
+    assert out.returncode == 0, out.stderr[-3000:]
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+@pytest.fixture(scope="module")
+def cov() -> dict:
+    return _checks("coverage")
+
+
+@pytest.fixture(scope="module")
+def fx() -> dict:
+    return _checks("fixtures", "numpy")
+
+
+@pytest.fixture(scope="module")
+def fx_numba() -> dict:
+    pytest.importorskip("numba")
+    return _checks("fixtures", "numba")
+
+
+def _fixture_names() -> list[str]:
+    import ast
+
+    src = (ROOT / "tests" / "topstep_fast_fixture.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "BRANCH_FIXTURES":
+            return [k.value for k in node.value.keys]
+    raise AssertionError("BRANCH_FIXTURES not found")
+
+
+def _mutant_names() -> list[str]:
+    import ast
+
+    src = (ROOT / "extended" / "topstep_fast.py").read_text(encoding="utf-8")
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "LOGIC_MUTANTS":
+            return [k.value for k in node.value.keys]
+    raise AssertionError("LOGIC_MUTANTS not found")
+
+
+# ------------------------------------------------------------------------------------------------ coverage
+
+
+def test_every_vendored_option_is_a_row_of_the_coverage_table(cov):
+    assert cov["missing"] == {}, cov["missing"]
+
+
+def test_every_option_the_registered_job_builder_hands_out_is_a_row(cov):
+    assert cov["builder_missing"] == [], cov["builder_missing"]
+    assert {"purchase_budget", "risk_policy", "conduct", "rules"} <= set(cov["builder"]["path"])
+
+
+def test_every_refused_option_refuses_by_name(cov):
+    refused_rows = {k for k, v in cov["rows"].items() if v[0] == "refused"}
+    tried = set(cov["refused"])
+    assert refused_rows <= tried, sorted(refused_rows - tried)          # every refused row has its trial
+    bad = {k: v for k, v in cov["refused"].items() if v != "refused-by-name"}
+    assert not bad, bad
+
+
+def test_the_inert_values_of_refused_options_are_admitted(cov):
+    assert cov["inert_admitted"] == "ran", cov["inert_admitted"]
+
+
+def test_the_coverage_rows_carry_a_status_and_a_reason(cov):
+    assert all(v[0] in ("implemented", "refused", "inert", "supplied") and v[1] for v in cov["rows"].values())
+
+
+# ------------------------------------------------------------------------------------------------ branch fixtures
+
+
+def test_there_are_about_forty_branch_fixtures():
+    assert len(_fixture_names()) >= 40
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", _fixture_names())
+def test_each_branch_fixture_equals_tb_with_every_branch_count_equal(fx, name):
+    r = fx["fixtures"][name]
+    assert r["diff_lanes"] == 0, (r["diff_by_branch"], r["examples"])
+    unequal = {k: v for k, v in r["count_pairs"].items() if v[0] != v[1]}
+    assert not unequal, unequal
+    assert r["derived_equal"]
+    silent = [b for b, v in r["must_fire"].items() if v <= 0]
+    assert not silent, silent
+    assert r["lane_trades"] > 0
+
+
+@pytest.mark.slow
+def test_every_compared_branch_fires_somewhere(fx):
+    """Each branch TB counts is hit (count above zero) in at least one fixture, unless it is unreachable under the
+    covered options: RaceOver's day end (a take refused at the fill while the floor's room exceeds the room handed in)
+    needs a daily loss limit, which only the RTP sets (refused), so without it the two rooms are one."""
+    unreachable = {"combine after the day ended (RaceOver)", "funded after the day ended (RaceOver)"}
+    hit: dict = {}
+    for r in fx["fixtures"].values():
+        for k, (tb, _) in r["count_pairs"].items():
+            hit[k] = hit.get(k, 0) + tb
+    silent = sorted(k for k, v in hit.items() if v == 0 and k.replace(" [derived]", "") not in unreachable)
+    assert not silent, silent
+
+
+# ------------------------------------------------------------------------------------------------ logic mutants
+
+
+def test_there_are_about_twenty_five_logic_mutants():
+    assert len(_mutant_names()) >= 25
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("mutant", _mutant_names())
+def test_each_logic_mutant_is_killed_by_the_identity_not_by_a_crash(fx, mutant):
+    r = fx["mutants"][mutant]
+    assert r["error"] is None, r["error"]
+    assert any(v > 0 for v in r["fixtures"].values()), r
+
+
+@pytest.mark.slow
+def test_a_second_rung_of_one_alert_is_refused_by_both_paths_alike(fx):
+    r = fx["second_rung"]
+    assert r["tb"] == r["fast"], r
+    assert r["tb"] in ("refused: second rung", "ran"), r
+
+
+# ------------------------------------------------------------------------------------------------ the standing audit
+
+
+@pytest.fixture(scope="module")
+def au() -> dict:
+    return _checks("audit")
+
+
+@pytest.mark.slow
+def test_the_audit_passes_a_clean_run_and_audits_lanes(au):
+    assert au["clean"]["audited"] >= 2 and au["clean_units"] == au["clean"]["audited"]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("m", ["activation_free", "fee_log", "pass_strict"])
+def test_the_audit_refuses_a_planted_defect(au, m):
+    assert au[f"mutant {m}"] == "refused", au
+
+
+@pytest.mark.slow
+def test_the_audit_refuses_a_literal_seed_and_too_few_lanes(au):
+    assert au["literal seed"] == "refused"
+    assert au["too few audited"] == "refused"
+
+
+@pytest.mark.slow
+def test_the_compiled_kernel_path_equals_tb_on_every_branch_fixture(fx_numba):
+    """The production configuration (E-320 (2): the numba walk kernel) on every branch fixture, the same checks."""
+    assert fx_numba["kernel"] == "numba"
+    for name, r in fx_numba["fixtures"].items():
+        assert r["diff_lanes"] == 0, (name, r["diff_by_branch"], r["examples"])
+        assert all(v[0] == v[1] for v in r["count_pairs"].values()), name
+        assert all(v > 0 for v in r["must_fire"].values()), name
+    assert all(v["error"] is None and any(x > 0 for x in v["fixtures"].values()) for v in fx_numba["mutants"].values())
+
+
+@pytest.mark.slow
+def test_the_real_job_identity_script_runs_on_a_synthetic_job():
+    """`scripts/topstep_fast_identity.py`'s per-job loop (H4's audit sample, the race arms, the comparison, the law
+    mix and the rate at H4-B's width) on a synthetic job under the tests' role: it compares lanes, finds no
+    difference, and reports the mix and the rates."""
+    env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    out = subprocess.run([sys.executable, str(ROOT / "tests" / "topstep_identity_smoke.py"), "40"],
+                         capture_output=True, text=True, timeout=900, cwd=str(ROOT), env=env)
+    assert out.returncode == 0, out.stderr[-3000:]
+    r = json.loads(out.stdout.strip().splitlines()[-1])
+    idt, rate = r["identity"], r["rate"]
+    assert idt["compared_lanes"] > 0 and idt["differing_lanes"] == 0, idt
+    assert idt["share_move"] is not None and idt["share_walk"] is not None
+    assert rate["lanes"] == 128 and rate["fast_us_lane_session"] > 0 and rate["fast_us_lane_trade"] > 0

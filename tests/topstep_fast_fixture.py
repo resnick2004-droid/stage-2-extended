@@ -59,7 +59,7 @@ def _rng(variant: str) -> np.random.Generator:
     return np.random.default_rng([int(SEED), FIXTURE_WORD, VARIANTS.index(variant)])
 
 
-def blocks_and_facts(variant: str, n_days: int = N_DAYS) -> tuple[list, dict]:
+def blocks_and_facts(variant: str, n_days: int = N_DAYS, same_moment: bool = True) -> tuple[list, dict]:
     """The log's day blocks and every trade's facts: 1 to 4 trades a day at random fills (some before 13:00 CT, so a
     move bar before the limit: the move law; some after: the race or the walk by kind), random stops, kinds at every R,
     exits at every R, a few trades at one alert minute (two subs), a few outcomes left blank at an R (no outcome)."""
@@ -71,7 +71,7 @@ def blocks_and_facts(variant: str, n_days: int = N_DAYS) -> tuple[list, dict]:
         et = np.sort(rng.choice(fills, size=k, replace=False)).astype(float)
         stops = rng.choice(STOPS, size=k)
         dec = [int(et[j]) - int(rng.integers(0, 6)) for j in range(k)]
-        if k >= 2 and rng.random() < 0.15:                 # two trades at one alert minute: subs 0 and 1
+        if k >= 2 and rng.random() < 0.15 and same_moment:     # two trades at one alert minute: subs 0 and 1
             dec[1] = dec[0]
             et[1] = et[0]
         r_by, ex_by, walked_by, kinds_by = {}, {}, {}, [dict() for _ in range(k)]
@@ -128,18 +128,32 @@ def _table_policy() -> RiskPolicy:
                       description="Q-237's synthetic state table (fixture only)")
 
 
-def job(variant: str = "base", n_days: int = N_DAYS) -> tuple[list, dict, dict]:
-    """(blocks, args, facts) for one variant -- `args` exactly as TB takes a job's ({"draws", "path", "seed"})."""
+def job(variant: str = "base", n_days: int = N_DAYS, *, rules: dict | None = None, path: dict | None = None,
+        draws: dict | None = None, params: dict | None = None, sizing: dict | None = None, proto: dict | None = None,
+        policy: Any = None, same_moment: bool = True) -> tuple[list, dict, dict]:
+    """(blocks, args, facts) for one variant -- `args` exactly as TB takes a job's ({"draws", "path", "seed"}). The
+    keywords (step (b)'s branch fixtures) change the job before it is handed to both paths: `rules` (the ledger's
+    fields), `path` and `draws` (the job's options), `params` and `proto` (the protocol's), `sizing` (the rule's
+    fields), `policy` (a RiskPolicy, or a callable of the protocol), `same_moment` (False: no two trades at one alert
+    minute, for routing without the strict rule)."""
     if variant not in VARIANTS:
         raise ValueError(f"variant is one of {VARIANTS}")
-    blocks, facts = blocks_and_facts(variant, n_days)
+    blocks, facts = blocks_and_facts(variant, n_days, same_moment)
+    rules_over, path_over, draws_over = dict(rules or {}), dict(path or {}), dict(draws or {})
+    sizing_over, policy_over = dict(sizing or {}), policy
     rules = rules_from_ledger()
-    params: dict[str, Any] = {"need_aware_exits": True, "consistency_cap_exits": True}
+    if rules_over:
+        rules = dataclasses.replace(rules, **rules_over)
+    prm: dict[str, Any] = {"need_aware_exits": True, "consistency_cap_exits": True}
     if variant == "table":
-        params["decision_inputs_cents"] = True
+        prm["decision_inputs_cents"] = True
+    prm.update(params or {})
     pay = (dict(payout_path="consistency", keep_balance=500.0, payout_frac=0.5) if variant == "paths" else {})
-    proto = Protocol(name=f"q237_{variant}", combine_rr=1.5, combine_risk=1200.0, funded_rr=2.0, funded_risk=600.0,
-                     trades_per_day=4, max_concurrent_accounts=5, params=params, **pay)
+    pay.update(proto or {})
+    pf = dict(name=f"q237_{variant}", combine_rr=1.5, combine_risk=1200.0, funded_rr=2.0, funded_risk=600.0,
+              trades_per_day=4, max_concurrent_accounts=5, params=prm)
+    pf.update(pay)
+    proto = Protocol(**pf)
     lag = int(payout_method_terms("aeropay", ledger=load_rules()).lag_days)
     sizing = dataclasses.replace(SizingRule.from_ledger(), fee_schedule=FEES)
     policy = RiskPolicy.from_protocol(proto, with_rr=True)
@@ -161,10 +175,143 @@ def job(variant: str = "base", n_days: int = N_DAYS) -> tuple[list, dict, dict]:
         path.update(payout_timing=REQUEST_4_TO_5PM)
     if variant == "tight":
         path.update(initial_bankroll=3.5 * float(rules.subscription) + float(rules.activation))
-    args = {"draws": {"protocol": proto, "mode": "rotation", "flip": None, "sizing": sizing, "route_able": True,
-                      "one_at_a_time": 5.0, "hold_to_own_exit": True},
-            "path": path, "seed": int(SEED)}
+    if sizing_over:
+        sizing = dataclasses.replace(sizing, **sizing_over)
+    if policy_over is not None:
+        path["risk_policy"] = policy_over(proto) if callable(policy_over) else policy_over
+    path.update(path_over)
+    d = {"protocol": proto, "mode": "rotation", "flip": None, "sizing": sizing, "route_able": True,
+         "one_at_a_time": 5.0, "hold_to_own_exit": True}
+    d.update(draws_over)
+    args = {"draws": d, "path": path, "seed": int(SEED)}
     return blocks, args, facts
 
 
-__all__ = ["SEED", "PART", "VARIANTS", "N_DAYS", "RS", "job", "blocks_and_facts"]
+# ------------------------------------------------------------------------------------------------ step (b)'s branches
+
+
+def _abandon_funded_policy(proto: Any) -> RiskPolicy:
+    """The fixed legs with R, and a funded account abandoned (D-329) once it has been in its state 15 sessions."""
+    funded = Tiers(on="days_in_state", name="age", tiers=(
+        (0.0, Leaf("f", 600.0, 2.0)),
+        (15.0, Leaf("f old", 0.0, None, max_trades=0, abandon=True))))
+    return RiskPolicy(id="q237_abandon_funded", root=Phase(combine=Leaf("c", 1200.0, 1.5), funded=funded),
+                      description="Q-237's funded abandon (fixture only)")
+
+
+def _abandon_combine_policy(proto: Any) -> RiskPolicy:
+    """A small-risk Combine abandoned (D-329) once it has been in its state 10 sessions; the funded leg fixed."""
+    combine = Tiers(on="days_in_state", name="age", tiers=(
+        (0.0, Leaf("c", 300.0, 1.5)),
+        (10.0, Leaf("c old", 0.0, None, max_trades=0, abandon=True))))
+    return RiskPolicy(id="q237_abandon_combine", root=Phase(combine=combine, funded=Leaf("f", 600.0, 2.0)),
+                      description="Q-237's Combine abandon (fixture only)")
+
+
+#: step (b)'s branch fixtures (E-319 (2)(b)): name -> the job's keywords (`job`), the window and lanes, the arm, and the
+#: branches that must fire there (counted on TB's side by `tests/topstep_admission_checks.py` from TB's records, its
+#: race log and its draws; each count equal to the fast path's own)
+_RACE = ("trade race exit 1", "trade race exit -1")
+BRANCH_FIXTURES: dict[str, dict[str, Any]] = {
+    "base": dict(fire=_RACE + ("trade walk exit 1", "trade walk exit -1", "trade walk exit 0", "trade move exit 1",
+                               "trade move exit -1", "trade move exit 0", "trade move exit 3", "combine passed",
+                               "combine breached", "funded activated", "funded breach", "funded payout",
+                               "fee at size with a mini", "combine sized at the tier's cap")),
+    "race_only": dict(variant="race", fire=_RACE),
+    "fill_failure": dict(rules=dict(mll=700.0), fire=("trade fill_fail", "combine liquidated at the floor")),
+    "need_aware_only": dict(params=dict(consistency_cap_exits=False), fire=("combine passed",)),
+    "consistency_cap_only": dict(params=dict(need_aware_exits=False), fire=("combine passed",)),
+    "no_need_exits": dict(params=dict(need_aware_exits=False, consistency_cap_exits=False), fire=("combine passed",)),
+    "consistency_raised_target": dict(params=dict(need_aware_exits=False, consistency_cap_exits=False),
+                                      rules=dict(consistency_max_day_frac=0.3),
+                                      fire=("combine pass at a raised target (consistency)",)),
+    "combine_lock_binds": dict(rules=dict(profit_target=4000.0, mll=1000.0), fire=("combine floor at its lock",)),
+    "combine_lock_off": dict(rules=dict(profit_target=4000.0, mll=1000.0, combine_mll_lock_at=None),
+                             fire=("combine breached",)),
+    "funded_breach": dict(rules=dict(xfa_mll_start=-700.0), fire=("funded breach",)),
+    "funded_lock": dict(proto=dict(funded_risk=1200.0), rules=dict(std_winning_days=12),
+                        fire=("funded floor at its lock",)),
+    "payout_cap": dict(rules=dict(std_cap=300.0), fire=("funded payout at its cap",)),
+    "payout_minimum": dict(rules=dict(payout_min=900.0), fire=("funded eligible, request under the minimum",)),
+    "profit_since_payout": dict(rules=dict(std_winning_days=2, std_winning_day_min=40.0),
+                                fire=("funded standard eligibility held by no profit since the payout",)),
+    "profit_since_off": dict(rules=dict(std_winning_days=2, std_winning_day_min=40.0,
+                                        require_profit_since_payout=False), fire=("funded payout",)),
+    "payout_fee_split": dict(rules=dict(payout_fee=20.0, profit_split=0.8), fire=("funded payout",)),
+    "request_day_excluded": dict(fire=("funded request day excluded", "funded winning day")),
+    "consistency_path": dict(variant="paths", horizon=252, fire=("funded payout",)),
+    "keep_balance": dict(variant="paths", horizon=252, proto=dict(keep_balance=1000.0, payout_frac=1.0),
+                         fire=("funded request held to the keep balance", "funded payout")),
+    "consistency_blocked": dict(variant="paths", horizon=252, rules=dict(cons_max_day_frac=0.25),
+                                fire=("funded consistency share blocks the payout",)),
+    "consistency_after_5pm": dict(variant="paths", horizon=252, path=dict(payout_timing="after_5pm_ct"),
+                                  fire=("funded request day excluded", "funded payout")),
+    "lag_long": dict(path=dict(payout_lag_days=7), fire=("payout arrived",)),
+    "lag_zero": dict(path=dict(payout_lag_days=0), fire=("payout arrived",)),
+    "ladder_tiers": dict(proto=dict(funded_risk=1500.0), rules=dict(std_winning_days=30),
+                         fire=("funded sized above the first tier", "funded sized at the tier's cap")),
+    "entry_tier": dict(variant="paths", horizon=252, fire=("funded sized at the tier's cap",)),
+    "headroom": dict(sizing=dict(headroom_frac=0.4), fire=("combine sized at the tier's cap",)),
+    "stand_aside_share": dict(sizing=dict(stand_aside=(("combine", 0.9, 0.0), ("funded", 0.9, 0.0))),
+                              draws=dict(route_able=False), fire=("combine stood aside",)),
+    "stand_aside_floor": dict(sizing=dict(stand_aside=(("combine", 0.0, 40.0), ("funded", 0.0, 30.0))),
+                              draws=dict(route_able=False), fire=("combine stood aside", "funded stood aside")),
+    "stand_aside_routed_around": dict(sizing=dict(stand_aside=(("combine", 0.9, 40.0), ("funded", 0.9, 30.0))),
+                                      fire=("combine passed",)),
+    "room_cap_out_of_room": dict(variant="table", lanes=16, fire=("combine out of room", "combine room capped")),
+    "room_cap_combine": dict(sizing=dict(room_cap=("combine",)), rules=dict(mll=1000.0),
+                             fire=("combine room capped", "combine out of room")),
+    "fee_per_contract": dict(sizing=dict(fee_schedule=None), fire=("funded payout",)),
+    "rebill": dict(horizon=252, rules=dict(profit_target=6000.0), fire=("rebill",)),
+    "abandon_at_rebill": dict(proto=dict(combine_risk=150.0), path=dict(initial_bankroll=2 * 49.0 + 20.0),
+                              fire=("combine abandoned at a rebill", "ruin")),
+    "tight_bankroll": dict(variant="tight", fire=("ruin",)),
+    "budget_binds": dict(rules=dict(mll=600.0), path=dict(purchase_budget=(3, 21)),
+                         fire=("purchase refused: the budget alone",)),
+    "budget_registered_shape": dict(rules=dict(mll=600.0), path=dict(purchase_budget=(20, 21)),
+                                    fire=("combine breached",)),
+    "hold_queue": dict(variant="table", lanes=16,
+                       fire=("lanes with a pass waiting (peak queue > 0)", "passes on hold at the end")),
+    "buy_while_queued": dict(path=dict(stop_buying_when_queued=False, max_concurrent_accounts=1,
+                                       max_total_accounts=None),
+                             fire=("lanes with a pass waiting (peak queue > 0)",)),
+    "total_cap_with_queue": dict(path=dict(stop_buying_when_queued=False, max_concurrent_accounts=1,
+                                           max_total_accounts=3),
+                                 fire=("lanes with a pass waiting (peak queue > 0)",)),
+    "activation_unaffordable": dict(rules=dict(profit_target=600.0), path=dict(initial_bankroll=2 * 49.0 + 100.0),
+                                    fire=("lanes with a pass waiting (peak queue > 0)", "ruin")),
+    "combine_max_days": dict(path=dict(combine_max_days=8), fire=("combine unresolved",)),
+    "funded_horizon": dict(path=dict(funded_horizon_days=12), fire=("funded horizon end",)),
+    "policy_table": dict(variant="table", lanes=16, fire=("combine passed",)),
+    "policy_abandon_combine": dict(policy=_abandon_combine_policy, fire=("combine abandoned by the policy",)),
+    "policy_abandon_funded": dict(policy=_abandon_funded_policy, fire=("funded abandoned by the policy",)),
+    "route_not_able": dict(draws=dict(route_able=False), fire=_RACE),
+    "no_strict_hold": dict(draws=dict(one_at_a_time=None, hold_to_own_exit=True), same_moment=False, fire=_RACE),
+    "no_strict_no_hold": dict(draws=dict(one_at_a_time=None, hold_to_own_exit=False), same_moment=False,
+                              fire=_RACE),
+    "strict_gap_wide": dict(draws=dict(one_at_a_time=30.0), fire=_RACE),
+    "settlement_pessimistic": dict(draws=dict(settlement="pessimistic"), rules=dict(mll=700.0),
+                                   fire=("trade fill_fail",)),
+    "settlement_legacy": dict(draws=dict(settlement="legacy"), rules=dict(mll=700.0), fire=("trade fill_fail",)),
+    "one_combine": dict(path=dict(max_concurrent_combines=1), fire=("combine passed",)),
+    "conduct_none": dict(path=dict(conduct=None), fire=("combine passed",)),
+    "arm_twin": dict(arm="twin", start=5, fire=_RACE),
+    "arm_plant": dict(arm="plant", start=5, fire=_RACE),
+    "arm_worse": dict(arm="worse", start=5, fire=_RACE),
+    "arm_missed": dict(arm="missed", start=5, fire=("trade missed",)),
+}
+#: every fixture's defaults
+FIXTURE_DEFAULTS: dict[str, Any] = dict(variant="base", start=0, horizon=126, lanes=12, arm=None)
+
+
+def branch_job(name: str) -> tuple[list, dict, dict, dict]:
+    """(blocks, args, facts, spec) of one branch fixture; spec: variant, start, horizon, lanes, arm, fire."""
+    spec = {**FIXTURE_DEFAULTS, **BRANCH_FIXTURES[name]}
+    kw = {k: spec[k] for k in ("rules", "path", "draws", "params", "sizing", "proto", "policy", "same_moment")
+          if k in spec}
+    blocks, args, facts = job(spec["variant"], **kw)
+    return blocks, args, facts, spec
+
+
+__all__ = ["SEED", "PART", "VARIANTS", "N_DAYS", "RS", "job", "blocks_and_facts", "BRANCH_FIXTURES",
+           "FIXTURE_DEFAULTS", "branch_job"]

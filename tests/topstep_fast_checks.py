@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import math
 import sys
 import time
 from pathlib import Path
@@ -37,79 +36,14 @@ from extended import three_way_baseline as TB  # noqa: E402
 from extended import three_way_journey as J  # noqa: E402
 from extended import topstep_fast as TF2  # noqa: E402
 
+from extended import topstep_audit as TA  # noqa: E402
+
 C_FIELDS = tuple(k for k in TF2._C_FIELDS)
 F_FIELDS = tuple(k for k in TF2._F_FIELDS if k != "credited")
-LAW_OF = {"race": "race", "walk": "walk", "move": "move", "fill_fail": "fill_fail", "day_end": "day_end",
-          "missed": "missed"}
-
-
-def _num(v):
-    if isinstance(v, (bool, np.bool_)):
-        return bool(v)
-    if isinstance(v, (int, np.integer)):
-        return int(v)
-    if isinstance(v, (float, np.floating)):
-        return float(v)
-    return v
-
-
-def tb_lane(path, rows) -> dict:
-    """TB's lane in the fast path's summary form (`topstep_fast.simulate`'s `lanes[j]`)."""
-    p = path.path
-    tot = {k: _num(getattr(p, k)) for k in TF2.PATH_FIELDS}
-    combs = [{k: _num(getattr(c, k)) for k in C_FIELDS} for c in path.combines]
-    funds = []
-    for a in path.funded:
-        d = {k: _num(getattr(a, k)) for k in F_FIELDS}
-        d["payout_days"] = tuple(int(x) for x in a.payout_days)
-        d["payout_cash"] = tuple(float(x) for x in a.payout_cash)
-        funds.append(d)
-    trades = sorted((int(r["i"]), int(r["j"]), 0 if r["acct"][0] == "combine" else 1, int(r["acct"][1]),
-                     float(r["room"]), float(r["out"]), str(r["law"]), int(r.get("exit", 0) or 0)) for r in rows)
-    return {"cash": np.asarray(p.cash_series, float), "trades_by_day": np.asarray(p.trades_by_day, np.int64),
-            "path": tot, "combines": combs, "funded": funds, "trades": trades}
-
-
-def _eq(a, b) -> bool:
-    if isinstance(a, float) or isinstance(b, float):
-        if a is None or b is None:
-            return a is b
-        fa, fb = float(a), float(b)
-        return (math.isnan(fa) and math.isnan(fb)) or fa == fb
-    if isinstance(a, tuple) and isinstance(b, tuple):
-        return len(a) == len(b) and all(_eq(x, y) for x, y in zip(a, b))
-    return a == b
-
-
-def first_difference(mine: dict, theirs: dict) -> tuple[str, str] | None:
-    """(the branch, a description) of the first difference, or None: the trades first (in block-day order), then the
-    accounts, the path's totals, the cash."""
-    tm, tt = mine.get("trades", []), theirs["trades"]
-    for a, b in zip(tm, tt):
-        if not all(_eq(x, y) for x, y in zip(a, b)):
-            return f"trade law {b[6]}" + (f" exit {b[7]}" if b[6] in ("race", "walk", "move") else ""), \
-                f"mine {a} theirs {b}"
-    if len(tm) != len(tt):
-        k = min(len(tm), len(tt))
-        nxt = (tt[k] if len(tt) > k else tm[k])
-        return "trade set (routing or sizing)", f"mine {len(tm)} rows theirs {len(tt)}; next {nxt}"
-    for what, fields in (("combines", C_FIELDS), ("funded", F_FIELDS + ("payout_days", "payout_cash"))):
-        if len(mine[what]) != len(theirs[what]):
-            return f"{what} count", f"mine {len(mine[what])} theirs {len(theirs[what])}"
-        for x, y in zip(mine[what], theirs[what]):
-            for k in fields:
-                if not _eq(x[k], y[k]):
-                    return f"{what}.{k}", f"index {y['index']}: mine {x[k]} theirs {y[k]}"
-    for k in TF2.PATH_FIELDS:
-        if not _eq(mine["path"][k], theirs["path"][k]):
-            return f"path.{k}", f"mine {mine['path'][k]} theirs {theirs['path'][k]}"
-    if not np.array_equal(mine["trades_by_day"], theirs["trades_by_day"]):
-        return "trades_by_day", ""
-    a, b = mine["cash"], theirs["cash"]
-    if a.shape != b.shape or not np.array_equal(a, b):
-        k = int(np.flatnonzero(a != b)[0]) if a.shape == b.shape else -1
-        return "cash", f"day {k}: mine {a[k] if k >= 0 else a.shape} theirs {b[k] if k >= 0 else b.shape}"
-    return None
+#: step (b): the lane summary and the comparison live in `extended/topstep_audit.py` (the standing audit reads them)
+tb_lane = TA.tb_lane
+first_difference = TA.first_difference
+_eq = TA._eq
 
 
 def derived_branches(lane_list: list) -> dict:
@@ -246,7 +180,7 @@ def refusals() -> dict:
         "rtp": lambda a: a["path"].update(conduct=ConductModel(rtp=True, enforcement_p=0.0)),
         "denial": lambda a: a["path"].update(conduct=ConductModel(rtp=False, enforcement_p=0.25)),
         "focused trader": lambda a: a["path"].update(focused_trader=object()),
-        "purchase budget": lambda a: a["path"].update(purchase_budget=(3, 20)),
+        "purchase budget malformed": lambda a: a["path"].update(purchase_budget=(0, 20)),   # step (b): D-501 implemented
         "wallet stop": lambda a: a["path"].update(wallet_stop=1000.0),
         "account class": lambda a: a["path"].update(combine_account_cls=object),
         "cross-account": lambda a: a["draws"].update(cross_account=True),
