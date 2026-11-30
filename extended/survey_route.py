@@ -900,12 +900,13 @@ def reconcile(tally: Mapping[str, int], log: Sequence[Mapping[str, Any]]) -> dic
 
 def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[str, Any],
                    facts_: Mapping[tuple[int, int], TB.TradeFacts], start: int, seed_indices: Sequence[int],
-                   horizon: int, *, dates: Sequence[str], **kw: Any) -> tuple[Any, dict[str, Any]]:
+                   horizon: int, *, dates: Sequence[str], levers: Any = None, **kw: Any) -> tuple[Any, dict[str, Any]]:
     """`three_way_baseline.simulate` on the route's table (its `log` always kept): `outcome="vendored"` refused (a pnl
     reader), the policy checked (`check_policy_reads`), every account's draw under `AccountingDraw` (the swap under
     `_SWAP_LOCK`, refused on entry unless `RACE_OVER` is in place, restored whatever happens), every lane's race log
     through `check_taken_rr` and reconciled with its accounting (`reconcile`). Returns the records and the accounting
-    (per lane, its reconciliation, and the policy check's report)."""
+    (per lane, its reconciliation, and the policy check's report). With `levers` (Q-234, E-315) the race runs through
+    `survey_replay.simulate` (RD-03's path with the design's A10 and A12), under the same accounting."""
     if kw.get("outcome", "race") == "vendored":
         refuse_pnl_reader("three_way_baseline outcome='vendored'", rt_trades)
     report = check_policy_reads(args["path"]["risk_policy"], rt_trades)
@@ -921,7 +922,12 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
                                "or concurrent swap): the race would run under another accounting")
         TB.RaceOver = race_over                          # the one door `three_way_baseline.replay` builds draws by
         try:
-            rec = TB.simulate(blocks, args, facts_, start, seed_indices, horizon, dates=dates, **{**kw, "log": True})
+            if levers is None:
+                rec = TB.simulate(blocks, args, facts_, start, seed_indices, horizon, dates=dates, **{**kw, "log": True})
+            else:                                        # Q-234 (E-315): A10 and A12 through RD-03's path
+                from extended import survey_replay as SRP
+                rec = SRP.simulate(blocks, args, facts_, start, seed_indices, horizon, levers=levers, dates=dates,
+                                   **{**kw, "log": True})
         finally:
             TB.RaceOver = RACE_OVER
     checked = [check_taken_rr(lg, own) for lg in rec.logs]

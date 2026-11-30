@@ -222,7 +222,7 @@ def test_the_bare_space_ignores_a_present_s1_file(tmp_path, monkeypatch):
     the path is restored after, and `s1_absent` refuses to run under a stand-in."""
     import test_s1_range as S1T
 
-    p = S1T._written(tmp_path)
+    p = S1T._written(tmp_path, pin=monkeypatch)            # Q-234 item 6: the loader's pin stood in by this file's
     monkeypatch.setattr(LS, "S1_PATH", p)
     assert LS._COMPUTED["S1"]() and "S1" not in SS.from_lever_space(slots=dict(RW.SLOTS)).refused
     bare = RW.space(with_s1=False)
@@ -717,8 +717,10 @@ def test_the_survey_never_learns_a_route_refusal_as_an_infeasible_cell(sp):
     def runner(schedule, protocol):
         raise SR.RouteRefused("REFUSED: T7 = 'admit' -- the route maps only ('off',)")
 
+    proto = SimpleNamespace(seeds=(0,))
     ctx = SimpleNamespace(E=SimpleNamespace(SS=SS), memo={}, runner=runner, build_schedule=lambda d: d,
-                          protocol=SimpleNamespace(seeds=(0,)), readings=[])
+                          protocol=proto, readings=[], spec=SimpleNamespace(reread_seeds=(1,)),
+                          ledger=SimpleNamespace(size=SV.DECIDING, current=proto))      # Q-234: read at its size
     with pytest.raises(SR.RouteRefused, match="T7"):
         SV.read_all(ctx, [RW.point(sp)], "survey")
     m = _edit_mod(SV, "read_all", "        except _Refused:\n            continue",

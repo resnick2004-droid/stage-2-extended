@@ -634,18 +634,61 @@ class Space:
 # ------------------------------------------------------------------------------------------------ the cell ledger
 
 
-def protocol_record(protocol: "Protocol", reread_seeds: Sequence[int], measures: Sequence[str] = ()) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Screen:
+    """Q-234 (F-13 section 6): the screen's reading size -- its own seeds and start stride and offset, on the declared
+    protocol's measure, blocks and horizon -- the roles read at it (the survey and the first rounds, in order), and the
+    count promoted to the deciding size before the first deciding round."""
+
+    seeds: tuple[int, ...]
+    start_stride: int
+    start_offset: int
+    roles: tuple[str, ...]
+    promote: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "seeds", _int_seeds(self.seeds))
+        object.__setattr__(self, "roles", tuple(str(r) for r in self.roles))
+        if len(set(self.seeds)) != len(self.seeds):
+            raise LedgerRefused(f"the screen's seeds are distinct, got {self.seeds}")
+        want = ("survey",) + tuple(f"round-{i}" for i in range(1, len(self.roles)))
+        if self.roles != want:
+            raise LedgerRefused(f"the screen's roles are the survey and the first rounds in order, {want}, got "
+                                f"{self.roles}")
+        if type(self.promote) is not int or self.promote < 1:
+            raise LedgerRefused(f"the screen promotes at least one cell, got {self.promote!r}")
+
+    def protocol(self, deciding: "Protocol") -> "Protocol":
+        return Protocol(deciding.measure, deciding.blocks, self.seeds, deciding.horizon, deciding.libs,
+                        int(self.start_stride), int(self.start_offset))
+
+
+def _starts_record(protocol: "Protocol") -> dict[str, Any]:
+    return {} if protocol.starts == (1, 0) else {"start_stride": int(protocol.start_stride),
+                                                 "start_offset": int(protocol.start_offset)}
+
+
+def protocol_record(protocol: "Protocol", reread_seeds: Sequence[int], measures: Sequence[str] = (),
+                    screen: "Screen | None" = None) -> dict[str, Any]:
     """The full declared protocol as plain JSON values (the red team's rb2-a): the measure, the search-year blocks, the
-    selection seeds, the outcome horizon, the library versions, the plateau's re-read seeds and the limit measures."""
-    return {"measure": protocol.measure, "blocks": [list(b) for b in protocol.blocks], "seeds": list(protocol.seeds),
-            "horizon": int(protocol.horizon), "libs": [list(x) for x in protocol.libs],
-            "reread_seeds": [int(x) for x in reread_seeds], "measures": list(measures)}
+    selection seeds, the outcome horizon, the library versions, the plateau's re-read seeds and the limit measures;
+    and, when declared (Q-234), the screen: its seeds, start stride and offset, roles and promotion count."""
+    out = {"measure": protocol.measure, "blocks": [list(b) for b in protocol.blocks], "seeds": list(protocol.seeds),
+           "horizon": int(protocol.horizon), "libs": [list(x) for x in protocol.libs],
+           "reread_seeds": [int(x) for x in reread_seeds], "measures": list(measures), **_starts_record(protocol)}
+    if screen is not None:
+        out["screen"] = {"seeds": list(screen.seeds), "start_stride": int(screen.start_stride),
+                         "start_offset": int(screen.start_offset), "roles": list(screen.roles),
+                         "promote": int(screen.promote)}
+    return out
 
 
-def protocol_sha256(protocol: "Protocol", reread_seeds: Sequence[int], measures: Sequence[str] = ()) -> str:
+def protocol_sha256(protocol: "Protocol", reread_seeds: Sequence[int], measures: Sequence[str] = (),
+                    screen: "Screen | None" = None) -> str:
     """The sha256 of `protocol_record`'s canonical JSON (sorted keys, no spaces): the figure a search declaration states
     for its protocol and the survey's `begin` checks (rb2-a)."""
-    blob = json.dumps(protocol_record(protocol, reread_seeds, measures), sort_keys=True, separators=(",", ":"))
+    blob = json.dumps(protocol_record(protocol, reread_seeds, measures, screen), sort_keys=True,
+                      separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
@@ -685,6 +728,8 @@ class CellLedger:
         self._protocol: Protocol | None = None
         self._reread_seeds: tuple[int, ...] = ()
         self._measures: tuple[str, ...] = ()
+        self._screen: Screen | None = None
+        self._promoted = False
 
     # -- read-only views (rn-4, n-1)
     @property
@@ -715,18 +760,44 @@ class CellLedger:
     @property
     def declared(self) -> Mapping[str, Any]:
         """The full declared protocol (`protocol_record`), read-only: what every verdict and variant row carries."""
-        return freeze(protocol_record(self.protocol, self._reread_seeds, self._measures))
+        return freeze(protocol_record(self.protocol, self._reread_seeds, self._measures, self._screen))
 
     @property
     def protocol_sha256(self) -> str:
         """The declared protocol's sha256 (`protocol_sha256`), checked at the survey's `begin`."""
-        return protocol_sha256(self.protocol, self._reread_seeds, self._measures)
+        return protocol_sha256(self.protocol, self._reread_seeds, self._measures, self._screen)
+
+    @property
+    def screen(self) -> "Screen | None":
+        return self._screen
+
+    @property
+    def size(self) -> str:
+        """Q-234: the reading size every door reads now -- `screen` from the survey's begin until `promote`, then
+        `deciding` (always `deciding` when no screen is declared)."""
+        return "screen" if self._screen is not None and not self._promoted else "deciding"
+
+    @property
+    def current(self) -> "Protocol":
+        """The protocol of the size read now (the screen's, or the declared one)."""
+        return self._screen.protocol(self.protocol) if self.size == "screen" else self.protocol
+
+    def promote(self) -> None:
+        """Switch to the deciding size, once, after every screen role closed (Q-234: the promotion's re-read and every
+        later round read at the deciding size; never back)."""
+        if self._screen is None or self._promoted:
+            raise LedgerRefused("the deciding size is switched to once, from a declared screen")
+        open_ = [r for r in self._screen.roles if r not in self._roles or r not in self._closed]
+        if open_:
+            raise LedgerRefused(f"the screen's roles {open_} are not all read and closed: no promotion before them")
+        self._promoted = True
 
     def protocol_for(self, measure: str | None = None, *, reread: bool = False) -> "Protocol":
         """The declared protocol for `measure` (its own measure, or a declared limit's), on the re-read seeds when
         `reread` -- a declared limit included (BUILD_SURVEY_v2 F-3, the lead's ruling: a limit decided on the
-        selection reading, the luckiest, is biased toward inside); anything else is refused."""
-        base = self.reread if reread else self.protocol
+        selection reading, the luckiest, is biased toward inside); anything else is refused. Not re-read, the size
+        read now (`current`: the screen's protocol until `promote`, Q-234)."""
+        base = self.reread if reread else self.current
         if measure is None or measure == base.measure:
             return base
         if measure not in self._measures:
@@ -736,7 +807,7 @@ class CellLedger:
 
     def begin(self, role: str, seed: int, *, protocol: "Protocol | None" = None,
               reread_seeds: Sequence[int] | None = None, measures: Sequence[str] = (),
-              declaration_sha256: str | None = None, **meta: Any) -> RolePen:
+              declaration_sha256: str | None = None, screen: "Screen | None" = None, **meta: Any) -> RolePen:
         """Open `role` under `seed`, once (the module docstring), and return its pen: a role begun before is refused,
         and a round needs the one before it (the survey before round one). The survey, and only the survey, declares
         the protocol, checked against the declaration's sha256."""
@@ -761,13 +832,23 @@ class CellLedger:
             ms = tuple(measures)
             if len(set(ms)) != len(ms) or protocol.measure in ms or not all(isinstance(x, str) and x for x in ms):
                 raise LedgerRefused(f"the limit measures are distinct names other than {protocol.measure!r}")
-            got = protocol_sha256(protocol, rr, ms)
+            if protocol.starts != (1, 0):
+                raise LedgerRefused("the declared protocol reads every start; a stride is the screen's alone")
+            if screen is not None:
+                if type(screen) is not Screen:
+                    raise LedgerRefused("a screen is a `Screen`")
+                if set(screen.seeds) & (set(protocol.seeds) | set(rr)):
+                    raise LedgerRefused("the screen's seeds are its own: disjoint from the deciding and re-read seeds "
+                                        "(F-13 section 6: a promoted cell keeps no screen luck)")
+            got = protocol_sha256(protocol, rr, ms, screen)
             if not isinstance(declaration_sha256, str) or declaration_sha256 != got:
                 raise DeclarationMismatch(f"the survey's protocol hashes to {got}; the declaration's sha256 is "
                                           f"{declaration_sha256!r} (rb2-a): a protocol other than the declared one is "
                                           "refused")
             self._protocol, self._reread_seeds, self._measures = protocol, tuple(int(x) for x in rr), ms
-        elif protocol is not None or reread_seeds is not None or measures or declaration_sha256 is not None:
+            self._screen = screen
+        elif protocol is not None or reread_seeds is not None or measures or declaration_sha256 is not None \
+                or screen is not None:
             raise LedgerRefused(f"only the survey declares a protocol; {role!r} reads the survey's")
         else:
             m = _ROUND.fullmatch(role)
@@ -908,7 +989,7 @@ class Sampler:
     def survey(self, n: int, *, ledger: CellLedger, protocol: "Protocol", reread_seeds: Sequence[int],
                measures: Sequence[str] = (), declaration_sha256: str | None = None, role: str = "survey",
                max_proposals: int | None = None, cross: Sequence[str] = (),
-               round_index: int | None = None) -> list[dict[str, Any]]:
+               round_index: int | None = None, screen: "Screen | None" = None) -> list[dict[str, Any]]:
         """`n` designs that pass every check (per combination of `cross`'s categoricals, crossed in full, when given),
         every cell proposed recorded in `ledger`, whose survey role declares the protocol, the plateau's re-read seeds
         and the limit measures, checked against the declaration's sha256 (`CellLedger.begin`). The survey role closes
@@ -923,7 +1004,7 @@ class Sampler:
                 raise SpaceRefused(f"{name}: only a static, always-active categorical is enumerated")
             idx.append((self.space.names().index(name), d.values))
         pen = ledger.begin(role, self.seed, protocol=protocol, reread_seeds=reread_seeds, measures=measures,
-                           declaration_sha256=declaration_sha256)
+                           declaration_sha256=declaration_sha256, **({"screen": screen} if screen is not None else {}))
         try:
             if not cross:
                 return self._stream(0, {}, int(n), pen, cap, round_index)
@@ -1217,10 +1298,21 @@ class Protocol:
     seeds: tuple[int, ...]
     horizon: int
     libs: tuple[tuple[str, str], ...] = LIBS
+    #: Q-234 (F-13's two reading sizes): the starts read, every `start_stride`-th of the calendar's from
+    #: `start_offset` (a screen); 1 and 0, every start, is the deciding size and every protocol before Q-234
+    start_stride: int = 1
+    start_offset: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.measure, str) or not self.measure:
             raise OffProtocol("a protocol names its measure")
+        for name in ("start_stride", "start_offset"):
+            v = getattr(self, name)
+            if type(v) is not int or v < (1 if name == "start_stride" else 0):
+                raise OffProtocol(f"a protocol's {name} is a whole number (the stride at least one), got {v!r}")
+        if self.start_offset >= self.start_stride:
+            raise OffProtocol(f"a protocol's start offset {self.start_offset} lies below its stride "
+                              f"{self.start_stride}")
         object.__setattr__(self, "blocks", _check_blocks(tuple(tuple(b) for b in self.blocks)))
         seeds = _int_seeds(self.seeds)
         if len(set(seeds)) != len(seeds):
@@ -1235,10 +1327,17 @@ class Protocol:
                               "declared versions (m-8)")
 
     def with_measure(self, measure: str) -> "Protocol":
-        return Protocol(measure, self.blocks, self.seeds, self.horizon, self.libs)
+        return Protocol(measure, self.blocks, self.seeds, self.horizon, self.libs, self.start_stride,
+                        self.start_offset)
 
     def with_seeds(self, seeds: Sequence[int]) -> "Protocol":
-        return Protocol(self.measure, self.blocks, tuple(seeds), self.horizon, self.libs)
+        return Protocol(self.measure, self.blocks, tuple(seeds), self.horizon, self.libs, self.start_stride,
+                        self.start_offset)
+
+    @property
+    def starts(self) -> tuple[int, int]:
+        """(stride, offset): which of the calendar's starts the protocol reads."""
+        return int(self.start_stride), int(self.start_offset)
 
 
 @dataclass(frozen=True)
@@ -1350,7 +1449,7 @@ def to_components(space: Space, design: Mapping[str, Any], day: date, *, firm: s
     return C.Design(firm, tuple(comps), day=day)
 
 
-__all__ = ["TASK", "REAL", "INT", "CAT", "OFF", "ON", "METHODS", "SEARCH_TAG", "REFUSAL_CLASSES", "TIER_ONE",
+__all__ = ["TASK", "REAL", "INT", "CAT", "OFF", "ON", "METHODS", "SEARCH_TAG", "REFUSAL_CLASSES", "TIER_ONE", "Screen",
            "SLOT_LEVERS", "TICKET", "LIBS", "WHOLE_NY", "SpaceRefused", "LedgerRefused", "ReadingRefused", "HeldOutInput",
            "OffProtocol", "Uncounted", "TooFewRereadSeeds", "DeclarationMismatch", "RoleClosed", "NotTheDrawer",
            "FrozenMap", "freeze", "thaw", "MIN_REREAD_SEEDS", "searched", "Dim", "Slot", "slot_dim", "Constraint",
