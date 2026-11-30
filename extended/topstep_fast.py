@@ -1,0 +1,1468 @@
+"""Q-237 (E-319 (2)) step (a): a PROTOTYPE vectorised Topstep path -- many lanes at once, numpy arrays over lanes, one
+Python loop over the sessions and, inside a session, over the day's trades in the router's order.
+
+    from extended import topstep_fast as TF2
+    out = TF2.simulate(blocks, args, facts, start, seed_indices, horizon, seed=..., part=..., history=...)
+    out.lanes[j]   # lane j's summary: the cash series, the path's totals, every Combine and funded account's record,
+                   # and (log=True) every trade the race booked
+
+**Not admitted (E-319 (2)(b)).** Nothing is read on this path until a tolerance-zero, path-for-path identity to TB
+(`extended/three_way_baseline.py`, `outcome="race"`) admits it, with branch fixtures, a mutant for each rule, a standing
+sampled TB audit and the red team's read. Step (a) is the prototype and its rate on a synthetic Topstep fixture.
+
+**What it implements** -- TB's reading of a registered baseline on Topstep's rules, `vendor/stage2/propedge/campaign/
+lockstep.py`'s `simulate_lockstep_path` with `shared_days.SharedDayDraws(replay=True, mode="rotation")`, its
+`TradeRouter` and `sizing.TierSizedDraw`, every draw's P&L replaced by `three_way_baseline.RaceOver._law`:
+- the calendar (calendar day 0 the purchase day; day t trades the window's block t - 1) and the purchases: the
+  subscription at purchase and each rebill, a Combine abandoned when a rebill is unaffordable, the concurrent and
+  total caps, no purchase while a pass waits (`stop_buying_when_queued`), ruin;
+- the Combine: its session's slots, the need-aware exit (D-306) and the consistency-capped exit (D-313), the floor's
+  liquidation clip, a breach, the 16:00 CT lock (the trailing floor and its lock at the start), the
+  consistency-raised target and the pass, `combine_max_days`;
+- the hold queue, the activation fee at activation, the seat freed the day after a funded account ends;
+- the funded account: the trailing floor and its lock, a breach, the Standard path's winning days or the Consistency
+  path, the request day left out of the cycle (8284233), the payout (its cap, share of the balance, keep balance,
+  minimum, split and fee; the floor hardened at the lock), the payout's arrival after the lag, `funded_horizon_days`;
+- the risk policy (Phase / Tiers / Leaf: risk, R, max_trades, abandon; the inputs to the cent where declared), read at
+  each session's start and at the close for the next session (D-334, D-335), the abandon at both;
+- the sizing: whole micros under the tier's headroom cap (the Combine's limit; the funded ladder at the session's
+  balance, or its entry tier), the stand-aside (D-301), the room cap (D-313) and out of room (D-318), the fee at size
+  (D-324);
+- the router: the longest-waiting account (D-216's stamps; ties by the day's key order), `can_take` (D-318), each
+  account's session cap (D-162), the strict rule (D-429) with each position held to its exit at its account's R
+  (D-349, D-351), or flat-account routing without it;
+- the race (`RaceOver._law`): the take at the fill (a fill failure at the floor, a day ended at a daily limit), the
+  need-capped target, the race by kind, R-10's walk, the time-limited move law (two phases), measure 28's missed
+  share, measure 29's worse fill, P3's plant, the antithetic twin -- on the unit's coin field, the same uniforms
+  (`three_way_fastkeys.coin_uniforms`, admitted bit-identical to the scalar key path).
+
+**Refused, not covered** (each raises): the Responsible Trading Program and tier 3's denial (a `ConductModel` with
+`rtp` or `enforcement_p`), resets, the Focused Trader Program, purchase budgets and the D-630 entry options, flips,
+the XFA second trade and collect phase, a household rule, another account class (a daily loss limit's fixture class
+included), activation on pass, `seat_frees="same_evening"`, `stop_day_on_win/loss`, a routing rule, the cross-account
+rule, `max_attempts`, `reinvest=False`, a shared wallet, the KeyGuard's records, `fixed_risk` sizing, a policy node
+other than Phase / Tiers / Leaf, a leaf sourcing a flip or a collect.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Sequence
+
+import numpy as np
+
+from extended import three_way_baseline as TB
+from extended import three_way_fastkeys as F
+from extended import three_way_journey as J
+from extended import three_way_keys as K
+from extended import three_way_move as MV
+from extended import three_way_redraw as RD
+
+TASK = "Q-237"
+EPS_RACE = TB.EPS                       # RaceOver's (the journey's) 1e-6
+NONE = -1
+#: law codes of a booked (or refused) trade, as TB's log names them
+LAWS = ("none", "race", "walk", "move", "fill_fail", "day_end", "missed")
+L_NONE, L_RACE, L_WALK, L_MOVE, L_FILL, L_DAYEND, L_MISSED = range(7)
+_KIND_CODE = {"t": 0, "s": 1, "f": 2, "b": 3}
+
+#: the path keyword arguments this prototype reads, each at the value it implements (others are refused)
+_PATH_KEYS = {"edge", "rules", "initial_bankroll", "max_concurrent_accounts", "subscription", "billing_days",
+              "activation", "payout_lag_days", "max_concurrent_combines", "max_total_accounts", "conduct",
+              "combine_max_days", "funded_horizon_days", "record_trades", "risk_policy", "reinvest", "max_attempts",
+              "stop_buying_when_queued", "activation_timing", "reset_failed_combines", "payout_timing",
+              "record_days", "near_miss_frac"}
+_DRAW_KEYS = {"protocol", "mode", "flip", "sizing", "route_able", "one_at_a_time", "hold_to_own_exit", "settlement",
+              "markets", "cross_account", "routing_rule", "mean_block"}
+
+
+class Refused(ValueError):
+    """A job outside the prototype's branches: refused, never run partly."""
+
+
+def pymax(a, b):
+    """Python's `max(a, b)` elementwise: `a` unless `b > a` (np.maximum may pick the other signed zero)."""
+    return np.where(b > a, b, a)
+
+
+def pymin(a, b):
+    """Python's `min(a, b)` elementwise: `a` unless `b < a`."""
+    return np.where(b < a, b, a)
+
+
+# ------------------------------------------------------------------------------------------------ the job, compiled
+
+
+@dataclass
+class _Trade:
+    """One trade of the window, its facts compiled (everything the race and the router read)."""
+
+    h: int
+    j: int
+    i: int                       # the absolute block day (the coin key's session)
+    entry: float                 # the block's entry_t
+    exit_t: float
+    exit_by_rr: dict             # R -> exit time (NaN where none)
+    u_by_rr: dict                # R -> the log's net outcome in R (NaN: no outcome at that R)
+    rpc: float
+    log_fee: float | None        # the block's fee a micro-equivalent (D-324), None where the block has none
+    moment: int
+    underlying: str
+    f: Any                       # the TradeFacts
+    kind_by_rr: dict             # R -> kind code
+    G_by_rr: dict                # R -> FV3's target ticks, float
+    walk: tuple | None = None    # (s, n) of the walk without a move
+    move: tuple | None = None    # (s1, n1, s2, n2) of the move law
+
+
+@dataclass
+class _Job:
+    trades_by_day: list           # h -> list of _Trade in the router's event order
+    n_blocks: int
+    rr_menu: tuple
+    min_rpc: dict                 # R (or None) -> the least rpc offering it (D-318)
+
+
+def _compile(blocks: Sequence[Any], facts: Mapping[tuple[int, int], Any], start: int, horizon: int) -> _Job:
+    win = list(blocks[start:start + horizon])
+    carried = [set(float(r) for r in b.r_by_rr) for b in win if b.r_by_rr is not None]
+    rr_menu = tuple(sorted(set.intersection(*carried))) if carried else ()
+    out = []
+    for h, b in enumerate(win):
+        i = start + h
+        m = len(np.asarray(b.pnl))
+        if m and (b.entry_t is None or b.exit_t is None):
+            raise Refused("flat routing needs every trade day's entry and exit times")
+        entry = np.asarray(b.entry_t if b.entry_t is not None else [], float)
+        exit_t = np.asarray(b.exit_t if b.exit_t is not None else [], float)
+        rpc = np.asarray(b.risk_per_contract, float) if m else np.zeros(0)
+        fee = getattr(b, "fee", None)
+        subs: dict[int, int] = {}
+        day = []
+        for j in range(m):
+            f = facts.get((i, j))
+            if f is None:
+                raise Refused(f"no facts for the block day {i}'s trade {j}")
+            if abs(float(rpc[j]) - f.stop_ticks * f.tick_value) > 1e-9:
+                raise Refused(f"(C2-8) the trade ({i}, {j})'s stop is {rpc[j]} a contract, its facts "
+                              f"{f.stop_ticks * f.tick_value}")
+            if abs(float(entry[j]) - float(f.entry)) > 1e-9:
+                raise Refused(f"(C2-8) the trade ({i}, {j}) fills at {entry[j]}, its facts at {f.entry}")
+            sub = subs.get(int(f.decision), 0)
+            subs[int(f.decision)] = sub + 1
+            if sub + 1 > K.MOMENT_SUBS:
+                raise Refused("more than MOMENT_SUBS trades at one moment")
+            ex_rr = {float(R): float(v[j]) for R, v in (b.exit_by_rr or {}).items()}
+            u_rr = {float(R): float(v[j]) for R, v in (b.r_by_rr or {}).items()}
+            kinds = {float(R): _KIND_CODE[k] for R, k in f.kinds.items()}
+            G = {float(R): float(TB.target_ticks(float(R), f.stop_ticks)) for R in rr_menu}
+            t = _Trade(h=h, j=j, i=i, entry=float(entry[j]), exit_t=float(exit_t[j]), exit_by_rr=ex_rr, u_by_rr=u_rr,
+                       rpc=float(rpc[j]), log_fee=(None if fee is None else float(np.asarray(fee, float)[j])),
+                       moment=K.moment(i, int(f.decision), sub), underlying=f.underlying, f=f, kind_by_rr=kinds,
+                       G_by_rr=G)
+            K.UNDERLYING[f.underlying]                      # an unknown underlying refuses here (KeyError)
+            if f.has_move:
+                d1 = float(int(f.be_open) - int(f.entry))
+                d2 = float(int(f.limit) - int(f.be_open))
+                s1 = RD.walk_step(float(f.sigma), d1, J.WALK_MAX)
+                n1 = RD.walk_steps(float(f.sigma), d1, s1)
+                s2 = RD.walk_step(float(f.sigma), d2, J.WALK_MAX)
+                n2 = RD.walk_steps(float(f.sigma), d2, s2)
+                if max(n1, n2) > J.WALK_MAX:
+                    raise Refused("(C2-10) a phase of the move reads past WALK_MAX")
+                t.move = (s1, n1, s2, n2)
+            else:
+                T = float(max(1, int(f.limit) - int(f.entry)))
+                s = RD.walk_step(float(f.sigma), T, J.WALK_MAX)
+                n = RD.walk_steps(float(f.sigma), T, s)
+                if n > J.WALK_MAX:
+                    raise Refused("(C2-10) the walk reads past WALK_MAX")
+                t.walk = (s, n)
+            day.append(t)
+        order = np.argsort(entry, kind="stable") if m else []     # the router's events: (entry, 0, j), stable
+        out.append([day[int(q)] for q in order])
+    min_rpc: dict = {}
+    for R in list(rr_menu) + [None]:
+        vals = []
+        for day in out:
+            for t in day:
+                if R is None or (R in t.u_by_rr and np.isfinite(t.u_by_rr[R])):
+                    vals.append(t.rpc)
+        min_rpc[R] = float(min(vals)) if vals else math.inf
+    return _Job(trades_by_day=out, n_blocks=len(win), rr_menu=rr_menu, min_rpc=min_rpc)
+
+
+# ------------------------------------------------------------------------------------------------ the risk policy
+
+
+class _Policy:
+    """`RiskPolicy`'s Phase / Tiers / Leaf tree read over arrays: (risk, R, max_trades, abandon) per row."""
+
+    def __init__(self, policy: Any, rr_menu: tuple):
+        from propedge.campaign.risk_policy import Leaf, Phase, RiskPolicy, Tiers
+
+        if type(policy) is not RiskPolicy:
+            raise Refused(f"the prototype reads a plain RiskPolicy, not {type(policy).__name__}")
+        self.Leaf, self.Phase, self.Tiers = Leaf, Phase, Tiers
+        self.root = policy.root
+        self._check(self.root, rr_menu)
+
+    def _check(self, node: Any, rr_menu: tuple) -> None:
+        if type(node) is self.Leaf:
+            if node.source != "strategy":
+                raise Refused(f"a leaf sourcing a {node.source!r} is not covered")
+            if not node.abandon and node.rr is None:
+                raise Refused("(C2-6) a trading leaf without an R: TB refuses a trade read at no R")
+            if node.rr is not None and float(node.rr) not in rr_menu:
+                raise Refused(f"the leaf's R {node.rr} is not carried by every day of the log")
+            return
+        if type(node) is self.Phase:
+            for n in (node.combine, node.funded) + ((node.paid,) if node.paid is not None else ()):
+                self._check(n, rr_menu)
+            return
+        if type(node) is self.Tiers:
+            for _, n in node.tiers:
+                self._check(n, rr_menu)
+            return
+        raise Refused(f"a policy node {type(node).__name__} is not covered")
+
+    def decide(self, st: Mapping[str, np.ndarray], n: int) -> tuple[np.ndarray, ...]:
+        risk = np.full(n, np.nan)
+        rr = np.full(n, np.nan)
+        mt = np.full(n, NONE, np.int64)
+        ab = np.zeros(n, bool)
+        self._eval(self.root, np.ones(n, bool), st, (risk, rr, mt, ab))
+        return risk, rr, mt, ab
+
+    def _eval(self, node: Any, mask: np.ndarray, st: Mapping[str, np.ndarray], out: tuple) -> None:
+        if not mask.any():
+            return
+        if type(node) is self.Leaf:
+            risk, rr, mt, ab = out
+            risk[mask] = float(node.risk)
+            rr[mask] = np.nan if node.rr is None else float(node.rr)
+            mt[mask] = NONE if node.max_trades is None else int(node.max_trades)
+            ab[mask] = bool(node.abandon)
+            return
+        if type(node) is self.Phase:
+            ph = st["phase"]
+            self._eval(node.combine, mask & (ph == 0), st, out)
+            if node.paid is not None:
+                self._eval(node.funded, mask & (ph == 1), st, out)
+                self._eval(node.paid, mask & (ph == 2), st, out)
+            else:
+                self._eval(node.funded, mask & (ph >= 1), st, out)
+            return
+        v = np.asarray(st[node.on], float)
+        if np.isnan(v[mask]).any():
+            raise Refused("a policy input is NaN")
+        froms = np.asarray([float(f) for f, _ in node.tiers])
+        k = np.maximum(np.searchsorted(froms, v, side="right") - 1, 0)    # bisect_right, else the first tier
+        for q, (_, child) in enumerate(node.tiers):
+            self._eval(child, mask & (k == q), st, out)
+
+
+def _cents(x: np.ndarray) -> np.ndarray:
+    """D-328: `float(round(float(x) + 0.0, 2))` elementwise -- Python's correctly rounded decimal rounding."""
+    return np.asarray([float(round(float(v) + 0.0, 2)) for v in np.asarray(x, float).ravel()]).reshape(np.shape(x))
+
+
+# ------------------------------------------------------------------------------------------------ the walk's draws
+
+
+class _Streams:
+    """One numpy Philox a lane, re-keyed for each walk: the declared law's stream (`three_way_keys.uniforms`: the
+    key's SeedSequence state is the Philox key, counter zero, buffer empty) read in C, `pos` outputs read so far."""
+
+    def __init__(self, n: int, twin: bool):
+        self.twin = bool(twin)
+        self.bg = [None] * n
+        self.pos = np.zeros(n, np.int64)
+        self._st = None
+
+    def seed(self, lanes: np.ndarray, state32: np.ndarray) -> None:
+        keys = np.ascontiguousarray(state32).view(np.uint64)
+        for r, ln in enumerate(lanes.tolist()):
+            bg = self.bg[ln]
+            if bg is None:
+                bg = self.bg[ln] = np.random.Philox(key=keys[r])
+                if self._st is None:
+                    self._st = bg.state
+            else:
+                st = self._st
+                st["state"]["counter"] = np.zeros(4, np.uint64)
+                st["state"]["key"] = keys[r]
+                st["buffer"] = np.zeros(4, np.uint64)
+                st["buffer_pos"] = 4
+                st["has_uint32"] = 0
+                st["uinteger"] = 0
+                bg.state = st
+        self.pos[lanes] = 0
+
+    def check(self, lanes: np.ndarray, first: int) -> None:
+        if not (self.pos[lanes] == int(first)).all():
+            raise RuntimeError("a continued walk's streams are not at its first output")
+
+    def read(self, lanes: np.ndarray, count: int) -> np.ndarray:
+        raw = np.empty((lanes.size, int(count)), np.uint64)
+        bgs = self.bg
+        for r, ln in enumerate(lanes.tolist()):
+            raw[r] = bgs[ln].random_raw(int(count))
+        self.pos[lanes] += int(count)
+        return K.to_uniform(raw >> np.uint64(12), self.twin)
+
+
+#: the chunks a walk reads (steps), growing: an early absorption reads little, a long walk few calls
+_CHUNKS = (48, 96, 192, 384, 768)
+
+
+def _walk_block(U: np.ndarray, i0: np.ndarray, u_: np.ndarray, d: np.ndarray, qt: np.ndarray, qb: np.ndarray,
+                qbb: np.ndarray):
+    """`three_way_redraw._walk_lanes` over a block of steps at once, exactly: the walk moves up where u < 1/2 except at
+    its two last lattice points, where `RD._walk_lanes` reads q_top / q_bot / q_both. Before the first step taken from
+    a last point whose move is not the plain one (an absorption, or -- only with a residual off the lattice by SNAP --
+    a move the other way), the walk is the plain cumulated walk. Returns (i, kind, absorbed, the step's index, the
+    rows whose first special step is a turn, not an absorption: walked again step by step by the caller)."""
+    rows, c = U.shape
+    up = U < 0.5
+    P = i0[:, None] + np.cumsum(np.where(up, 1, -1), axis=1)
+    Pp = np.empty_like(P)
+    Pp[:, 0] = i0
+    Pp[:, 1:] = P[:, :-1]
+    top = Pp == u_[:, None]
+    bot = Pp == -d[:, None]
+    both = top & bot
+    tq = top & ~bot
+    bq = bot & ~top
+    a_top = (tq & (U < qt[:, None])) | (both & (U < qbb[:, None]))
+    a_bot = (bq & ~(U < qb[:, None])) | (both & ~(U < qbb[:, None]))
+    turn = (tq & ~(U < qt[:, None]) & up) | (bq & (U < qb[:, None]) & ~up)      # the true move against the plain one
+    ev = a_top | a_bot | turn
+    has = ev.any(axis=1)
+    k = np.argmax(ev, axis=1)
+    r = np.arange(rows)
+    is_turn = has & turn[r, k]
+    absorbed = has & ~is_turn
+    kind = np.where(absorbed, np.where(a_top[r, k], 1, -1), 0)
+    i_end = np.where(has, Pp[r, k], P[:, -1])
+    return i_end, kind, absorbed, is_turn
+
+
+def _walk_streams(streams: _Streams, lanes: np.ndarray, G, L, s: float, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """`RD.walk_run`'s outcome (values in ticks, kinds 1 / -1 / 0) for the lanes, reading their streams by chunks."""
+    return _walk_read(lambda rows, pos, c: streams.read(lanes[rows], c), lanes.size, G, L, s, n)
+
+
+def _walk_read(read, m: int, G, L, s: float, n: int) -> tuple[np.ndarray, np.ndarray]:
+    """The block walk on `read(rows, first, count)`'s uniforms (rows of 0 .. m - 1, steps first .. first + count - 1;
+    every row read in order, only while it walks)."""
+    G, L, u_, d, qt, qb, qbb = RD._ends_lanes(G, L, s, m)
+    i = np.zeros(m, np.int64)
+    kind = np.zeros(m, np.int64)
+    alive = np.ones(m, bool)
+    pos, ci = 0, 0
+    while pos < n and alive.any():
+        c = min(_CHUNKS[min(ci, len(_CHUNKS) - 1)], n - pos)
+        ci += 1
+        rows = np.flatnonzero(alive)
+        U = read(rows, pos, c)
+        ii, kk, ab, tr = _walk_block(U, i[rows], u_[rows], d[rows], qt[rows], qb[rows], qbb[rows])
+        if tr.any():                                   # a turn: these rows step by step, exactly as RD walks them
+            q = np.flatnonzero(tr)
+            rq = rows[q]
+            i2, k2, al2 = RD._walk_lanes(U[q], i[rq], kind[rq], alive[rq], u_[rq], d[rq], qt[rq], qb[rq], qbb[rq], c)
+            ii[q], kk[q], ab[q] = i2, k2, ~al2
+        i[rows], kind[rows] = ii, kk
+        alive[rows] = ~ab
+        pos += c
+    val = np.where(kind == -1, -L, np.where(kind == 1, G, i * float(s))).astype(float)
+    return val, kind
+
+
+# ------------------------------------------------------------------------------------------------ the result
+
+
+@dataclass
+class FastResult:
+    lanes: list                                   # one summary dict a lane (`summary_keys`)
+    branches: dict                                # branch -> times it fired, summed over lanes
+    seconds: float = 0.0
+    lane_sessions: int = 0
+    lane_trades: int = 0                          # trades booked (a law row), summed over lanes
+    timers: dict = field(default_factory=dict)
+
+
+class _Table:
+    """A (lanes x accounts) record table grown as accounts are made (one row per lane, one column per index)."""
+
+    def __init__(self, n: int, names: Sequence[str], cap: int = 8):
+        self.n, self.cap = n, cap
+        self.cols = {k: np.full((n, cap), np.nan) for k in names}
+
+    def ensure(self, need: int) -> None:
+        if need > self.cap:
+            new = max(need, 2 * self.cap)
+            for k, a in self.cols.items():
+                b = np.full((self.n, new), np.nan)
+                b[:, :self.cap] = a
+                self.cols[k] = b
+            self.cap = new
+
+    def put(self, lanes: np.ndarray, idx: np.ndarray, **vals: Any) -> None:
+        if lanes.size == 0:
+            return
+        self.ensure(int(idx.max()) + 1)
+        for k, v in vals.items():
+            self.cols[k][lanes, idx] = v
+
+
+_C_FIELDS = ("index", "purchase_day", "resolved_on", "passed", "failed", "unresolved", "abandoned", "pass_day",
+             "fail_day", "days", "trades", "balance", "floor", "subscriptions_paid", "out_of_room",
+             "abandoned_by_policy")
+_F_FIELDS = ("index", "activation_day", "ended_on", "closed", "days", "trades", "balance", "floor", "n_payouts",
+             "first_payout_day", "gross_paid", "cash", "abandoned", "combine_index", "combine_purchase_day",
+             "peak_before_payout", "balance_at_first_payout", "credited")
+_C_INT = {"index", "purchase_day", "resolved_on", "pass_day", "fail_day", "days", "trades", "subscriptions_paid"}
+_C_BOOL = {"passed", "failed", "unresolved", "abandoned", "out_of_room", "abandoned_by_policy"}
+_F_INT = {"index", "activation_day", "ended_on", "days", "trades", "n_payouts", "first_payout_day", "combine_index",
+          "combine_purchase_day"}
+_F_BOOL = {"closed", "abandoned", "credited"}
+PATH_FIELDS = ("final_cash", "total_fees", "total_payouts", "attempts_started", "accounts_funded",
+               "accounts_ever_paid", "days_to_first_payout", "peak_queue_length", "passes_on_hold_at_end",
+               "passes_forfeited", "combines_abandoned", "combines_out_of_room", "combines_abandoned_by_policy",
+               "funded_abandoned", "ruined", "ruin_day")
+
+
+# ------------------------------------------------------------------------------------------------ the simulation
+
+
+def _validate(args: Mapping[str, Any]) -> None:
+    from propedge.campaign.lockstep import ConductModel
+    from propedge.campaign.sizing import FIXED_RISK
+    from propedge.contract.payout_timing import PAYOUT_TIMINGS
+    from propedge.campaign.reinvest import ACTIVATION_ON_ACTIVATION
+
+    dr, pk = args["draws"], args["path"]
+    bad = set(pk) - _PATH_KEYS
+    if bad:
+        raise Refused(f"path options not covered: {sorted(bad)}")
+    bad = set(dr) - _DRAW_KEYS
+    if bad:
+        raise Refused(f"draw options not covered: {sorted(bad)}")
+    if dr.get("mode") != "rotation":
+        raise Refused("rotation only (TB's baselines)")
+    for k in ("flip", "markets", "routing_rule", "mean_block"):
+        if dr.get(k) is not None:
+            raise Refused(f"{k} is not covered")
+    if dr.get("cross_account"):
+        raise Refused("the cross-account rule is not covered")
+    sz = dr.get("sizing")
+    if sz is None or sz.mode == FIXED_RISK:
+        raise Refused("tier sizing only (TB's race reads the contracts)")
+    proto = dr["protocol"]
+    params = getattr(proto, "params", None) or {}
+    for k in ("xfa_second_trade",):
+        if params.get(k):
+            raise Refused(f"{k} is not covered")
+    if params.get("xfa_collect_from") is not None:
+        raise Refused("xfa_collect_from is not covered")
+    if str(params.get("seat_frees", "next_session")) != "next_session":
+        raise Refused("seat_frees='same_evening' is not covered")
+    for pol in (proto.combine_policy(), proto.funded_policy()):
+        if getattr(pol, "stop_day_on_win", False) or getattr(pol, "stop_day_on_loss", False):
+            raise Refused("stop_day_on_win / stop_day_on_loss are not covered")
+    c = pk.get("conduct")
+    if c is not None and (not isinstance(c, ConductModel) or c.rtp or float(c.enforcement_p) != 0.0):
+        raise Refused("the RTP and tier 3's denial are not covered (0 % denial, RTP off: the base case)")
+    if pk.get("reset_failed_combines"):
+        raise Refused("resets are not covered")
+    if pk.get("reinvest", True) is not True or pk.get("max_attempts") is not None:
+        raise Refused("reinvest=False and max_attempts are not covered")
+    if pk.get("activation_timing", ACTIVATION_ON_ACTIVATION) != ACTIVATION_ON_ACTIVATION:
+        raise Refused("activation on pass is not covered")
+    if pk.get("payout_timing", PAYOUT_TIMINGS[0]) not in PAYOUT_TIMINGS:
+        raise Refused("unknown payout timing")
+    if pk.get("risk_policy") is None:
+        raise Refused("TB's race needs each trade read at an R: a risk policy setting R")
+
+
+def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
+             seed_indices: Sequence[int], horizon: int, *, seed: Any, part: int, history: int,
+             arm: J.ArmSpec = J.ArmSpec(), log: bool = False, rules: Any = None, kernel: str = "numpy",
+             kernel_mutant: int = 0) -> FastResult:
+    """TB's units (start, c), c in `seed_indices`, all at once. `rules` replaces the job's rules (a mutant's ledger,
+    for the positive controls only); None reads the job's own. `kernel` (E-320 (2)): "numpy", the reference, or
+    "numba", the compiled draws and walk (`extended.topstep_kernel`), refused when numba is missing -- never a silent
+    fallback. `kernel_mutant`: a defect compiled into the kernel (its identity's positive controls only)."""
+    import time
+
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.lockstep import EPS
+    from propedge.campaign.risk_policy import MLL, NO_LINE
+    from propedge.campaign.sizing import ENTRY_TIER, MICROS_PER_MINI
+    from propedge.contract.payout_timing import DEFAULT_PAYOUT_TIMING, request_day_excluded
+
+    t_all = time.perf_counter()
+    if kernel not in ("numpy", "numba"):
+        raise Refused(f"kernel is 'numpy' or 'numba', got {kernel!r}")
+    compiled = kernel == "numba"
+    if compiled:
+        from extended import topstep_kernel as KN
+
+        KN.require()
+    if arm.enforcement_q > 0 or arm.reading != "martingale":
+        raise Refused("the martingale outcome at 0 % denial only")
+    idx = np.asarray([int(c) for c in seed_indices], np.int64)
+    if len(set(idx.tolist())) != len(idx):
+        raise Refused("a seed index repeats")
+    if len(blocks) < start + horizon:
+        raise Refused("the job's blocks end before the window")
+    _validate(args)
+    dr, pk = args["draws"], args["path"]
+    proto, sizing = dr["protocol"], dr["sizing"]
+    R_ = pk["rules"] if rules is None else rules
+    if not R_.liquidate_at_floor:
+        raise Refused("floor_mode 'none' (rejected by propsim D-04)")
+    params = getattr(proto, "params", None) or {}
+    need_aware = bool(params.get("need_aware_exits", False))
+    cons_cap = bool(params.get("consistency_cap_exits", False))
+    cents = bool(params.get("decision_inputs_cents", False))
+    cpol, fpol = proto.combine_policy(), proto.funded_policy()
+    tpd_c, tpd_f = int(cpol.trades_per_day), int(fpol.trades_per_day)
+    standard = fpol.payout_path == "standard"
+    cap_pay = float(R_.std_cap if standard else R_.cons_cap)
+    excl_next = bool(request_day_excluded(pk.get("payout_timing", DEFAULT_PAYOUT_TIMING)))
+    gap = dr.get("one_at_a_time")
+    gap = None if gap is None else float(gap)
+    hold_own = bool(dr.get("hold_to_own_exit")) or gap is not None
+    able = bool(dr.get("route_able", False))
+    stop_q = bool(pk.get("stop_buying_when_queued", True))
+    sub_fee, act_fee = float(pk["subscription"]), float(pk["activation"])
+    billing, lag = int(pk["billing_days"]), int(pk["payout_lag_days"])
+    Cc, Cf = int(pk.get("max_concurrent_combines", 1)), int(pk["max_concurrent_accounts"])
+    tot = pk.get("max_total_accounts")
+    tot = None if tot is None else int(tot)
+    cmax_days, fhor = int(pk.get("combine_max_days", 2000)), int(pk.get("funded_horizon_days", 504))
+    mll, target, frac = float(R_.mll), float(R_.profit_target), float(R_.consistency_max_day_frac)
+    c_lock = R_.combine_mll_lock_at
+    x_lock, x_start = float(R_.xfa_lock_at), float(R_.xfa_mll_start)
+    win_min = float(R_.std_winning_day_min)
+    # sizing
+    ladder_th = np.asarray(sizing.ladder.thresholds, float)
+    ladder_mi = np.asarray(sizing.ladder.minis, np.int64) * int(sizing.ladder.micros_per_mini)
+    entry_tier = sizing.mode == ENTRY_TIER
+    hf = float(sizing.headroom_frac)
+    c_cap_micros = int(math.floor(hf * int(sizing.combine_limit_micros)))
+    sa = {k: sizing.stand_aside_for(k) for k in ("combine", "funded")}
+    rcap = {k: sizing.room_capped(k) for k in ("combine", "funded")}
+    fee_sched = sizing.fee_schedule
+    job = _compile(blocks, facts, start, horizon)
+    policy = _Policy(pk["risk_policy"], job.rr_menu)
+    H = int(horizon) + 1
+    n = len(idx)
+    lanes = np.arange(n)
+    extra_ticks = float(arm.worse_ticks)
+    coin_args = (seed, int(part), int(history))
+    br = {}                                       # branch -> times fired
+
+    def fire(name: str, k) -> None:
+        k = int(np.count_nonzero(k)) if not isinstance(k, (int, np.integer)) else int(k)
+        if k:
+            br[name] = br.get(name, 0) + k
+
+    # ---- lane state
+    cash = np.full(n, float(pk["initial_bankroll"]))
+    tick = np.zeros(n, np.int64)
+    attempts = np.zeros(n, np.int64)
+    nfund = np.zeros(n, np.int64)
+    ever_paid = np.zeros(n, np.int64)
+    fees_tot = np.zeros(n)
+    pays_tot = np.zeros(n)
+    peak_q = np.zeros(n, np.int64)
+    forfeited = np.zeros(n, np.int64)
+    c_aband_n = np.zeros(n, np.int64)
+    c_oor_n = np.zeros(n, np.int64)
+    c_abpol_n = np.zeros(n, np.int64)
+    f_ab_n = np.zeros(n, np.int64)
+    first_arr = np.full(n, NONE, np.int64)
+    ruined = np.zeros(n, bool)
+    ruin_day = np.full(n, NONE, np.int64)
+    cash_series = np.zeros((n, H))
+    trades_by_day = np.zeros((n, H), np.int64)
+    # ---- Combine slots
+    zc = lambda dt=float, v=0: np.full((n, Cc), v, dt)                         # noqa: E731
+    c_occ, c_idx, c_pday = zc(bool, False), zc(np.int64, NONE), zc(np.int64, NONE)
+    c_B, c_F, c_best = zc(), zc(), zc()
+    c_days, c_trades, c_subs = zc(np.int64), zc(np.int64), zc(np.int64)
+    c_passed, c_failed, c_unres, c_aband, c_abpol, c_oor = (zc(bool, False) for _ in range(6))
+    c_pass_day, c_fail_day, c_res = zc(np.int64, NONE), zc(np.int64, NONE), zc(np.int64, NONE)
+    c_astart = zc(np.int64, NONE)
+    c_risk, c_rr = zc(), zc(float, np.nan)
+    c_mt, c_dab = zc(np.int64, NONE), zc(bool, False)
+    c_stamp = zc(np.int64, NONE)
+    # ---- funded slots
+    zf = lambda dt=float, v=0: np.full((n, Cf), v, dt)                         # noqa: E731
+    f_occ, f_idx, f_aday = zf(bool, False), zf(np.int64, NONE), zf(np.int64, NONE)
+    f_B, f_F = zf(), zf()
+    f_days, f_trades = zf(np.int64), zf(np.int64)
+    f_closed, f_aband = zf(bool, False), zf(bool, False)
+    f_ended = zf(np.int64, NONE)
+    f_win, f_wd = zf(np.int64), zf(np.int64)
+    f_wp, f_wb, f_since = zf(), zf(), zf()
+    f_paid_once, f_req_next = zf(bool, False), zf(bool, False)
+    f_cash, f_gross = zf(), zf()
+    f_np, f_first = zf(np.int64), zf(np.int64, NONE)
+    f_peak, f_bfirst = zf(), zf(float, np.nan)
+    f_cidx, f_cpday = zf(np.int64, NONE), zf(np.int64, NONE)
+    f_risk, f_rr = zf(), zf(float, np.nan)
+    f_mt, f_dab = zf(np.int64, NONE), zf(bool, False)
+    f_stamp = zf(np.int64, NONE)
+    # ---- the hold queue (passed Combines waiting for a seat), FIFO
+    QN = max(Cc + (tot or 0) + 4, 8)
+    q_cidx, q_cpday = np.full((n, QN), NONE, np.int64), np.full((n, QN), NONE, np.int64)
+    q_len = np.zeros(n, np.int64)
+    # ---- requests by arrival day, in request order (amount, mask) per funded rank
+    pend: dict[int, list] = {}
+    pay_events: list = []                          # (lanes, funded index, rel day, net)
+    crec = _Table(n, _C_FIELDS)
+    frec = _Table(n, _F_FIELDS)
+    rows: list = []                                # trade log rows (log=True): arrays per event
+    n_rows = 0
+    timers = {"route": 0.0, "trade": 0.0, "law": 0.0, "walk": 0.0, "close": 0.0, "other": 0.0}
+
+    def put_c(ln: np.ndarray, sl: np.ndarray) -> None:
+        crec.put(ln, c_idx[ln, sl], index=c_idx[ln, sl], purchase_day=c_pday[ln, sl], resolved_on=c_res[ln, sl],
+                 passed=c_passed[ln, sl], failed=c_failed[ln, sl], unresolved=c_unres[ln, sl],
+                 abandoned=c_aband[ln, sl], pass_day=c_pass_day[ln, sl], fail_day=c_fail_day[ln, sl],
+                 days=c_days[ln, sl], trades=c_trades[ln, sl], balance=c_B[ln, sl], floor=c_F[ln, sl],
+                 subscriptions_paid=c_subs[ln, sl], out_of_room=c_oor[ln, sl], abandoned_by_policy=c_abpol[ln, sl])
+
+    def put_f(ln: np.ndarray, sl: np.ndarray) -> None:
+        frec.put(ln, f_idx[ln, sl], index=f_idx[ln, sl], activation_day=f_aday[ln, sl], ended_on=f_ended[ln, sl],
+                 closed=f_closed[ln, sl], days=f_days[ln, sl], trades=f_trades[ln, sl], balance=f_B[ln, sl],
+                 floor=f_F[ln, sl], n_payouts=f_np[ln, sl], first_payout_day=f_first[ln, sl],
+                 gross_paid=f_gross[ln, sl], cash=f_cash[ln, sl], abandoned=f_aband[ln, sl],
+                 combine_index=f_cidx[ln, sl], combine_purchase_day=f_cpday[ln, sl], peak_before_payout=f_peak[ln, sl],
+                 balance_at_first_payout=f_bfirst[ln, sl])
+
+    def c_alive() -> np.ndarray:
+        return c_occ & ~(c_passed | c_failed | c_unres | c_aband)
+
+    def state(kind: str, day: int, ln: np.ndarray, sl: np.ndarray) -> dict:
+        money = _cents if cents else (lambda x: np.asarray(x, float))
+        if kind == "combine":
+            B, Fl = c_B[ln, sl], c_F[ln, sl]
+            phase = np.zeros(ln.size, np.int64)
+            since = c_astart[ln, sl]
+            win = np.zeros(ln.size, np.int64)
+            gapv = np.full(ln.size, NO_LINE)
+            req = np.zeros(ln.size, np.int64)
+        else:
+            B, Fl = f_B[ln, sl], f_F[ln, sl]
+            paid = f_np[ln, sl] > 0
+            phase = np.where(paid, 2, 1)
+            sd = f_aday[ln, sl] + 1
+            fp = f_first[ln, sl]
+            since = np.where(paid & (fp >= 0), sd + fp + 1, sd)
+            win = f_win[ln, sl]
+            gapv = np.where(paid, money(f_since[ln, sl]), NO_LINE)
+            req = f_req_next[ln, sl].astype(np.int64)
+        bal = money(B)
+        cush = money(B - Fl)
+        return {"phase": phase, "balance": bal, "cushion": cush, "cushion_frac": cush / MLL,
+                "days_in_state": np.maximum(0, int(day) - since), "win_days": win, "line_gap": gapv,
+                "request_day": req}
+
+    def cap_micros(kind_c: bool, B: np.ndarray) -> np.ndarray:
+        """`SizingRule.cap_micros` at the session's balance: the Combine's limit, the funded ladder's tier."""
+        if kind_c:
+            return np.full(B.shape, c_cap_micros, np.int64)
+        if entry_tier:
+            allow = np.full(B.shape, int(ladder_mi[0]), np.int64)
+        else:
+            k = np.maximum(np.searchsorted(ladder_th, B, side="right") - 1, 0)
+            allow = ladder_mi[k]
+        return np.floor(hf * allow).astype(np.int64)
+
+    def size(kind: str, t: _Trade, risk: np.ndarray, cap: np.ndarray, room: np.ndarray | None):
+        """`size_trade`, the stand-aside and the room cap: (contracts, stood aside). `room` None: not capped."""
+        rpc = t.rpc
+        nn = np.floor(risk / rpc).astype(np.int64)
+        nn = np.where(nn > cap, cap, nn)
+        stood = np.zeros(nn.shape, bool)
+        s_ = sa[kind]
+        if s_ is not None:
+            stood = (nn * rpc + 1e-9 < s_[0] * risk) | (rpc + 1e-9 < s_[1])
+        if room is not None and rcap[kind]:
+            nr = np.floor(np.maximum(room, 0.0) / rpc + 1e-9).astype(np.int64)
+            nn = np.where(nr < nn, nr, nn)
+        return nn, stood
+
+    def u_at(t: _Trade, rr: np.ndarray) -> np.ndarray:
+        out = np.full(rr.shape, np.nan)
+        for R in np.unique(rr[~np.isnan(rr)]):
+            m = rr == R
+            out[m] = t.u_by_rr.get(float(R), np.nan)
+        return out
+
+    def oor(kind_rr: np.ndarray, B: np.ndarray, Fl: np.ndarray) -> np.ndarray:
+        """D-318 for a room-capped Combine: its room buys no micro at the least stop offering its R."""
+        if not rcap["combine"]:
+            return np.zeros(B.shape, bool)
+        m = np.empty(B.shape)
+        nanr = np.isnan(kind_rr)
+        m[nanr] = job.min_rpc[None]
+        for R in np.unique(kind_rr[~nanr]):
+            m[kind_rr == R] = job.min_rpc.get(float(R), math.inf)
+        return B - Fl + 1e-9 < m
+
+    streams = _Streams(n, arm.twin)
+    kcache = np.zeros((n, 2), np.uint64)              # the compiled walk's keys of each lane's current trade
+
+    def keys_of(t: _Trade, rows_lane: np.ndarray, draw_kind: int) -> np.ndarray:
+        M = F.key_matrix(seed, "coin", part=int(part), history=int(history), seed_index=idx[rows_lane],
+                         start=int(start), underlying=K.UNDERLYING[t.underlying], moment=int(t.moment),
+                         draw_kind=int(draw_kind))
+        return F.seed_state32(M, 4)
+
+    def coin1(t: _Trade, rows_lane: np.ndarray, draw_kind: int) -> np.ndarray:
+        """One uniform of each lane's coin key (the race's, the missed share's)."""
+        if compiled:
+            ks = np.ascontiguousarray(keys_of(t, rows_lane, draw_kind)).view(np.uint64)
+            return KN.uniforms(ks, 0, 1, arm.twin, kernel_mutant)[:, 0]
+        return F.coin_uniforms(*coin_args, idx[rows_lane], int(start), t.moment, draw_kind, 1, arm.twin,
+                               t.underlying)[:, 0]
+
+    def walk(t: _Trade, rows_lane: np.ndarray, G: np.ndarray, Lt: np.ndarray, s: int, nst: int, first: int):
+        """R-10's walk of the lanes `rows_lane` (lane numbers) on trade t's WALK uniforms from output `first`: a
+        fresh stream at 0 (the key derived as `three_way_fastkeys` derives it), else the streams continued (a move's
+        second phase reads on exactly where its first ended: only lanes that walked all of it get there)."""
+        tw = time.perf_counter()
+        if compiled:
+            if first == 0:
+                kcache[rows_lane] = np.ascontiguousarray(keys_of(t, rows_lane, K.WALK)).view(np.uint64)
+            v, kc, _ = KN.walk(kcache[rows_lane], int(first), int(nst), G, Lt, float(s), arm.twin, kernel_mutant)
+            timers["walk"] += time.perf_counter() - tw
+            return v, kc
+        if first == 0:
+            M = F.key_matrix(seed, "coin", part=int(part), history=int(history), seed_index=idx[rows_lane],
+                             start=int(start), underlying=K.UNDERLYING[t.underlying], moment=int(t.moment),
+                             draw_kind=K.WALK)
+            streams.seed(rows_lane, F.seed_state32(M, 4))
+        else:
+            streams.check(rows_lane, first)
+        out = _walk_streams(streams, rows_lane, G, Lt, float(s), int(nst))
+        timers["walk"] += time.perf_counter() - tw
+        return out
+
+    def law(t: _Trade, ln: np.ndarray, R: np.ndarray, risk: np.ndarray, fee: np.ndarray, room: np.ndarray,
+            floor_room: np.ndarray, need: np.ndarray | None):
+        """`RaceOver._law` over the lanes `ln` holding trade t: (P&L, law code, day ended). NaN: no trade booked."""
+        f = t.f
+        k = ln.size
+        out = np.full(k, np.nan)
+        code = np.zeros(k, np.int64)
+        xc = np.zeros(k, np.int64)                       # the exit: race +1 / -1, a walk's or a move's kind
+        ended = np.zeros(k, bool)
+        d = risk / float(f.stop_ticks)
+        extra = extra_ticks * d
+        e = f.e_ticks * d + fee + extra
+        xt, xs, xf = f.xt_ticks * d + extra, f.xs_ticks * d + extra, f.xf_ticks * d + extra
+        G = np.empty(k)
+        kind = np.empty(k, np.int64)
+        for Rv in np.unique(R):
+            m = R == Rv
+            if float(Rv) not in t.kind_by_rr:
+                raise Refused(f"the trade ({t.i}, {t.j}) carries no kind at R = {Rv}")
+            G[m] = t.G_by_rr[float(Rv)]
+            kind[m] = t.kind_by_rr[float(Rv)]
+        if need is not None:
+            with np.errstate(invalid="ignore"):
+                ok = np.isfinite(need) & (need > EPS_RACE)
+                gcap = (need + e + xt) / d
+            capped = ok & (gcap < G)
+            G = np.where(capped, gcap, G)
+        live = np.ones(k, bool)
+        if arm.missed_q > 0:
+            um = coin1(t, ln, K.MISSED)
+            miss = um < arm.missed_q
+            code[miss] = L_MISSED
+            live &= ~miss
+        Lfill = pymin(f.stop_ticks * d, room - e - pymax(xs, xf))
+        bad = live & ~(Lfill > EPS_RACE)
+        if bad.any():
+            ff = bad & (floor_room <= room + EPS_RACE)
+            out[ff] = -room[ff]
+            code[ff] = L_FILL
+            de = bad & ~ff
+            ended[de] = True
+            code[de] = L_DAYEND
+            live &= ~bad
+        L = pymin(f.stop_ticks * d, room - e - xs)
+        if t.move is not None:
+            m = live
+            if m.any():
+                s1, n1, s2, n2 = t.move
+                rs = ln[m]
+                Lt = L[m] / d[m]
+                Gm = G[m]
+                v1, k1 = walk(t, rs, Gm, Lt, s1, n1, 0)
+                gross = np.where(k1 == 1, Gm, -Lt)
+                kc = np.where(k1 == 1, MV.TARGET, MV.STOP)
+                go = k1 == 0
+                if go.any():
+                    x = v1[go].astype(float)
+                    moved = x >= MV.FAVOUR
+                    down2 = np.where(moved, x, x + Lt[go])
+                    G2 = Gm[go] - x
+                    v2, k2 = walk(t, rs[go], G2, down2, s2, n2, n1)
+                    g2 = np.where(k2 == 1, Gm[go], np.where(k2 == -1, np.where(moved, 0.0, -Lt[go]), x + v2))
+                    c2 = np.where(k2 == 1, MV.TARGET, np.where(k2 == -1, np.where(moved, MV.BREAKEVEN, MV.STOP),
+                                                                 MV.TIME))
+                    gross[go] = g2
+                    kc[go] = c2
+                cost = np.where(kc == MV.TARGET, xt[m], np.where((kc == MV.STOP) | (kc == MV.BREAKEVEN), xs[m],
+                                                                  xf[m]))
+                out[m] = -e[m] + gross * d[m] - cost
+                code[m] = L_MOVE
+                xc[m] = kc
+                for nm, cc in (("target", MV.TARGET), ("stop", MV.STOP), ("breakeven", MV.BREAKEVEN),
+                               ("time", MV.TIME)):
+                    fire(f"law move {nm}", kc == cc)
+            return out, code, ended, xc
+        race = live & ((kind == 0) | (kind == 1))
+        if race.any():
+            u = coin1(t, ln[race], K.RACE)
+            Lr, dr_ = L[race], d[race]
+            p = Lr / (Lr + G[race] * dr_)
+            w = RD.race_outcome(u, p, arm.plant_eps)
+            out[race] = np.where(w, -e[race] + G[race] * dr_ - xt[race], -e[race] - Lr - xs[race])
+            code[race] = L_RACE
+            xc[race] = np.where(w, 1, -1)
+            fire("law race win", w)
+            fire("law race loss", ~w)
+        wk = live & (kind == 2)
+        if kind[live].max(initial=0) == 3:
+            raise Refused("a historical breakeven without a move (the facts refuse it)")
+        if wk.any():
+            s, nst = t.walk
+            v, kc = walk(t, ln[wk], G[wk], L[wk] / d[wk], s, nst, 0)
+            cost = np.where(kc == 1, xt[wk], np.where(kc == -1, xs[wk], xf[wk]))
+            out[wk] = -e[wk] + v.astype(float) * d[wk] - cost
+            code[wk] = L_WALK
+            xc[wk] = kc
+            for nm, cc in (("target", 1), ("stop", -1), ("time", 0)):
+                fire(f"law walk {nm}", kc == cc)
+        return out, code, ended, xc
+
+    # ================================================================================================ the days
+    for day in range(H):
+        t0 = time.perf_counter()
+        # 1. subscriptions due (D-34's rebill), each Combine in purchase order
+        rel = day - c_pday
+        due = np.where(c_occ, 1 + np.maximum(0, (rel - 1) // billing), 0)
+        owe = np.where(c_occ, np.maximum(due - c_subs, 0), 0)
+        if owe.any():
+            order = np.argsort(np.where(c_occ, c_idx, np.iinfo(np.int64).max), axis=1, kind="stable")
+            for q in range(Cc):
+                sl = order[:, q]
+                for _ in range(int(owe[lanes, sl].max())):
+                    o = owe[lanes, sl] > 0
+                    pay = o & ~(cash < sub_fee)
+                    quit_ = o & (cash < sub_fee)
+                    cash = np.where(pay, cash - sub_fee, cash)
+                    fees_tot = np.where(pay, fees_tot + sub_fee, fees_tot)
+                    c_subs[lanes, sl] += pay
+                    owe[lanes, sl] -= pay
+                    fire("rebill", pay)
+                    if quit_.any():
+                        ln = np.flatnonzero(quit_)
+                        s_ = sl[ln]
+                        c_aband[ln, s_] = True
+                        c_res[ln, s_] = day
+                        c_aband_n[ln] += 1
+                        fire("combine abandoned at a rebill", ln.size)
+                        put_c(ln, s_)
+                        c_occ[ln, s_] = False
+                        owe[ln, s_] = 0
+        # 2. the session
+        h = day - 1
+        trading_c = c_occ & c_alive() & (day >= c_pday + 1)
+        trading_f = f_occ & ~f_closed & (f_ended == NONE) & (day >= f_aday + 1)
+        for kind, tr, (risk_a, rr_a, mt_a, ab_a) in (("combine", trading_c, (c_risk, c_rr, c_mt, c_dab)),
+                                                     ("funded", trading_f, (f_risk, f_rr, f_mt, f_dab))):
+            ln, sl = np.nonzero(tr)
+            if ln.size:
+                rk, rv, mt, ab = policy.decide(state(kind, day, ln, sl), ln.size)
+                mt_a[ln, sl] = mt
+                ab_a[ln, sl] = ab
+                keep = ~ab                                   # an abandon decision sets nothing on the draw
+                risk_a[ln[keep], sl[keep]] = rk[keep]
+                rr_a[ln[keep], sl[keep]] = rv[keep]
+        # D-318 out of room at the session's start (a room-capped Combine)
+        ln, sl = np.nonzero(trading_c)
+        if ln.size and rcap["combine"]:
+            o = oor(c_rr[ln, sl], c_B[ln, sl], c_F[ln, sl])
+            if o.any():
+                a, b = ln[o], sl[o]
+                c_failed[a, b] = True
+                c_oor[a, b] = True
+                c_fail_day[a, b] = day - (c_pday[a, b] + 1)
+                c_res[a, b] = day
+                np.add.at(c_oor_n, a, 1)
+                fire("combine out of room (session start)", a.size)
+        # D-329 the abandon read at the session's start
+        ab = trading_c & c_alive() & c_dab
+        if ab.any():
+            a, b = np.nonzero(ab)
+            c_aband[a, b] = True
+            c_abpol[a, b] = True
+            c_res[a, b] = day
+            np.add.at(c_abpol_n, a, 1)
+            fire("combine abandoned by the policy (session start)", a.size)
+        ab = trading_f & ~f_closed & f_dab
+        if ab.any():
+            a, b = np.nonzero(ab)
+            f_closed[a, b] = True
+            f_aband[a, b] = True
+            f_ended[a, b] = day
+            np.add.at(f_ab_n, a, 1)
+            fire("funded abandoned by the policy (session start)", a.size)
+        trading_c &= c_alive()
+        trading_f &= ~f_closed
+        # the router's view: unified accounts u = combine slots then funded slots
+        live_u = np.concatenate([trading_c, trading_f], axis=1)
+        stamp_u = np.concatenate([c_stamp, f_stamp], axis=1)
+        newk = live_u & (stamp_u == NONE)
+        stamp_u = np.where(newk, tick[:, None], stamp_u)              # first seen today: waiting since today
+        sd_u = np.concatenate([c_pday + 1, f_aday + 1], axis=1)
+        kf_u = np.concatenate([np.ones((n, Cc), np.int64), np.zeros((n, Cf), np.int64)], axis=1)
+        ix_u = np.concatenate([c_idx, f_idx], axis=1)
+        tie = (sd_u * 2 + kf_u) * (1 << 20) + ix_u                     # the day's key order: start, funded first, index
+        mt_u = np.concatenate([c_mt, f_mt], axis=1)
+        tpd_u = np.concatenate([np.full((n, Cc), tpd_c), np.full((n, Cf), tpd_f)], axis=1)
+        cap_u = np.where((mt_u == NONE) | (mt_u >= tpd_u), tpd_u, np.minimum(mt_u, tpd_u))
+        B_u = np.concatenate([c_B, f_B], axis=1)
+        F_u = np.concatenate([c_F, f_F], axis=1)
+        risk_u = np.concatenate([c_risk, f_risk], axis=1)
+        rr_u = np.concatenate([c_rr, f_rr], axis=1)
+        trades = job.trades_by_day[h] if 0 <= h < job.n_blocks else []
+        U = Cc + Cf
+        assign = np.full((n, len(trades)), NONE, np.int64)
+        timers["other"] += time.perf_counter() - t0
+        t0 = time.perf_counter()
+        if trades and live_u.any():
+            open_until = np.full((n, U), -np.inf)
+            nass = np.zeros((n, U), np.int64)
+            capm = np.concatenate([np.broadcast_to(cap_micros(True, c_B), (n, Cc)), cap_micros(False, f_B)], axis=1)
+            for q, t in enumerate(trades):
+                te = t.entry
+                if gap is not None:
+                    busy = (live_u & (open_until + gap > te)).any(axis=1)
+                    fire("router busy (strict rule)", busy & live_u.any(axis=1))
+                else:
+                    busy = np.zeros(n, bool)
+                el = live_u & ~busy[:, None] & (nass < cap_u) & (open_until < te)
+                if able and el.any():
+                    ok = np.isfinite(u_at(t, rr_u)) | np.isnan(rr_u)
+                    roomu = B_u - F_u
+                    nc_c, st_c = size("combine", t, risk_u[:, :Cc], capm[:, :Cc], roomu[:, :Cc])
+                    nc_f, st_f = size("funded", t, risk_u[:, Cc:], capm[:, Cc:], roomu[:, Cc:])
+                    take = np.concatenate([(nc_c >= 1) & ~st_c, (nc_f >= 1) & ~st_f], axis=1)
+                    passed_over = el & ~(ok & take)
+                    el &= ok & take
+                    fire("router passed over (can_take)", passed_over)
+                key = np.where(el, stamp_u * (1 << 42) + tie, np.iinfo(np.int64).max)
+                k = np.argmin(key, axis=1)
+                got = el[lanes, k]
+                fire("router no account", ~got & ~busy & live_u.any(axis=1))
+                if got.any():
+                    a = np.flatnonzero(got)
+                    kk = k[a]
+                    assign[a, q] = kk
+                    nass[a, kk] += 1
+                    if hold_own:
+                        rrk = rr_u[a, kk]
+                        ex = np.full(a.size, t.exit_t)
+                        for Rv in np.unique(rrk[~np.isnan(rrk)]):
+                            v = t.exit_by_rr.get(float(Rv))
+                            if v is not None and np.isfinite(v):
+                                ex[rrk == Rv] = v
+                    else:
+                        ex = np.full(a.size, t.exit_t)
+                    open_until[a, kk] = ex
+                    tick[a] += 1
+                    stamp_u[a, kk] = tick[a]
+                    fire("router routed", a.size)
+        c_stamp[:] = stamp_u[:, :Cc]
+        f_stamp[:] = stamp_u[:, Cc:]
+        timers["route"] += time.perf_counter() - t0
+        t0 = time.perf_counter()
+        # begin_session: the cap from the session's balance, RaceOver's room at the start
+        ccap = np.broadcast_to(cap_micros(True, c_B), (n, Cc))
+        fcap = cap_micros(False, f_B)
+        c_st0, f_st0 = c_B - c_F, f_B - f_F
+        c_st1, f_st1 = np.zeros((n, Cc)), np.zeros((n, Cf))
+        c_st2, f_st2 = np.zeros((n, Cc), bool), np.zeros((n, Cf), bool)
+        c_act, f_act = trading_c.copy(), trading_f.copy()
+        c_dp, f_dp = np.zeros((n, Cc)), np.zeros((n, Cf))
+        f_traded = np.zeros((n, Cf), bool)
+        for q, t in enumerate(trades):
+            col = assign[:, q]
+            for kind in ("combine", "funded"):
+                if kind == "combine":
+                    a = np.flatnonzero((col >= 0) & (col < Cc))
+                    if not a.size:
+                        continue
+                    s_ = col[a]
+                    act = c_act[a, s_]
+                    B, Fl, dp = c_B[a, s_], c_F[a, s_], c_dp[a, s_]
+                    cushion = B - Fl
+                    room = cushion
+                    need = None
+                    if need_aware or cons_cap:
+                        need = np.full(a.size, np.nan)
+                        if need_aware:
+                            x = pymax(target, c_best[a, s_] / frac) - B
+                            okn = ~(x <= EPS)
+                            if frac < 1.0:
+                                okn &= ~(dp + x > frac * (B + x) + EPS)
+                            need = np.where(okn, x, np.nan)
+                        if cons_cap:
+                            nn_ = np.isnan(need)
+                            allow = frac * pymax(target, c_best[a, s_] / frac) - dp
+                            brk = act & nn_ & (allow <= EPS)
+                            if brk.any():
+                                fire("combine consistency allowance used (no trade)", brk)
+                                c_act[a[brk], s_[brk]] = False
+                                act = act & ~brk
+                            need = np.where(nn_, allow, need)
+                    risk, rr, capv, st0, st1, st2 = (c_risk[a, s_], c_rr[a, s_], ccap[a, s_], c_st0[a, s_],
+                                                     c_st1[a, s_], c_st2[a, s_])
+                else:
+                    a = np.flatnonzero(col >= Cc)
+                    if not a.size:
+                        continue
+                    s_ = col[a] - Cc
+                    act = f_act[a, s_]
+                    B, Fl, dp = f_B[a, s_], f_F[a, s_], f_dp[a, s_]
+                    cushion = B - Fl
+                    room = cushion
+                    need = None
+                    risk, rr, capv, st0, st1, st2 = (f_risk[a, s_], f_rr[a, s_], fcap[a, s_], f_st0[a, s_],
+                                                     f_st1[a, s_], f_st2[a, s_])
+                # the vendored draw: an outcome at the state's R, the size, the stand-aside, the room cap, the fee
+                u = u_at(t, rr)
+                go = act & np.isfinite(u)
+                fire(f"{kind} no outcome at R", act & ~np.isfinite(u))
+                nc, stood = size(kind, t, risk, capv, room)
+                fire(f"{kind} stood aside", go & stood)
+                go &= ~stood
+                fire(f"{kind} unsized", go & (nc < 1))
+                go &= nc >= 1
+                if rcap[kind]:
+                    fire(f"{kind} room capped", go & (nc < np.minimum(np.floor(risk / t.rpc).astype(np.int64), capv)))
+                fire(f"{kind} after the day ended (RaceOver)", go & st2)
+                go &= ~st2
+                if not go.any():
+                    continue
+                g = np.flatnonzero(go)
+                ag, sg = a[g], s_[g]
+                ncg = nc[g]
+                realised = ncg * t.rpc
+                if fee_sched is not None and t.log_fee is not None:
+                    minis = ncg // MICROS_PER_MINI
+                    fee = minis * float(fee_sched[1]) + (ncg - minis * MICROS_PER_MINI) * float(fee_sched[0])
+                else:
+                    if t.f.fee_per_contract is None:
+                        raise Refused("(C2-2) no fee at size and no fee a contract")
+                    fee = float(t.f.fee_per_contract) * ncg
+                tl = time.perf_counter()
+                new, code, ended, xc = law(t, ag, rr[g], realised, np.asarray(fee, float), room[g], st0[g] + st1[g],
+                                       None if need is None else need[g])
+                timers["law"] += time.perf_counter() - tl
+                for c_, nm in ((L_FILL, "fill failure"), (L_DAYEND, "day ended at the take"), (L_MISSED, "missed")):
+                    fire(f"law {nm}", code == c_)
+                if log:
+                    rows.append((ag.copy(), np.full(g.size, t.i), np.full(g.size, t.j),
+                                 np.full(g.size, 0 if kind == "combine" else 1),
+                                 (c_idx[ag, sg] if kind == "combine" else f_idx[ag, sg]), room[g].copy(), new.copy(),
+                                 code.copy(), xc.copy()))
+                n_rows += g.size
+                if kind == "combine":
+                    c_st2[ag[ended], sg[ended]] = True
+                else:
+                    f_st2[ag[ended], sg[ended]] = True
+                bk = ~np.isnan(new)
+                if not bk.any():
+                    continue
+                ab_, sb_ = ag[bk], sg[bk]
+                nw = new[bk]
+                rm = room[g][bk]
+                cu = cushion[g][bk]
+                if kind == "combine":
+                    c_st1[ab_, sb_] += pymax(nw, -rm)
+                else:
+                    f_st1[ab_, sb_] += pymax(nw, -rm)
+                pnl = pymax(nw, -cu)                                 # liquidated at the floor
+                if kind == "combine":
+                    c_B[ab_, sb_] += pnl
+                    c_dp[ab_, sb_] += pnl
+                    c_trades[ab_, sb_] += 1
+                    trades_by_day[ab_, day] += 1
+                    br_ = c_B[ab_, sb_] <= c_F[ab_, sb_] + EPS
+                    if br_.any():
+                        c_failed[ab_[br_], sb_[br_]] = True
+                        c_fail_day[ab_[br_], sb_[br_]] = day - (c_pday[ab_[br_], sb_[br_]] + 1)
+                        c_res[ab_[br_], sb_[br_]] = day
+                        c_act[ab_[br_], sb_[br_]] = False
+                        fire("combine breach", br_)
+                    still = ~br_
+                    if need_aware:
+                        best = pymax(c_best[ab_, sb_], c_dp[ab_, sb_])
+                        atp = c_B[ab_, sb_] >= pymax(target, best / frac) - EPS
+                        hit = still & atp
+                        fire("combine at a pass (need-aware stop)", hit)
+                        c_act[ab_[hit], sb_[hit]] = False
+                    if cons_cap:
+                        allow = frac * pymax(target, c_best[ab_, sb_] / frac) - c_dp[ab_, sb_]
+                        hit = still & (allow <= EPS) & c_act[ab_, sb_]
+                        fire("combine consistency allowance used (stop)", hit)
+                        c_act[ab_[hit], sb_[hit]] = False
+                else:
+                    f_B[ab_, sb_] += pnl
+                    f_dp[ab_, sb_] += pnl
+                    f_trades[ab_, sb_] += 1
+                    f_traded[ab_, sb_] = True
+                    trades_by_day[ab_, day] += 1
+                    br_ = f_B[ab_, sb_] <= f_F[ab_, sb_] + EPS
+                    if br_.any():
+                        f_closed[ab_[br_], sb_[br_]] = True
+                        f_ended[ab_[br_], sb_[br_]] = day
+                        f_act[ab_[br_], sb_[br_]] = False
+                        fire("funded breach", br_)
+        timers["trade"] += time.perf_counter() - t0
+        t0 = time.perf_counter()
+        # the 16:00 CT lock -- the Combine
+        ln, sl = np.nonzero(trading_c)
+        if ln.size:
+            c_days[ln, sl] += 1
+            ok = ~c_failed[ln, sl]
+            a, b = ln[ok], sl[ok]
+            c_best[a, b] = pymax(c_best[a, b], c_dp[a, b])
+            nf = pymax(c_F[a, b], c_B[a, b] - mll)
+            if c_lock is not None:
+                nf = pymin(float(c_lock), nf)
+            c_F[a, b] = nf
+            teff = pymax(target, c_best[a, b] / frac)
+            ps = c_B[a, b] >= teff - EPS
+            if ps.any():
+                c_passed[a[ps], b[ps]] = True
+                c_pass_day[a[ps], b[ps]] = day - (c_pday[a[ps], b[ps]] + 1)
+                c_res[a[ps], b[ps]] = day
+                fire("combine pass", ps)
+                fire("combine pass at a raised target (consistency)", ps & (teff > target + EPS))
+            al = c_alive()[ln, sl] & (c_days[ln, sl] >= cmax_days)
+            if al.any():
+                c_unres[ln[al], sl[al]] = True
+                c_res[ln[al], sl[al]] = day
+                fire("combine unresolved (max days)", al)
+        # the 16:00 CT lock and the payout window -- the funded account
+        ln, sl = np.nonzero(trading_f)
+        req_today = np.zeros((n, Cf))
+        req_mask = np.zeros((n, Cf), bool)
+        if ln.size:
+            f_days[ln, sl] += 1
+            pre = f_np[ln, sl] == 0
+            f_peak[ln[pre], sl[pre]] = pymax(f_peak[ln[pre], sl[pre]], f_B[ln[pre], sl[pre]])
+            ok = ~f_closed[ln, sl]
+            a, b = ln[ok], sl[ok]
+            hz = f_days[a, b] >= fhor
+            f_ended[a[hz], b[hz]] = day
+            fire("funded horizon end", hz)
+            f_F[a, b] = pymin(x_lock, pymax(f_F[a, b], f_B[a, b] - mll))
+            excl = f_req_next[a, b].copy()
+            f_req_next[a, b] = False
+            fire("funded request day excluded", excl)
+            ne = ~excl
+            dp = f_dp[a, b]
+            f_wd[a[ne], b[ne]] += f_traded[a[ne], b[ne]]
+            f_wp[a[ne], b[ne]] += dp[ne]
+            f_wb[a[ne], b[ne]] = pymax(f_wb[a[ne], b[ne]], dp[ne])
+            f_since[a, b] += dp
+            wd = ne & (dp >= win_min - EPS)
+            f_win[a[wd], b[wd]] += 1
+            fire("funded winning day", wd)
+            if standard:
+                elig = f_win[a, b] >= int(R_.std_winning_days)
+                if R_.require_profit_since_payout:
+                    elig &= (~f_paid_once[a, b]) | (f_since[a, b] > EPS)
+            else:
+                elig = ((f_wd[a, b] >= int(R_.cons_min_days)) & (f_wp[a, b] > 0)
+                        & (f_wb[a, b] <= float(R_.cons_max_day_frac) * f_wp[a, b] + EPS))
+            Bv = f_B[a, b]
+            allowed = pymin(float(R_.payout_max_frac_of_balance) * Bv, cap_pay)
+            request = float(fpol.payout_frac) * allowed
+            if fpol.keep_balance > 0:
+                request = pymin(request, pymax(Bv - float(fpol.keep_balance), 0.0))
+            pay = elig & (request >= float(R_.payout_min) - EPS)
+            fire("funded eligible, request under the minimum", elig & ~pay)
+            if pay.any():
+                pa, pb, rq = a[pay], b[pay], request[pay]
+                net = float(R_.profit_split) * rq - float(R_.payout_fee)
+                first = f_np[pa, pb] == 0
+                f_bfirst[pa[first], pb[first]] = f_B[pa[first], pb[first]]
+                f_B[pa, pb] -= rq
+                f_gross[pa, pb] += rq
+                f_cash[pa, pb] += net
+                f_np[pa, pb] += 1
+                f_since[pa, pb] = 0.0
+                f_paid_once[pa, pb] = True
+                fz = f_first[pa, pb] < 0
+                f_first[pa[fz], pb[fz]] = day - (f_aday[pa[fz], pb[fz]] + 1)
+                f_F[pa, pb] = x_lock
+                f_win[pa, pb] = 0
+                f_wd[pa, pb] = 0
+                f_wp[pa, pb] = 0.0
+                f_wb[pa, pb] = 0.0
+                f_req_next[pa, pb] = excl_next
+                pay_events.append((pa.copy(), f_idx[pa, pb].copy(), day - (f_aday[pa, pb] + 1), net.copy()))
+                req_today[pa, pb] = net
+                req_mask[pa, pb] = True
+                fire("funded payout", pa.size)
+        # D-334 / D-335: the next session's decision read at this close
+        if day + 1 < H:
+            ln, sl = np.nonzero(trading_c & c_alive())
+            if ln.size:
+                rk, rv, mt, ab = policy.decide(state("combine", day + 1, ln, sl), ln.size)
+                if ab.any():
+                    a, b = ln[ab], sl[ab]
+                    c_aband[a, b] = True
+                    c_abpol[a, b] = True
+                    c_res[a, b] = day
+                    np.add.at(c_abpol_n, a, 1)
+                    fire("combine abandoned by the policy (close)", a.size)
+                keep = ~ab
+                c_risk[ln[keep], sl[keep]] = rk[keep]
+                c_rr[ln[keep], sl[keep]] = rv[keep]
+            ln, sl = np.nonzero(trading_f & ~f_closed & (f_ended == NONE))
+            if ln.size:
+                rk, rv, mt, ab = policy.decide(state("funded", day + 1, ln, sl), ln.size)
+                if ab.any():
+                    a, b = ln[ab], sl[ab]
+                    f_closed[a, b] = True
+                    f_aband[a, b] = True
+                    f_ended[a, b] = day
+                    np.add.at(f_ab_n, a, 1)
+                    fire("funded abandoned by the policy (close)", a.size)
+            if rcap["combine"]:
+                ln, sl = np.nonzero(trading_c & c_alive())
+                if ln.size:
+                    o = oor(c_rr[ln, sl], c_B[ln, sl], c_F[ln, sl])
+                    if o.any():
+                        a, b = ln[o], sl[o]
+                        c_failed[a, b] = True
+                        c_oor[a, b] = True
+                        c_fail_day[a, b] = day - (c_pday[a, b] + 1)
+                        c_res[a, b] = day
+                        np.add.at(c_oor_n, a, 1)
+                        fire("combine out of room (close)", a.size)
+        # the requests of today, by arrival, in the funded list's order (activation index)
+        if req_mask.any():
+            order = np.argsort(np.where(f_occ, f_idx, np.iinfo(np.int64).max), axis=1, kind="stable")
+            pend.setdefault(day + lag, []).append((np.take_along_axis(req_today, order, 1),
+                                                   np.take_along_axis(req_mask, order, 1),
+                                                   np.take_along_axis(f_idx, order, 1)))
+        # 3. payouts arriving today, in the order they were requested
+        for amt, msk, fi in pend.pop(day, []):
+            for r in range(amt.shape[1]):
+                m = msk[:, r]
+                if not m.any():
+                    continue
+                cash = np.where(m, cash + amt[:, r], cash)
+                pays_tot = np.where(m, pays_tot + amt[:, r], pays_tot)
+                fz = m & (first_arr == NONE)
+                first_arr[fz] = day
+                ln = np.flatnonzero(m)
+                frec.ensure(int(fi[ln, r].max()) + 1)
+                cr = frec.cols["credited"]
+                newc = ~(cr[ln, fi[ln, r]] == 1)
+                ever_paid[ln[newc]] += 1
+                cr[ln, fi[ln, r]] = 1
+                fire("payout arrived", ln.size)
+        # 4. Combines resolved today: a pass to the hold queue (purchase order), anything else finished
+        res = c_occ & (c_res != NONE)
+        if res.any():
+            order = np.argsort(np.where(c_occ, c_idx, np.iinfo(np.int64).max), axis=1, kind="stable")
+            for q in range(Cc):
+                s_ = order[:, q]
+                m = res[lanes, s_]
+                if not m.any():
+                    continue
+                a = np.flatnonzero(m)
+                put_c(a, s_[a])
+                ps = c_passed[a, s_[a]]
+                pa = a[ps]
+                if pa.size:
+                    if (q_len[pa] >= QN).any():
+                        raise Refused("the hold queue's room")
+                    q_cidx[pa, q_len[pa]] = c_idx[pa, s_[pa]]
+                    q_cpday[pa, q_len[pa]] = c_pday[pa, s_[pa]]
+                    q_len[pa] += 1
+                c_occ[a, s_[a]] = False
+        # 5. funded accounts that ended before today free their seat; the queue fills a free seat
+        endd = f_occ & (f_ended != NONE) & (f_ended < day)
+        if endd.any():
+            a, b = np.nonzero(endd)
+            put_f(a, b)
+            f_occ[a, b] = False
+        for _ in range(Cf):
+            nocc = f_occ.sum(axis=1)
+            want = (q_len > 0) & (nocc < Cf)
+            if not want.any():
+                break
+            short = want & (cash < act_fee)
+            fire("activation unaffordable (pass waits)", short)
+            go = want & ~short
+            if not go.any():
+                break
+            a = np.flatnonzero(go)
+            cash[a] -= act_fee
+            fees_tot[a] += act_fee
+            s_ = np.argmin(f_occ[a], axis=1)                  # a free seat
+            f_occ[a, s_] = True
+            f_idx[a, s_] = nfund[a]
+            f_aday[a, s_] = day
+            f_B[a, s_] = 0.0
+            f_F[a, s_] = x_start
+            for arr, v in ((f_days, 0), (f_trades, 0), (f_win, 0), (f_wd, 0), (f_np, 0)):
+                arr[a, s_] = v
+            for arr in (f_wp, f_wb, f_since, f_cash, f_gross, f_peak):
+                arr[a, s_] = 0.0
+            for arr in (f_closed, f_aband, f_paid_once, f_req_next, f_dab):
+                arr[a, s_] = False
+            f_ended[a, s_] = NONE
+            f_first[a, s_] = NONE
+            f_bfirst[a, s_] = np.nan
+            f_cidx[a, s_] = q_cidx[a, 0]
+            f_cpday[a, s_] = q_cpday[a, 0]
+            f_risk[a, s_] = float(proto.funded_risk)
+            f_rr[a, s_] = np.nan
+            f_mt[a, s_] = NONE
+            f_stamp[a, s_] = NONE
+            q_cidx[a, :-1] = q_cidx[a, 1:]
+            q_cpday[a, :-1] = q_cpday[a, 1:]
+            q_len[a] -= 1
+            nfund[a] += 1
+            fire("activation", a.size)
+        peak_q = np.maximum(peak_q, q_len)
+        fire("pass waiting in the hold queue", q_len > 0)
+        # 6. new Combines
+        spend = cash.copy()
+        for _ in range(Cc):
+            nrun = c_occ.sum(axis=1)
+            nf_ = f_occ.sum(axis=1)
+            cond = ~(stop_q & (q_len > 0)) & (nrun < Cc) & (spend >= sub_fee)
+            if tot is not None:
+                cond &= nrun + nf_ + q_len < tot
+            if not cond.any():
+                break
+            a = np.flatnonzero(cond)
+            cash[a] -= sub_fee
+            spend[a] -= sub_fee
+            fees_tot[a] += sub_fee
+            s_ = np.argmin(c_occ[a], axis=1)
+            c_occ[a, s_] = True
+            c_idx[a, s_] = attempts[a]
+            c_pday[a, s_] = day
+            c_astart[a, s_] = day + 1
+            for arr in (c_B, c_best):
+                arr[a, s_] = 0.0
+            c_F[a, s_] = -mll
+            for arr, v in ((c_days, 0), (c_trades, 0), (c_subs, 1)):
+                arr[a, s_] = v
+            for arr in (c_passed, c_failed, c_unres, c_aband, c_abpol, c_oor, c_dab):
+                arr[a, s_] = False
+            for arr in (c_pass_day, c_fail_day, c_res, c_mt, c_stamp):
+                arr[a, s_] = NONE
+            c_risk[a, s_] = float(proto.combine_risk)
+            c_rr[a, s_] = np.nan
+            attempts[a] += 1
+            fire("purchase", a.size)
+        fire("purchase refused: the bankroll", (spend < sub_fee) & (c_occ.sum(axis=1) < Cc)
+             & ~(stop_q & (q_len > 0)))
+        # 7. ruin
+        nothing = ~c_occ.any(axis=1) & ~f_occ.any(axis=1)
+        stuck = np.where(q_len > 0, (cash < act_fee) & (stop_q | (cash < sub_fee)), cash < sub_fee)
+        rn = ~ruined & nothing & stuck
+        if rn.any():
+            ruined |= rn
+            ruin_day[rn] = day
+            fire("ruin", rn)
+        cash_series[:, day] = cash
+        timers["close"] += time.perf_counter() - t0
+
+    # the end: accounts still live, passes still waiting
+    ln, sl = np.nonzero(c_occ)
+    put_c(ln, sl)
+    ln, sl = np.nonzero(f_occ)
+    put_f(ln, sl)
+    nocc = f_occ.sum(axis=1)
+    hold_end = np.where(q_len > 0, np.where(nocc < Cf, 0, q_len), 0)
+    forfeited = forfeited + np.where((q_len > 0) & (nocc < Cf), q_len, 0)
+    seconds = time.perf_counter() - t_all
+    # ---- per-lane summaries
+    pays: dict = {}
+    for pa, fi, rd, net in pay_events:
+        for l_, f_, r_, v_ in zip(pa.tolist(), fi.tolist(), np.atleast_1d(rd).tolist(), net.tolist()):
+            pays.setdefault((l_, f_), []).append((int(r_), float(v_)))
+    if log:
+        cat = [np.concatenate([r[k] for r in rows]) if rows else np.zeros(0) for k in range(9)]
+    lanes_out = []
+    for l_ in range(n):
+        combs = []
+        for c in range(int(attempts[l_])):
+            d_ = {}
+            for k in _C_FIELDS:
+                v = crec.cols[k][l_, c]
+                d_[k] = (None if (k == "resolved_on" and v == NONE) else int(v)) if k in _C_INT else (
+                    bool(v) if k in _C_BOOL else float(v))
+            combs.append(d_)
+        funds = []
+        for c in range(int(nfund[l_])):
+            d_ = {}
+            for k in _F_FIELDS:
+                if k == "credited":
+                    continue
+                v = frec.cols[k][l_, c]
+                d_[k] = (None if (k == "ended_on" and v == NONE) else int(v)) if k in _F_INT else (
+                    bool(v) if k in _F_BOOL else float(v))
+            pp = pays.get((l_, c), [])
+            d_["payout_days"] = tuple(p[0] for p in pp)
+            d_["payout_cash"] = tuple(p[1] for p in pp)
+            funds.append(d_)
+        path = {"final_cash": float(cash[l_]), "total_fees": float(fees_tot[l_]), "total_payouts": float(pays_tot[l_]),
+                "attempts_started": int(attempts[l_]), "accounts_funded": int(nfund[l_]),
+                "accounts_ever_paid": int(ever_paid[l_]),
+                "days_to_first_payout": None if first_arr[l_] == NONE else int(first_arr[l_]),
+                "peak_queue_length": int(peak_q[l_]), "passes_on_hold_at_end": int(hold_end[l_]),
+                "passes_forfeited": int(forfeited[l_]), "combines_abandoned": int(c_aband_n[l_]),
+                "combines_out_of_room": int(c_oor_n[l_]), "combines_abandoned_by_policy": int(c_abpol_n[l_]),
+                "funded_abandoned": int(f_ab_n[l_]), "ruined": bool(ruined[l_]),
+                "ruin_day": None if ruin_day[l_] == NONE else int(ruin_day[l_])}
+        lane = {"cash": cash_series[l_].copy(), "trades_by_day": trades_by_day[l_].copy(), "path": path,
+                "combines": combs, "funded": funds}
+        if log:
+            m = cat[0] == l_
+            lane["trades"] = sorted(zip(cat[1][m].astype(int).tolist(), cat[2][m].astype(int).tolist(),
+                                        cat[3][m].astype(int).tolist(), cat[4][m].astype(int).tolist(),
+                                        cat[5][m].tolist(), cat[6][m].tolist(),
+                                        [LAWS[int(c)] for c in cat[7][m]], cat[8][m].astype(int).tolist()))
+        lanes_out.append(lane)
+    return FastResult(lanes=lanes_out, branches=br, seconds=seconds, lane_sessions=n * int(horizon),
+                      lane_trades=int(n_rows), timers=timers)
+
+
+__all__ = ["TASK", "LAWS", "Refused", "FastResult", "PATH_FIELDS", "simulate"]
