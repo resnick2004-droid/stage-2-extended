@@ -57,13 +57,13 @@ DECLARED_USES = ("prereg/DRAFT_F-13_topstep_survey.md", "extended/survey_seeds.p
 #: the files the fold finds it in: this test (by arithmetic) and the seed module (its literal table, E-313 (1))
 DERIVED_USES = (THIS, "extended/survey_seeds.py")
 #: the roles, in section 12's order (S5 is H3's deciding roles, cited by role, between S4 and S6)
-ROLES = ("tests", "SEED-0", "SEED-1", "SEED-2", "SEED-3", "SEED-4", "SEED-6", "spare", "spare", "spare")
+ROLES = ("tests", "SEED-0", "SEED-1", "SEED-2", "SEED-3", "SEED-4", "SEED-6", "identity", "spare", "spare")
 SKIP_DIRS = {".git", "data", "__pycache__", ".pytest_cache", "node_modules"}
 MARK = "**Declaration kind: design search.**"
 AWAIT = "awaiting W42-R2's application, Q-189"
 #: decision rows the draft cites that the lead's records commit adds to master (E-296, E-297): the plain lint may
 #: report them missing only while master lacks them -- the allowance expires by itself once the rows land
-PENDING_ROWS = ("E-296", "E-297", "E-308", "E-325")
+PENDING_ROWS = ("E-296", "E-297", "E-308", "E-325", "E-329")
 #: section 7's inputs that come from W42-R1's applied output, each with the output key the head list names
 W42_ROWS = {
     "**the limits**": "`limits`",
@@ -218,7 +218,8 @@ def test_the_spec_block_holds_the_runners_keys_and_section_12s_seeds(text: str) 
     assert s["rounds"]["seed"] == seeds["SEED-2"]
     assert s["plateau"]["seed"] == seeds["SEED-3"] and s["plateau"]["box_seed"] is None
     used = {s["survey"]["seed"], s["baselines"]["seed"], s["rounds"]["seed"], s["plateau"]["seed"]}
-    assert not used & {seeds["SEED-4"], seeds["SEED-6"], *F13_BLOCK[7:]}, "SEED-4 and the spares draw nothing here"
+    assert not used & {seeds["SEED-4"], seeds["SEED-6"], *F13_BLOCK[7:]}, \
+        "SEED-4, the identities' role and the spares draw nothing in the survey"
     sel, rer = s["protocol"]["seeds"], s["finalists"]["reread_seeds"]
     assert sel == list(range(16)) and rer == list(range(16, 80))
     assert not set(sel) & set(rer) and len(rer) >= SS.MIN_REREAD_SEEDS
@@ -264,10 +265,25 @@ def test_the_spec_loads_once_filled_and_is_refused_unfilled(text: str) -> None:
     assert "the survey-spec block's `screen` key is read by `survey.load_spec`" in _flat(text)
     assert "is refused by today's `survey.load_spec`" not in _flat(text)
     bad = copy.deepcopy(filled)
-    bad["screen"]["seeds"] = [0, 81, 82, 83]               # a screen index inside the deciding range refuses
+    bad["screen"]["seeds"] = [0] + filled["screen"]["seeds"][1:]     # a screen index inside the deciding range
     with pytest.raises(SV.SpecRefused):
         SV.load_spec(f"```survey-spec\n{json.dumps(bad)}\n```\n")
-    filled.pop("screen")
+    # the red team's m-2 (E-329 (5)): the run itself holds the declared screen to E-326 (3)'s band at load
+    from extended import survey_seeds as SVS
+    first = filled["screen"]["seeds"][0]
+    for seeds, stride in (([first + i for i in range(4)], 4),                        # the old screen
+                          (filled["screen"]["seeds"], SVS.SCREEN_STRIDE[0] - 1),      # a stride below the band
+                          (filled["screen"]["seeds"], SVS.SCREEN_STRIDE[1] + 1),      # and above it
+                          (filled["screen"]["seeds"][1:] + [first + 16], 8),          # indices not the next ones
+                          (list(SVS.screen_range(SVS.SCREEN_SEED_COUNT[1])) + [first + 32], 8)):   # 33 indices
+        off = copy.deepcopy(filled)
+        off["screen"].update(seeds=seeds, start_stride=stride)
+        with pytest.raises(SV.SpecRefused, match="E-326"):
+            SV.load_spec(f"```survey-spec\n{json.dumps(off)}\n```\n")
+    unscreened = copy.deepcopy(filled)
+    unscreened.pop("screen")                               # m-2: F-13's runner reads a declared screen, or nothing
+    with pytest.raises(SV.SpecRefused, match="declares its screen"):
+        SV.load_spec(f"```survey-spec\n{json.dumps(unscreened)}\n```\n")
     assert SV.W42_RULE == "W42-R2", "Q-215's merge rebound the survey to W42-R2 (6289f87)"
     assert filled["objective"]["rule_id"] == SV.W42_RULE
     body = json.dumps(filled, indent=2)
@@ -299,7 +315,17 @@ def test_the_seed_table_by_role(text: str) -> None:
     for lab, role in zip(ROLES, roles):
         if lab.startswith("SEED-"):
             assert role.startswith(f"`{lab}`: "), (lab, role)
-    assert roles[0].startswith("the unit tests") and roles[7:] == ["spare, drawn by nothing"] * 3
+    assert roles[0].startswith("the unit tests") and roles[8:] == ["spare, drawn by nothing"] * 2
+    from extended import survey_seeds as SVS
+    assert roles[7].startswith("the real-bar identities' role (`survey_topstep_identity`)")
+    assert F13_BLOCK[7] == SVS.ROLES[SVS.IDENTITY_ROLE] and not SVS.STATUS[SVS.IDENTITY_ROLE].startswith("spare")
+    for name in ("identity/screen_identity.py", "identity/stop_column_check.py"):
+        assert f"`{name}`" in roles[7], name
+    # the module's statuses agree with the table, seed by seed: a spare there is a spare here and nothing else
+    for role, seed in SVS.ROLES.items():
+        i = F13_BLOCK.index(seed)
+        assert ("spare, drawn by nothing" in roles[i]) == (SVS.STATUS[role] == "spare, drawn by nothing"), role
+    assert "screen indices 80 to 95 (`survey_seeds.screen_range(16)`, section 6)" in roles[2]
     assert "drawn by nothing in this search" in roles[5] and roles[6].startswith("`SEED-6`: spare, drawn by nothing")
     assert "| H3's deciding roles | `SEED-5`:" in sec
     toks = set(re.findall(r"(?<![\w.-])2026\d{4}(?![\w-])", text))
@@ -495,21 +521,36 @@ def test_the_screen_and_the_deciding_size_are_declared(text: str) -> None:
     s = _spec(text)
     sc = s["screen"]
     sel, rer, scr = set(s["protocol"]["seeds"]), set(s["finalists"]["reread_seeds"]), set(sc["seeds"])
-    assert sc["seeds"] == [80, 81, 82, 83], "the screen's own indices (B-3)"
+    from extended import survey as SV, survey_seeds as SVS
+
+    # E-326 (3), the lead's choice (E-329 (6)): 16 indices, the coin role's next above its fixed ranges, every 8th start
+    assert sc["seeds"] == list(SVS.screen_range(16)), "the screen's own indices (B-3), as screen_range gives them"
+    assert min(sc["seeds"]) == max(rer) + 1, "the coin role's next indices above the re-read range"
+    assert SVS.check_screen_size(sc) == {"seeds": 16, "start_stride": 8}
     assert not (scr & sel) and not (scr & rer) and not (sel & rer), "the three index ranges are disjoint (B-3)"
-    assert sc["start_stride"] == 4 and sc["start_offset"] == 0 and sc["promote"] == 32
+    assert sc["start_stride"] == 8 and sc["start_offset"] == 0 and sc["promote"] == 32
+    assert s["parts"]["runner"]["id"] == SV.TOPSTEP_RUNNER, "the block names the runner whose spec is band-checked"
+    SVS.check_spec_seeds(_filled(s))                           # the block's seeds and screen, as load_spec checks them
     assert sc["roles"] == ["survey"] + [f"round-{i}" for i in range(1, 5)]
     assert s["rounds"]["count"] == 8 and s["rounds"]["batch"] >= sc["promote"]
     sec = _flat(_section(text, 6))
-    for x in ("**the screen size**, for the survey and rounds 1 to 4", "**every 4th start**",
+    for x in ("**the screen size**, for the survey and rounds 1 to 4, **inside E-326 (3)'s band**", "**every 8th start**",
+              "the seed indices **80 to 95** (16 indices of its own, the coin role's next above the re-read range, "
+              "exactly `survey_seeds.screen_range(16)`", "(start stride 8, offset 0)",
+              "**The run checks the declared size against the band at load** (the red team's m-2)",
               "**the deciding size**, for rounds 5 to 8", "**the promotion**, between round 4 and round 5",
               "**the finalist candidates are ranked only among deciding-size readings**",
               "MDE(n) = (z_0.95 + z_power) sigma / sqrt(n)",
-              "**the screen's MDE is four times the deciding size's**", "**a build requirement** (the head's item 3):"):
+              "**the screen's MDE is the square root of 8 times the deciding size's**",
+              "sqrt((16 x 1) / (16 x 1/8))", "the screen's 16 seed indices on every 8th start",
+              "each on 16 seed indices times an eighth of the starts", "**a build requirement** (the head's item 3):"):
         assert x in sec, x
-    # the stated ratio is the arithmetic of the declared sizes: sqrt((16 seeds x every start) / (4 seeds x a quarter))
+    for gone in ("80 to 83", "every 4th start", "a quarter of the starts", "four times the deciding"):
+        assert gone not in sec, gone
+    # the stated ratio is the arithmetic of the declared sizes: sqrt((16 seeds x every start) / (16 seeds x an eighth))
     full, scr = len(s["protocol"]["seeds"]) * 1.0, len(sc["seeds"]) / sc["start_stride"]
-    assert (full / scr) ** 0.5 == 4.0
+    assert full / scr == 8.0 and f"the square root of {int(full / scr)} times" in sec
+    assert "on an eighth of the start days and 16 coin seeds of their own" in _flat(_section(text, 0))
     assert "never a screen reading, section 6" in _flat(_section(text, 7))
     assert "the promotion: 32 screened cells re-read at the deciding size" in _flat(_section(text, 13))
 
@@ -1052,10 +1093,18 @@ def test_q234_fills_name_the_merged_build(text: str) -> None:
     # the causal out-of-room end (E-321 (4); E-323 (4) m2-2, m2-3)
     for x in ("**The end is causal** (E-321 (4); E-323 (4) m2-2, m2-3)", "**the least stop the arm's own declared rule "
               "can ever issue**", "`survey_runner.causal_min_rpc`", "`survey_runner.arm_min_rpc`",
-              "**The same causal rule for every arm, the baselines included** (m2-3): P-15, P-16 and the naive coin are "
-              "refused", "**The threshold is required on every survey path** (m2-2)", "`survey_replay.VENDORED_D318`"):
+              "**The same causal rule for every arm, the baselines included** (m2-3, E-325 (2), E-329 (5)): P-15, "
+              "P-16 and the naive coin each read their least stop from their own declared rule",
+              "`survey_runner.ARM_STOP_RULES`, `survey_runner.arm_stops`", "**the search years' stop-column check**",
+              "`identity/stop_column_check.py`", "**The threshold is required on every survey path** (m2-2)",
+              "`survey_replay.VENDORED_D318`"):
         assert x in s3, x
-    assert set(RN.ARM_STOP_RULES) == {"p14"} and hasattr(SRP, "VENDORED_D318") and callable(SRP.causal_offered)
+    assert "are refused (`arm_min_rpc`) until their stop sources are declared" not in s3
+    # the merged reading call reads all four baselines' stops, each from its own declared rule (E-325 (2))
+    assert set(RN.ARM_STOP_RULES) == set(SV.BASELINES) == {"naive_coin", "p14", "p15", "p16"}
+    with pytest.raises(RN.RunnerRefused):
+        RN.arm_min_rpc("design", RN.micro_tick_value())       # an arm with no declared rule refuses
+    assert hasattr(SRP, "VENDORED_D318") and callable(SRP.causal_offered)
     # the inert plateau neighbours (E-323 (4) m2-4, E-324 (2)): beside the verdict, counted toward nothing
     assert ("**an inert neighbour counts for nothing** (E-323 (4) m2-4, E-324 (2))" in s7
             and "never counted toward the minimum neighbours, the per-lever minimum or the share" in s7)
@@ -1076,7 +1125,8 @@ def test_q234_fills_name_the_merged_build(text: str) -> None:
     from extended import reader as R
     files = set(R._deciding_files(text))
     for f in ("extended/survey_seeds.py", "extended/survey_replay.py", "extended/survey_runner.py",
-              "extended/survey_playbook.py"):
+              "extended/survey_playbook.py", "extended/survey_screen.py", "extended/survey_reading.py",
+              "extended/stop_columns.py"):
         assert f in files, f
 
 
@@ -1135,18 +1185,23 @@ def test_e325_2_b_i3_the_head_statuses_and_item_3s_reading_call(text: str) -> No
     assert "every survey reading, of a design or a baseline, runs at the causal threshold" in s1
     assert isinstance(SRP.VENDORED_D318, str)
     items = _head_items(text)
-    assert sorted(items) == list(range(1, 12))
+    assert sorted(items) == list(range(1, 13))
     for n, body in items.items():
         assert "**status: done**" in body or "**status: owed**" in body or "**status: the count done**" in body, n
     for n in (9, 10):
         assert "**status: owed**" in items[n], n
     assert "**but for the identities B-I1 to B-I3, owed** with item 3's reading call" in items[2]
-    for x in ("**but for the survey's reading call `DesignRunner.__call__`, owed**", "with items 9 and 10",
-              "the other baselines' stop sources", "the search years' stop-column check", "BEA's calendar (item 7; "
-              "Q-234a)"):
+    for x in ("**the survey's reading call `DesignRunner.__call__` with it**", "`survey_reading.full_output`",
+              "**the other baselines' stop sources with it**", "**the search years' stop-column check built**",
+              "`identity/stop_column_check.py`, heavy, not run", "still owed beside it: items 9 and 10 and BEA's "
+              "calendar (item 7; Q-234a)"):
         assert x in items[3], x
-    with pytest.raises(RN.RunnerRefused):                              # the reading call is owed: it refuses today
-        RN.DesignRunner.__call__(object.__new__(RN.DesignRunner), {}, None)
+    assert "**but for the survey's reading call `DesignRunner.__call__`, owed**" not in items[3]
+    # the reading call is built (E-329 (5)): `__call__` reads every arm through the reading module, no longer refusing
+    src = inspect.getsource(RN.DesignRunner.__call__)
+    assert "RD.full_output(" in src and "RunnerRefused" not in src
+    for cap in ("table_keys", "design_run", "baseline_arms"):
+        assert callable(getattr(RN.DesignRunner, cap)), cap
     assert "`s1_range.PINNED_SHA256`" in items[6] and "**status: done**" in items[6] and "still to" not in items[6]
     assert len(S1R.PINNED_SHA256) == 64
     assert "**BEA's calendar owed** (Q-234a)" in items[7]
@@ -1173,3 +1228,142 @@ def test_e325_3_the_minors_m1_to_m4(text: str) -> None:
     assert "**What bounds it is W42-R2's workload limit `accounts_max_p90`**" in s1
     assert "accounts_max_p90" in {lim.name for lim in R2.LIMITS}
     assert "the fills' fix round:" in s16 and "E-325 (2), (3) (2026-12-01)" in s16
+
+
+# ------------------------------------------ E-329 (5), (6): the draft brought to the merged screen and reading call
+# ------------------------------------------ (`docs/reviews/Q223_Q234_BUILD_REDTEAM_2026-12-01.md`'s minors)
+
+
+def _bad_view(failing: tuple[str, ...]) -> dict:
+    """A gate view (two units) failing exactly the keys named, every other key passing."""
+    import numpy as np
+
+    from extended import survey_parts as SP
+
+    ok = {"supply": 1.0, "unresolved_share": 0.0, "stop_band": 0.0, "pair_share": 0.0, "realised_risk": 1.0}
+    bad = {"supply": 0.0, "unresolved_share": 1.0, "stop_band": 1.0, "pair_share": 1.0,
+           "realised_risk": SP.REALISED_SHARE / 2}
+    return {k: np.full(2, bad[k] if k in failing else ok[k]) for k in SP.GATE_KEYS}
+
+
+def test_e329_m10_the_gate_order_the_text_states_is_the_codes(text: str) -> None:
+    """m-10: section 6 and the block's keys state the order `survey_parts.make_gate` applies -- the table keys first,
+    in `TABLE_KEYS`' order, then `realised_risk` -- and the gate itself gives the earlier key's reason on a design
+    failing two (so a text or a gate with `realised_risk` third fails here); section 7's plateau gates its neighbours'
+    tables first, as `survey.plateau_step` does."""
+    from extended import survey as SV, survey_parts as SP
+
+    s = _spec(text)
+    order = list(SP.TABLE_KEYS + SP.PATH_KEYS)
+    assert s["parts"]["gate"]["keys"] == order and set(order) == set(SP.GATE_KEYS)
+    assert SP.PATH_KEYS == ("realised_risk",)
+    s6 = _flat(_section(text, 6))
+    for x in ("**in the order the code applies them** (the red team's m-10", "first **the table keys**",
+              "(`survey_parts.TABLE_KEYS`, in this order)", "then **the path key**, realised risk (D-212, D-308; "
+              "`survey_parts.PATH_KEYS`)", "a design failing both a table key and realised risk is recorded under the "
+              "table key"):
+        assert x in s6, x
+    # the text names the table keys in TABLE_KEYS' order: supply, resolution, the stop band, the pair cap; then risk
+    i = s6.index("first **the table keys**")
+    pos = [s6.index(w, i) for w in ("supply (trades per session", "resolution (the unresolved share",
+                                    "the stop band (section 4)", "the pair rule's cap (section 5)",
+                                    "realised risk (D-212, D-308")]
+    assert pos == sorted(pos), pos
+    g = SP.make_gate(pair_cap=0.05)
+    for a, b in zip(order, order[1:]):
+        assert g(_bad_view((a, b))).startswith(a), (a, b)
+    for k in SP.TABLE_KEYS:                                     # a table key before the path key, whatever the pair
+        assert g(_bad_view((k, "realised_risk"))).startswith(k), k
+        assert g.table({t: v[:1] for t, v in _bad_view((k,)).items() if t in SP.TABLE_KEYS}).startswith(k), k
+    assert g(_bad_view(("realised_risk",))).startswith("realised_risk")
+    s7 = _flat(_section(text, 7))
+    assert ("**every admitted neighbour's table gated first**, in `plateau.neighbours`' order and before any "
+            "neighbour's campaign (`survey.plateau_gate_first`") in s7
+    src = inspect.getsource(SV.plateau_step)
+    assert src.index("plateau_gate_first(") < src.index("PL.check(")
+
+
+def test_e329_the_table_gate_and_its_recorded_differences(text: str) -> None:
+    """m-1 (a reading: the three differences stated), m-3 (a run with no table hash refuses, as the text says), item
+    12 on the head list, the heavy real-bar checks named before the first screen read (sections 12 and 14), m-4 and
+    m-5 (the two seed doors and the identities' own role)."""
+    from extended import survey as SV, survey_screen as SCR, survey_seeds as SVS
+
+    s6, s12, s14 = (_flat(_section(text, n)) for n in (6, 12, 14))
+    for x in ("**The table gate before the campaign** (Q-223's exact-bound screen, `extended/survey_screen.py`",
+              "a value exactly at its line is never dropped", "(S-I1; a run that reports no table sha256 refuses, "
+              "`survey._check_table`, the red team's m-3)", "**Where the saved record differs from the full gate's** "
+              "(the red team's m-1", "(a) the full path checks the user's book before the gate",
+              "(b) a design whose table has no trade at all", "this file's rule, the screen's, governs",
+              "(`survey.check_horizons`, the red team's m-8)",
+              "(c) a plateau neighbour before the first neighbour whose table is refused is stood in"):
+        assert x in s6, x
+    assert "reports no sha256" in inspect.getsource(SV._check_table)
+    assert "check_horizons(ctx, out, sl)" in inspect.getsource(SV._check_output)           # m-8 on every run
+    assert "(a) **the book comes first in the full path**" in SCR.__doc__ and "(c) **plateau stand-ins**" in SCR.__doc__
+    items = _head_items(text)
+    assert items[12].startswith("**the exact-bound screen** (Q-223") and "**status: done** (E-329 (5))" in items[12]
+    assert "`identity/screen_identity.py`" in items[12] and "built and not run: heavy" in items[12]
+    for f in ("identity/screen_identity.py", "identity/stop_column_check.py"):
+        assert (ROOT / f).is_file(), f
+        body = (ROOT / f).read_text(encoding="utf-8")
+        assert "SVS.identity_coin()" in body and "heavy" in body.lower(), f
+        assert f"`{f}`" in s12 and f"`{f}`" in s14, f
+    for x in ("**The heavy checks before the first screen read** (E-329 (5), (6))", "**the screen's identity**",
+              "**the stop-column check**", "the red team's m-11, read and recorded", "**Two doors, each checked**",
+              "`survey_reading.World.coin`", "`survey_seeds.identity_coin`, part SV-I"):
+        assert x in s12, x
+    assert SVS.ROLE_USE[SVS.IDENTITY_ROLE][1] == frozenset({"SV-I"}) and SVS.identity_coin()[1] == SVS.PARTS["SV-I"]
+    assert "the list's items 1 to 12" in s14
+    s16 = _flat(_section(text, 16))
+    assert "the reading call's round:" in s16 and "E-329 (5), (6)" in s16
+
+
+def test_e329_items_9_and_10_owed_with_their_owners(text: str) -> None:
+    """The head's items 9 and 10: the merged code builds neither, so each stays owed and names who builds it -- H3-D's
+    declaration for the power gate (section 9), Q-198 for the m-8 experiment (section 5)."""
+    items = _head_items(text)
+    assert "**status: owed** (E-324 (3)): the merged code does not build it" in items[9]
+    assert "it is H3-D's, built under H3-D's declaration" in items[9] and "E-326 (2)" in items[9]
+    assert "**status: owed** (E-324 (3)): the merged code does not build it" in items[10]
+    assert "Q-198 (E-255)" in items[10]
+    queue = (ROOT / "TASK_QUEUE.md").read_text(encoding="utf-8")
+    assert re.search(r"^\| Q-198 \| The sizing experiment", queue, re.M), "Q-198 is the queued m-8 experiment"
+
+
+def test_e329_the_scripts_the_reading_call_loads_by_path_are_on_the_line(text: str) -> None:
+    """The deciding-files line holds every script a listed `extended` module loads by path
+    (`spec_from_file_location(..., root / "scripts" / "<name>.py")`) and the closure of every `extended` module that
+    script imports -- the static closure check cannot see a load by path (`survey_reading.load_world` loads H4's
+    runner); and the flags file `load_world` reads by path. A line without H4's runner, or without a module of its
+    closure, fails the check (its positive controls)."""
+    from extended import reader as R, survey as SV, survey_reading as RD
+
+    def problems(files: set[str]) -> list[str]:
+        out = []
+        for f in sorted(files):
+            if not (f.startswith("extended/") and f.endswith(".py") and (ROOT / f).is_file()):
+                continue
+            body = (ROOT / f).read_text(encoding="utf-8")
+            for script in sorted(set(re.findall(r'"scripts"\s*/\s*"(\w+\.py)"', body))):
+                rel = f"scripts/{script}"
+                if rel not in files:
+                    out.append(f"{f} loads {rel} by path")
+                    continue
+                mods = set(re.findall(r"from extended import (\w+)", (ROOT / rel).read_text(encoding="utf-8")))
+                for mod in sorted(mods):
+                    if not (ROOT / "extended" / f"{mod}.py").is_file():
+                        continue                                   # a name of the package (ROOT, RESULTS_DIR, ...)
+                    for src in SV.closure_files(f"extended.{mod}").values():
+                        dep = Path(src).resolve().relative_to(ROOT.resolve()).as_posix()
+                        if dep not in files:
+                            out.append(f"{rel} imports {dep}")
+        return out
+
+    files = set(R._deciding_files(text))
+    assert problems(files) == []
+    assert "scripts/h4_rebaseline.py" in files and "results/h2_overnight_flags.csv" in files
+    assert '"scripts" / "h4_rebaseline.py"' in (ROOT / "extended" / "survey_reading.py").read_text(encoding="utf-8")
+    assert '"h2_overnight_flags.csv"' in inspect.getsource(RD.load_world)
+    assert problems(files - {"scripts/h4_rebaseline.py"}), "the check finds a missing script"
+    assert problems(files - {"extended/procmem.py"}), "the check finds a missing module of the script's closure"
