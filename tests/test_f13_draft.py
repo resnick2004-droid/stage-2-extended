@@ -51,10 +51,10 @@ _PREFIX = 2026 * 1000 + 451
 F13_BLOCK = tuple(_PREFIX * 10 + i for i in range(10))
 #: exported under `SEED_BLOCK` so `scripts/decl_lint.py` recognises this draft's seed guard
 SEED_BLOCK = F13_BLOCK
-#: the files allowed to hold a literal of the block: the declaration only (the seed module joins at the build)
-DECLARED_USES = ("prereg/DRAFT_F-13_topstep_survey.md",)
-#: the files allowed to construct it by arithmetic: this test
-DERIVED_USES = (THIS,)
+#: the files allowed to hold a literal of the block: the declaration, and the seed module the build added (E-313 (1))
+DECLARED_USES = ("prereg/DRAFT_F-13_topstep_survey.md", "extended/survey_seeds.py")
+#: the files the fold finds it in: this test (by arithmetic) and the seed module (its literal table, E-313 (1))
+DERIVED_USES = (THIS, "extended/survey_seeds.py")
 #: the roles, in section 12's order (S5 is H3's deciding roles, cited by role, between S4 and S6)
 ROLES = ("tests", "SEED-0", "SEED-1", "SEED-2", "SEED-3", "SEED-4", "SEED-6", "spare", "spare", "spare")
 SKIP_DIRS = {".git", "data", "__pycache__", ".pytest_cache", "node_modules"}
@@ -256,8 +256,16 @@ def test_the_spec_loads_once_filled_and_is_refused_unfilled(text: str) -> None:
     with pytest.raises(SV.SpecRefused):
         SV.load_spec(text)                                 # the placeholders refuse (the refusal intended)
     filled = _filled(s)
-    with pytest.raises(SV.SpecRefused):                    # today's runner refuses the screen key: a build item
-        SV.load_spec(f"```survey-spec\n{json.dumps(filled)}\n```\n")
+    # the screen key is read since Q-234's build (item 3, merged at E-324): the filled spec loads with it, at its values
+    with_screen = SV.load_spec(f"```survey-spec\n{json.dumps(filled)}\n```\n")
+    assert dict(with_screen.screen) == {**filled["screen"], "seeds": tuple(filled["screen"]["seeds"]),
+                                        "roles": tuple(filled["screen"]["roles"])}
+    assert "the survey-spec block's `screen` key is read by `survey.load_spec`" in _flat(text)
+    assert "is refused by today's `survey.load_spec`" not in _flat(text)
+    bad = copy.deepcopy(filled)
+    bad["screen"]["seeds"] = [0, 81, 82, 83]               # a screen index inside the deciding range refuses
+    with pytest.raises(SV.SpecRefused):
+        SV.load_spec(f"```survey-spec\n{json.dumps(bad)}\n```\n")
     filled.pop("screen")
     assert SV.W42_RULE == "W42-R2", "Q-215's merge rebound the survey to W42-R2 (6289f87)"
     assert filled["objective"]["rule_id"] == SV.W42_RULE
@@ -696,8 +704,8 @@ def test_k_max_is_the_loaded_spaces(text: str) -> None:
         slot = d.name.split(".")[0] if "." in d.name else None
         part = d.name.rsplit(".", 1)[-1]
         if slot is None:
-            if d.name in ("A1", "A2", "T7"):
-                continue                                         # held: A1, A2 at `steady` (c3 m-5), T7 at `off`
+            if d.name in ("A1", "A2", "T7", "S5"):
+                continue                                         # held: A1, A2 at `steady` (c3 m-5), T7 at `off`, S5 at `mixed` (E-315 (2))
             total += 2 if d.kind != SS.CAT else len(d.values) - 1
         elif part == "on":
             total += len(d.values) - 1
@@ -714,9 +722,19 @@ def test_k_max_is_the_loaded_spaces(text: str) -> None:
                 has_s1.add(slot)
     total += 2 * len(set(sources) - has_s1)                      # S1 where `results/s1_range.csv` is absent
     total += 2                                                   # the one design-wide S2
-    assert "S1" in LS.LEVERS and total == 74, total     # at most 74 (the second read, m-1)
-    assert "**k_max = 75**" in _flat(_section(text, 7)) and "4 x 75 = 300" in _flat(_section(text, 13))
-    assert "23 + 4 x 10 + 11 = 74 at most; **75 is kept as the declared bound**" in _flat(_section(text, 7))
+    assert "S1" in LS.LEVERS and total == 73, total     # at most 73: text 2's 74 less S5, held at `mixed` (E-315 (2))
+    # the built count (`survey_parts.k_max`, A18 counted under A5 `standard` only) on the loader's space narrowed as the
+    # spec declares, S1's slot dimensions added where this tree lacks its git-ignored file -- equal to the count above
+    from extended import survey_parts as SP
+    built = SP._narrow(sp, {k: list(v) for k, v in sources.items()}, SP.HELD, ["S2"])
+    assert SP.k_max(built) + 2 * len(set(sources) - has_s1) == total, "the text's count is the built space's"
+    assert SP.K_MAX_DECLARED == 75 and total <= SP.K_MAX_DECLARED
+    s7 = _flat(_section(text, 7))
+    assert "**k_max = 75**" in s7 and "4 x 75 = 300" in _flat(_section(text, 13))
+    assert "22 + 4 x 10 + 11 = 73 at most" in s7 and "**75 is kept as the declared bound** (`survey_parts.K_MAX_DECLARED`)" in s7
+    assert "the built space's count is `survey_parts.k_max`" in s7 and "23 + 4 x 10 + 11 = 74 at most;" not in s7
+    assert "plateau.critical_value(0.05, 75, 64)" in s7 and "plateau.critical_value(0.05, 75, 64)" in _spec(text)[
+        "plateau"]["rule"]["tolerance_se"]
     assert "768 + 4 + 300 = 1072" in _flat(_section(text, 13))
     assert _spec(text)["parts"]["space"]["params"].get("design_wide") == ["S2"]
 
@@ -766,7 +784,9 @@ def test_q215_the_routes_three_declarations_and_t1s_narrowing(text: str) -> None
     t7 = next(r for r in _rows(_section(text, 3)) if r[0] == "T7")
     assert t7[3].startswith("searched in the table, **held at `off` in this search**") and "`off` only" in t7[4]
     sp = _spec(text)
-    assert sp["parts"]["space"]["params"]["held"] == {"T7": "off", "A1": "steady", "A2": "steady"}
+    from extended import survey_parts as SP
+    held = {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}       # S5 held at the mix (E-315 (2))
+    assert sp["parts"]["space"]["params"]["held"] == held == SP.HELD, "the spec's held levers are the built space's"
     src = sp["parts"]["space"]["params"]["sources"]
     assert set(x for v in src.values() for x in v) == {"p14", "rl3"} and src["ny_am"] == ["p14", "rl3"]
     rl3 = sp["parts"]["runner"]["params"]["source_params"]["rl3"]
@@ -926,30 +946,37 @@ def test_v2_the_minors(text: str) -> None:
 
 
 def test_v3_b1_the_playbook_is_the_evaluations_execution_stop_and_size(text: str) -> None:
-    """V3-B1, read under E-308: the contracts are `modes_rules.size` at the account's state, never a fixed size; the
-    route's three stand-aside reasons exactly; T(d) per session; the refusing test against the route's stops and the
-    firm path's taken-trade log, in three account states, with a state-blind mutant writer failing it."""
-    import inspect
-
-    from extended import modes_rules as MR, s1_range as S1, survey_route as SR
+    """V3-B1, read under E-308 and corrected by E-313 (2), E-315 (3), (4) and E-321 (5), (6) m-9: the contracts are the
+    evaluation's `TierSizedDraw` under the registered sizing at the account's state, never a fixed size and never
+    `modes_rules.size`; no daily-loss-limit state; the route's three stand-aside reasons exactly; T(d) per session; the
+    refusing test against the route's stops and the firm path's taken-trade log, in the three account states the build
+    holds, with a state-blind mutant writer failing it."""
+    from extended import s1_range as S1, survey_playbook as PBW, survey_route as SR, survey_runner as RN
 
     head = _head(text)
-    for x in ("**`extended.modes_rules.size(st, r, s, mix, schedule, kind)` at the account's state when the trade is "
-              "placed**", "the same call with the same arguments the evaluation makes", "S3 in the evaluation, S4 when "
-              "funded, S5's mix", "the room to the floor in force (D-313)", "the daily limit where one binds",
-              "the scaling-plan allowance and the headroom (D-117)", "D-212's and D-272's stand-aside", "**C-1's end**",
-              "**never a fixed size**", "a lookup the user follows by the account's state",
+    for x in ("**the sizing the evaluation applies (E-313 (2)): the firm path's vendored `TierSizedDraw` under the "
+              "registered sizing rule (`survey_runner.registered_sizing`", "through `survey_route.AccountingDraw`, at "
+              "the account's state when the trade is placed**", "S3 in the evaluation, S4 when funded, S5 held at the mix",
+              "the room to the floor in force (D-313; `room_cap` set in every design, E-315 (3))",
+              "the scaling-plan allowance and the headroom (D-117)", "D-212's and D-272's stand-aside (`stand_aside` set "
+              "in every design", "**no daily loss limit is in any draw**", "**C-1's end**, causal (E-321 (4)",
+              "**the routing** is the engine's `able` routing (D-318; E-321 (5)", "**never a fixed size**",
+              "a lookup the user follows by the account's state",
               "**the route's three stand-aside reasons, exactly `survey_route.STAND_ASIDE`**",
               "**read per session** as `s1_range.LEVER_SESSIONS`", "`ny` for both NY AM and NY PM",
               "the playbook's stop equals the route's `survey_route.stops`",
               "**the playbook's contracts equal the firm path's taken-trade log, trade by trade**",
-              "**synthetic accounts in three states -- near the floor, in a lower scaling tier, and with the daily limit "
-              "binding**", "a mutant writer that ignores the account's state fails it"):
+              "**synthetic accounts in three states -- near the floor, in a lower funded scaling tier, and at the "
+              "evaluation's ceiling** (`survey_playbook.STATES`", "a mutant writer that ignores the account's state fails it",
+              "the never-stand-aside and never-end writers among its mutants"):
         assert x in head, x
-    for gone in ("the contracts from S3 or S4 and S5 at that day's stop", "stop and contracts equal to the route's"):
+    for gone in ("the contracts from S3 or S4 and S5 at that day's stop", "stop and contracts equal to the route's",
+                 "`extended.modes_rules.size(st, r, s, mix, schedule, kind)`", "the daily limit where one binds",
+                 "with the daily limit binding"):
         assert gone not in _flat(text), gone
     # the names the text cites, against the merged code
-    assert tuple(inspect.signature(MR.size).parameters) == ("st", "r", "s", "mix", "schedule", "kind")
+    assert PBW.STATES == ("near_floor", "lower_tier", "eval_ceiling")
+    assert callable(RN.registered_sizing) and callable(RN.check_sizing)
     assert SR.STAND_ASIDE == ("no_trail", "below_floor", "above_cap")
     for reason in SR.STAND_ASIDE:
         assert f"`{reason}`" in head, reason
@@ -976,3 +1003,77 @@ def test_v3_the_minors_n1_to_n5(text: str) -> None:
     assert ("**and `survey.choose_finalists` refuses a candidate whose plateau neighbour is refused by the book or fails "
             "a gate**") in s7 and "**and the power gate models it**" in s7                                   # n-5
     assert "a candidate refused when a plateau neighbour fails a gate" in s9
+
+
+# ------------------------------------------ Q-234's fills (E-313, E-315, E-317, E-321, E-322, E-323, E-324): the text
+# ------------------------------------------ declares what the merged build runs
+
+
+def test_q234_fills_name_the_merged_build(text: str) -> None:
+    """The fills of the build before the pin, each against the merged code it names: S5 held; A10 and A12 on the lever
+    path and never crossed; A3, A18 and A15 as ruled; the causal out-of-room end; the inert plateau neighbours; the
+    lifted joint cap; the runner's other readings; the seed module."""
+    from extended import plateau as PL, survey as SV, survey_parts as SP, survey_replay as SRP
+    from extended import survey_runner as RN, survey_seeds as SVS
+
+    rows = {r[0]: r for r in _rows(_section(text, 3)) if re.fullmatch(r"[TSA]\d+b?", r[0])}
+    s1, s3, s7, s12 = (_flat(_section(text, n)) for n in (1, 3, 7, 12))
+    head = _head(text)
+    # S5 held at the mix (E-315 (2)), its MNQ level dropped; the code holds it and the runner refuses another cell
+    assert rows["S5"][3].startswith("searched in the table, **held at `mixed` in this search** (E-315 (2))")
+    assert "`mixed` only, its `MNQ` level dropped" in rows["S5"][4]
+    assert SP.HELD["S5"] == RN.HELD_CELLS["S5"] == "mixed"
+    assert "T7, A1, A2 and S5 held, at `off`, `steady`, `steady` and `mixed`, `survey_parts.HELD`" in head
+    # S9: the evaluation's sizing, never modes_rules.size (E-313 (2), E-315 (5))
+    assert "`TierSizedDraw` under the registered sizing rule" in rows["S9"][4] and "modes_rules" not in rows["S9"][4]
+    # A10 and A12 through the lever path, never crossed, the cross refused by the space (E-315 (1), (6); E-317 (3))
+    assert "`extended.levers_path.simulate_lockstep_path`" in rows["A10"][4] and "only with A12 at zero" in rows["A10"][4]
+    assert "`survey_replay.levers_of`" in rows["A12"][4] and "only with A10 at `replace`" in rows["A12"][4]
+    assert SRP.HOUSE == {"replace": "off", "house_stop": "stop", "house_zero": "zero"}
+    for x in ("and **A10 with A12** (`survey_parts.uncrossed`, E-315 (6), E-317 (3)", "**A10 and A12 on the lever path** "
+              "(E-315 (1))", "**Its identity, refusing, before any use:** with every lever off, the replay equals "
+              "`three_way_baseline.replay` path for path", "**The crosses of RD-03's levers** (E-317)",
+              "**an inventory or pricing dimension is passed as the vendored path's own argument, never as a `Levers` "
+              "field** (E-317 (2))", "**Two crosses stay refused by the space** (E-317 (3))", "(E-321 (6) m-6)"):
+        assert x in s3, x
+    assert SP.uncrossed({"A10": "house_stop", "A12": 1}) and SP.uncrossed({"A10": "replace", "A12": 1}) is None
+    assert SP.uncrossed({"A10": "house_zero", "A12": 0}) is None
+    assert RN.A8_STOP_BUYING == {"on": False, "off": True} and "`on` (keep buying while a pass waits) as `False`" in rows["A8"][4]
+    # A3 as E-321 (2) rules it; A18 active under A5 `standard` only (E-321 (3), E-322 (4)); A15's `able` (E-321 (5))
+    for x in ("`one` is one chain trade per account per trading day", "`all` applies no stop",
+              "`cap` stops at the evaluation's consistency allowance (D-313) only", "parked for a later family's adapter"):
+        assert x in rows["A3"][4], x
+    assert RN.A3_RULES == ("one", "all", "cap")
+    assert "**active only when A5 is `standard`** (E-321 (3), E-322 (4))" in rows["A18"][4]
+    assert SP.CONDITIONAL == {"A18": ("A5", "standard")}
+    assert "**the routing that runs is D-318's `able`** (E-321 (5)" in rows["A15"][4] and "**held until wired**" in rows["A15"][3]
+    assert "D-318's `able`" in RN.HELD_TEXT["A15"]
+    # the causal out-of-room end (E-321 (4); E-323 (4) m2-2, m2-3)
+    for x in ("**The end is causal** (E-321 (4); E-323 (4) m2-2, m2-3)", "**the least stop the arm's own declared rule "
+              "can ever issue**", "`survey_runner.causal_min_rpc`", "`survey_runner.arm_min_rpc`",
+              "**The same causal rule for every arm, the baselines included** (m2-3): P-15, P-16 and the naive coin are "
+              "refused", "**The threshold is required on every survey path** (m2-2)", "`survey_replay.VENDORED_D318`"):
+        assert x in s3, x
+    assert set(RN.ARM_STOP_RULES) == {"p14"} and hasattr(SRP, "VENDORED_D318") and callable(SRP.causal_offered)
+    # the inert plateau neighbours (E-323 (4) m2-4, E-324 (2)): beside the verdict, counted toward nothing
+    assert ("**an inert neighbour counts for nothing** (E-323 (4) m2-4, E-324 (2))" in s7
+            and "never counted toward the minimum neighbours, the per-lever minimum or the share" in s7)
+    assert "inert" in PL.PlateauVerdict.__dataclass_fields__ and callable(SV.same_journey)
+    # the lifted joint cap in every design; the baselines keep theirs (RD-03 2.2; E-321 (6) m-1)
+    assert "**Beside the R schedule, one more difference, declared: the joint account cap**" in s1
+    assert "`max_total_accounts` None" in s1 and "max_total_accounts None" in RN.JOINT_CAP
+    # the runner's other readings (E-321 (7))
+    assert "**The runner's other readings, ruled** (E-321 (7)" in s3 and RN.PROTOCOL_PARAMS == {"need_aware_exits": True}
+    assert "`route_able` on" in rows["A15"][4] and "21 sessions" in rows["A11"][4]
+    from extended import modes_terms as M
+    assert int(M.declared("month")) == 21 == RN.month_sessions()
+    # the seed module (E-313 (1)): the block in `survey_seeds`, in section 12's order, nowhere in H3's frozen file
+    assert "`extended/survey_seeds.py`" in s12 and "The build adds this block to `extended/three_way_seeds.py`" not in s12
+    assert tuple(SVS.ROLES.values()) == F13_BLOCK, "the seed module holds section 12's block in its order"
+    assert "8. **this search's seed block** in its own module, `extended/survey_seeds.py`" in head
+    # every new module of the build on the deciding-files line
+    from extended import reader as R
+    files = set(R._deciding_files(text))
+    for f in ("extended/survey_seeds.py", "extended/survey_replay.py", "extended/survey_runner.py",
+              "extended/survey_playbook.py"):
+        assert f in files, f
