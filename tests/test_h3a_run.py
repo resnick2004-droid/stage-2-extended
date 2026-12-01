@@ -296,7 +296,7 @@ def test_memory_is_measured_projected_and_refused_above_the_cap() -> None:
     base_mb = HR._A.BASE_GB * 1e9 / 2 ** 20
     for part, m in (("A1", H.SEEDS), ("A2", H.SEEDS), ("A3", 2000), ("A4", H.SEEDS)):
         assert HR.project_worker_mb(part, m, len(H.STARTS), H.HORIZON, H.TOY_RULES.payout_lag, base_mb) \
-            <= HR.WORKER_CAP_MB
+            <= HR.worker_cap_mb(HR.MAX_WORKERS)
 
 
 # --------------------------------------------------------------------------------------------- seeds, workers, rulings
@@ -486,7 +486,7 @@ def test_the_memory_projection_guard_and_total_have_their_declared_sizes() -> No
     one4 = 10000 * ((20 + lag + 1) * 8 + 64 * 8 + 200 + 32 * 8)
     assert math.isclose(HR.project_worker_mb("A4", 10000, 120, 63, lag, 7.0), 7.0 + (kept + one4) / 2 ** 20,
                         rel_tol=1e-12)
-    assert math.isclose(HR.TOTAL_CAP_MB, 2.5e9 / 2 ** 20) and math.isclose(HR.WORKER_CAP_MB, HR.TOTAL_CAP_MB / 2)
+    assert math.isclose(HR.TOTAL_CAP_MB, 2.5e9 / 2 ** 20) and math.isclose(HR.worker_cap_mb(2), HR.TOTAL_CAP_MB / 2)
     block = np.ones(200 * 2 ** 20 // 8)                     # a known allocation, touched
     peak = HR.procmem.working_set_mb(peak=True)
     assert block.sum() > 0
@@ -509,22 +509,22 @@ def test_the_runner_runs_from_one_named_commit(tmp_path) -> None:
     """c2 m-6: HEAD must be the named commit; an H3-A output already in results/ written from another commit, or
     dirty, refuses at the start; one from the named commit, clean, passes; `--commit` is required; a premise table
     with one failed deciding premise refuses (`_premises_hold`), a failed premise beside does not."""
-    head = HR.check_commit("HEAD", results_dir=tmp_path)
+    head = HR.check_commit("HEAD", "A1", results_dir=tmp_path)
     assert len(head) == 40
     with pytest.raises(REP.H3ReportRefused, match="not the named commit"):
-        HR.check_commit(REP.H3_BUILD_COMMIT, results_dir=tmp_path)
+        HR.check_commit(REP.H3_BUILD_COMMIT, "A1", results_dir=tmp_path)
     (tmp_path / "h3a_a1.csv").write_text("a\n1\n", encoding="utf-8")
     (tmp_path / "other.csv").write_text("a\n1\n", encoding="utf-8")
     seen = []
 
     def man(commit, dirty):
         return lambda f: (seen.append(f.name), {"git_commit": commit, "git_dirty": dirty})[1]
-    assert HR.check_commit("HEAD", results_dir=tmp_path, read_manifest=man(head, False)) == head
+    assert HR.check_commit("HEAD", "A1", results_dir=tmp_path, read_manifest=man(head, False)) == head
     assert seen == ["h3a_a1.csv"]
     with pytest.raises(REP.H3ReportRefused, match="written from"):
-        HR.check_commit("HEAD", results_dir=tmp_path, read_manifest=man("0" * 40, False))
+        HR.check_commit("HEAD", "A1", results_dir=tmp_path, read_manifest=man("0" * 40, False))
     with pytest.raises(REP.H3ReportRefused, match="written from"):
-        HR.check_commit("HEAD", results_dir=tmp_path, read_manifest=man(head, True))
+        HR.check_commit("HEAD", "A1", results_dir=tmp_path, read_manifest=man(head, True))
     with pytest.raises(SystemExit):
         HR.main(["--part", "A1", "--workers", "2"])
     cols = ["part", "history", "null_class", "composite", "pool", "check", "decides", "ok"]

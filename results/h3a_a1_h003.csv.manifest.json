@@ -1,0 +1,375 @@
+{
+  "columns": [
+    "part",
+    "history",
+    "null_class",
+    "composite",
+    "bound",
+    "level",
+    "rejections",
+    "n",
+    "rate",
+    "beside_e052_cp_lo",
+    "beside_e052_cp_hi",
+    "beside_e052_label",
+    "decides",
+    "beside_eb_range_term_at_j_prime"
+  ],
+  "description": "H3-A1 per-history records (histories [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]), beside",
+  "exploratory": false,
+  "git_commit": "d00152b057356a480e293eed55d69ee80538f259",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "M": 10000,
+    "OMP_NUM_THREADS": "1",
+    "beside": {
+      "3": {
+        "at_cap_share_p_b": {
+          "antithetic": 0.0,
+          "disjoint": 0.0
+        },
+        "at_cap_share_toy_composite": {
+          "antithetic": 0.0,
+          "disjoint": 0.0
+        },
+        "key_guard_checked": 173869196,
+        "sd_per_seed_p_b": {
+          "antithetic": 0.0062043530567972216,
+          "disjoint": 0.006106376992571166
+        },
+        "sd_per_seed_toy_composite": {
+          "antithetic": 0.012791664921590541,
+          "disjoint": 0.012679926482713252
+        }
+      }
+    },
+    "disjoint": [
+      [
+        0,
+        5000
+      ],
+      [
+        5000,
+        10000
+      ]
+    ],
+    "fill_failures": {
+      "3": {
+        "base": {
+          "fill_failures": 78481.0,
+          "fill_failures_per_unit": 0.06540083333333334,
+          "share_of_units_with_one": 0.06408583333333333
+        },
+        "twin": {
+          "fill_failures": 78149.0,
+          "fill_failures_per_unit": 0.06512416666666666,
+          "share_of_units_with_one": 0.06378666666666667
+        }
+      }
+    },
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "j": 100,
+    "key_kinds": [
+      "history",
+      "coin"
+    ],
+    "mem_peak_mb": {
+      "3": 280.56640625
+    },
+    "named_commit": "d00152b057356a480e293eed55d69ee80538f259",
+    "omp_threads_checked": 1,
+    "parent_peak_mb": {
+      "3": 143.625
+    },
+    "part": "A1",
+    "premise": [
+      {
+        "abs_z": 0.0,
+        "check": "twin_uniforms",
+        "composite": "all",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 8960,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "sample",
+        "stat": null
+      },
+      {
+        "abs_z": 0.5954600601584028,
+        "check": "centring",
+        "composite": "p_b",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 10000,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 0.5953348796869756,
+        "check": "centring_beside",
+        "composite": "p_b",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 100,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "set",
+        "stat": null
+      },
+      {
+        "abs_z": 0.8696781757000178,
+        "check": "symmetry",
+        "composite": "p_b",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 8044,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 0.5210913966187424,
+        "check": "centring_and_variance",
+        "composite": "p_b",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 5000,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 0.5414534388611623,
+        "check": "centring_beside",
+        "composite": "p_b",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 50,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "set",
+        "stat": null
+      },
+      {
+        "abs_z": 0.17364332979001287,
+        "check": "symmetry_beside",
+        "composite": "p_b",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 4013,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "p_b",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 10000,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": -0.019279875334498937
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "p_b",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 5000,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": -0.042401096947697114
+      },
+      {
+        "abs_z": 0.18317727797545855,
+        "check": "centring",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 10000,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 0.18523308066235097,
+        "check": "centring",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 100,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "set",
+        "stat": null
+      },
+      {
+        "abs_z": 0.6219935742764743,
+        "check": "symmetry",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 9936,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 0.49242400579391105,
+        "check": "centring_and_variance",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 5000,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 0.4614903191068008,
+        "check": "centring",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 3,
+        "n": 50,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "set",
+        "stat": null
+      },
+      {
+        "abs_z": 0.4397716160240615,
+        "check": "symmetry_beside",
+        "composite": "toy_composite",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 4969,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "toy_composite",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 10000,
+        "null_class": "antithetic",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": -0.014029781081519336
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "toy_composite",
+        "decides": false,
+        "detail": "",
+        "history": 3,
+        "n": 5000,
+        "null_class": "disjoint",
+        "ok": true,
+        "part": "A1",
+        "pool": "seed",
+        "stat": -0.027368095321422915
+      }
+    ],
+    "projected_worker_mb": 218.26959228515625,
+    "seed_roles": [
+      "h3a_histories",
+      "h3a_coins"
+    ],
+    "total_cap_mb": 2384.185791015625,
+    "total_mb": {
+      "3": 715.6796875
+    },
+    "worker_cap_mb": 1192.0928955078125,
+    "workers": 2
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-a1-r3",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-a1-r3"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a1_h003.csv",
+  "rows": 36,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "fb11644e34cfa0044f73c26dc8db651e95c528857e033471306965d08e78aad8",
+  "timestamp": "2026-11-29T03:56:14+00:00",
+  "variant_count": null
+}

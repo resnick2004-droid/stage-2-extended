@@ -1,0 +1,56 @@
+{
+  "columns": [
+    "plant",
+    "param",
+    "composite",
+    "bound",
+    "level",
+    "passes",
+    "draws",
+    "pass_rate",
+    "true_delta_mean_beside",
+    "j_beside",
+    "reading_beside"
+  ],
+  "description": "H3-A4 the 426 pass rates, pooled over A4's histories",
+  "exploratory": false,
+  "git_commit": "26e1a55f601c7931a41344602028ec84f5628015",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "inputs_commit": "26e1a55f601c7931a41344602028ec84f5628015",
+    "preconditions": {
+      "h3_sha256": "98c5bb94a4f3d0a921c47e683999db0577c65c78c360003ef25072238f5bc2fc",
+      "template_path": "prereg/TEMPLATE_design_search.md",
+      "template_sha256": "876be096402fc7d024037a9a81a2bef1fd2852f7ba1714c3389c23007b4ddc09"
+    }
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-rep4",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-rep4"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a4_rates.csv",
+  "rows": 426,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "61d1752a5074aeef7714e11fa056e9b38560bebe7fdb98510471d7452eb11848",
+  "timestamp": "2026-11-28T15:54:58+00:00",
+  "variant_count": null
+}

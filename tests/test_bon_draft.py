@@ -104,11 +104,13 @@ def _git_hits(repo: Path) -> list[str]:
     from extended import git_scan  # the suite's time-limited scan (Q-156, E-217)
     out = git_scan.run(["git", "grep", "-IwnE", f"{_PREFIX}[0-9]"], cwd=repo, text=True)
     assert out.returncode in (0, 1), out.stderr
-    return [line for line in out.stdout.splitlines() if line]
+    from extended import seed_literal as SL  # Q-218: a line's match that is part of a decimal number is not a seed
+    return [line for line in out.stdout.splitlines() if line and SL.grep_line_holds(line, f"{_PREFIX}[0-9]", word=True)]
 
 
 def _working_hits(base: Path) -> list[str]:
-    pat = re.compile(rb"\b" + str(_PREFIX).encode() + rb"[0-9]\b")
+    from extended import seed_literal as SL  # Q-218: word-bounded, a match part of a decimal number excluded
+    pat = SL.compiled(f"{_PREFIX}[0-9]", word=True, binary=True)
     hits = []
     for p in base.rglob("*"):
         if not p.is_file() or p.suffix.lower() not in TEXT_SUFFIXES or ".git" in p.parts:

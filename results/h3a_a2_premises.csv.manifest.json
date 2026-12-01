@@ -1,0 +1,80 @@
+{
+  "columns": [
+    "part",
+    "history",
+    "null_class",
+    "composite",
+    "pool",
+    "check",
+    "decides",
+    "ok",
+    "abs_z",
+    "n",
+    "stat",
+    "detail"
+  ],
+  "description": "H3-A2 premise table (every premise holds)",
+  "exploratory": false,
+  "git_commit": "d00152b057356a480e293eed55d69ee80538f259",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "M": 10000,
+    "OMP_NUM_THREADS": "1",
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "j": 100,
+    "key_kinds": [
+      "history",
+      "coin"
+    ],
+    "named_commit": "d00152b057356a480e293eed55d69ee80538f259",
+    "omp_threads_checked": 1,
+    "part": "A2",
+    "projected_worker_mb": 223.591796875,
+    "refused": false,
+    "seed_roles": [
+      "h3a_histories",
+      "h3a_coins"
+    ],
+    "total_cap_mb": 2384.185791015625,
+    "worker_cap_mb": 2384.185791015625,
+    "workers": 1
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-a2-r3",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-a2-r3"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a2_premises.csv",
+  "rows": 120,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "29ee936eaca0ac2a362450eb2662fad2053449e6c10f61b9ee394d147ab1723d",
+  "timestamp": "2026-11-29T07:31:41+00:00",
+  "variant_count": null
+}

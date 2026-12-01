@@ -1,0 +1,206 @@
+{
+  "columns": [
+    "part",
+    "history",
+    "null_class",
+    "composite",
+    "bound",
+    "level",
+    "rejections",
+    "n",
+    "rate",
+    "beside_e052_cp_lo",
+    "beside_e052_cp_hi",
+    "beside_e052_label",
+    "decides",
+    "beside_eb_range_term_at_j_prime"
+  ],
+  "description": "H3-A2 per-history records (histories [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]), beside",
+  "exploratory": false,
+  "git_commit": "d00152b057356a480e293eed55d69ee80538f259",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "M": 10000,
+    "OMP_NUM_THREADS": "1",
+    "beside": {
+      "0": {
+        "at_cap_share_p_b": 0.0,
+        "at_cap_share_toy_composite": 0.0,
+        "centres": {
+          "p_b": {
+            "seed": -0.016673812224764852,
+            "set": -0.016673812224764852
+          },
+          "toy_composite": {
+            "seed": -0.07633365421032424,
+            "set": -0.07633365421032642
+          }
+        }
+      }
+    },
+    "fill_failures": {
+      "0": {
+        "a2_x1": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        },
+        "a2_x2": {
+          "fill_failures": 0.0,
+          "fill_failures_per_unit": 0.0,
+          "share_of_units_with_one": 0.0
+        }
+      }
+    },
+    "histories": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "j": 100,
+    "key_kinds": [
+      "history",
+      "coin"
+    ],
+    "mem_peak_mb": {
+      "0": 494.49609375
+    },
+    "named_commit": "d00152b057356a480e293eed55d69ee80538f259",
+    "omp_threads_checked": 1,
+    "parent_peak_mb": {
+      "0": 494.49609375
+    },
+    "part": "A2",
+    "premise": [
+      {
+        "abs_z": 1.463685164700882,
+        "check": "centring",
+        "composite": "p_b",
+        "decides": true,
+        "detail": "",
+        "history": 0,
+        "n": 10000,
+        "null_class": "exact_centred",
+        "ok": true,
+        "part": "A2",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 1.2834362840913465,
+        "check": "centring",
+        "composite": "p_b",
+        "decides": true,
+        "detail": "",
+        "history": 0,
+        "n": 100,
+        "null_class": "exact_centred",
+        "ok": true,
+        "part": "A2",
+        "pool": "set",
+        "stat": null
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "p_b",
+        "decides": false,
+        "detail": "",
+        "history": 0,
+        "n": 10000,
+        "null_class": "exact_centred",
+        "ok": true,
+        "part": "A2",
+        "pool": "seed",
+        "stat": 0.007996580465750316
+      },
+      {
+        "abs_z": 0.6260802161495863,
+        "check": "centring",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 0,
+        "n": 10000,
+        "null_class": "exact_centred",
+        "ok": true,
+        "part": "A2",
+        "pool": "seed",
+        "stat": null
+      },
+      {
+        "abs_z": 0.5775954652458032,
+        "check": "centring",
+        "composite": "toy_composite",
+        "decides": true,
+        "detail": "",
+        "history": 0,
+        "n": 100,
+        "null_class": "exact_centred",
+        "ok": true,
+        "part": "A2",
+        "pool": "set",
+        "stat": null
+      },
+      {
+        "abs_z": null,
+        "check": "serial_lag1_beside",
+        "composite": "toy_composite",
+        "decides": false,
+        "detail": "",
+        "history": 0,
+        "n": 10000,
+        "null_class": "exact_centred",
+        "ok": true,
+        "part": "A2",
+        "pool": "seed",
+        "stat": 0.006572360470880385
+      }
+    ],
+    "projected_worker_mb": 223.591796875,
+    "seed_roles": [
+      "h3a_histories",
+      "h3a_coins"
+    ],
+    "total_cap_mb": 2384.185791015625,
+    "total_mb": {
+      "0": 494.49609375
+    },
+    "worker_cap_mb": 2384.185791015625,
+    "workers": 1
+  },
+  "prereg_id": "H3",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\h3a-a2-r3",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "h3a-a2-r3"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "h3a_a2_h000.csv",
+  "rows": 18,
+  "script": "scripts/h3a_run.py",
+  "seed": null,
+  "sha256": "3933b8ffe61bf38c4b5897579e0d6894bbab5801fb2bd0a3d74b4a8983f909ee",
+  "timestamp": "2026-11-29T05:52:40+00:00",
+  "variant_count": null
+}

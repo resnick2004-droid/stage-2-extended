@@ -145,6 +145,8 @@ def plan():
 
 
 def _git(*args: str, cwd: Path = ROOT, check: bool = True) -> subprocess.CompletedProcess:
+    # Q-188b: decode git's bytes as UTF-8, never the locale's code page (cp1252 outside UTF-8 mode broke the pinned
+    # files' hashes, e.g. test_b6_j_refused_until_w42r1_is_pinned)
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=check)
 
 
@@ -233,7 +235,8 @@ def test_the_seed_table(text: str) -> None:
 
 
 _BLOCK_RE = r"\b(" + "|".join(str(s) for s in range(_PREFIX * 10, _PREFIX * 10 + 10)) + r")\b"
-_BLOCK_BYTES = re.compile(_BLOCK_RE.encode("ascii"))
+#: the block as one alternation, for the confirmation of each hit (Q-218: word-bounded, a decimal's digits excluded)
+_BLOCK_CORE = "|".join(str(s) for s in range(_PREFIX * 10, _PREFIX * 10 + 10))
 
 
 def _allowed(rel: str) -> bool:
@@ -242,25 +245,21 @@ def _allowed(rel: str) -> bool:
 
 def _git_hits(repo: Path) -> set[str]:
     out = _git("grep", "-IlwE", _BLOCK_RE, cwd=repo, check=False).stdout
-    return {line.strip() for line in out.splitlines() if line.strip()}
+    from extended import seed_literal as SL  # Q-218: a hit only where a literal is not part of a decimal number
+    return {line.strip() for line in out.splitlines() if line.strip()
+            and SL.file_holds(Path(repo) / line.strip(), _BLOCK_CORE, word=True)}
 
 
 def _file_hit(p: Path, chunk: int = 1 << 24) -> bool:
-    """A literal of the block anywhere in the file, read in overlapping chunks; a binary file (a NUL byte in its first
-    8 KB) is skipped."""
+    """A literal of the block anywhere in the file, not part of a decimal number (Q-218), read in chunks with context
+    on either side (`extended.seed_literal.stream_holds`); a binary file (a NUL byte in its first 8 KB) is skipped."""
+    from extended import seed_literal as SL
     with p.open("rb") as fh:
         head = fh.read(8192)
         if b"\0" in head:
             return False
-        tail = b""
-        buf = head
-        while True:
-            if _BLOCK_BYTES.search(tail + buf):
-                return True
-            tail = (tail + buf)[-16:]
-            buf = fh.read(chunk)
-            if not buf:
-                return False
+        fh.seek(0)
+        return SL.stream_holds(fh, _BLOCK_CORE, word=True, chunk=chunk)
 
 
 def _working_hits(base: Path) -> set[str]:

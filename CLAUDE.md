@@ -18,6 +18,12 @@ vendored read-only. The charter is [`CHARTER.md`](CHARTER.md); the decision log 
 > **The operator's standing rule (E-207):** "You can change anything at any point in our workflows that increases
 > quality and increases efficiency of a task without sacrificing that quality." A change that weakens a safeguard is
 > not covered; payments are never authorised.
+>
+> **The operator's escalation rule (E-326):** never expand a compute budget, or commit to any single task or
+> prerequisite chain estimated above **48 wall-clock hours**, without first giving the operator a short decision brief
+> (the strict and the fast option, the wall-clock cost of each, what changes statistically). A declaration or build
+> that reaches **2 red-team BLOCK cycles** goes to the operator at once, with a plain summary: a real integrity or math
+> bug, or scope growth. A major compute or workflow bottleneck is reported unasked (E-207).
 
 ## The objective (CHARTER section 2)
 
@@ -74,12 +80,18 @@ unspent (F-02, E-094, E-095), 12 spent (F-03, E-192); next 13.
   once. Heavy: anything that reads the full bars, a solve, a campaign, the engine beyond a few paths -- **one at a time
   on the machine, under `run.lock`** at the repository root (git-ignored; holder, job, start, expected end; a lock
   older than its expected end plus an hour is investigated, never stolen; skill `run-lock`). Every heavy job is
-  watched to its exit. Threads: `OMP_NUM_THREADS` at most 2, at most 2 workers.
+  watched to its exit. Threads: `OMP_NUM_THREADS` at most 2. A heavy job whose peak memory a worker is measured runs
+  up to min(cores - 2, (free memory - 2 GB) / that peak) workers (E-320 (4), E-326); an unmeasured job at most 2; a
+  pinned declaration's own worker count where it states one. At most 2 agent workers that run test suites at once,
+  plus light drafters that run only their own files' tests (E-326).
 - **Merging** follows the skill `merge-checklist`: the declaration came first, tests pass with a time limit, nothing
   vendored changed, no result written outside a clean run, no typed figure, the identities hold, no feature reads a
-  bar after its alert. `auditor` on any result that matters; `red-team` on any declaration before it is pinned.
+  bar after its alert. `auditor` on any result that matters; `red-team` on any declaration before it is pinned. The
+  red team blocks only on five material classes -- held-out or confirmation leakage; look-ahead; math, EV or
+  false-pass errors; engine or rule identity drift; seed collisions or vendored tampering -- everything else is a note;
+  one review and one fix check (E-326).
 - **Silence.** Routine progress goes to `PROGRESS.md`. The operator hears only a result, a decision that is theirs,
-  or a blocker. When the operator writes: stop dispatching, give the progress report (DIRECTIVE Part 5), wait.
+  a blocker, or an escalation under E-326 (above 48 hours, 2 BLOCK cycles, a major bottleneck). When the operator writes: stop dispatching, give the progress report (DIRECTIVE Part 5), wait.
 
 ## Machine facts
 

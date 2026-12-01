@@ -19,6 +19,7 @@ from extended import lift_bound as LB
 from extended import opening_run as R
 from extended import opening_states as OS
 from extended import reader
+from extended import seed_literal as SL
 
 ROOT = Path(__file__).resolve().parent.parent
 DECISIONS = (ROOT / "DECISIONS.md").read_text(encoding="utf-8")
@@ -194,20 +195,31 @@ def test_the_result_frame_refuses_a_section_the_run_does_not_write():
     assert set(R.RUN1_SECTIONS) <= set(R.SECTIONS) and len(R.SECTIONS) == 15
 
 
-def test_t11_the_seeds_appear_only_in_the_familys_files_and_the_records_that_quote_them():
-    pat = "2026198[0-9]"
-    hits = set()
-    for extra in ([], ["--untracked"]):
-        r = GS.run(["git", "-C", str(ROOT), "grep", "-I", "-l", "-E", *extra, pat, "--", ".",      # Q-156: limited
-                    ":(exclude)vendor"], text=True)
-        hits |= set(r.stdout.split())
-    allowed = re.compile(r"^(prereg/F-03_opening_timing\.md|DECISIONS\.md|STATUS\.md|TASK_QUEUE\.md|PROGRESS\.md|"
+#: T-11's seed digits (section 16's block), and the files allowed to hold them
+T11_PATTERN = "2026198[0-9]"
+T11_ALLOWED = re.compile(r"^(prereg/F-03_opening_timing\.md|DECISIONS\.md|STATUS\.md|TASK_QUEUE\.md|PROGRESS\.md|"
                          r"docs/(reviews|briefs|audits)/.*|extended/opening_[a-z]+\.py|scripts/fo_opening\.py|"
                          r"identity/family_o_identity\.py|tests/test_family_o_[a-z0-9_]+\.py|tests/fo_[a-z0-9_]+\.py|"
                          r"tests/test_family_r_band_exit\.py|"
                          # the family's own result manifests record the seeds they drew (E-192)
                          r"results/fo_opening[a-z0-9_]*\.csv\.manifest\.json)$")
-    stray = sorted(h for h in hits if not allowed.match(h.replace("\\", "/")))
+
+
+def t11_strays(root: Path = ROOT) -> list[str]:
+    """The files of `root` (tracked, and untracked not ignored; vendor/ excluded) holding a seed of the block outside
+    T11_ALLOWED. Each file `git grep` finds is confirmed on its text by `extended.seed_literal` (Q-218): a match that is
+    part of a decimal number (a digit adjacent, `digit.` before, `.digit` after) is not a seed."""
+    hits = set()
+    for extra in ([], ["--untracked"]):
+        r = GS.run(["git", "-C", str(root), "grep", "-I", "-l", "-E", *extra, T11_PATTERN, "--", ".",  # Q-156: limited
+                    ":(exclude)vendor"], text=True)
+        hits |= set(r.stdout.split())
+    stray = sorted(h for h in hits if not T11_ALLOWED.match(h.replace("\\", "/")))
+    return [h for h in stray if SL.file_holds(Path(root) / h, T11_PATTERN)]
+
+
+def test_t11_the_seeds_appear_only_in_the_familys_files_and_the_records_that_quote_them():
+    stray = t11_strays(ROOT)
     assert stray == [], stray
     fr = (ROOT / "tests" / "test_family_r_band_exit.py").read_text(encoding="utf-8")
     assert set(re.findall(r"\b2026198\d\b", fr)) <= {"20261980"}       # family R's own range's exclusive end

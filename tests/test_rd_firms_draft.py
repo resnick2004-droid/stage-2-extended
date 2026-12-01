@@ -121,7 +121,8 @@ def test_every_open_term_of_the_plans_is_cited_and_read_by_a_declared_rule():
 
 
 def _occurrences(seed: int, files) -> list[str]:
-    pat = re.compile(rb"\b" + str(seed).encode() + rb"\b")
+    from extended import seed_literal as SL  # Q-218: word-bounded, a match part of a decimal number excluded
+    pat = SL.compiled(str(seed), word=True, binary=True)
     return [str(p.relative_to(ROOT)) for p in files if pat.search(p.read_bytes())]
 
 
@@ -129,7 +130,8 @@ def _occurrences_of(seeds, files) -> dict[int, list[str]]:
     """`_occurrences(seed, files)` for every seed at once, each file read once and the word-bounded search run only on a
     file holding the digits (Q-96: a regex scan of the ~100 MB of text once a seed took most of the seed test's time);
     the same lists, in the same order."""
-    pats = {s: (str(s).encode(), re.compile(rb"\b" + str(s).encode() + rb"\b")) for s in seeds}
+    from extended import seed_literal as SL  # Q-218: word-bounded, a match part of a decimal number excluded
+    pats = {s: (str(s).encode(), SL.compiled(str(s), word=True, binary=True)) for s in seeds}
     out: dict[int, list[str]] = {s: [] for s in seeds}
     for p in files:
         data = p.read_bytes()

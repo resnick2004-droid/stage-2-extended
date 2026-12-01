@@ -1,0 +1,544 @@
+"""Q-234 (E-308, E-313 (2), E-315 (4), E-321): F-13's playbook writer -- a survey design's one-page rules for trading it
+by hand, **stating the evaluation's execution, both stop and size, and every lever's value** (the draft's head list,
+item 2's playbook writer, `prereg/DRAFT_F-13_topstep_survey.md` lines 50-68), so the carried playbook is the design
+tested.
+
+    from extended import survey_playbook as PBW
+    pb = PBW.write(job)                         # the runner's `DesignJob` (`survey_runner.design_job`)
+    pb.stop("ny_am.0", trail_pts)               # -> (stop ticks, "") or (None, the stand-aside reason)
+    pb.at_session("combine", room)              # -> "end" or "trade" (the out-of-room end, at a session's start/close)
+    pb.on_offer("combine", session_balance, session_room, stop_ticks)   # -> "take" or "pass" (the routing)
+    pb.at_trade("combine", session_balance, room, stop_ticks)           # -> (micros, "") or (0, why)
+    text = PBW.render(pb)                       # plain text, for a person to act on by hand
+
+**Hand entry only** (CLAUDE.md; DIRECTIVE Part 1). The page is plain text for a person to read; nothing here places,
+sends, schedules or formats an order for a machine, and nothing here reads a file, a bar or a result.
+
+**The stop** (S1, the route's rule, `survey_route.stop_on`): the day's trailing range T(d) -- `trail20_range_pts`
+over the 20 prior walked sessions, read per session as `s1_range.LEVER_SESSIONS` maps it (`ny` for both NY AM and NY
+PM, each overnight session its own), from bars closed before the alert -- times the component's k, checked against the
+caps unrounded (both edges inclusive), then whole ticks half up, at least one. **The three stand-aside reasons are
+exactly `survey_route.STAND_ASIDE`**: `no_trail` (T(d) undefined), `below_floor`, `above_cap`. The playbook states the
+rule and its parameters (k, the caps in ticks, the tick) and computes it from them, never by calling the route.
+
+**The size, the routing and the end** (E-313 (2): the sizing the evaluation applies, the firm path's `TierSizedDraw`
+under the registered rule; E-321 rulings 1 and 2: the engine's own routing and the causal end):
+- **at the trade** (`at_trade`): the dollar risk of the account's mode (S3 in the evaluation, S4 funded) over the
+  trade's risk a micro (its stop ticks times a micro's dollars a tick), rounded down; capped by the **allowance read at
+  the session's start** (the evaluation's fixed ceiling; funded, the scaling plan's tier of the balance at the
+  session's start) times the headroom (D-117); **stood aside** (no trade) when the stop's risk a micro is below the cost
+  floor or the size carries less than the stand-aside share of the risk (D-212, D-272); on a kind the room cap names
+  (D-313), cut to the whole micros the room above the floor buys at the trade; below one micro, no trade (`unsized`);
+- **the routing** (`on_offer`, D-318's `able`, the registered routing): each trade goes to the longest-waiting account
+  that can take it at its state at the session's start (the same size rule, the room the session's start's); one an
+  account cannot take **passes to the next account** -- the account neither trades nor ends;
+- **the end** (`at_session`, C-1 as E-321 ruling 1 makes it causal): a room-capped account ends, at a session's start
+  or its close, when its room buys no micro at **the smallest stop the design can issue** (S1's floor, declared before
+  the run: the runner's `causal_min_rpc`); an account whose room buys a micro there but not at today's stops sits
+  until a rule ends it.
+A lookup the user follows by the account's state (its kind, its balance at the session's start, its room), **never a
+fixed size**. No daily-loss-limit state (E-315 (4): the election is not modelled, A14 dropped).
+
+**Every lever's value** (E-321 ruling 3, the red team's B-2): the page prints each searched, held and declared lever
+as `<lever> = <value>: <what the user does>`, every value read from the job (its protocol, path arguments and lever
+options), each component's parameters (RL3's level kind and cutoff) and T6's limit life; `lever_lines` is the list a
+test holds against the job.
+
+**The refusing check** (`log_problems`): on the engine's records of one run -- every offered trade's routing
+(`can_take`), every session's end check (`out_of_room`), every draw call's size (taken, stood aside or unsized) and
+the booked ledger -- the playbook's answer equals the engine's, decision by decision; its stop equals the route's on
+the trade's day and component; `state_of` classes each booked trade's account state (near the floor: the room cut
+binds; a lower scaling tier; at the evaluation's ceiling -- the third state confirmed in E-321 m-9) so the test holds
+each class present and a mutant writer blind to it fails.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Sequence
+
+import numpy as np
+
+from extended import s1_range as S1R
+from extended import survey_route as SR
+
+TASK = "Q-234"
+EPS = 1e-9                                         # the engine's own tolerance in the sizing comparisons (sizing.py)
+KINDS = ("combine", "funded")
+#: the account states the refusing test holds present (E-315 (4): no daily-loss-limit state; E-321 m-9)
+STATES = ("near_floor", "lower_tier", "eval_ceiling")
+STOOD_ASIDE, UNSIZED = "stood_aside", "unsized"
+TAKE, PASS, END, TRADE = "take", "pass", "end", "trade"
+
+
+class PlaybookRefused(ValueError):
+    """A design, an input or a log the writer cannot stand behind."""
+
+
+@dataclass(frozen=True)
+class StopRule:
+    """S1's translation for one component: k times the session's trailing range, the caps in ticks, the tick."""
+
+    k: float
+    session: str
+    floor_ticks: int
+    cap_ticks: int
+    tick: float
+
+    def stop(self, trail_pts: float) -> tuple[int | None, str]:
+        if not math.isfinite(float(trail_pts)):
+            return None, "no_trail"
+        x = float(self.k) * float(trail_pts)
+        if x < int(self.floor_ticks) * float(self.tick):
+            return None, "below_floor"
+        if x > int(self.cap_ticks) * float(self.tick):
+            return None, "above_cap"
+        return max(1, int(math.floor(x / float(self.tick) + 0.5))), ""
+
+
+@dataclass(frozen=True)
+class SizeRule:
+    """The evaluation's sizing, routing and end as the playbook states them (the registered rule's parameters and the
+    design's causal threshold, read from the job)."""
+
+    risk: Mapping[str, float]                      # kind -> dollars at the stop (S3, S4)
+    tick_value: float                              # a micro's dollars a tick
+    combine_micros: int                            # the evaluation's fixed ceiling, micros
+    tiers: tuple[tuple[float, int], ...]           # funded: (balance from, micros), ascending
+    headroom: float                                # D-117's share of the allowance
+    stand_aside: Mapping[str, tuple[float, float]]  # kind -> (least share of the risk, least risk a micro)
+    room_capped: tuple[str, ...]                   # D-313's kinds
+    mode: str                                      # the registered tier mode (`current_tier`)
+    floor_rpc: float = 0.0                         # the causal end's threshold: the smallest issuable stop's risk a micro
+
+    def _kind(self, kind: str) -> None:
+        if kind not in KINDS:
+            raise PlaybookRefused(f"REFUSED: an account is one of {KINDS}, got {kind!r}")
+
+    def allowance(self, kind: str, session_balance: float) -> int:
+        self._kind(kind)
+        if kind == "combine":
+            return int(self.combine_micros)
+        out = self.tiers[0][1]
+        for lo, micros in self.tiers:
+            if float(session_balance) >= float(lo):
+                out = micros
+        return int(out)
+
+    def cap(self, kind: str, session_balance: float) -> int:
+        return int(math.floor(float(self.headroom) * self.allowance(kind, session_balance)))
+
+    def contracts(self, kind: str, session_balance: float, room: float, stop_ticks: int) -> tuple[int, str]:
+        """(micros, "") or (0, why) at the account's state (the module docstring's size)."""
+        self._kind(kind)
+        r = float(self.risk[kind])
+        rpc = int(stop_ticks) * float(self.tick_value)
+        if not rpc > 0:
+            raise PlaybookRefused(f"REFUSED: a stop of {stop_ticks!r} ticks")
+        n = min(int(math.floor(r / rpc)), self.cap(kind, session_balance))
+        sa = self.stand_aside.get(kind)
+        if sa is not None and (n * rpc + EPS < sa[0] * r or rpc + EPS < sa[1]):
+            return 0, STOOD_ASIDE
+        if kind in self.room_capped:
+            n = min(n, int(math.floor(max(float(room), 0.0) / rpc + EPS)))
+        if n < 1:
+            return 0, UNSIZED
+        return n, ""
+
+    def ends(self, kind: str, room: float) -> bool:
+        """The causal end: a room-capped account whose room buys no micro at the smallest issuable stop."""
+        self._kind(kind)
+        return kind in self.room_capped and float(room) + EPS < float(self.floor_rpc)
+
+
+@dataclass(frozen=True)
+class Component:
+    name: str
+    session: str
+    source: str
+    side_rule: Any
+    window: tuple[int, int]
+    latency: int | None
+    entry: str
+    w: float
+    stop: StopRule
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Playbook:
+    design_id: str
+    components: tuple[Component, ...]
+    size: SizeRule
+    levers: tuple[tuple[str, str, str], ...]       # (lever, value, what the user does), every lever of the design
+    gap_minutes: float = 0.0                       # D-429: minutes flat after an exit before the next entry, firm-wide
+    limit_minutes: int = 0                         # T6: how long a limit order works
+    combine_max_days: int = 0                      # the path's limit on an evaluation's trading days
+
+    def component(self, name: str) -> Component:
+        for c in self.components:
+            if c.name == name:
+                return c
+        raise PlaybookRefused(f"REFUSED: no component {name!r}")
+
+    def stop(self, name: str, trail_pts: float) -> tuple[int | None, str]:
+        return self.component(name).stop.stop(trail_pts)
+
+    def at_trade(self, kind: str, session_balance: float, room: float, stop_ticks: int) -> tuple[int, str]:
+        return self.size.contracts(kind, session_balance, room, stop_ticks)
+
+    def contracts(self, kind: str, session_balance: float, room: float, stop_ticks: int) -> tuple[int, str]:
+        return self.at_trade(kind, session_balance, room, stop_ticks)
+
+    def on_offer(self, kind: str, session_balance: float, session_room: float, stop_ticks: int) -> str:
+        n, _ = self.size.contracts(kind, session_balance, session_room, stop_ticks)
+        return TAKE if n >= 1 else PASS
+
+    def at_session(self, kind: str, room: float) -> str:
+        return END if self.size.ends(kind, room) else TRADE
+
+
+def size_rule(job: Any) -> SizeRule:
+    """The job's sizing as the playbook states it: the protocol's risks, the registered rule's ceiling, tiers,
+    headroom, stand-aside and room cap, and the design's causal threshold (each read from the job, never typed)."""
+    rule = job.args["draws"]["sizing"]
+    proto = job.args["draws"]["protocol"]
+    if rule.stand_aside is None or rule.room_cap is None:
+        raise PlaybookRefused("REFUSED: the job's sizing sets no stand-aside or no room cap (E-315 (3))")
+    if rule.mode != "current_tier":
+        raise PlaybookRefused(f"REFUSED: the playbook states the current-tier sizing, the job's is {rule.mode!r}")
+    if not float(getattr(job, "min_rpc", 0.0)) > 0:
+        raise PlaybookRefused("REFUSED: the job declares no causal out-of-room threshold (E-321 ruling 1)")
+    lad = rule.ladder
+    from extended import survey_runner as RN
+
+    return SizeRule(risk={"combine": float(proto.combine_risk), "funded": float(proto.funded_risk)},
+                    tick_value=RN.micro_tick_value(), combine_micros=int(rule.combine_limit_micros),
+                    tiers=tuple((float(t), int(m) * int(lad.micros_per_mini)) for t, m in zip(lad.thresholds,
+                                                                                                lad.minis)),
+                    headroom=float(rule.headroom_frac),
+                    stand_aside={k: (float(s), float(f)) for k, s, f in rule.stand_aside},
+                    room_capped=tuple(rule.room_cap), mode=str(rule.mode), floor_rpc=float(job.min_rpc))
+
+
+def _num(x: Any) -> str:
+    return f"{float(x):g}"
+
+
+def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
+    """Every lever of the design as (lever, value, what the user does), each value read from the job."""
+    from extended import survey_runner as RN
+
+    a, lv, d = job.args, job.levers, job.design
+    pr, path = a["draws"]["protocol"], a["path"]
+    sub, act = path["subscription"], path["activation"]
+    k, win = path["purchase_budget"]
+    a3 = str(d["A3"])
+    a3_text = {"one": "one trade per account per trading day",
+               "all": "every trade the routing gives the account, no daily stop",
+               "cap": ("an evaluation stops for the day once its gain reaches the day's consistency allowance and "
+                       "closes a winning trade there (D-313); funded accounts trade on")}[a3]
+    house = {"off": "a failed evaluation is replaced; no house-money rule",
+             "stop": ("once net cash rises above the bankroll, buy no more evaluations and pay no rebill (house "
+                      "money); activate a pass only if net cash stays above zero after its fee, else it waits"),
+             "zero": ("once net cash rises above the bankroll, pay a fee -- a purchase, a rebill or an activation -- only "
+                      "if net cash stays above zero after it; else the purchase is not made, the evaluation lapses "
+                      "at its rebill, or the pass waits")}
+    a10 = {"off": "replace", "stop": "house_stop", "zero": "house_zero"}[lv.house]
+    if lv.reactivations:
+        a12 = (f"reactivate a funded account lost before its first payout up to {lv.reactivations} times, at "
+               f"{_num(lv.reactivation_fee)} each, within {lv.reactivation_window_days} calendar days")
+    else:
+        a12 = "no Back2Funded reactivation"
+    cls = path.get("funded_account_cls")
+    a18 = "lock" if cls is not None and getattr(cls, "LOCK", False) else "elig"
+    a18_text = {"elig": "ask the first payout at the first eligible close",
+                "lock": "ask the first payout only once the funded loss limit has locked"}[a18]
+    if pr.payout_path == "consistency":
+        a18_text += " (on the Consistency path the first-request rule is inactive: one cell, E-321 (3))"
+    a8 = "off" if path["stop_buying_when_queued"] else "on"
+    rows = [
+        ("S2", _num(pr.combine_rr), f"the target is {_num(pr.combine_rr)} x the stop, both modes"),
+        ("S3", _num(pr.combine_risk), f"risk {_num(pr.combine_risk)} dollars at the stop in an evaluation"),
+        ("S4", _num(pr.funded_risk), f"risk {_num(pr.funded_risk)} dollars at the stop in a funded account"),
+        ("A3", a3, a3_text),
+        ("A4", str(d["A4"]), f"the {d['A4']} price path: subscription {_num(sub)}, activation {_num(act)}"),
+        ("A5", str(pr.payout_path), f"choose the {pr.payout_path} payout path at each activation"),
+        ("A6", str(path["max_concurrent_accounts"]),
+         f"at most {path['max_concurrent_accounts']} funded accounts at once"),
+        ("A7", str(path["max_concurrent_combines"]),
+         f"keep {path['max_concurrent_combines']} evaluations running: buy one each evening a slot is free, the cash, "
+         "the purchase budget (A11), the house rule (A10) and banking (A8) permitting; no cap on all accounts "
+         "together"),
+        ("A8", a8, {"on": "keep buying evaluations while a pass waits for a funded seat",
+                    "off": "buy no evaluation while a pass waits for a funded seat"}[a8]),
+        ("A10", a10, house[lv.house]),
+        ("A11", str(k), f"at most {k} evaluation purchases in any {win} trading sessions"),
+        ("A12", str(lv.reactivations), a12),
+        ("A18", a18, a18_text),
+        ("A9", RN.DECLARED_READINGS["A9"], "a pass waits for a funded seat with no expiry"),
+        ("A19", RN.DECLARED_READINGS["A19"], "request the maximum the payout rules allow"),
+        ("A15", RN.HELD_CELLS["A15"], "each trade goes to the longest-waiting account that can take it; an account that "
+                                      "cannot passes it to the next"),
+        ("A16", RN.HELD_CELLS["A16"], "accounts are dealt to the components by the router"),
+        ("A17", RN.HELD_CELLS["A17"], "no sizing by distance to the floor or the target beyond the rules above"),
+        ("A20", RN.HELD_CELLS["A20"], "request a payout at every eligible close"),
+        ("A21", RN.HELD_CELLS["A21"], "payouts by Aeropay"),
+        ("A1", RN.HELD_CELLS["A1"], "steady risk in an evaluation (no flip)"),
+        ("A2", RN.HELD_CELLS["A2"], "steady risk in a funded account (no flip)"),
+        ("T7", RN.HELD_CELLS["T7"], "no admission forecast: every alert of a component is a trade"),
+        ("S5", RN.HELD_CELLS["S5"], "as many NQ minis as fit, the rest in MNQ micros"),
+    ]
+    want = set(RN.RUNNER_MAP) | set(RN.HELD_CELLS) | set(RN.DECLARED_READINGS)
+    if {r[0] for r in rows} != want:
+        raise PlaybookRefused(f"REFUSED: the page's levers {sorted(r[0] for r in rows)} are not the design's "
+                              f"{sorted(want)}")
+    return tuple(rows)
+
+
+def write(job: Any) -> Playbook:
+    """The design's playbook from the runner's job: each component's trigger, side, window, entry, w, stop rule and
+    parameters (the route's), the size, routing and end (the evaluation's), every lever's value (the job's)."""
+    from extended import lever_space as LS
+    from extended import triggers as T
+    from extended import walker as W
+
+    caps = LS.stop_caps()
+    comps = []
+    for sl in job.route.slots:
+        comps.append(Component(sl.name, sl.session, sl.source, sl.side_rule, (int(sl.first), int(sl.last)),
+                               sl.latency, sl.entry, float(sl.w),
+                               StopRule(float(sl.k), S1R.LEVER_SESSIONS[sl.session], int(caps["floor_ticks"]),
+                                        int(caps["cap_ticks"]), float(W.TICK)), dict(sl.params)))
+    gap = job.args["draws"].get("one_at_a_time")
+    if gap is None:
+        raise PlaybookRefused("REFUSED: the job's draws hold no one-position-at-a-time rule (D-429)")
+    return Playbook(job.route.design_id, tuple(comps), size_rule(job), lever_lines(job), float(gap),
+                    int(T.LIMIT_WINDOW), int(job.args["path"]["combine_max_days"]))
+
+
+def _ct(slot: int) -> str:
+    """A walker slot (minutes after 17:00 CT the evening before) as its Chicago clock time."""
+    m = (17 * 60 + int(slot)) % 1440
+    return f"{m // 60:02d}:{m % 60:02d} CT"
+
+
+def component_lines(c: Component) -> list[str]:
+    lat = "latency-free" if c.latency is None else f"{c.latency} minutes from alert to order"
+    out = [f"- {c.name}: {c.source} in {c.session}, window {c.window[0]}..{c.window[1]} minutes after the session's "
+           f"start, side {c.side_rule}, {c.entry} entry, {lat}; target {c.w:g} x the stop."]
+    for key in sorted(c.params):
+        v = c.params[key]
+        shown = f"{v} ({_ct(v)})" if key == "cutoff" else f"{v}"
+        out.append(f"  Parameter {key} = {shown}.")
+    out.append(f"  Stop: {c.stop.k:g} x the {c.stop.session} trailing range (20 prior walked sessions), in whole "
+               f"ticks half up; stand aside when the range is undefined, below {c.stop.floor_ticks} ticks or above "
+               f"{c.stop.cap_ticks} ticks.")
+    return out
+
+
+def render(pb: Playbook) -> str:
+    """The page, plain text: every value from the playbook's fields."""
+    s = pb.size
+    out = [f"Playbook {pb.design_id} -- traded by hand; no order is placed for you.", "", "Components:"]
+    for c in pb.components:
+        out += component_lines(c)
+    out.append(f"- T6 = {pb.limit_minutes}: a limit entry works {pb.limit_minutes} minutes, then is cancelled.")
+    out += ["", "Contracts (micros), by the account's state:"]
+    for kind in KINDS:
+        sa = s.stand_aside.get(kind)
+        room = " then at most the whole micros the room above the floor buys (none: no trade today)" \
+            if kind in s.room_capped else ""
+        cap = (f"{s.combine_micros} micros" if kind == "combine" else
+               "the scaling tier of the balance at the session's start: " +
+               ", ".join(f"from {lo:g}: {m} micros" for lo, m in s.tiers))
+        out.append(f"- {kind}: {s.risk[kind]:g} dollars / (stop ticks x {s.tick_value:g}), rounded down, at most "
+                   f"{s.headroom:g} x {cap}{room}; stand aside when a micro risks under {sa[1]:g} dollars"
+                   f"{'' if not sa or sa[0] == 0 else f' or the size carries under {sa[0]:g} of the risk'}.")
+    out += ["", "Routing and the end:",
+            "- Each trade goes to the account that has waited longest among those that can take it at their state at "
+            "the session's start; an account that cannot take it passes it to the next and does not end.",
+            f"- An evaluation ends when, at a session's start or close, its room above the floor is under "
+            f"{s.floor_rpc:g} dollars (one micro at the smallest stop this design issues); one whose room buys a "
+            "micro there but not at today's stops sits -- still billed and holding an evaluation slot -- until a "
+            f"rebill withheld under house money (A10), its {pb.combine_max_days} trading days' limit, or the horizon "
+            "ends it."]
+    out += ["", "Execution:", f"- One position at a time across the firm, each trade on one account; {pb.gap_minutes:g} "
+            "minutes flat after an exit before the next entry. Never two positions, never opposite sides."]
+    srcs = {(c.source, c.session) for c in pb.components}
+    if any(src == "rl3" for src, _ in srcs) and any(ses == "ny_pm" for _, ses in srcs):
+        out.append("- Skip NY PM alerts while an RL3 ticket or its position is live.")
+    out += ["- No daily loss limit is elected (not modelled)."]
+    out += ["", "Levers:"] + [f"- {lever} = {value}: {text}." for lever, value, text in pb.levers]
+    return "\n".join(out) + "\n"
+
+
+# ------------------------------------------------------------------------------------------------ the refusing check
+
+
+def table_rows(table: Any, dates: Sequence[str]) -> dict[tuple[int, int], int]:
+    """Each trade's row in the route's table, keyed as `survey_route.facts` keys it (block day, index within it)."""
+    at = {str(d): i for i, d in enumerate(dates)}
+    day_n: dict[int, int] = {}
+    out = {}
+    for p, d in enumerate(table.trades["date"].astype(str)):
+        di = at[d]
+        j = day_n.get(di, 0)
+        day_n[di] = j + 1
+        out[(di, j)] = p
+    return out
+
+
+def state_of(pb: Playbook, row: Mapping[str, Any], stop_ticks: int) -> str | None:
+    """The account state that binds a booked trade's size: `near_floor` (the room cut), `lower_tier` (a funded tier
+    below the top binds), `eval_ceiling` (the evaluation's ceiling binds), or None (the risk alone)."""
+    s = pb.size
+    kind = str(row["kind"])
+    rpc = int(stop_ticks) * float(s.tick_value)
+    plain = int(math.floor(float(s.risk[kind]) / rpc))
+    cap = s.cap(kind, float(row["session_balance"]))
+    if kind in s.room_capped and int(math.floor(max(float(row["room"]), 0.0) / rpc + EPS)) < min(plain, cap):
+        return "near_floor"
+    if kind == "funded" and cap < plain and cap < int(math.floor(s.headroom * s.tiers[-1][1])):
+        return "lower_tier"
+    if kind == "combine" and cap < plain:
+        return "eval_ceiling"
+    return None
+
+
+def _stop_of(pb: Playbook, key: tuple[int, int], rows: Mapping, aux: Any, trail: Mapping[str, np.ndarray],
+             problems: list[str]) -> int | None:
+    if key not in rows:
+        problems.append(f"the engine's trade {key} is not one of the route's")
+        return None
+    p = rows[key]
+    comp = str(aux["component"].iloc[p])
+    c = pb.component(comp)
+    s, why = c.stop.stop(float(trail[c.stop.session][key[0]]))
+    route_stop = int(aux["stop_ticks"].iloc[p])
+    if s != route_stop:
+        problems.append(f"trade {key} ({comp}): the playbook's stop {s} ({why}) is not the route's {route_stop}")
+        return None
+    return int(s)
+
+
+def log_problems(pb: Any, taken: Sequence[Mapping[str, Any]], table: Any, dates: Sequence[str], start: int,
+                 trail: Mapping[str, np.ndarray], decisions: Mapping[str, Sequence[Mapping[str, Any]]]
+                 ) -> dict[str, Any]:
+    """The refusing check (the module docstring): {"problems", "checked", "states", "counts"}. `decisions` are the
+    engine's records of the run: `offers` (each `can_take`: kind, h, j, balance, floor, ok), `sessions` (each
+    `out_of_room`: kind, balance, floor, out), `trades` (each sizing call with a trade: kind, h, j, session_balance,
+    room, contracts, why). `pb` may be a mutant writer with the same four methods."""
+    rows = table_rows(table, dates)
+    aux = table.aux
+    problems: list[str] = []
+    states: dict[str, int] = {k: 0 for k in STATES}
+    counts = {"offers_take": 0, "offers_pass": 0, "sessions_end": 0, "sessions_trade": 0, "trades": 0,
+              "stood_aside": 0, "unsized": 0, "booked": 0}
+    for r in decisions["offers"]:
+        s = _stop_of(pb, (int(start) + int(r["h"]), int(r["j"])), rows, aux, trail, problems)
+        if s is None:
+            continue
+        want = TAKE if r["ok"] else PASS
+        got = pb.on_offer(str(r["kind"]), float(r["balance"]), float(r["balance"]) - float(r["floor"]), s)
+        counts["offers_take" if r["ok"] else "offers_pass"] += 1
+        if got != want:
+            problems.append(f"offer {r['kind']} ({r['h']}, {r['j']}): the playbook says {got}, the engine {want}")
+    for r in decisions["sessions"]:
+        want = END if r["out"] else TRADE
+        got = pb.at_session(str(r["kind"]), float(r["balance"]) - float(r["floor"]))
+        counts["sessions_end" if r["out"] else "sessions_trade"] += 1
+        if got != want:
+            problems.append(f"session {r['kind']} room {float(r['balance']) - float(r['floor'])}: the playbook says "
+                            f"{got}, the engine {want}")
+    for r in decisions["trades"]:
+        s = _stop_of(pb, (int(start) + int(r["h"]), int(r["j"])), rows, aux, trail, problems)
+        if s is None:
+            continue
+        got = pb.at_trade(str(r["kind"]), float(r["session_balance"]), float(r["room"]), s)
+        want = (int(r["contracts"]), str(r["why"]))
+        counts["trades"] += 1
+        if r["why"]:
+            counts[str(r["why"])] += 1
+        if (int(got[0]), str(got[1])) != want:
+            problems.append(f"trade {r['kind']} ({r['h']}, {r['j']}): the playbook's {got} is not the engine's {want}")
+    for r in taken:
+        s = _stop_of(pb, (int(start) + int(r["historical_day"]), int(r["trade_index"])), rows, aux, trail, problems)
+        if s is None:
+            continue
+        if abs(float(r["room"]) - (float(r["balance_before"]) - float(r["floor"]))) > 1e-6:
+            problems.append(f"booked trade ({r['historical_day']}, {r['trade_index']}): the logged room is not the "
+                            "balance less the floor")
+        got, why = pb.at_trade(str(r["kind"]), float(r["session_balance"]), float(r["room"]), s)
+        if int(got) != int(r["contracts"]):
+            problems.append(f"booked trade ({r['historical_day']}, {r['trade_index']}) ({r['kind']}): the playbook's "
+                            f"{got} micros ({why}) are not the firm path's {r['contracts']}")
+        if isinstance(pb, Playbook):
+            st = state_of(pb, r, s)
+            if st is not None:
+                states[st] += 1
+        counts["booked"] += 1
+    return {"problems": problems, "checked": sum(v for k, v in counts.items() if k not in ("stood_aside", "unsized")),
+            "states": states, "counts": counts}
+
+
+def stop_problems(pb: Playbook, rt: Any, trail: Mapping[str, np.ndarray]) -> list[str]:
+    """The playbook's stop against `survey_route.stops`, per component and day."""
+    want = SR.stops(rt, trail)
+    out = []
+    for c in pb.components:
+        got = [c.stop.stop(float(x)) for x in trail[c.stop.session]]
+        if got != list(want[c.name]):
+            bad = next(i for i, (a, b) in enumerate(zip(got, want[c.name])) if a != b)
+            out.append(f"{c.name}: day {bad}: the playbook's {got[bad]} is not the route's {want[c.name][bad]}")
+    return out
+
+
+def page_problems(pb: Playbook, job: Any, text: str) -> list[str]:
+    """Every lever's value, every component's parameters and T6 on the page, each read again from the job here."""
+    a, lv = job.args, job.levers
+    pr, path = a["draws"]["protocol"], a["path"]
+    from extended import triggers as T
+
+    want = {"S2": _num(pr.combine_rr), "S3": _num(pr.combine_risk), "S4": _num(pr.funded_risk),
+            "A3": str(job.design["A3"]), "A4": str(job.design["A4"]), "A5": str(pr.payout_path),
+            "A6": str(path["max_concurrent_accounts"]), "A7": str(path["max_concurrent_combines"]),
+            "A8": "off" if path["stop_buying_when_queued"] else "on",
+            "A10": {"off": "replace", "stop": "house_stop", "zero": "house_zero"}[lv.house],
+            "A11": str(path["purchase_budget"][0]), "A12": str(lv.reactivations),
+            "A18": "lock" if path.get("funded_account_cls") is not None else "elig"}
+    out = [f"the page lacks '{k} = {v}:'" for k, v in want.items() if f"- {k} = {v}: " not in text]
+    for k in ("A9", "A19", "A15", "A16", "A17", "A20", "A21", "A1", "A2", "T7", "S5"):
+        if f"- {k} = " not in text:
+            out.append(f"the page lacks {k}")
+    for name, v in (("subscription", path["subscription"]), ("activation", path["activation"])):
+        if f"{name} {_num(v)}" not in text:
+            out.append(f"the page lacks the {name} price {v}")
+    for sl in job.route.slots:
+        for key, v in sl.params.items():
+            if f"Parameter {key} = {v}" not in text:
+                out.append(f"the page lacks {sl.name}'s {key} = {v}")
+        for piece in (f"{sl.name}: {sl.source} in {sl.session}", f"window {sl.first}..{sl.last}",
+                      f"{sl.k:g} x the {S1R.LEVER_SESSIONS[sl.session]} trailing range", f"target {sl.w:g} x"):
+            if piece not in text:
+                out.append(f"the page lacks {sl.name}'s '{piece}'")
+    if f"T6 = {int(T.LIMIT_WINDOW)}:" not in text:
+        out.append("the page lacks T6")
+    if f"under {_num(job.min_rpc)} dollars" not in text:
+        out.append("the page lacks the end's threshold")
+    # E-323 m2-5: what the engine does, in the user's words
+    if f"keep {path['max_concurrent_combines']} evaluations running: buy one each evening a slot is free" not in text:
+        out.append("the page states A7 as a ceiling, not the evenings' filling of free slots")
+    if lv.house == "stop" and "activate a pass only if net cash stays above zero after its fee" not in text:
+        out.append("the page omits house_stop's activation rule")
+    if lv.house == "zero" and "a purchase, a rebill or an activation" not in text:
+        out.append("the page omits house_zero's activation rule")
+    if (f"until a rebill withheld under house money (A10), its {int(path['combine_max_days'])} trading days' limit, "
+            "or the horizon ends it") not in text:
+        out.append("the page names no rule that ends a sitting evaluation")
+    return out
+
+
+__all__ = ["TASK", "KINDS", "STATES", "STOOD_ASIDE", "UNSIZED", "TAKE", "PASS", "END", "TRADE", "PlaybookRefused",
+           "StopRule", "SizeRule", "Component", "Playbook", "size_rule", "lever_lines", "write", "component_lines",
+           "render", "table_rows", "state_of", "log_problems", "stop_problems", "page_problems"]

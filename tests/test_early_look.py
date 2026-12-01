@@ -86,6 +86,50 @@ def test_the_header_quotes_the_line_numbers_it_cites():
         assert f"line {n}" in doc or f"line {n}:" in doc, n
 
 
+def test_the_cost_ticks_are_the_drafts():
+    """Q-188b follow-up: the cost ticks H4's oracle re-derives the sampled trades from are the draft's declared ones
+    (no entry tick on a resting fill, line 566; exit ticks 1 / 0 / 2, line 573), the ones the design's trades are built
+    with (`design_trades`: a resting spec's entry ticks 0; the walker's exit ticks), and the oracle is called with them."""
+    from extended import design_trades as DT
+
+    lines = (ROOT / EL.DRAFT).read_text(encoding="utf-8").splitlines()
+    assert lines[566 - 1].startswith("| limit fill |") and "at the limit's price, never better" in lines[566 - 1]
+    assert lines[573 - 1].startswith("| costs |") and "exit ticks 1 / 0 / 2" in lines[573 - 1]
+    assert DT.rl3_spec(EL.KIND, EL.CUTOFF, EL.RULE, EL.STOP_TICKS, name=EL.DESIGN).entry_kind == "resting"
+    assert EL.COST_TICKS == {"entry": 0.0, "target": float(W.EXIT_TICKS[W.TARGET]),
+                             "stop": float(W.EXIT_TICKS[W.STOP]), "flatten": float(W.EXIT_TICKS[W.FLATTEN])}
+    src = (ROOT / "scripts" / "early_look.py").read_text(encoding="utf-8")
+    calls = re.findall(r"HA\.verify_race_trade_row\(([^)]*)\)", src)
+    assert calls and all("cost_ticks=COST_TICKS" in c for c in calls)
+
+
+def _row_on_the_convention(d: float = 0.5, fee: float = 1.22, room: float = 2000.0) -> dict:
+    """A race row whose costs, G and L are re-derived exactly under the early look's ticks."""
+    ct, stop, R = EL.COST_TICKS, EL.STOP_TICKS, 1.5
+    e, xs = ct["entry"] * d + fee, ct["stop"] * d
+    return {"stop_ticks": stop, "d": d, "room": room, "R": R, "fee": fee, "arm": "off", "law": "race",
+            "e_cost": e, "xt_cost": ct["target"] * d, "xs_cost": xs, "xf_cost": ct["flatten"] * d,
+            "G": float(int(R * stop + 1e-9)), "L_ticks": min(stop * d, room - e - xs) / d}
+
+
+def test_a_row_off_the_convention_is_still_refused():
+    """The m-e re-derivation keeps running on the early look's rows at its own tolerance: a row on the declared ticks
+    passes, a row a tick off at entry, the stop or the flatten is refused, and so is the declared row under H4's own
+    ticks (the convention is the declaration's, not whatever the row logs)."""
+    from extended import h4_audit as HA
+
+    ok = _row_on_the_convention()
+    HA.verify_trade_inputs(ok, cost_ticks=EL.COST_TICKS)
+    for col in ("e_cost", "xs_cost", "xf_cost"):
+        bad = dict(ok, **{col: ok[col] + ok["d"]})
+        with pytest.raises(HA.H4OracleRefused, match=f"logged {col}="):
+            HA.verify_trade_inputs(bad, cost_ticks=EL.COST_TICKS)
+    with pytest.raises(HA.H4OracleRefused, match="logged L_ticks="):
+        HA.verify_trade_inputs(dict(ok, L_ticks=ok["L_ticks"] - 1.0), cost_ticks=EL.COST_TICKS)
+    with pytest.raises(HA.H4OracleRefused, match="logged e_cost="):
+        HA.verify_trade_inputs(ok)                                  # H4's ticks: a market entry's tick added
+
+
 # ------------------------------------------------------------------------------------------------ the windows
 
 
@@ -119,24 +163,39 @@ def test_seeds_come_by_role_and_spares_refuse():
     assert not (set(EL.SEED_BLOCK) & (set(S.BLOCK) | set(S.H4_BLOCK)))
 
 
-def _block_hits() -> list[tuple[str, str]]:
+def _block_hits(root: Path = ROOT) -> list[tuple[str, str]]:
     pat = "|".join(str(s) for s in EL.SEED_BLOCK)
     out = []
-    r = GS.git("grep", "--untracked", "-l", "-I", "-w", "-E", pat, cwd=ROOT, text=True, encoding="utf-8",
+    r = GS.git("grep", "--untracked", "-l", "-I", "-w", "-E", pat, cwd=root, text=True, encoding="utf-8",
                errors="replace")
     if r.returncode not in (0, 1):
         raise RuntimeError(r.stderr)
     out += [("working tree", ln.strip().replace("\\", "/")) for ln in r.stdout.splitlines() if ln.strip()]
-    refs = GS.git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags", cwd=ROOT,
+    refs = GS.git("for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags", cwd=root,
                   text=True, encoding="utf-8")
     names = [x for x in refs.stdout.split() if x and not x.endswith("/HEAD")]
-    for ref, rest in GS.grep_refs(ROOT, ["-l", "-I", "-w", "-E", pat], names, encoding="utf-8", errors="replace"):
+    for ref, rest in GS.grep_refs(root, ["-l", "-I", "-w", "-E", pat], names, encoding="utf-8", errors="replace"):
         out.append((ref, rest.strip().replace("\\", "/")))
     return out
 
 
+def _strays(root: Path = ROOT) -> list[str]:
+    """`_block_hits` outside the declared uses and the run's own results, each confirmed on its text (Q-218): a match
+    that is part of a decimal number is not a seed. A working file is read from disk, a ref's file as git stores it."""
+    from extended import seed_literal as SL
+    core = SL.alternation(EL.SEED_BLOCK)
+    out = []
+    for where, p in _block_hits(root):
+        if p in DECLARED_USES or OWN_RESULTS.match(p):
+            continue
+        if (SL.file_holds(Path(root) / p, core, word=True) if where == "working tree"
+                else SL.blob_holds(root, where, p, core, word=True)):
+            out.append(f"{p} ({where})")
+    return out
+
+
 def test_the_seed_block_appears_in_no_other_file():
-    bad = [f"{p} ({where})" for where, p in _block_hits() if p not in DECLARED_USES and not OWN_RESULTS.match(p)]
+    bad = _strays(ROOT)
     assert not bad, "the early look's seed block named outside its declared uses:\n" + "\n".join(sorted(set(bad)))
 
 
