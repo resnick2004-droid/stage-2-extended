@@ -27,7 +27,7 @@ def _spec() -> dict:
         "plateau": {"seed": ROLES["survey_topstep_plateau"]},
         "protocol": {"seeds": list(SVS.index_range("deciding"))},
         "finalists": {"reread_seeds": list(SVS.index_range("reread"))},
-        "screen": {"seeds": list(SVS.index_range("screen"))},
+        "screen": {"seeds": list(SVS.screen_range(SVS.SCREEN_SEED_COUNT[0])), "start_stride": SVS.SCREEN_STRIDE[0]},
         "parts": {"runner": {"params": {"coin_role": "survey_topstep_coins"}}},
     }
 
@@ -100,10 +100,40 @@ def test_a_literal_of_the_block_cannot_draw_and_the_roles_draw_only_their_kinds_
 
 
 def test_the_three_index_ranges_are_disjoint_and_the_declared_sizes():
-    d, r, sc = (set(SVS.index_range(k)) for k in ("deciding", "reread", "screen"))
-    assert (len(d), len(r), len(sc)) == (16, 64, 4) and not (d & r) and not (d & sc) and not (r & sc)
-    with pytest.raises(SVS.ProvenanceRefused):
-        SVS.index_range("whole")
+    d, r = (set(SVS.index_range(k)) for k in ("deciding", "reread"))
+    assert (len(d), len(r)) == (16, 64) and not (d & r)
+    lo, hi = SVS.SCREEN_SEED_COUNT
+    for n in (lo, hi):                                  # E-326 (3): every screen size of the band, its own indices
+        sc = set(SVS.screen_range(n))
+        assert len(sc) == n and not (d & sc) and not (r & sc) and min(sc) == max(d | r) + 1
+    for bad in (lo - 1, hi + 1, True, 16.0):
+        with pytest.raises(SVS.ProvenanceRefused, match="E-326"):
+            SVS.screen_range(bad)
+    for k in ("whole", "screen"):                       # the screen's indices are never a fixed range (E-326 (3))
+        with pytest.raises(SVS.ProvenanceRefused):
+            SVS.index_range(k)
+
+
+def test_the_screen_size_is_read_from_the_spec_inside_the_operators_band():
+    """E-326 (3): the screen's seed count and start stride are the spec's, each inside its band; a planted size off the
+    band refuses, and a mutant that reads a fixed size admits the spec's own size no more (killed)."""
+    lo, hi = SVS.SCREEN_SEED_COUNT
+    s_lo, s_hi = SVS.SCREEN_STRIDE
+    for n, stride in ((lo, s_lo), (hi, s_hi), (lo + 3, s_lo + 2)):
+        sc = {"seeds": list(SVS.screen_range(n)), "start_stride": stride}
+        assert SVS.check_screen_size(sc) == {"seeds": n, "start_stride": stride}
+    plants = [{"seeds": list(SVS.screen_range(lo))[:-1], "start_stride": s_lo},            # too few
+              {"seeds": list(SVS.screen_range(lo)) + [max(SVS.screen_range(hi)) + 1] * (hi - lo + 1),
+               "start_stride": s_lo},                                                       # too many
+              {"seeds": list(SVS.screen_range(lo)), "start_stride": s_lo - 1},              # stride below
+              {"seeds": list(SVS.screen_range(lo)), "start_stride": s_hi + 1},              # stride above
+              {"seeds": [i + 1 for i in SVS.screen_range(lo)], "start_stride": s_lo},       # off its indices
+              {"seeds": list(SVS.screen_range(lo)), "start_stride": True}, None]
+    for p in plants:
+        with pytest.raises(SVS.ProvenanceRefused):
+            SVS.check_screen_size(copy.deepcopy(p))
+    m = _edit("check_screen_size", "not lo <= stride <= hi", "False")
+    m(copy.deepcopy(plants[2]))                                              # the band dropped: the mutant admits it
 
 
 def test_the_spec_seeds_are_the_roles_and_a_planted_defect_refuses():
@@ -112,12 +142,39 @@ def test_the_spec_seeds_are_the_roles_and_a_planted_defect_refuses():
     a = _spec(); a["rounds"]["seed"] = ROLES["survey_topstep_plateau"]; plants.append(a)
     b = _spec(); b["survey"]["seed"] = ROLES["survey_topstep_heldout"]; plants.append(b)
     c = _spec(); c["parts"]["runner"]["params"]["coin_role"] = "h4b_coins"; plants.append(c)
-    d = _spec(); d["screen"]["seeds"] = d["screen"]["seeds"][:-1] + [84]; plants.append(d)       # off its range
+    d = _spec(); d["screen"]["seeds"] = d["screen"]["seeds"][:-1] + [d["screen"]["seeds"][-1] + 1]; plants.append(d)
     o = _spec(); o["screen"]["seeds"] = o["screen"]["seeds"][:-1] + [15]; plants.append(o)       # an overlap
+    w = _spec(); w["screen"]["start_stride"] = SVS.SCREEN_STRIDE[1] + 1; plants.append(w)        # E-326 (3)
+    x = _spec(); x["protocol"]["seeds"] = x["protocol"]["seeds"][1:]                         # one fewer
+    plants.append(x)                                                                            # a fixed range left
     e = _spec(); e["baselines"]["seed"] = True; plants.append(e)
     for p in plants:
         with pytest.raises(SVS.ProvenanceRefused):
             SVS.check_spec_seeds(copy.deepcopy(p))
     for old, new, plant in (("got != ROLES[role]", "got != got", a), ("if coin_role != COIN_ROLE:", "if False:", c),
-                            ("tuple(got) != index_range(size)", "False", d)):
+                            ("tuple(got) != index_range(size)", "False", x),
+                            ("check_screen_size(spec.get(\"screen\"))", "None", w)):
         _edit("check_spec_seeds", old, new)(copy.deepcopy(plant))           # each mutant admits its defect: killed
+
+
+def test_the_real_bar_identities_draw_their_own_declared_role():
+    """The red team's m-5 (E-329): the real-bar identities' role is one of the block's, issued and checked to draw coin
+    keys in its own part SV-I only, disjoint from H3's and H4's (`collisions`), and its seed is written nowhere but this
+    module (the repository's code and tests scanned for its decimal form, built here from the table, never typed)."""
+    from pathlib import Path
+
+    role = SVS.IDENTITY_ROLE
+    assert role in ROLES and SVS.STATUS[role].startswith("identity") and role in SVS.ROLE_USE
+    seed, part = SVS.identity_coin()
+    assert SVS.is_issued(seed) and seed.role == role and part == SVS.PARTS["SV-I"]
+    assert len(set(SVS.PARTS.values())) == len(SVS.PARTS) and SVS.collisions() == []
+    for other in ("SV-C", "SV-T"):
+        with pytest.raises(SVS.ProvenanceRefused, match="m-9"):
+            SVS.check_use(seed, "coin", SVS.PARTS[other])
+    with pytest.raises(SVS.ProvenanceRefused, match="m-9"):
+        SVS.check_use(SVS.issue("survey_topstep_coins"), "coin", part)
+    root = Path(__file__).resolve().parent.parent
+    text = str(int(ROLES[role]))
+    hits = [str(p.relative_to(root)) for d in ("extended", "tests", "scripts", "identity") for p in (root / d).rglob("*.py")
+            if text in p.read_text(encoding="utf-8", errors="replace")]
+    assert hits == [str(Path("extended") / "survey_seeds.py")], hits

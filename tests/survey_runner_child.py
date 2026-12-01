@@ -798,7 +798,9 @@ def a3_and_refusals() -> dict:
         problems.append("prepare admitted news_windows=None")
     except RN.RunnerRefused:
         pass
-    # m2-3: P-14's causal threshold from its declaration (the least rung), another arm refused until declared
+    # m2-3: P-14's causal threshold from its declaration (the least rung); E-325 (2), Q-234: P-15's, P-16's and the
+    # naive coin's from theirs (`arm_stops`, held against their declarations in tests/survey_reading_child.py `stops`),
+    # and an arm with no declared rule refused
     from propedge.research import resolved_coin as rc
 
     got = RN.arm_min_rpc("p14", RW.TICK_VALUE)
@@ -806,11 +808,13 @@ def a3_and_refusals() -> dict:
     if got != min(int(x) for x in rc.RUNGS) * RW.TICK_VALUE or got == max(int(x) for x in rc.RUNGS) * RW.TICK_VALUE:
         problems.append(f"P-14's threshold {got} is not its least rung's")
     for arm in ("p15", "p16", "naive_coin"):
-        try:
-            RN.arm_min_rpc(arm, RW.TICK_VALUE)
-            problems.append(f"arm {arm} given a threshold with no declared source")
-        except RN.RunnerRefused:
-            pass
+        if RN.arm_min_rpc(arm, RW.TICK_VALUE) != min(RN.arm_stops(arm)) * RW.TICK_VALUE:
+            problems.append(f"arm {arm}'s threshold is not its declared least stop's")
+    try:
+        RN.arm_min_rpc("coin", RW.TICK_VALUE)
+        problems.append("an arm with no declared stop rule given a threshold")
+    except RN.RunnerRefused:
+        pass
     return {"ok": not problems, "problems": problems, **out}
 
 

@@ -82,6 +82,13 @@ the floor by more than W42-R1's `DO_NOTHING_EPS` (1e-9, far above one rounding u
 so the screen and the held-out verdict apply one comparator. A refusal after the first cell writes the variants rows
 and then the failure record, each attempted (F-6).
 
+**The exact-bound screen** (Q-223, E-294 (3), E-326 (3); `extended/survey_screen.py`, its proofs there): with
+`SAVINGS` and parts that offer it, a design whose trade table the gate's table stage refuses is never run (the same
+refused row and verdict as the full gate's, on every unit); a candidate whose plateau neighbour's table is refused is
+refused there before any neighbour runs; the real path runs on first use and each protocol's baseline arms once. The
+readings, the ledger and the survivors are the same with and without it (the identity, `tests/test_survey_screen.py`);
+the counts are `Outcome.screen`, beside.
+
 **Once** (F-5, m-1, Q-186 m-5, Q-186b F-4): a second run of one declaration is refused -- by the outputs and the
 variants ledger of its folder, by the decision log, and, under a pin, by a record **outside every checkout**: an
 exclusive marker `%LOCALAPPDATA%/stage2-extended-runs/survey_once/<sha256>.json`, created with `O_CREAT | O_EXCL`
@@ -122,6 +129,7 @@ import re
 import subprocess
 import sys
 import types
+import dataclasses
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -131,12 +139,13 @@ import numpy as np
 
 from extended import CLEAN_RUN_ENV, ROOT, RUN_ID_ENV, RUNS_DIR
 from extended import reader as R
+from extended import survey_screen as SCR
 
 TASK = "Wave 5"
 ENGINE_COMMIT = "3452952"                               # Wave 3.4 with Q-192, Q-192b and rm3-b (1024 midpoints)
 #: E-323 m2-10: what the engine carries since 3452952 -- Q-234's screen (`search_space.Screen`, `Protocol.start_stride`,
 #: `CellLedger.promote`, 94f4d40) and the plateau's inert neighbours (E-323 m2-4); the label only, `engine_sha` binds
-ENGINE_LABEL = f"wave34+q192@{ENGINE_COMMIT}+q234-screen@94f4d40+e323-inert-neighbours"
+ENGINE_LABEL = f"wave34+q192@{ENGINE_COMMIT}+q234-screen@94f4d40+e323-inert-neighbours+q223-exact-screen"
 W42_RULE = "W42-R2"                                     # E-296, E-299: the rule applied to H4; W42-R1 never is
 W42_SCRIPT = "scripts/wave42_r2_apply.py"                # W42-R2's application (pinned at 5ae351d, E-299)
 ENTRY_SCRIPT = "scripts/survey_run.py"
@@ -193,6 +202,13 @@ SPEC_KEYS: dict[str, tuple[str, ...] | None] = {
 SCREEN_KEYS = ("seeds", "start_stride", "start_offset", "roles", "promote")
 SCREEN = "screen"
 DECIDING = "deciding"
+#: the Topstep survey's runner part (F-13): a declaration naming it is held to `survey_seeds`' block at load -- its
+#: roles' seeds, its fixed index ranges and its screen's size inside E-326 (3)'s band (`check_spec_seeds`)
+TOPSTEP_RUNNER = "extended.survey_parts:make_runner"
+#: Q-223 (E-294 (3), E-326 (3)): the exact-bound screen's savings, each taken only when the parts offer it
+#: (`survey_screen`): the gate's table keys read before the campaign, the plateau gated first, the real path run on
+#: first use and the baseline arms once a protocol. Off, every design runs as before (the identity's reference arm).
+SAVINGS = True
 
 
 class SurveyRefused(RuntimeError):
@@ -256,6 +272,11 @@ class RunOutput:
     blocks: tuple[tuple[str, str], ...]
     horizon: int
     tag: str = SEARCH_TAG
+    #: Q-223 S-I1: the sha256 of the trade table the run read (`survey_screen.table_hash`), when the runner reports it
+    trades_hash: str | None = None
+    #: Q-234 (the red team's m-8): each start's horizon in sessions the runner read, when it reports them -- checked
+    #: against min(the rule's longest horizon, the survey's own sessions left on the pinned calendar)
+    horizons: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -729,6 +750,14 @@ def load_spec(raw: bytes | str) -> Spec:
             raise SpecRefused(f"the part {k} is {{{', '.join(sorted(keys))}}} (its data by sha256), got {b!r}")
     if not isinstance(parts["gate"]["keys"], list) or not parts["gate"]["keys"]:
         raise SpecRefused("the gate declares the keys it reads (F-10)")
+    if parts["runner"]["id"] == TOPSTEP_RUNNER:       # the red team's m-2: F-13's seed block and screen size, at load
+        from extended import survey_seeds as SVS
+
+        try:
+            SVS.check_spec_seeds(s)
+        except SVS.ProvenanceRefused as e:
+            raise SpecRefused(f"the Topstep survey's seeds or screen size are off its declared block (E-313, "
+                              f"E-326 (3)): {e}") from e
     if not _HEX64.fullmatch(str(parts["space"]["digest"])):
         raise SpecRefused("the space declares its built digest (M-4)")
     if not isinstance(parts["engine"], dict) or set(parts["engine"]) != {"id", "sha256"}:
@@ -1393,6 +1422,10 @@ class Context:
     screen_selection: dict[str, dict[str, Any]] = field(default_factory=dict)
     promoted: list[dict[str, Any]] = field(default_factory=list)
     size_starts: dict[tuple[int, int], tuple[str, ...]] = field(default_factory=dict)
+    #: Q-223: the screen's counts, the table reports by (design, blocks), the baseline arms by protocol
+    stats: Any = field(default_factory=lambda: SCR.ScreenStats())
+    tables: dict[tuple[str, tuple], Any] = field(default_factory=dict)
+    baselines: Any = field(default_factory=lambda: SCR.BaselineCache())
 
     @property
     def limit_names(self) -> tuple[str, ...]:
@@ -1443,9 +1476,33 @@ def sessions_left(ctx: Context, starts: Sequence[str]) -> np.ndarray:
 
 
 def _check_real_path(out: RunOutput, keys: set[str]) -> None:
-    if set(out.real_path) != {AS_TRADED, REFLECTED} or any(not keys <= set(v) for v in out.real_path.values()):
+    _real_keys(out.real_path, keys)
+
+
+def _real_keys(real: Mapping[str, Mapping[str, Any]], keys: set[str]) -> None:
+    if set(real) != {AS_TRADED, REFLECTED} or any(not keys <= set(v) for v in real.values()):
         raise SurveyRefused(f"the runner reports exactly the real path's {AS_TRADED} and {REFLECTED} readings, each on "
-                            f"every key {W42_RULE} reads; got {sorted(out.real_path)}")
+                            f"every key {W42_RULE} reads; got {sorted(real)}")
+
+
+def _deferred(out: RunOutput) -> bool:
+    """Q-223: a real path not yet run (`survey_screen.LazyArms`), checked when it runs (`_real_check`)."""
+    return isinstance(out.real_path, SCR.LazyArms) and not out.real_path.computed
+
+
+def _real_check(ctx: "Context", out: RunOutput, protocol: Any) -> Callable[[Mapping[str, Any]], None]:
+    """Q-223: the checks `_check_output` makes of an eager real path, made of a lazy one when it runs: both readings,
+    every key, one start-by-seed matrix each on the run's starts and seeds, every value valid."""
+    def check(real: Mapping[str, Mapping[str, Any]]) -> None:
+        sl = sessions_left(ctx, out.starts)
+        _real_keys(real, set(ctx.W.REQUIRED))
+        shapes = {np.asarray(x).shape for arm in real.values() for x in arm.values()}
+        if shapes != {(len(sl), len(protocol.seeds))}:
+            raise SurveyRefused(f"the real path on the same {len(sl)} starts and one column a seed (paired), got "
+                                f"{sorted(shapes)}")
+        for k, v in real.items():
+            validate_values(ctx, f"real path {k}", v, sl)
+    return check
 
 
 def validate_values(ctx: Context, name: str, arm: Mapping[str, Any], sl: np.ndarray) -> None:
@@ -1481,13 +1538,17 @@ def _check_output(ctx: Context, out: Any, protocol: Any) -> np.ndarray:
         raise SurveyRefused("the runner ran off the protocol it was given (seeds, blocks or horizon)")
     sl = sessions_left(ctx, out.starts)
     check_starts(ctx, protocol, out.starts)
+    check_horizons(ctx, out, sl)
     need = set(ctx.W.REQUIRED)
     missing = [a for a in (DESIGN_ARM,) + ctx.spec.baselines if a not in out.arms or not need <= set(out.arms[a])]
     if missing or not set(ctx.gate_keys) <= set(out.arms.get(DESIGN_ARM, {})):
         raise SurveyRefused(f"the runner reports the design's and every baseline's arm on every key {W42_RULE} reads "
                             f"and the gate's keys; incomplete: {missing or 'the gate keys'}")
-    _check_real_path(out, need)
-    shapes = {np.asarray(x).shape for arm in list(out.arms.values()) + list(out.real_path.values())
+    lazy = _deferred(out)                       # Q-223: a lazy real path is checked when it runs (`_real_check`)
+    if not lazy:
+        _check_real_path(out, need)
+    real = [] if lazy else list(out.real_path.values())
+    shapes = {np.asarray(x).shape for arm in list(out.arms.values()) + real
               for x in arm.values()}
     if shapes != {(len(sl), len(protocol.seeds))}:
         raise SurveyRefused(f"every arm on the same {len(sl)} starts and one column a seed (paired), got "
@@ -1501,9 +1562,24 @@ def _check_output(ctx: Context, out: Any, protocol: Any) -> np.ndarray:
     if not isinstance(out.positions, Mapping):
         raise SurveyRefused("the positions are reported per (start, seed) path (n-a)")
     for name, arm in [(a, out.arms[a]) for a in (DESIGN_ARM,) + ctx.spec.baselines] + \
-            [(f"real path {k}", v) for k, v in out.real_path.items()]:
+            ([] if lazy else [(f"real path {k}", v) for k, v in out.real_path.items()]):
         validate_values(ctx, name, arm, sl)
     return sl
+
+
+def check_horizons(ctx: Context, out: RunOutput, sl: np.ndarray) -> None:
+    """Q-234 (the red team's m-8): a runner that reports its horizons read each start to min(the rule's longest
+    horizon, the start's sessions left on the survey's pinned calendar) -- so no start counted complete in `E_h` was
+    read on a shorter path, and none past the protocol's end. The survey's own sessions left govern."""
+    if out.horizons is None:
+        return
+    cap = int(max(ctx.W.HORIZONS))
+    want = tuple(min(cap, int(x)) for x in sl)
+    got = tuple(int(h) for h in out.horizons)
+    if got != want:
+        off = [i for i in range(max(len(got), len(want))) if i >= len(got) or i >= len(want) or got[i] != want[i]]
+        raise SurveyRefused(f"the runner's horizons are not min({cap}, the sessions left) on the pinned calendar: "
+                            f"{len(off)} of {len(want)} starts differ, first {off[0]} (m-8)")
 
 
 def check_starts(ctx: Context, protocol: Any, starts: Sequence[str]) -> None:
@@ -1607,17 +1683,152 @@ def same_journey(ctx: Context, design: Mapping[str, Any], centre: Mapping[str, A
     return set(a) == set(b) and all(_same(a[k], b[k]) for k in a)
 
 
+# ------------------------------------------------------------------------------------------------ Q-223: the screen
+
+
+def saves(ctx: Context, what: str) -> bool:
+    """Q-223: whether the survey takes a saving (`SAVINGS`, and the parts offer it): `"table"` the gate's table keys
+    before the campaign (the runner's `table_keys`, the gate's `table` on keys it declares), `"split"` the design's
+    run alone with its real path deferred and the baseline arms once a protocol (the runner's `design_run` and
+    `baseline_arms`). A saving is a capability the parts offer: a context whose parts lack one -- a gate, a runner or
+    their methods, a test's stub context included -- takes no saving and runs the reference path, whose own checks
+    (the book and the gate on every unit) are unchanged."""
+    if what not in ("table", "split"):
+        raise ValueError(what)
+    if not SAVINGS:
+        return False
+    runner = getattr(ctx, "runner", None)
+    if what == "table":
+        gate = getattr(ctx, "gate", None)
+        tk = getattr(gate, "table_keys", None)
+        return callable(getattr(runner, "table_keys", None)) and callable(getattr(gate, "table", None)) \
+            and tk is not None and set(tk) <= set(getattr(ctx, "gate_keys", ()))
+    return callable(getattr(runner, "design_run", None)) and callable(getattr(runner, "baseline_arms", None))
+
+
+def table_report(ctx: Context, design: Mapping[str, Any], protocol: Any) -> Any:
+    """Q-223: the design's table keys on the protocol's years (`runner.table_keys`, once a design and blocks), held-out
+    first: its tag the search's and its blocks the protocol's, else the run refuses."""
+    key = (ctx.E.SS.design_id(design), tuple(tuple(b) for b in protocol.blocks))
+    if key in ctx.tables:
+        return ctx.tables[key]
+    rep = ctx.runner.table_keys(ctx.build_schedule(dict(design)), protocol)
+    if type(rep) is not SCR.TableReport:
+        raise SurveyRefused(f"the runner's table keys are a survey_screen.TableReport, got {type(rep).__name__}")
+    tag = str(rep.tag)
+    if any(w in tag.lower().replace("-", "").replace("_", "").replace(" ", "") for w in _HELD_OUT_WORDS) \
+            or tag != SEARCH_TAG:
+        raise ctx.E.SS.HeldOutInput(f"REFUSED: the runner labels a table {tag!r}: a search reads the search years only")
+    if tuple(tuple(b) for b in rep.blocks) != tuple(tuple(b) for b in protocol.blocks):
+        raise SurveyRefused(f"the runner's table read blocks {rep.blocks!r}, not the protocol's {protocol.blocks!r}")
+    ctx.tables[key] = rep
+    ctx.stats.table_reports += 1
+    return rep
+
+
+def table_refusal(ctx: Context, design: Mapping[str, Any], protocol: Any) -> str | None:
+    """Q-223 saving 1: the gate's refusal of the design's table keys (`gate.table`), or None."""
+    rep = table_report(ctx, design, protocol)
+    why = ctx.gate.table(MappingProxyType(SCR.table_view(rep, tuple(ctx.gate.table_keys))))
+    return str(why) if why else None
+
+
+def _split_run(ctx: Context, schedule: Any, protocol: Any) -> RunOutput:
+    """Q-223 saving 3: the design's arm alone (`runner.design_run`), the protocol's baseline arms once
+    (`BaselineCache`), the real path run on first use (`LazyArms`, checked then)."""
+    out = ctx.runner.design_run(schedule, protocol)
+    if type(out) is not RunOutput:
+        raise SurveyRefused(f"the runner reports a RunOutput, got {type(out).__name__}")
+    if set(out.arms) != {DESIGN_ARM}:
+        raise SurveyRefused(f"a design's own run reports its arm alone (the baselines are the protocol's), got "
+                            f"{sorted(out.arms)}")
+    starts, base = ctx.baselines.get(protocol, ctx.runner.baseline_arms, ctx.stats)
+    if tuple(str(x) for x in out.starts) != starts:
+        raise SurveyRefused("the protocol's baseline arms were read on other starts than the design's (paired)")
+    if DESIGN_ARM in base:
+        raise SurveyRefused("the baseline arms name the design's arm")
+    real = out.real_path
+    if isinstance(real, SCR.Deferred):
+        ctx.stats.real_deferred += 1
+
+        def counted(v: Mapping[str, Any]) -> None:
+            ctx.stats.real_computed += 1
+            ctx.stats.real_units += SCR.units_of(v)
+
+        real = SCR.LazyArms(real, _real_check(ctx, out, protocol), counted)
+    else:
+        ctx.stats.real_computed += 1
+        ctx.stats.real_units += SCR.units_of(real)
+    ctx.stats.design_runs += 1
+    ctx.stats.design_units += SCR.units_of(out.arms)
+    return dataclasses.replace(out, arms={DESIGN_ARM: out.arms[DESIGN_ARM], **base}, real_path=real)
+
+
+def _run(ctx: Context, design: Mapping[str, Any], protocol: Any, role: str) -> tuple[RunOutput, Any]:
+    """The design's run, and its table report (None without saving 1). **Saving 1**: a design whose table the gate
+    refuses is never run -- its refused row written exactly as the full gate's (`gate: <reason>`) and `_Refused`
+    raised, the same verdict on every unit (`survey_screen`'s proof)."""
+    rep = None
+    if saves(ctx, "table"):
+        why = table_refusal(ctx, design, protocol)
+        rep = table_report(ctx, design, protocol)
+        if why:
+            ctx.stats.dropped.append({"role": role, "id": ctx.E.SS.design_id(design), "reason": why})
+            _row_of(ctx, role, design, "", None, f"gate: {why}")
+            raise _Refused("gate", why)
+    schedule = ctx.build_schedule(dict(design))
+    if saves(ctx, "split"):
+        return _split_run(ctx, schedule, protocol), rep
+    out = ctx.runner(schedule, protocol)
+    _count_reference(ctx, out)
+    return out, rep
+
+
+def _count_reference(ctx: Context, out: Any) -> None:
+    """The reference arm's counts (every arm run with the design, eagerly): beside only, never a check -- a report a
+    check later refuses is counted as far as it can be, and nothing here raises."""
+    try:
+        if type(out) is not RunOutput:
+            return
+        ctx.stats.design_runs += 1
+        ctx.stats.design_units += SCR.units_of({DESIGN_ARM: out.arms.get(DESIGN_ARM, {})})
+        ctx.stats.baseline_units += SCR.units_of({b: a for b, a in out.arms.items() if b != DESIGN_ARM})
+        if not _deferred(out) and isinstance(out.real_path, Mapping):
+            ctx.stats.real_computed += 1
+            ctx.stats.real_units += SCR.units_of(out.real_path)
+    except Exception:                                       # noqa: BLE001 -- a count never stands for a check
+        return
+
+
+def _check_table(ctx: Context, out: RunOutput, rep: Any) -> None:
+    """Q-223 S-I1 and S-I2, on every design run with a table report: the run's table is the report's (its sha256,
+    which a runner offering `table_keys` must report: none refuses, the red team's m-3) and every unit's table key is
+    the report's, exactly -- else a defect refuses the run."""
+    if rep is None:
+        return
+    if out.trades_hash is None:
+        raise SurveyRefused("S-I1: the runner offers the table keys but reports no sha256 of the table its run read "
+                            "(Q-223: a run whose table cannot be compared is refused, never passed)")
+    if out.trades_hash != rep.trades_hash:
+        raise SurveyRefused(f"S-I1: the run read the table {out.trades_hash}, the screen {rep.trades_hash} (Q-223)")
+    bad = SCR.table_problems(rep, out.arms[DESIGN_ARM], tuple(ctx.gate.table_keys))
+    if bad:
+        raise SurveyRefused(f"S-I2: the run's table keys are not the screen's on every unit (Q-223): {bad}")
+
+
 def read_design(ctx: Context, design: Mapping[str, Any], protocol: Any, role: str) -> dict[str, Any]:
     """Steps 3-5 (the module docstring): {measure: Reading} for the design and each limit, `BASELINE_ROLE`:
-    {baseline: Reading}, `"out"`: the run, `"sl"`: its sessions left; `_Refused` when the book or the gate refuses."""
+    {baseline: Reading}, `"out"`: the run, `"sl"`: its sessions left; `_Refused` when the book or the gate refuses
+    (Q-223: the gate's table keys before the run, `_run`)."""
     reread = tuple(protocol.seeds) == tuple(ctx.spec.reread_seeds)
     key = memo_key(ctx, design, protocol)
     if key in ctx.memo:
         got = ctx.memo[key]
         _rows_of(ctx, f"{role}(memo)", design, got)                        # n-d: every read reported
         return got
-    out = ctx.runner(ctx.build_schedule(dict(design)), protocol)
+    out, rep = _run(ctx, design, protocol, role)
     sl = _check_output(ctx, out, protocol)
+    _check_table(ctx, out, rep)
     try:
         screen(ctx, out)
     except _Refused as g:
@@ -1855,20 +2066,70 @@ def finalist_candidates(ctx: Context) -> list[Any]:
     return kept[:ctx.spec.candidates]
 
 
+def plateau_gate_first(ctx: Context, finalist: Any, rule: Any) -> tuple[int, str, list[str]] | None:
+    """Q-223 saving 2: the plateau's neighbours the space admits, in `plateau.neighbours`' order (the arguments
+    `plateau.check` passes it), each gated on its table before any is read: (position of the first refused, its
+    reason, the ids up to it), or None (none refused, or no table saving)."""
+    if not saves(ctx, "table"):
+        return None
+    nbs, _, _ = ctx.E.PL.neighbours(ctx.space, dict(finalist.design), rule, seed=ctx.spec.plateau_box_seed)
+    admitted = [nb for nb, _, _ in nbs if ctx.space.check(nb) is None]
+    got = SCR.first_refused(admitted, lambda nb: table_refusal(ctx, nb, ctx.ledger.reread))
+    if got is None:
+        return None
+    pos, why = got
+    ids = [ctx.E.SS.design_id(nb) for nb in admitted[:pos + 1]]
+    ctx.stats.plateau_gate_first.append({"candidate": finalist.id, "neighbour": ids[-1], "position": pos,
+                                         "admitted": len(admitted), "not_read": pos, "reason": why})
+    return pos, why, ids
+
+
 def plateau_step(ctx: Context, finalist: Any) -> Any:
     """`plateau.check` on the ledger's re-read seeds, its margin delta*; a neighbour refused by the book or the gate
-    refuses the candidate (raised as `_Refused`)."""
-    PL = ctx.E.PL
+    refuses the candidate (raised as `_Refused`). **Q-223 saving 2, the gate first** (`plateau_gate_first`): when a
+    neighbour's table is refused, the check runs as before up to that neighbour -- the role begun, every neighbour up
+    to it recorded, the finalist's re-read and limits read -- but each admitted neighbour before it is not run: a
+    stand-in reading (the finalist's re-read under the neighbour's design) is handed to the check, which refuses the
+    candidate at the refused neighbour, so no stand-in reaches a verdict (a verdict returned after one refuses the run
+    as a defect). Without a refused table, every neighbour is read as before."""
+    PL, SS = ctx.E.PL, ctx.E.SS
     rule = PL.PlateauRule(**dict(ctx.spec.plateau_rule, margin=ctx.obj.delta))
+    first = plateau_gate_first(ctx, finalist, rule)
+    ahead = 1 + len(ctx.ledger.measures)                # the finalist's re-read and its limits, read first
+    seen: dict[str, Any] = {"n": 0, "base": None}
+    stand: set[str] = set()
 
     def evaluate(design: Mapping[str, Any], *, protocol: Any) -> Any:
-        return read_design(ctx, design, protocol, "plateau")[protocol.measure]      # the composite or a limit
+        i = seen["n"]
+        seen["n"] += 1
+        if first is not None and i >= ahead:
+            pos, _, ids = first
+            k = i - ahead
+            if k >= len(ids) or SS.design_id(design) != ids[k]:
+                raise SurveyRefused("the plateau's neighbours are not in the order the screen gated them (Q-223)")
+            if k < pos:
+                stand.add(ids[k])
+                ctx.stats.stand_ins += 1
+                b = seen["base"]
+                return SS.Reading(dict(design), b.value, b.blocks, b.seeds, b.tag, b.measure, b.horizon, b.se,
+                                  b.per_seed)
+        elif first is not None and SS.design_id(design) != finalist.id:
+            raise SurveyRefused("the plateau read a neighbour before the finalist's re-read and limits (Q-223)")
+        r = read_design(ctx, design, protocol, "plateau")[protocol.measure]      # the composite or a limit
+        if i == 0:
+            seen["base"] = r
+        return r
 
     def inert(design: Mapping[str, Any], centre: Mapping[str, Any]) -> bool:   # E-323 m2-4
+        if SS.design_id(design) in stand:
+            return False
         return same_journey(ctx, design, centre, ctx.ledger.reread)
 
-    return PL.check(finalist, ctx.space, rule, evaluate, ledger=ctx.ledger, ledger_seed=ctx.spec.plateau_seed,
-                    seed=ctx.spec.plateau_box_seed, inert=inert)
+    v = PL.check(finalist, ctx.space, rule, evaluate, ledger=ctx.ledger, ledger_seed=ctx.spec.plateau_seed,
+                 seed=ctx.spec.plateau_box_seed, inert=inert)
+    if first is not None:
+        raise SurveyRefused("the plateau returned a verdict past a neighbour whose table the gate refused (Q-223)")
+    return v
 
 
 def choose_finalists(ctx: Context) -> list[dict[str, Any]]:
@@ -2090,6 +2351,7 @@ class Outcome:
     rounds: list[Any]
     bindings: dict[str, Any]
     once_line: str | None = None                            # Q-186b F-4: printed by the entry script
+    screen: dict[str, Any] = field(default_factory=dict)    # Q-223: the screen's counts (`ScreenStats`), beside
 
 
 def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, pin_fixture: str | None = None,
@@ -2190,7 +2452,7 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
         raise
     return Outcome(sha, pin_row, finalists, list(ctx.records), list(ctx.floored), em["token"], em["list"],
                    em["list_sha256"], em["readings"], em["candidates"], em["variants"], ctx.ledger.counts(),
-                   ctx.ledger, ctx.rounds, bound, once_line)
+                   ctx.ledger, ctx.rounds, bound, once_line, ctx.stats.as_dict())
 
 
 def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None = None) -> dict[str, Any]:
@@ -2207,7 +2469,8 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
     return out
 
 
-__all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "check_starts", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
+__all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
+           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",
            "ONCE_FILE", "INVOCATION_ENV", "VALUES_NAME", "DRIVER_MODULE", "PART_NAMES",

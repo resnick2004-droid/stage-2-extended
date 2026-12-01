@@ -46,11 +46,22 @@ flip leaf by name first (`refuse_flip`), reads facts only through `survey_route.
 accounting), reads each trade per R (the policy's leaves at the design's w), and hands no route table to a reader of
 `survey_route.PNL_READERS`: `run_unit` admits the race's outcome only (m-8), every other refused. **The stress arms (item 5)**: `ARMS`, H4's runner's
 `worse_1` and `missed_0.1` exactly (`scripts/h4_rebaseline.py` `ARM_SPECS`), beside the deciding `off`.
+
+**Every baseline's causal threshold** (E-323 m2-3, E-325 (2)): `arm_stops(arm)` reads the stops each baseline's own
+declared rule can issue from its declaration (`ARM_STOP_RULES`), each against a second statement of the rule;
+`arm_min_rpc` is the least of them times a micro's dollars a tick. The search years' stop-column check holds each
+baseline's trades to the same stops (`extended/stop_columns.py`).
+
+**The survey's reading call** (Q-234, E-324 (3)): `DesignRunner.__call__` and Q-223's capabilities `table_keys`,
+`design_run` and `baseline_arms` (`extended/survey_reading.py`): the design through `run_unit` only, the baselines
+through the baseline mode at their causal thresholds, the real path at the route's other outcomes (beside, the
+no-harm floor's), on the protocol's own seeds and starts (E-326 (3)).
 """
 from __future__ import annotations
 
 import dataclasses
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
@@ -352,30 +363,82 @@ def causal_min_rpc(rt: Any, tick_value: float) -> float:
     return int(LS.stop_caps()["floor_ticks"]) * float(tick_value)
 
 
-#: E-323 m2-3: each baseline arm's declared stop rule, the source its least stop is read from
-ARM_STOP_RULES = {"p14": "propedge.research.resolved_coin.RUNGS (FV3-C's rungs in MNQ ticks), agreeing with the least "
-                         "of vendor/stage2/config/fv3_corrected_portfolio.yaml ladder.stops_ticks"}
+#: E-323 m2-3 (E-325 (2)): each baseline arm's declared stop rule, the source its stops are read from, each agreeing
+#: with a second, independent statement of the same rule (`arm_stops`)
+ARM_STOP_RULES = {
+    "p14": "propedge.research.resolved_coin.RUNGS (FV3-C's rungs in MNQ ticks), agreeing with the least of "
+           "vendor/stage2/config/fv3_corrected_portfolio.yaml ladder.stops_ticks",
+    "p15": "scripts/rc_dev_test.py P15.stop_ticks (P-15's registered spec, one fixed stop), agreeing with its cell id "
+           "rc_dev_test.CELL (rc_s<stop>_all) and lying on FV3-C's rungs (resolved_coin.RUNGS, the 25-point rung its "
+           "spec describes)",
+    "p16": "scripts/rc150_dev_test.py SPEC.stop_ticks (P-16's registered spec, one fixed stop), agreeing with "
+           "rc150_dev_test.STOP, its cell id rc150_dev_test.CELL and scripts/pfa_screen.py P16_STOP_TICKS (D-544)",
+    "naive_coin": "extended/h4_coin_source.py P16_STOP_TICKS (the stop H4's naive coin is built at, "
+                  "scripts/h4_rebaseline.py build_naive_coin_bundle; H4's declaration: P-16's registered shape), "
+                  "agreeing with P-16's registered stop (rc150_dev_test.SPEC.stop_ticks, pfa_screen.P16_STOP_TICKS)",
+}
+_CELL_STOP = re.compile(r"rc_s(\d+)_all")
 
 
-def arm_min_rpc(arm: str, tick_value: float) -> float:
-    """E-323 m2-3: the causal threshold of a baseline arm -- the least stop its own declared rule can issue, read from
-    its declaration, times a micro's dollars a tick. P-14: the least of FV3-C's rungs (`resolved_coin.RUNGS`), which
-    must agree with the least rung of the registered ladder (`fv3_corrected_portfolio.yaml` `ladder.stops_ticks`). Any
-    other arm refuses until its declaration's source is named (the reading item)."""
-    if arm != "p14":
-        raise RunnerRefused(f"REFUSED: no declared stop rule is read for arm {arm!r} yet ({sorted(ARM_STOP_RULES)})")
+def _cell_stop(cell: str) -> int:
+    m = _CELL_STOP.fullmatch(str(cell))
+    if not m:
+        raise RunnerRefused(f"REFUSED: the cell id {cell!r} names no stop (rc_s<stop>_all)")
+    return int(m.group(1))
+
+
+def arm_stops(arm: str) -> tuple[int, ...]:
+    """E-323 m2-3: every stop (ticks) a baseline arm's own declared rule can issue (`ARM_STOP_RULES`), read from its
+    declaration and refused unless a second statement of the same rule agrees -- the rule the search years' stop-column
+    check (`extended/stop_columns.py`) holds each baseline's trades to. P-14: FV3-C's rungs, their least the registered
+    ladder's least; P-15: its spec's one stop, its cell id's, on FV3-C's rungs; P-16: its spec's one stop, its module's
+    `STOP`, its cell id's and `pfa_screen.P16_STOP_TICKS`; the naive coin: the stop H4 builds it at, P-16's registered
+    one. Any other arm refuses."""
+    if arm not in ARM_STOP_RULES:
+        raise RunnerRefused(f"REFUSED: no declared stop rule is read for arm {arm!r} ({sorted(ARM_STOP_RULES)})")
     from extended import VENDOR_STAGE2, use_vendored_stage2
 
     use_vendored_stage2()
-    import score_fv3_grid as gf
-
     from propedge.research import resolved_coin as rc
 
-    rungs = [int(x) for x in rc.RUNGS]
-    ladder = [int(x) for x in gf.config(VENDOR_STAGE2 / REGISTERED_CONFIG)["ladder"]["stops_ticks"].values()]
-    if not rungs or min(rungs) != min(ladder):
-        raise RunnerRefused(f"REFUSED: P-14's rungs {rungs} and the registered ladder {ladder} disagree on the least")
-    return min(rungs) * float(tick_value)
+    rungs = tuple(sorted(int(x) for x in rc.RUNGS))
+    if arm == "p14":
+        import score_fv3_grid as gf
+
+        ladder = [int(x) for x in gf.config(VENDOR_STAGE2 / REGISTERED_CONFIG)["ladder"]["stops_ticks"].values()]
+        if not rungs or min(rungs) != min(ladder):
+            raise RunnerRefused(f"REFUSED: P-14's rungs {list(rungs)} and the registered ladder {ladder} disagree on "
+                                "the least")
+        return rungs
+    if arm == "p15":
+        import rc_dev_test as D
+
+        s = int(D.P15.stop_ticks)
+        if not (_cell_stop(D.CELL) == _cell_stop(D.P15.cell) == s) or s not in rungs:
+            raise RunnerRefused(f"REFUSED: P-15's spec stop {s}, its cell {D.CELL!r} and FV3-C's rungs {list(rungs)} "
+                                "disagree")
+        return (s,)
+    import pfa_screen as PS
+    import rc150_dev_test as R150
+
+    p16 = int(R150.SPEC.stop_ticks)
+    if not (p16 == int(R150.STOP) == _cell_stop(R150.CELL) == _cell_stop(R150.SPEC.cell) == int(PS.P16_STOP_TICKS)):
+        raise RunnerRefused(f"REFUSED: P-16's spec stop {p16}, its STOP {R150.STOP}, its cell {R150.CELL!r} and "
+                            f"pfa_screen.P16_STOP_TICKS {PS.P16_STOP_TICKS} disagree")
+    if arm == "p16":
+        return (p16,)
+    from extended import h4_coin_source as CS
+
+    if int(CS.P16_STOP_TICKS) != p16:
+        raise RunnerRefused(f"REFUSED: the naive coin's build stop {CS.P16_STOP_TICKS} is not P-16's registered {p16}")
+    return (int(CS.P16_STOP_TICKS),)
+
+
+def arm_min_rpc(arm: str, tick_value: float) -> float:
+    """E-323 m2-3: the causal threshold of a baseline arm -- the least stop its own declared rule can issue
+    (`arm_stops`), read from its declaration, times a micro's dollars a tick. Every arm of `ARM_STOP_RULES` has one
+    (E-325 (2): P-15, P-16 and the naive coin read as P-14 is); any other refuses."""
+    return min(arm_stops(arm)) * float(tick_value)
 
 
 # ------------------------------------------------------------------------------------------------ item 3: the calls
@@ -506,11 +569,20 @@ RL3_KIND = "pd"
 
 class DesignRunner:
     """The survey's runner part (`survey_parts.make_runner`): its declared parameters checked, each design's job built
-    from the schedule builder's output (`job`), its units run (`prepare`, `run_unit`). **Its survey call is not built**
-    (`__call__` refuses): the reading the survey takes from it (`survey.RunOutput`: the baselines' arms, W42-R2's
-    measures, the gate's keys, the real path, read through `extended.reader` on the search years) is a later item."""
+    from the schedule builder's output (`job`), its units run (`prepare`, `run_unit`), and **the survey's reading
+    call** (Q-234, E-324 (3); `extended/survey_reading.py`): `__call__(schedule, protocol)` is `survey.RunOutput` with
+    every arm -- the design's (W42-R2's keys and the gate's), the four baselines' at their causal thresholds, the real
+    path -- on the protocol's own seeds and starts (its stride and offset, the screen's or the deciding size's,
+    E-326 (3)); and Q-223's three capabilities: `table_keys` (the route's table, no campaign), `design_run` (the
+    design's arm alone, its real path `Deferred`) and `baseline_arms(protocol)` (no design read).
 
-    def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]]):
+    **The world** (`survey_reading.World`: the bars, the calendar, the baselines' jobs, the coin role) is not a declared
+    parameter: `world=` hands a synthetic one (the tests'), and without it the runner loads the real one on first use
+    (`survey_reading.load_world`, heavy: a clean run under the lock). Its coin role is the runner's declared one; a
+    synthetic world reads the tests' role only."""
+
+    def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]],
+                 world: Any = None):
         from extended import survey_seeds as SVS
         from extended import walker as W
 
@@ -522,6 +594,26 @@ class DesignRunner:
         if {k: dict(v) for k, v in source_params.items()} != want:
             raise RunnerRefused(f"REFUSED: the source parameters are F-13's {want}, got {dict(source_params)}")
         self.coin_role, self.side_rules, self.source_params = coin_role, dict(side_rules), want
+        self._world = None
+        self._prepared = None
+        if world is not None:
+            self.world = world
+
+    @property
+    def world(self) -> Any:
+        """The world the readings read (the class docstring): the one handed, or the real one loaded once."""
+        if getattr(self, "_world", None) is None:
+            from extended import survey_reading as RD
+
+            self.world = RD.load_world()
+        return self._world
+
+    @world.setter
+    def world(self, w: Any) -> None:
+        from extended import survey_reading as RD
+
+        RD.check_world(w, self.coin_role)
+        self._world, self._prepared = w, RD.Prepared()
 
     def job(self, schedule: Mapping[str, Any], base: BaseJob) -> DesignJob:
         """The design's job from the schedule builder's output (`survey_parts.make_schedule`), its route-space design
@@ -535,14 +627,35 @@ class DesignRunner:
     prepare = staticmethod(prepare)
     run_unit = staticmethod(run_unit)
 
+    def table_keys(self, schedule: Mapping[str, Any], protocol: Any) -> Any:
+        """Q-223 saving 1: the design's table keys on the protocol's years (`survey_screen.TableReport`), from the
+        route's table built on the world's bars, no campaign."""
+        from extended import survey_reading as RD
+
+        return RD.table_report(self, schedule, protocol)
+
+    def design_run(self, schedule: Mapping[str, Any], protocol: Any) -> Any:
+        """Q-223 saving 3: the design's arm alone, on the protocol's seeds and starts, its real path deferred."""
+        from extended import survey_reading as RD
+
+        return RD.design_output(self, schedule, protocol, deferred=True)
+
+    def baseline_arms(self, protocol: Any) -> tuple[tuple[str, ...], Mapping[str, Mapping[str, Any]]]:
+        """Q-223 saving 3: (the starts, every baseline's arm) on the protocol's seeds and starts, no design read."""
+        from extended import survey_reading as RD
+
+        return RD.baseline_output(self, protocol)
+
     def __call__(self, schedule: Mapping[str, Any], protocol: Any) -> Any:
-        raise RunnerRefused("REFUSED: the survey's reading of a design (survey.RunOutput) is not built in Q-234's runner: "
-                            "the job, its units and the stress arms are; the baselines' arms, W42-R2's measures, the "
-                            "gate's keys and the real path are a later item")
+        """The survey's reading call: every arm of one design on one protocol, eagerly (`survey.RunOutput`)."""
+        from extended import survey_reading as RD
+
+        RD.check_protocol(protocol)
+        return RD.full_output(self, schedule, protocol)
 
 
 __all__ = ["TASK", "REGISTERED_CONFIG", "ARMS", "POINT", "RUNNER_MAP", "HELD_CELLS", "DECLARED_READINGS",
            "RunnerRefused", "registered_sizing", "micro_tick_value", "BaseJob", "base_job", "check_sizing", "prices",
            "month_sessions", "funded_class", "policy_for", "DesignJob", "job_args", "design_job", "refuse_flip",
-           "ARM_STOP_RULES", "arm_min_rpc", "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
+           "ARM_STOP_RULES", "arm_stops", "arm_min_rpc", "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
            "DesignRunner"]

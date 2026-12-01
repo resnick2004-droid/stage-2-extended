@@ -17,6 +17,7 @@ copied byte-exact from Stage 2 commit a5708aa; sha256 in E-005). They are not ed
 | Part 3: P primary, payouts per fee dollar the screening target | **amended by the operator (E-008; then E-207, E-210; E-221 by the operator's delegation), and Part 3 rewritten in place:** a design is judged on the user's journey under zero edge (`CHARTER.md` sections 2-3), on the martingale-outcome reading: inside each limit at its point estimate, which governs, the one-sided check beside it (E-221, the lead's O-5 ruling; the limits, budgets and weights the lead's, pinned before the survey), each baseline beaten on the composite pinned before the survey (or the pinned fallback, P under the bankroll stop) by the calibrated coin-seed test on the held-out years, one joint test of every firm's finalists (E-221, O-1) (a level bounding coin luck on that history; the history-level false-pass rate beside), the time leg a consistency condition, with the floors of CHARTER section 3.8; the trades' lift over the coin twin is no pass line; the verdict keeps 0 % denial, the placement off and the Focused Trader Program off; hand entry only stays |
 | Part 1 and Part 6.2: "at least 5 minutes" | **amended in place (E-203):** at least L minutes, L = 5 the reference, 3 and 2 counted variants (E-202 (2)(c)) |
 | Part 3, Part 5's worktree list and report, Part 6.2's test, 6.3 A, B and C, the power paragraph, "A candidate" | **amended in place (E-210):** judged on the journey under zero edge, not on a coin-twin lift; RL3 recast and F-02 and family B parked (E-208); each firm its own baselines; the data question asked before the first search pin |
+| Part 5's steps 2, 3 and "Silence" | **amended in place (E-326, the operator's directive of 2026-12-01):** the escalation rule (above 48 wall-clock hours, 2 red-team BLOCK cycles, a major bottleneck: to the operator at once, with a short decision brief); the red team's BLOCK confined to five material classes, one review and one fix check |
 | Part 3, 6.3 C, "A candidate" and the Part 3 row above | **amended in place (E-221, the lead's rulings by the operator's delegation):** inside each limit at its point estimate, which governs, the one-sided check beside it (the lead's O-5 ruling); the held-out years spent once by one joint fixed-sequence test of every firm's finalists (O-1); the limits, bankroll budgets, weights and size that matters the lead's, from H4's search-year results by a rule declared before H4 is read (O-3, Wave 4.2) |
 
 ---
@@ -74,9 +75,12 @@ Create more as the queue needs; remove ones that finish.
    time limit; no vendored file and no engine pin changed without a row naming it; no result file written outside a
    clean run; no figure typed; the identities hold; for a model, no feature reads a bar after the alert and splits
    are purged and embargoed. Then `auditor` on any result that matters, and `red-team` on any declaration before it
-   is committed.
+   is committed. The red team blocks only on five material classes (held-out or confirmation leakage; look-ahead;
+   math, EV or false-pass errors; engine or rule identity drift; seed collisions or vendored tampering); everything
+   else is a note; one review and one fix check (E-326).
 3. **Diagnose failures** by the failure protocol; never rerun until it passes; at most 2 corrective cycles per item,
-   then mark it `NEEDS_OPERATOR` in `STATUS.md` and move on.
+   then mark it `NEEDS_OPERATOR` in `STATUS.md` and tell the operator at once, in plain words, whether the defect is a
+   real integrity or math bug or scope growth (E-326).
 4. **Update** `STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`; commit; push.
 5. **Dispatch** the next items within the limits: every idle worktree gets a queue item whose dependencies are met;
    at most one heavy run holds the run lock (`run.lock` at the repository root: the holder, the job, the start time,
@@ -89,7 +93,9 @@ compared, every interpretation made, timings and memory, proposed row text). A w
 campaign result unless its brief says so.
 
 **Silence.** No chat to the operator for routine progress; log to `PROGRESS.md`. Chat only for a result, a decision
-the operator owns, or a blocker. **When the operator writes:** stop dispatching, give the progress report (the
+the operator owns, or a blocker; and, unasked (E-326), before any compute budget is expanded or any task or chain
+estimated above 48 wall-clock hours is begun (a short brief: the strict and the fast option, each one's wall-clock
+cost, what changes statistically), and on any major compute or workflow bottleneck. **When the operator writes:** stop dispatching, give the progress report (the
 scorecard against each baseline inside the limits, with the variant count; each search's round, its finalists, its held-out read ledger, and each design closed, carried or running with one line why;
 what changed the picture; what the data cannot show; three to five next tasks), and wait.
 
