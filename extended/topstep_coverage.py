@@ -19,7 +19,9 @@ TB (`extended/three_way_baseline.py`'s `simulate` and `replay`, and through them
 - `conduct.<f>`    -- `ConductModel`'s fields;
 - `leaf.<f>`       -- the risk policy's `Leaf` fields (`Tiers` and `Phase` are its only other nodes);
 - `arm.<f>`        -- `three_way_journey.ArmSpec`'s fields;
-- `facts.<f>`      -- `three_way_baseline.TradeFacts`' fields.
+- `facts.<f>`      -- `three_way_baseline.TradeFacts`' fields;
+- `levers.<f>`     -- Q-238: `extended.levers_path.Levers`' fields, read when a job runs F-13's replay
+  (`survey_replay.simulate`'s `levers`, with its `min_rpc`; the `tb.levers` and `tb.min_rpc` rows).
 
 Each row's status is one of:
 
@@ -82,6 +84,10 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "tb.outcome": (REFUSED, "only 'race' (the martingale redraw); 'vendored', 'rebooked' and 'as_walked' refused"),
     "tb.keep_paths": (INERT, _REC),
     "tb.log": (INERT, _REC),
+    # ---- Q-238: F-13's replay (`survey_replay.simulate`'s keywords beside TB's)
+    "tb.levers": (IMPLEMENTED, "RD-03's lever path (survey_replay): A10 house money and A12 Back2Funded (levers.* rows)"),
+    "tb.min_rpc": (IMPLEMENTED, "the out-of-room threshold: a declared causal one (E-321 ruling 1) at the policy's R "
+                                "values, or survey_replay.VENDORED_D318 (the log's minimum, E-323 m-5's roles)"),
     # ---- the job's top level
     "args.draws": (IMPLEMENTED, "SharedDayDraws' keywords (draws.* rows)"),
     "args.path": (IMPLEMENTED, "simulate_lockstep_path's keywords (path.* rows)"),
@@ -271,6 +277,25 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "facts.walked": (INERT, "the as-walked arm only (refused)"),
     "facts.walked_mirror": (INERT, "the as-walked arm only (refused)"),
     "facts.underlying": (IMPLEMENTED, "the coin key's market (an unknown market refused)"),
+    # ---- Q-238: the lever path's options (`levers_path.Levers`)
+    "levers.reactivations": (IMPLEMENTED, "A12, Back2Funded: the per-XFA limit (0 off)"),
+    "levers.reactivation_fee": (IMPLEMENTED, "A12's fee a reactivation"),
+    "levers.reactivation_window_days": (IMPLEMENTED, "A12's window in calendar days on the run's dates (a reactivation "
+                                                     "without dates refused, as survey_replay refuses it)"),
+    "levers.reactivation_window_sessions": (INERT, "the gate's window (no dates): the replay reads the days"),
+    "levers.expiry": (REFUSED, "U-1's expiry of a pass on hold (A9 is read at exp_none)"),
+    "levers.expiry_days": (INERT, "inert while levers.expiry is 'none' (refused otherwise)"),
+    "levers.expiry_sessions": (INERT, "inert while levers.expiry is 'none' (refused otherwise)"),
+    "levers.house": (IMPLEMENTED, "A10, house money: 'off', 'stop' or 'zero'"),
+    "levers.count_reactivations": (INERT, "counts reactivations in the Focused Trader purchase measure, which is "
+                                          "refused (path.focused_trader)"),
+    "levers.counters": (INERT, _REC + " (the lever counters: not emitted, never compared)"),
+    "levers.max_concurrent_combines": (REFUSED, "L-I's seat keyword (levers_args; never read by the path)"),
+    "levers.lift_joint_cap": (REFUSED, "L-I's joint cap (levers_args; never read by the path)"),
+    "levers.stop_buying_when_queued": (REFUSED, "L-I's queue keyword (levers_args; never read by the path)"),
+    "levers.subscription": (REFUSED, "A-4's price keyword (levers_args; never read by the path)"),
+    "levers.activation": (REFUSED, "A-4's price keyword (levers_args; never read by the path)"),
+    "levers.day_ordinals": (SUPPLIED, "the replay's Levers.with_dates from the run's dates"),
 }
 
 #: an option's value at which it is inert (a refused option carried at this value is admitted): a value equal to one
@@ -290,6 +315,8 @@ INERT_VALUES: dict[str, tuple] = {
     "conduct.rtp": (False,), "conduct.enforcement_p": (0.0,),
     "leaf.source": ("strategy",),
     "arm.enforcement_q": (0.0, 0), "arm.reading": ("martingale",),
+    "levers.expiry": ("none",), "levers.max_concurrent_combines": (None,), "levers.lift_joint_cap": (False,),
+    "levers.stop_buying_when_queued": (None,), "levers.subscription": (None,), "levers.activation": (None,),
 }
 
 
@@ -417,6 +444,21 @@ def _room_cap_coin(seed: Any) -> bool:
     return bool(S.is_issued(seed)) and getattr(seed, "role", None) in ROOM_CAP_ROLES
 
 
+def check_levers(levers: Any) -> None:
+    """Q-238: every field of the job's `Levers` against the table (`admit`); refused naming the first outside."""
+    if levers is None:
+        return
+    for k, v in _fields(levers).items():
+        admit(f"levers.{k}", v)
+
+
+def causal_threshold(tb_kw: Mapping[str, Any]) -> bool:
+    """Q-238: the job runs F-13's replay under a declared causal out-of-room threshold (a number, E-321 ruling 1), so
+    D-318's end reads no later session."""
+    v = tb_kw.get("min_rpc")
+    return tb_kw.get("levers") is not None and isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def check_job(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any, seed: Any) -> None:
     """Everything the fast path refuses from a job's options alone, before any block is read (the fast path's own
     check and `scripts/topstep_fast_identity.py`'s pre-flight, F-1): `check`'s table; rotation only; the payout timing
@@ -444,12 +486,13 @@ def check_job(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any, seed:
     if float(pk["initial_bankroll"]) < float(pk["subscription"]):
         raise Refused("(the vendored path) a bankroll below one subscription: simulate_lockstep_path returns before any "
                       "day runs, a record the fast path does not reproduce")
-    if tuple(dr["sizing"].room_cap or ()) and not _room_cap_coin(seed):
+    check_levers(tb_kw.get("levers"))
+    if tuple(dr["sizing"].room_cap or ()) and not causal_threshold(tb_kw) and not _room_cap_coin(seed):
         raise Refused("REFUSED (E-323 m-5): sizing.room_cap reads D-318's out-of-room end against the least stop "
                       "offering the account's R over the whole window -- sessions after the current one included (a "
                       "look-ahead carried from TB); a room-capped job runs on the fast path only as the four "
                       f"registered baselines' coin field or the tests' ({ROOM_CAP_ROLES}), until a causal threshold is "
-                      "ruled with H3-D's jobs")
+                      "ruled with H3-D's jobs (Q-238: or F-13's replay under its declared causal threshold)")
 
 
 def check_facts(facts: Mapping[Any, Any]) -> None:
@@ -461,4 +504,4 @@ def check_facts(facts: Mapping[Any, Any]) -> None:
 
 
 __all__ = ["TASK", "IMPLEMENTED", "REFUSED", "INERT", "SUPPLIED", "STATUSES", "Refused", "COVERAGE", "INERT_VALUES",
-           "ROOM_CAP_ROLES", "status", "admit", "check", "check_job", "check_facts"]
+           "ROOM_CAP_ROLES", "status", "admit", "check", "check_job", "check_facts", "check_levers", "causal_threshold"]

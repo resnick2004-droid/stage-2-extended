@@ -66,6 +66,21 @@ B2_1 = ("B2-1 share reassigned", "B2-1 least count reassigned", "B2-1 counter re
         "B2-1 an open audit's run variable without its ticket", "B2-1 exception swallowed: results",
         "B2-1 refusal caught inside the block", "B2-1 results read inside the block",
         "B2-1 closed by hand inside the block", "B2-1 reinitialised inside the block")
+#: Q-238: the fix check's m3-1 to m3-3 at run time, each planted under no exemption
+M3 = ("m3-1 a function the audit calls replaced through its globals", "m3-2 the private body from a copied context",
+      "m3-2 the kernel from a copied context", "m3-3 a refused re-entrant call caught inside the run")
+
+
+@pytest.mark.parametrize("case", M3)
+def test_the_fix_checks_minors_refuse_at_run_time(probe, case):
+    assert probe[case] == "refused", (case, probe[case])
+
+
+def test_the_m3_controls_are_not_vacuous(probe):
+    """The capturing run itself is clean (its copy taken inside an admitted call), and the re-entrant call was made and
+    refused before the audit failed."""
+    assert probe["m3-2 the capturing run itself"] == "ran", probe["m3-2 the capturing run itself"]
+    assert probe["m3-3 re-entrant calls refused"] >= 1, probe["m3-3 re-entrant calls refused"]
 
 
 @pytest.mark.parametrize("case", B2_1)

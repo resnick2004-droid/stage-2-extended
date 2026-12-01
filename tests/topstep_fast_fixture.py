@@ -44,7 +44,8 @@ PART = S.PARTS["tests"]
 #: this item's own generator words beside the tests' seed (a list key, no arithmetic on the seed). Every stream of
 #: Q-237's tests is `default_rng([tests seed, FIXTURE_WORD, k])`, three words, k its own (E-323 m-4; held distinct across
 #: the files by `tests/test_topstep_audit_scan.py`): k = 0 .. 4 the variants' trades (`_rng`), 5 .. 9 the variants'
-#: sides (`_sides_rng`), 101 .. 102 `tests/test_topstep_fast.py`'s generators, 103 .. 105 `tests/test_topstep_kernel.py`'s
+#: sides (`_sides_rng`), 101 .. 102 `tests/test_topstep_fast.py`'s generators, 103 .. 105 `tests/test_topstep_kernel.py`'s,
+#: 110 `tests/topstep_lever_checks.py`'s cents check (Q-238)
 FIXTURE_WORD = 237
 VARIANTS = ("base", "table", "tight", "race", "paths")
 #: the stream index of each variant's sides (k above): the variant's index past the trades' streams

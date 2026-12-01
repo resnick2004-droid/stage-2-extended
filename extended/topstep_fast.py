@@ -55,6 +55,26 @@ inert, supplied or refused by name); D-501's purchase budget is implemented; TB'
 window's block bound, the dates, a lane handed a second rung of one alert, the protocol's slots below the busiest day,
 the policy's tier-1 validation); `logic_mutant` compiles in one named defect (`LOGIC_MUTANTS`) for the identity's
 positive controls only. `extended/topstep_audit.py` is the standing sampled TB audit every run on this path carries.
+
+**Q-238 (E-326 (3), E-330): F-13's design options.** With `levers` (an `extended.levers_path.Levers`) the reference is
+no longer TB's own replay but F-13's (`extended/survey_replay.simulate`: TB with RD-03's re-composed path,
+`levers_path.simulate_lockstep_path(..., levers=lv)`), and the path reproduces its marked additions:
+- **A10, house money** (`Levers.house`, `LeverState`'s (c)): the trigger at the first close whose cash, after the day's
+  payout arrivals, is above the initial bankroll by more than EPS; after it, under `stop` every evaluation purchase and
+  rebill withheld, under `zero` one that would leave net cash at or below zero; an activation withheld under either
+  rule when it would (the pass waits). A rebill withheld abandons its evaluation at the start of its billing day
+  (U-2), not counted with the cash abandons (`combines_abandoned`), as the lever path counts it;
+- **A12, Back2Funded** (`Levers.reactivations`, (a)): at each evening's seat step, first, every funded account lost
+  today by a breach (closed, not abandoned, no payout in its life) is offered a reactivation up to its XFA's limit;
+  one the cash cannot pay, or (a later evening) one with no free seat, is offered again each evening until its window
+  -- calendar days on the run's dates -- lapses; a reactivation pays its fee, takes the lost account's seat (or a free
+  one), and is a new funded account (a new index, its Combine's index and purchase day the lost account's);
+- **the causal out-of-room threshold** (`min_rpc`, E-321 ruling 1): D-318's end reads the declared least risk a micro
+  at every R the policy asks for (`survey_replay.causal_offered`), never the log's minimum; a lookup at another R
+  refuses, as `survey_replay.check_offered` refuses the run. Under it the room cap runs under any issued coin role
+  (no look-ahead is read); D-318's log minimum (`min_rpc = survey_replay.VENDORED_D318`) keeps E-323 m-5's roles.
+A9 at `exp_none` only (the expiry refused), and the levers' seat and price keywords (read by `levers_args`, never by
+the path) refused; the counters are records (not emitted). A18's `lock` (a funded class) stays refused.
 """
 from __future__ import annotations
 
@@ -125,6 +145,18 @@ LOGIC_MUTANTS: dict[str, str] = {
     "cross_hold_not_implied": "the cross-account rule without the holding it implies (D-351): positions held to the "
                               "log's single exit",
     "cross_open_inclusive": "a position counted open at its own exit minute by the cross-account rule",
+    # ---- Q-238: F-13's design options (the lever path's A10 and A12, the causal threshold)
+    "house_trigger_before_arrivals": "house money's trigger read before the day's payout arrivals",
+    "house_zero_as_stop": "house money's `zero` rule read as `stop`",
+    "house_rebill_ignored": "house money never withholds a rebill",
+    "house_activation_ignored": "house money never withholds an activation",
+    "house_purchase_ignored": "house money never withholds an evaluation purchase",
+    "reactivation_window_sessions": "a reactivation's wait counted in sessions against its window in calendar days",
+    "reactivation_limit_ignored": "a reactivation's per-XFA limit ignored",
+    "reactivation_fee_free": "a reactivation's fee not charged",
+    "reactivation_paid_eligible": "a loss after a payout offered a reactivation",
+    "reactivation_seat_not_kept": "a reactivation does not take its lost account's seat (it needs a free one)",
+    "causal_threshold_log": "D-318's log minimum read in place of the declared causal threshold",
 }
 
 
@@ -312,9 +344,34 @@ class _Policy:
             self._eval(child, mask & (k == q), st, out)
 
 
-def _cents(x: np.ndarray) -> np.ndarray:
-    """D-328: `float(round(float(x) + 0.0, 2))` elementwise -- Python's correctly rounded decimal rounding."""
+def _cents_py(x: np.ndarray) -> np.ndarray:
+    """D-328: `float(round(float(x) + 0.0, 2))` elementwise -- Python's correctly rounded decimal rounding (the
+    reference `_cents` is held to, bit for bit, `tests/test_topstep_levers.py`)."""
     return np.asarray([float(round(float(v) + 0.0, 2)) for v in np.asarray(x, float).ravel()]).reshape(np.shape(x))
+
+
+#: Q-238's rate diagnostic: `_cents` vectorised exactly. Within |x| < CENTS_BOUND the product 100 x is computed with an
+#: error under 2e-6 (its ulp's half), so wherever it lies more than CENTS_TIE from a half-integer its rint is the exact
+#: decimal rounding's integer k, and k / 100 (an exact integer divided exactly once) is the double nearest k / 100 --
+#: Python's `round(x, 2)` exactly, the sign of a zero included; every other element (near a half-cent, large, not
+#: finite) is rounded by Python itself
+CENTS_BOUND = 1e8
+CENTS_TIE = 1e-4
+
+
+def _cents(x: np.ndarray) -> np.ndarray:
+    """D-328: `float(round(float(x) + 0.0, 2))` elementwise, equal to `_cents_py` bit for bit (the sign of zero
+    included) at a fraction of its cost (Q-238's rate diagnostic)."""
+    v = np.asarray(x, float) + 0.0
+    y = v * 100.0
+    k = np.rint(y)
+    with np.errstate(invalid="ignore"):
+        near = ~(np.abs(v) < CENTS_BOUND) | (np.abs(np.abs(y - np.floor(y)) - 0.5) < CENTS_TIE)
+    out = k / 100.0
+    if near.any():
+        out = np.where(near, 0.0, out)
+        out[near] = _cents_py(v[near])
+    return out.reshape(np.shape(x))
 
 
 # ------------------------------------------------------------------------------------------------ the walk's draws
@@ -507,11 +564,13 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
              arm: J.ArmSpec = J.ArmSpec(), log: bool = False, rules: Any = None, kernel: str = "numpy",
              kernel_mutant: int = 0, block_sessions: int | None = None, dates: Any = None,
              calendar: frozenset | None = None, budget: float | None = None, guard: Any = None,
-             outcome: str = "race", logic_mutant: str | None = None) -> FastResult:
+             outcome: str = "race", logic_mutant: str | None = None, levers: Any = None,
+             min_rpc: Any = None) -> FastResult:
     """The fast path, **admitted first** (E-323 B-1, `extended.topstep_audit.admit_fast`): only inside an open
     `topstep_audit.Audit`'s run or under a named exemption (pytest; the identity script; the bench on synthetic
     fixtures), a planted defect (`logic_mutant`, `kernel_mutant`, a mutant ledger `rules`) only under pytest; refused
-    (`topstep_audit.GuardRefused`) otherwise, before anything is read. Then `_simulate`, its kernel calls admitted."""
+    (`topstep_audit.GuardRefused`) otherwise, before anything is read. Then `_simulate`, its kernel calls admitted.
+    `levers` and `min_rpc` (Q-238): F-13's replay (`survey_replay.simulate`'s keywords; the module docstring)."""
     from extended import topstep_audit as TA
 
     TA.admit_fast(seed=seed, part=part, logic_mutant=logic_mutant, kernel_mutant=kernel_mutant, rules_override=rules)
@@ -519,7 +578,48 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
         return _simulate(blocks, args, facts, start, seed_indices, horizon, seed=seed, part=part, history=history,
                          arm=arm, log=log, rules=rules, kernel=kernel, kernel_mutant=kernel_mutant,
                          block_sessions=block_sessions, dates=dates, calendar=calendar, budget=budget, guard=guard,
-                         outcome=outcome, logic_mutant=logic_mutant)
+                         outcome=outcome, logic_mutant=logic_mutant, levers=levers, min_rpc=min_rpc)
+
+
+def _lever_options(levers: Any, min_rpc: Any, args: Mapping[str, Any], dates: Any) -> tuple[Any, float | None, tuple]:
+    """Q-238: (the levers, the declared causal threshold or None, the R values it is declared at) -- refused where
+    `survey_replay.simulate` refuses (a min_rpc neither a declared threshold nor `VENDORED_D318`, a reactivation without
+    dates, a policy without a trading leaf at an R, the vendored cache's source changed) and where the fast path does
+    not reach (`topstep_coverage.check_levers`)."""
+    if levers is None:
+        if min_rpc is not None:
+            raise Refused("REFUSED (Q-238): min_rpc is read on F-13's lever path only (survey_replay); TB's replay reads "
+                          "D-318's log minimum")
+        return None, None, ()
+    from extended import levers_path as LP
+    from extended import survey_replay as SRP
+
+    try:
+        lv = LP.check_levers(levers)
+    except TypeError as e:
+        raise Refused(f"REFUSED (Q-238): {e}") from None
+    COV.check_levers(lv)
+    if min_rpc is None or isinstance(min_rpc, bool) or (isinstance(min_rpc, str) and min_rpc != SRP.VENDORED_D318):
+        raise Refused(f"REFUSED (E-323 m2-2): min_rpc is the declared threshold or {SRP.VENDORED_D318!r}, got "
+                      f"{min_rpc!r}")
+    if lv.reactivations and dates is None:
+        raise Refused("REFUSED: a reactivation's window is read in calendar days: the replay needs its dates")
+    if isinstance(min_rpc, str):
+        return lv, None, ()
+    try:
+        v = float(min_rpc)
+    except (TypeError, ValueError):
+        v = math.nan
+    if not (v > 0 and math.isfinite(v)):
+        raise Refused(f"REFUSED: the causal threshold is a positive risk a micro, got {min_rpc!r}")
+    bad = SRP.cache_source_problems()
+    if bad:
+        raise Refused(f"REFUSED: the vendored offered cache's source changed: {bad}")
+    try:
+        rrs = SRP.policy_rrs(args)
+    except SRP.ReplayRefused as e:
+        raise Refused(str(e)) from None
+    return lv, v, tuple(float(r) for r in rrs)
 
 
 def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
@@ -527,7 +627,8 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
               arm: J.ArmSpec = J.ArmSpec(), log: bool = False, rules: Any = None, kernel: str = "numpy",
               kernel_mutant: int = 0, block_sessions: int | None = None, dates: Any = None,
               calendar: frozenset | None = None, budget: float | None = None, guard: Any = None,
-              outcome: str = "race", logic_mutant: str | None = None) -> FastResult:
+              outcome: str = "race", logic_mutant: str | None = None, levers: Any = None,
+              min_rpc: Any = None) -> FastResult:
     """TB's units (start, c), c in `seed_indices`, all at once. `rules` replaces the job's rules (a mutant's ledger,
     for the positive controls only); None reads the job's own. `kernel` (E-320 (2)): "numpy", the reference, or
     "numba", the compiled draws and walk (`extended.topstep_kernel`), refused when numba is missing -- never a silent
@@ -576,8 +677,12 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                       "only (TB refuses any other)")
     if len(blocks) < start + horizon:
         raise Refused("the job's blocks end before the window")
-    _validate(args, {"block_sessions": block_sessions, "dates": dates, "calendar": calendar, "budget": budget,
-                     "guard": guard, "outcome": outcome, "log": log}, arm, blocks, start, horizon, seed)
+    tb_kw = {"block_sessions": block_sessions, "dates": dates, "calendar": calendar, "budget": budget, "guard": guard,
+             "outcome": outcome, "log": log}
+    if levers is not None or min_rpc is not None:           # Q-238: F-13's replay's keywords
+        tb_kw.update(levers=levers, min_rpc=min_rpc)
+    lv, causal, causal_rrs = _lever_options(levers, min_rpc, args, dates)
+    _validate(args, tb_kw, arm, blocks, start, horizon, seed)
     COV.check_facts(facts)
     dr, pk = args["draws"], args["path"]
     proto, sizing = dr["protocol"], dr["sizing"]
@@ -712,6 +817,65 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
     rows: list = []                                # trade log rows (log=True): arrays per event
     n_rows = 0
     timers = {"route": 0.0, "trade": 0.0, "law": 0.0, "walk": 0.0, "close": 0.0, "other": 0.0}
+    # ---- Q-238: the lever path's options (A10 house money, A12 Back2Funded; `levers_path.LeverState`)
+    bank_init = float(pk["initial_bankroll"])
+    house = "off" if lv is None else str(lv.house)
+    if house == "zero" and LM == "house_zero_as_stop":
+        house = "stop"
+    h_on = house != "off"
+    h_trig = np.full(n, NONE, np.int64)                # the day of each lane's trigger (NONE: not yet)
+    react = lv is not None and int(lv.reactivations) > 0
+    r_limit = int(lv.reactivations) if react else 0
+    r_fee = 0.0 if not react or LM == "reactivation_fee_free" else float(lv.reactivation_fee)
+    r_wait: list = [[] for _ in range(n)]              # per lane: (index, slot, closed on, root, Combine idx, its day)
+    r_root: dict = {}                                  # (lane, funded index) -> its XFA's first index
+    r_used: dict = {}                                  # (lane, root) -> reactivations so far
+    r_refused: dict = {"limit": set(), "cash": set(), "seat": set()}    # (lane, index): LeverState's refusal sets
+    if react:
+        from datetime import date as _date
+
+        wd = list(dates)[int(start):int(start) + int(horizon)]
+        ords = [_date.fromisoformat(str(d)[:10]).toordinal() for d in wd]
+        day_ord = [ords[0], *ords] if ords else []
+        r_window = int(lv.reactivation_window_days)
+        if LM == "reactivation_window_sessions":
+            day_ord = None
+
+        def elapsed(d0: int, d1: int) -> int:
+            """`LeverState.elapsed`: calendar days from engine day d0 to d1 on the run's dates."""
+            if day_ord is None:
+                return int(d1) - int(d0)
+            k = len(day_ord) - 1
+            return int(day_ord[min(int(d1), k)]) - int(day_ord[min(int(d0), k)])
+
+    def house_net_after(c: np.ndarray, fee: float) -> np.ndarray:
+        """`LeverState._net(cash - fee) <= EPS`: net cash after the fee not above zero."""
+        return (c - float(fee)) - bank_init <= EPS
+
+    def withholds_purchase(c: np.ndarray) -> np.ndarray:
+        if not h_on or LM == "house_purchase_ignored":
+            return np.zeros(n, bool)
+        on = h_trig != NONE
+        return on & (np.ones(n, bool) if house == "stop" else house_net_after(c, sub_fee))
+
+    def withholds_activation(c: np.ndarray) -> np.ndarray:
+        if not h_on or LM == "house_activation_ignored":
+            return np.zeros(n, bool)
+        return (h_trig != NONE) & house_net_after(c, act_fee)
+
+    def withholds_rebill(c: np.ndarray) -> np.ndarray:
+        if not h_on or LM == "house_rebill_ignored":
+            return np.zeros(n, bool)
+        on = h_trig != NONE
+        return on & (np.ones(n, bool) if house == "stop" else house_net_after(c, sub_fee))
+
+    def house_trigger(day: int) -> None:
+        """`LeverState.after_arrivals`: the first close whose net cash is above zero."""
+        if h_on:
+            t = (h_trig == NONE) & (cash - bank_init > EPS)
+            if t.any():
+                h_trig[t] = day
+                fire("house money triggered", t)
 
     def put_c(ln: np.ndarray, sl: np.ndarray) -> None:
         crec.put(ln, c_idx[ln, sl], index=c_idx[ln, sl], purchase_day=c_pday[ln, sl], resolved_on=c_res[ln, sl],
@@ -727,6 +891,31 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                  gross_paid=f_gross[ln, sl], cash=f_cash[ln, sl], abandoned=f_aband[ln, sl],
                  combine_index=f_cidx[ln, sl], combine_purchase_day=f_cpday[ln, sl], peak_before_payout=f_peak[ln, sl],
                  balance_at_first_payout=f_bfirst[ln, sl])
+
+    def new_funded(a: np.ndarray, s_: np.ndarray, cidx: np.ndarray, cpday: np.ndarray) -> None:
+        """A funded account made tonight in the seats `s_` of the lanes `a` (an activation, or Q-238's reactivation):
+        the next index, its Combine's index and purchase day, the funded leg's risk at activation."""
+        f_occ[a, s_] = True
+        f_idx[a, s_] = nfund[a]
+        f_aday[a, s_] = day
+        f_B[a, s_] = 0.0
+        f_F[a, s_] = x_start
+        for arr, v in ((f_days, 0), (f_trades, 0), (f_win, 0), (f_wd, 0), (f_np, 0)):
+            arr[a, s_] = v
+        for arr in (f_wp, f_wb, f_since, f_cash, f_gross, f_peak):
+            arr[a, s_] = 0.0
+        for arr in (f_closed, f_aband, f_paid_once, f_req_next, f_dab):
+            arr[a, s_] = False
+        f_ended[a, s_] = NONE
+        f_first[a, s_] = NONE
+        f_bfirst[a, s_] = np.nan
+        f_cidx[a, s_] = cidx
+        f_cpday[a, s_] = cpday
+        f_risk[a, s_] = float(proto.funded_risk)
+        f_rr[a, s_] = np.nan
+        f_mt[a, s_] = NONE
+        f_stamp[a, s_] = NONE
+        nfund[a] += 1
 
     def c_alive() -> np.ndarray:
         return c_occ & ~(c_passed | c_failed | c_unres | c_aband)
@@ -797,6 +986,15 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
             return np.zeros(B.shape, bool)
         m = np.empty(B.shape)
         nanr = np.isnan(kind_rr)
+        if causal is not None and LM != "causal_threshold_log":
+            # Q-238 (E-321 ruling 1): the declared threshold at the declared R values only; a lookup elsewhere is the
+            # log's minimum read, which `survey_replay.check_offered` refuses after the path
+            other = nanr | ~np.isin(np.where(nanr, 0.0, kind_rr), np.asarray(causal_rrs, float))
+            if other.any():
+                raise Refused("REFUSED: the out-of-room threshold left its declared value: an account's R is not one "
+                              f"the policy declares ({list(causal_rrs)}) -- the log's smallest stop would be read")
+            m[:] = float(causal)
+            return B - Fl + 1e-9 < m
         m[nanr] = job.min_rpc[None]
         for R in np.unique(kind_rr[~nanr]):
             m[kind_rr == R] = job.min_rpc.get(float(R), math.inf)
@@ -957,6 +1155,18 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                     o = owe[lanes, sl] > 0
                     pay = o & ~(cash < sub_fee)
                     quit_ = o & (cash < sub_fee)
+                    if h_on:                            # Q-238: house money withholds the rebill (U-2)
+                        hw = pay & withholds_rebill(cash)
+                        if hw.any():
+                            pay &= ~hw
+                            ln = np.flatnonzero(hw)
+                            s_ = sl[ln]
+                            c_aband[ln, s_] = True
+                            c_res[ln, s_] = day
+                            fire("house money withholds a rebill", ln.size)
+                            put_c(ln, s_)
+                            c_occ[ln, s_] = False
+                            owe[ln, s_] = 0
                     cash = np.where(pay, cash - sub_fee, cash)
                     fees_tot = np.where(pay, fees_tot + sub_fee, fees_tot)
                     c_subs[lanes, sl] += pay
@@ -1405,6 +1615,8 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                                                    np.take_along_axis(req_mask, order, 1),
                                                    np.take_along_axis(f_idx, order, 1)))
         # 3. payouts arriving today, in the order they were requested
+        if LM == "house_trigger_before_arrivals":
+            house_trigger(day)
         for amt, msk, fi in pend.pop(day, []):
             for r in range(amt.shape[1]):
                 m = msk[:, r]
@@ -1422,6 +1634,8 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                 cr[ln, fi[ln, r]] = 1
                 arrivals.append((ln.copy(), day))
                 fire("payout arrived", ln.size)
+        if LM != "house_trigger_before_arrivals":
+            house_trigger(day)                          # Q-238: `LeverState.after_arrivals`
         # 4. Combines resolved today: a pass to the hold queue (purchase order), anything else finished
         res = c_occ & (c_res != NONE)
         if res.any():
@@ -1436,13 +1650,63 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                 ps = c_passed[a, s_[a]]
                 pa = a[ps]
                 if pa.size:
-                    if (q_len[pa] >= QN).any():
-                        raise Refused("the hold queue's room")
+                    if (q_len[pa] >= QN).any():          # Q-238: the queue grows (F-13 lifts the joint cap, and A8
+                        grow = np.full((n, QN), NONE, np.int64)      # `on` buys while a pass waits)
+                        q_cidx = np.concatenate([q_cidx, grow], axis=1)
+                        q_cpday = np.concatenate([q_cpday, grow.copy()], axis=1)
+                        QN *= 2
                     q_cidx[pa, q_len[pa]] = c_idx[pa, s_[pa]]
                     q_cpday[pa, q_len[pa]] = c_pday[pa, s_[pa]]
                     q_len[pa] += 1
                 c_occ[a, s_[a]] = False
         # 5. funded accounts that ended before today free their seat; the queue fills a free seat
+        # Q-238 (A12, `LeverState.reactivate`): first in the seat step, every funded account lost today by a breach is
+        # offered a reactivation, and every waiting one is offered again, in the order they were lost
+        if react:
+            el = f_occ & (f_ended == day) & f_closed & ~f_aband
+            if LM != "reactivation_paid_eligible":
+                el &= f_np == 0
+            todo = sorted(set(np.flatnonzero(el.any(axis=1)).tolist()) | {q for q in range(n) if r_wait[q]})
+            for q in todo:
+                for s in sorted(np.flatnonzero(el[q]).tolist(), key=lambda x: int(f_idx[q, x])):
+                    fi = int(f_idx[q, s])
+                    root = r_root.get((q, fi), fi)
+                    fire("reactivation: an eligible loss", 1)
+                    if r_used.get((q, root), 0) >= r_limit and LM != "reactivation_limit_ignored":
+                        r_refused["limit"].add((q, fi))
+                        continue
+                    r_wait[q].append((fi, int(s), int(day), root, int(f_cidx[q, s]), int(f_cpday[q, s])))
+                keep = []
+                for w_ in r_wait[q]:
+                    fi, s, closed_on, root, ci, cp = w_
+                    if elapsed(closed_on, day) > r_window:
+                        fire("reactivation lapsed", 1)
+                        continue
+                    present = bool(f_occ[q, s]) and int(f_idx[q, s]) == fi and LM != "reactivation_seat_not_kept"
+                    if not present and int(f_occ[q].sum()) >= Cf:
+                        r_refused["seat"].add((q, fi))
+                        keep.append(w_)
+                        continue
+                    if cash[q] < float(lv.reactivation_fee):
+                        r_refused["cash"].add((q, fi))
+                        keep.append(w_)
+                        continue
+                    cash[q] -= r_fee
+                    fees_tot[q] += r_fee
+                    qa = np.asarray([q])
+                    if present:                          # it leaves the funded list now; its seat is the new one's
+                        put_f(qa, np.asarray([s]))
+                        f_occ[q, s] = False
+                        slot = s
+                    else:
+                        slot = int(np.argmin(f_occ[q]))
+                    j = int(nfund[q])
+                    new_funded(qa, np.asarray([slot]), np.asarray([ci]), np.asarray([cp]))
+                    r_used[(q, root)] = r_used.get((q, root), 0) + 1
+                    r_root[(q, j)] = root
+                    fire("reactivation", 1)
+                    fire(f"reactivation {'first' if r_used[(q, root)] == 1 else 'second or later'}", 1)
+                r_wait[q] = keep
         # D-339: under `seat_frees = "same_evening"` a funded account frees its seat at the close it ended on, else
         # the day after
         endd = f_occ & (f_ended != NONE) & ((f_ended <= day) if same_evening else (f_ended < day))
@@ -1450,14 +1714,21 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
             a, b = np.nonzero(endd)
             put_f(a, b)
             f_occ[a, b] = False
+        stopped = np.zeros(n, bool)                       # the queue's loop broke for the lane this evening
         for _ in range(Cf):
             nocc = f_occ.sum(axis=1)
-            want = (q_len > 0) & (nocc < Cf)
+            want = (q_len > 0) & (nocc < Cf) & ~stopped
             if not want.any():
                 break
             short = want & (cash < act_fee)
             fire("activation unaffordable (pass waits)", short)
             go = want & ~short
+            if h_on:                                      # Q-238: house money withholds the activation
+                hw = go & withholds_activation(cash)
+                fire("house money withholds an activation", hw)
+                go &= ~hw
+                stopped |= hw
+            stopped |= short
             if not go.any():
                 break
             a = np.flatnonzero(go)
@@ -1465,30 +1736,10 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                 cash[a] -= act_fee
                 fees_tot[a] += act_fee
             s_ = np.argmin(f_occ[a], axis=1)                  # a free seat
-            f_occ[a, s_] = True
-            f_idx[a, s_] = nfund[a]
-            f_aday[a, s_] = day
-            f_B[a, s_] = 0.0
-            f_F[a, s_] = x_start
-            for arr, v in ((f_days, 0), (f_trades, 0), (f_win, 0), (f_wd, 0), (f_np, 0)):
-                arr[a, s_] = v
-            for arr in (f_wp, f_wb, f_since, f_cash, f_gross, f_peak):
-                arr[a, s_] = 0.0
-            for arr in (f_closed, f_aband, f_paid_once, f_req_next, f_dab):
-                arr[a, s_] = False
-            f_ended[a, s_] = NONE
-            f_first[a, s_] = NONE
-            f_bfirst[a, s_] = np.nan
-            f_cidx[a, s_] = q_cidx[a, 0]
-            f_cpday[a, s_] = q_cpday[a, 0]
-            f_risk[a, s_] = float(proto.funded_risk)
-            f_rr[a, s_] = np.nan
-            f_mt[a, s_] = NONE
-            f_stamp[a, s_] = NONE
+            new_funded(a, s_, q_cidx[a, 0], q_cpday[a, 0])
             q_cidx[a, :-1] = q_cidx[a, 1:]
             q_cpday[a, :-1] = q_cpday[a, 1:]
             q_len[a] -= 1
-            nfund[a] += 1
             fire("activation", a.size)
         peak_q = np.maximum(peak_q, q_len)
         fire("pass waiting in the hold queue", q_len > 0)
@@ -1512,7 +1763,7 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
             return cond
 
         for _ in range(Cc):
-            cond = others_() & ~spent_()
+            cond = others_() & ~spent_() & ~withholds_purchase(cash)
             if not cond.any():
                 break
             a = np.flatnonzero(cond)
@@ -1540,7 +1791,13 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
                 bought[a, day] += 1
             fire("purchase", a.size)
         if budget_on:
-            fire("purchase refused: the budget alone", spent_() & others_())
+            fire("purchase refused: the budget alone", spent_() & others_() & ~withholds_purchase(cash))
+        if h_on:                                          # Q-238: `LeverState.purchase_step`'s day withheld
+            nrun_, nf_ = c_occ.sum(axis=1), f_occ.sum(axis=1)
+            allow = ~(stop_q & (q_len > 0)) & (nrun_ < Cc) & ~spent_()
+            if tot is not None:
+                allow &= nrun_ + nf_ + q_len < tot
+            fire("house money withholds a purchase day", allow & withholds_purchase(cash))
         fire("purchase refused: the bankroll", (spend < sub_fee) & (c_occ.sum(axis=1) < Cc)
              & ~(stop_q & (q_len > 0)))
         # 7. ruin
@@ -1556,6 +1813,9 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
         active_series[:, day] = f_occ.sum(axis=1)
         timers["close"] += time.perf_counter() - t0
 
+    if react:                                         # LeverState's refusal sets, each an account counted once
+        for k_, v_ in r_refused.items():
+            fire(f"reactivation refused: {k_} (accounts)", len(v_))
     # the end: accounts still live, passes still waiting
     ln, sl = np.nonzero(c_occ)
     put_c(ln, sl)

@@ -99,7 +99,63 @@ def main() -> None:
         out["clean audit results"] = [len(r.lanes) for r in au.results]
     out["clean run through an audit"] = _try(clean)
     out.update(b2_1())
+    out.update(m3())
     print(json.dumps(out, default=str))
+
+
+def m3() -> dict:
+    """Q-238, the fix check's m3-1 to m3-3 at run time, under no exemption: a function the audit calls replaced
+    through `Audit.run.__globals__` refuses the audit; a context copied inside an admitted call admits nothing once
+    the call returned (the body, the kernel); a refused re-entrant call caught inside the audit's run fails the audit."""
+    import contextvars
+
+    out: dict = {}
+
+    def go(au, args=None, lanes=32):
+        au.run(BLOCKS, ARGS if args is None else args, FACTS, 0, range(lanes), 63, **KW, kernel="numpy")
+
+    def globals_replaced():
+        g = TA.Audit.run.__globals__
+        orig = g["compare_lanes"]
+        g["compare_lanes"] = lambda a, b, v=True: [None] * len(a)
+        try:
+            with TA.Audit("q237_identity_rate") as au:
+                go(au)
+        finally:
+            g["compare_lanes"] = orig
+    out["m3-1 a function the audit calls replaced through its globals"] = _refused_b2(globals_replaced)
+
+    captured: dict = {}
+
+    class Spy(dict):
+        def __getitem__(self, k):
+            captured.setdefault("ctx", contextvars.copy_context())
+            if captured.get("reenter"):
+                try:
+                    _sim()
+                except TA.GuardRefused:
+                    captured["refused"] = captured.get("refused", 0) + 1
+            return dict.__getitem__(self, k)
+
+    def capture():
+        with TA.Audit("q237_identity_rate") as au:
+            go(au, args=Spy(ARGS))
+        captured["clean"] = au.result is not None
+    out["m3-2 the capturing run itself"] = _refused_b2(capture)
+    ctx = captured.get("ctx")
+    keys = np.zeros((2, 2), np.uint64)
+    out["m3-2 the private body from a copied context"] = _try(
+        lambda: ctx.run(TF2._simulate, BLOCKS, ARGS, FACTS, 0, range(2), 5, **KW))
+    out["m3-2 the kernel from a copied context"] = _try(lambda: ctx.run(KN.uniforms, keys, 0, 4, False))
+    captured.clear()
+    captured["reenter"] = True
+
+    def reentrant_caught():
+        with TA.Audit("q237_identity_rate") as au:
+            go(au, args=Spy(ARGS))
+    out["m3-3 a refused re-entrant call caught inside the run"] = _refused_b2(reentrant_caught)
+    out["m3-3 re-entrant calls refused"] = int(captured.get("refused", 0))
+    return out
 
 
 def _refused_b2(fn) -> str:

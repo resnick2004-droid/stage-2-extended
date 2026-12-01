@@ -46,6 +46,17 @@ flip leaf by name first (`refuse_flip`), reads facts only through `survey_route.
 accounting), reads each trade per R (the policy's leaves at the design's w), and hands no route table to a reader of
 `survey_route.PNL_READERS`: `run_unit` admits the race's outcome only (m-8), every other refused. **The stress arms (item 5)**: `ARMS`, H4's runner's
 `worse_1` and `missed_0.1` exactly (`scripts/h4_rebaseline.py` `ARM_SPECS`), beside the deciding `off`.
+
+**The stage-1 screen's evaluator (Q-238; E-326 (3), E-330).** `run_units` runs a design's units on one of
+`EVALUATORS`, named by the declaration (`survey_parts.make_runner`'s `evaluator`): `replay` -- `run_unit` on each
+unit, the route's replay above, **the default** -- or `fast`, Q-237's vectorised Topstep path widened to F-13's options
+(A10, A12, the causal threshold, the room cap and stand-aside, `able` routing), run only through the standing sampled
+TB audit (`extended.topstep_audit.Audit` under the declared audit spec the declaration names), whose TB side is F-13's
+replay itself (`survey_replay.simulate`). The fast evaluator's results are the lanes' path summaries only, handed out
+after the audit closed clean, every lane's taken trades checked at their own w (`survey_route.check_taken_rr`); **no
+journey reading comes from them** (E-328 (4)(b)): `FastUnits.records` refuses until a records adapter has its own
+identity. The replay stays the default until the widened path's real-bar identity holds
+(`identity/topstep_fast_levers_identity.py`, heavy, the lead's run).
 """
 from __future__ import annotations
 
@@ -102,6 +113,10 @@ JOINT_CAP = ("max_total_accounts None: the joint cap on evaluations, passes and 
              "every design (RD-03 2.2's inventory lever, which A7's row cites); the baselines keep their registered cap")
 #: the refused levers' declared readings (A9's U-1 deciding reading; A19 held at the maximum request)
 DECLARED_READINGS: dict[str, str] = {"A9": "exp_none", "A19": "max"}
+#: Q-238 (E-326 (3)): the stage-1 screen's evaluators (`run_units`); the replay the default until the widened fast
+#: path's real-bar identity holds
+EVALUATORS = ("replay", "fast")
+DEFAULT_EVALUATOR = "replay"
 #: the protocol's parameters every design carries (the registered fidelity: D-306's need-aware exits)
 PROTOCOL_PARAMS = {"need_aware_exits": True}
 A8_STOP_BUYING = {"on": False, "off": True}
@@ -496,6 +511,65 @@ def run_unit(prep: Prepared, start: int, seed_indices: Sequence[int], horizon: i
     return UnitRun(rec, acct, taken_log(rec.paths), arm)
 
 
+@dataclass(frozen=True)
+class FastUnits:
+    """The fast evaluator's output for a design's units (Q-238): each unit's lanes as the fast path summarises them
+    (`lanes[u][j]`: the cash series, the path's totals, every account's record and the race's taken trades), the units
+    (start, seed indices, horizon), the arm, the closed audit's summary and the count of taken trades checked at their
+    own w. **No journey reading** (E-328 (4)(b)): `records` refuses."""
+
+    lanes: tuple
+    units: tuple
+    arm: str
+    audit: Mapping[str, Any]
+    taken_checked: int
+
+    @property
+    def records(self) -> Any:
+        raise RunnerRefused("REFUSED (E-328 (4)(b)): no journey reading comes from the fast path until a records adapter "
+                            "has passed its own identity against three_way_baseline.simulate's records")
+
+
+def run_units(prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], *, arm: str = POINT, seed: int,
+              part: int, history: int, calendar: Any = None, evaluator: str = DEFAULT_EVALUATOR,
+              audit_spec: str | None = None, kernel: str = "numba", **kw: Any) -> Any:
+    """A design's units -- (start, seed indices, horizon) each -- on the declared evaluator (the module docstring):
+    `replay`, a tuple of `run_unit`'s `UnitRun`; `fast`, one `FastUnits`, through `topstep_audit.Audit(audit_spec)`."""
+    if evaluator not in EVALUATORS:
+        raise RunnerRefused(f"REFUSED: the evaluator is one of {EVALUATORS}, got {evaluator!r}")
+    units = tuple((int(s), tuple(int(c) for c in seeds), int(h)) for s, seeds, h in units)
+    if evaluator == "replay":
+        if audit_spec is not None:
+            raise RunnerRefused("REFUSED: an audit spec is the fast evaluator's (the replay is the reference itself)")
+        return tuple(run_unit(prep, s, seeds, h, arm=arm, seed=seed, part=part, history=history, calendar=calendar,
+                              **kw) for s, seeds, h in units)
+    if arm not in ARMS:
+        raise RunnerRefused(f"REFUSED: the arm is one of {sorted(ARMS)}, got {arm!r}")
+    if kw:
+        raise RunnerRefused(f"REFUSED: the fast evaluator takes no other keyword ({sorted(kw)}): the race's outcome, "
+                            "the declared threshold and the lever options are the design's")
+    if not isinstance(audit_spec, str):
+        raise RunnerRefused("REFUSED (E-319 (2)(b)): the fast evaluator runs only through the standing TB audit under "
+                            "a declared audit spec the declaration names")
+    check_sizing(prep.args["draws"]["sizing"], micro_tick_value())
+    refuse_flip(prep.args["path"]["risk_policy"])
+    if prep.policy_report is None:                   # `prepare` checked this very policy against the table (m2-7)
+        raise RunnerRefused("REFUSED: the design was not prepared (its policy never checked against the table)")
+    own = SR.own_rr(prep.table, prep.dates)
+    from extended import topstep_audit as TA
+
+    with TA.Audit(audit_spec) as au:
+        for s, seeds, h in units:
+            au.run(prep.blocks, prep.args, prep.facts, s, list(seeds), h, seed=int(seed), part=int(part),
+                   history=int(history), arm=ARMS[arm], block_sessions=len(prep.dates), dates=list(prep.dates),
+                   calendar=calendar, kernel=kernel, levers=prep.job.levers, min_rpc=float(prep.job.min_rpc))
+    outs = au.results
+    lanes = tuple(tuple(r.lanes) for r in outs)
+    checked = sum(SR.check_taken_rr([{"i": t[0], "j": t[1], "R": t[8]} for t in ln["trades"]], own)
+                  for unit in lanes for ln in unit)
+    return FastUnits(lanes, units, arm, dict(au.result), int(checked))
+
+
 # ------------------------------------------------------------------------------------------------ the survey part
 
 
@@ -510,7 +584,8 @@ class DesignRunner:
     (`__call__` refuses): the reading the survey takes from it (`survey.RunOutput`: the baselines' arms, W42-R2's
     measures, the gate's keys, the real path, read through `extended.reader` on the search years) is a later item."""
 
-    def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]]):
+    def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]],
+                 evaluator: str = DEFAULT_EVALUATOR, audit_spec: str | None = None):
         from extended import survey_seeds as SVS
         from extended import walker as W
 
@@ -522,6 +597,15 @@ class DesignRunner:
         if {k: dict(v) for k, v in source_params.items()} != want:
             raise RunnerRefused(f"REFUSED: the source parameters are F-13's {want}, got {dict(source_params)}")
         self.coin_role, self.side_rules, self.source_params = coin_role, dict(side_rules), want
+        if evaluator not in EVALUATORS:                  # Q-238: the stage-1 screen's evaluator, the declaration's
+            raise RunnerRefused(f"REFUSED: the evaluator is one of {EVALUATORS}, got {evaluator!r}")
+        if (evaluator == "fast") != (audit_spec is not None):
+            raise RunnerRefused("REFUSED: the fast evaluator names its declared audit spec, and only it does")
+        self.evaluator, self.audit_spec = evaluator, audit_spec
+
+    def units(self, prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], **kw: Any) -> Any:
+        """`run_units` on this runner's declared evaluator (and its audit spec)."""
+        return run_units(prep, units, evaluator=self.evaluator, audit_spec=self.audit_spec, **kw)
 
     def job(self, schedule: Mapping[str, Any], base: BaseJob) -> DesignJob:
         """The design's job from the schedule builder's output (`survey_parts.make_schedule`), its route-space design
@@ -545,4 +629,4 @@ __all__ = ["TASK", "REGISTERED_CONFIG", "ARMS", "POINT", "RUNNER_MAP", "HELD_CEL
            "RunnerRefused", "registered_sizing", "micro_tick_value", "BaseJob", "base_job", "check_sizing", "prices",
            "month_sessions", "funded_class", "policy_for", "DesignJob", "job_args", "design_job", "refuse_flip",
            "ARM_STOP_RULES", "arm_min_rpc", "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
-           "DesignRunner"]
+           "DesignRunner", "EVALUATORS", "DEFAULT_EVALUATOR", "FastUnits", "run_units"]
