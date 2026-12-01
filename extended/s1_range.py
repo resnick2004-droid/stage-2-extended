@@ -113,6 +113,10 @@ VOID_RULE = {"evening": (True, False), "asia": (True, False), "london": (True, T
 NY_START = 8 * 60 + 30 + 7 * 60                       # 08:30 CT as minutes after the 17:00 CT reopen (930)
 #: the declared share (see the docstring) and the shares written beside
 SHARE = 0.95
+#: the reading's raw sha256 as F-13's draft cites it (its section 3, S1's row: `results/s1_range.csv`, E-240, E-245;
+#: Q-234 item 6): `load_range` refuses any other file, whatever its manifest says (`PINNED_SHA256` is read at call
+#: time, so a test's stand-in pins its own synthetic file)
+PINNED_SHA256 = "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6"
 SHARES = (0.50, 0.75, 0.90, 0.95, 0.99, 1.00)
 PROBS = (0.0, 0.01, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99, 1.0)
 QUANTILE_RULE = "inverted empirical CDF (Q-121's; no interpolation; p = 0 the least)"
@@ -493,7 +497,8 @@ def manifest_path(path: Path | str) -> Path:
 
 def load_range(path: Path | str, *, caps: Mapping[str, Any], share: float = SHARE) -> dict[str, Any]:
     """Each session's k range at `share` from the result file, after its manifest (the docstring's loader). `NotRead`
-    when the file or its manifest is absent; `RangeRefused` for anything else that is not this reading's."""
+    when the file or its manifest is absent; `RangeRefused` for anything else that is not this reading's -- the
+    file's raw sha256 other than `PINNED_SHA256` (Q-234 item 6: the one F-13 cites) among them."""
     p = Path(path)
     mp = manifest_path(p)
     if not p.is_file() or not mp.is_file():
@@ -505,6 +510,8 @@ def load_range(path: Path | str, *, caps: Mapping[str, Any], share: float = SHAR
         raise RangeRefused(f"{mp}: the manifest is not JSON ({exc})") from None
     sha = hashlib.sha256(raw).hexdigest()
     why = []
+    if sha != PINNED_SHA256:
+        why.append(f"its raw sha256 {sha} is not the pinned reading's {PINNED_SHA256} (PINNED_SHA256)")
     if m.get("sha256") != sha:
         why.append("its sha256 is not the manifest's")
     if m.get("script") != SCRIPT:
@@ -552,7 +559,7 @@ def load_range(path: Path | str, *, caps: Mapping[str, Any], share: float = SHAR
             "manifest": str(mp)}
 
 
-__all__ = ["TASK", "DECISIONS", "RESULT", "SCRIPT", "PURPOSE", "READ_ROW", "SEARCH_START", "SEARCH_END", "TICK",
+__all__ = ["TASK", "DECISIONS", "RESULT", "SCRIPT", "PURPOSE", "READ_ROW", "PINNED_SHA256", "SEARCH_START", "SEARCH_END", "TICK",
            "TRAIL", "SESSIONS", "OVERNIGHT", "LEVER_SESSIONS", "VOID_RULE", "SHARE", "SHARES", "PROBS",
            "QUANTILE_RULE", "SECTIONS", "COUNT_KINDS", "COLUMNS", "BeyondSearchYears", "ConfirmationWindowRefused",
            "NotRead", "RangeRefused", "check_span", "check_days", "session_windows", "window_range", "day_table",

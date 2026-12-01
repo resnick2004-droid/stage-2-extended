@@ -308,6 +308,9 @@ class PlateauVerdict:
     per_lever: dict[str, int] = field(default_factory=dict)
     unsteppable: list[str] = field(default_factory=list)
     libs: tuple[tuple[str, str], ...] = SS.LIBS
+    #: E-323 m2-4: the neighbours read and found inert (the caller's `inert`: its journey equal to the finalist's on
+    #: every replay), recorded beside the verdict and never counted toward the minimum neighbours, the share or a lever
+    inert: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _moved(space: SS.Space, design: Mapping[str, Any], name: str, k: int, step: Any) -> dict[str, Any] | None:
@@ -427,10 +430,14 @@ def paired(got: SS.Reading, base: SS.Reading) -> tuple[float, float]:
 
 
 def check(finalist: Any, space: SS.Space, rule: PlateauRule, evaluate: Callable[..., Any], *,
-          ledger: SS.CellLedger, ledger_seed: int, seed: int | None = None) -> PlateauVerdict:
+          ledger: SS.CellLedger, ledger_seed: int, seed: int | None = None,
+          inert: Callable[[Mapping[str, Any], Mapping[str, Any]], bool] | None = None) -> PlateauVerdict:
     """The plateau check (the module docstring). `evaluate(design, protocol=...)` is the caller's runner, handed the
     ledger's re-read protocol; `ledger_seed` the plateau role's seed; `seed` the box stream's. The selection protocol
-    and the re-read seeds are the ledger's (declared by the survey), never the caller's."""
+    and the re-read seeds are the ledger's (declared by the survey), never the caller's. `inert(neighbour, finalist)`
+    (E-323 m2-4), read after both are evaluated: True marks a neighbour whose journey equals the finalist's on every
+    replay -- recorded beside (`PlateauVerdict.inert`), never counted toward `min_neighbours`, `min_per_lever` or the
+    share."""
     f = SS.admit_one(finalist, ledger=ledger, roles=SS.searched)
     reread = ledger.reread
     why = space.check(f.design)
@@ -440,13 +447,13 @@ def check(finalist: Any, space: SS.Space, rule: PlateauRule, evaluate: Callable[
     role = f"plateau:{f.id}"
     pen = ledger.begin(role, int(ledger_seed), rule=rule.sha256(), reread=tuple(reread.seeds))
     try:
-        return _check(f, space, rule, evaluate, ledger, reread, pen, seed)
+        return _check(f, space, rule, evaluate, ledger, reread, pen, seed, inert)
     finally:
         pen.close()                            # n-2: no neighbour enters the role after the check returns
 
 
 def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable[..., Any], ledger: SS.CellLedger,
-           reread: SS.Protocol, pen: SS.RolePen, seed: int | None) -> PlateauVerdict:
+           reread: SS.Protocol, pen: SS.RolePen, seed: int | None, inert: Any = None) -> PlateauVerdict:
     role = pen.role
     base = SS.admit_one(evaluate(dict(f.design), protocol=reread), ledger=ledger, reread=True, roles=SS.searched)
     if not echoes(base, f.design, reread):
@@ -474,7 +481,10 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
         d, se = paired(got, base)
         z = zscore(d, se, rule)
         rows.append({"id": got.id, "moved": moved, "levers": list(levers), "value": float(got.value), "delta": d,
-                     "se": se, "z": z, "holds": holds(z, rule)})
+                     "se": se, "z": z, "holds": holds(z, rule),
+                     "inert": bool(inert(nb, dict(f.design))) if inert is not None else False})
+    dead = [r for r in rows if r["inert"]]
+    rows = [r for r in rows if not r["inert"]]                # E-323 m2-4: an inert neighbour counts for nothing
     per_lever = {name: sum(name in r["levers"] for r in rows) for name in _stepped(space, rule, f.design)
                  if name not in unsteppable}
     n = len(rows)
@@ -497,7 +507,8 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
                protocol_sha256=ledger.protocol_sha256, reread_limits=limits, size_at=size_at, size_bound=bound,
                size_label=label,
                evaluated=n, held=held, share=share,
-               neighbours=rows, refused=refused, outside=outside, per_lever=per_lever, unsteppable=unsteppable)
+               neighbours=rows, refused=refused, outside=outside, per_lever=per_lever, unsteppable=unsteppable,
+               inert=dead)
     thin = {k: v for k, v in per_lever.items() if v < int(rule.min_per_lever)}
     if n < int(rule.min_neighbours) or thin:
         reason = (f"refused: {n} neighbour(s) read (the rule's minimum {rule.min_neighbours}); levers with fewer than "

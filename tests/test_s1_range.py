@@ -60,6 +60,8 @@ from __future__ import annotations
 import builtins
 import copy
 import hashlib
+import inspect
+import textwrap
 import io
 import json
 import math
@@ -459,13 +461,18 @@ def _manifest(csv_path: Path, frame: pd.DataFrame, **over) -> Path:
     return mp
 
 
-def _written(tmp_path: Path, frame: pd.DataFrame | None = None, **over) -> Path:
+def _written(tmp_path: Path, frame: pd.DataFrame | None = None, pin=None, **over) -> Path:
+    """A synthetic reading with its manifest; with `pin` (a `monkeypatch`), the loader's pinned sha256 stood in by
+    this file's own (Q-234 item 6: the real pin is the lead's file's, which no synthetic file can equal), so each
+    defect below is refused for its own reason, not by the pin alone."""
     if frame is None:
         t, _ = _frame()
         frame = S.summarise(t, {k: LS.stop_caps()[k] for k in ("floor_ticks", "cap_ticks")})
     p = tmp_path / "s1_range.csv"
     frame.to_csv(p, index=False)
     _manifest(p, frame, **over)
+    if pin is not None:
+        pin.setattr(S, "PINNED_SHA256", hashlib.sha256(p.read_bytes()).hexdigest())
     return p
 
 
@@ -474,18 +481,22 @@ def check_loader(S_, tmp_path: Path, monkeypatch) -> None:
     with pytest.raises(LS.NotComputed):
         LS.bounds("S1")
     assert LS.refusals()["S1"] == "NotComputed"
-    p = _written(tmp_path)
+    p = _written(tmp_path, pin=monkeypatch)
+    if S_ is not S:
+        monkeypatch.setattr(S_, "PINNED_SHA256", S.PINNED_SHA256)
     caps = LS.stop_caps()
     got = S_.load_range(p, caps=caps)
     assert set(got["by_session"]) == set(S_.SESSIONS)
     p.write_bytes(p.read_bytes().replace(b"range_k", b"range_K", 1))
+    # the pin stood in by the edited file's own sha256, so only the manifest's sha256 refuses the edit (its mutant)
+    monkeypatch.setattr(S_, "PINNED_SHA256", hashlib.sha256(p.read_bytes()).hexdigest())
     with pytest.raises(S_.RangeRefused):
         S_.load_range(p, caps=caps)
 
 
 def test_the_loader_refuses_before_the_file_and_loads_after(tmp_path, monkeypatch):
     check_loader(S, tmp_path, monkeypatch)
-    p = _written(tmp_path)
+    p = _written(tmp_path, pin=monkeypatch)
     monkeypatch.setattr(LS, "S1_PATH", p)
     opened: list[str] = []
     real_open, real_io_open = builtins.open, io.open
@@ -524,7 +535,7 @@ def test_the_loader_refuses_before_the_file_and_loads_after(tmp_path, monkeypatc
     for why, over in cases.items():
         d = tmp_path / why.replace(" ", "_")
         d.mkdir()
-        q = _written(d, frame0, **(over or {}))
+        q = _written(d, frame0, pin=monkeypatch, **(over or {}))
         if over is None:
             q.write_bytes(q.read_bytes().replace(b"range_k", b"range_K", 1))
         monkeypatch.setattr(LS, "S1_PATH", q)
@@ -535,9 +546,34 @@ def test_the_loader_refuses_before_the_file_and_loads_after(tmp_path, monkeypatc
     gapped.loc[(gapped["section"] == "range_k") & (gapped["session"] == "asia"), "contiguous"] = False
     d = tmp_path / "gapped"
     d.mkdir()
-    monkeypatch.setattr(LS, "S1_PATH", _written(d, gapped))
+    monkeypatch.setattr(LS, "S1_PATH", _written(d, gapped, pin=monkeypatch))
     with pytest.raises(LS.LeverRefused):
         LS.bounds("S1")
+
+
+def test_q234_a_reading_other_than_the_pinned_one_refuses_whatever_its_manifest(tmp_path, monkeypatch):
+    """Q-234 item 6: a file whose manifest is consistent in every respect (its own sha256 included) but whose raw
+    sha256 is not `PINNED_SHA256` refuses, loudly (`RangeRefused`; through the lever space `LeverRefused`, never
+    `NotComputed`); the same file loads once the pin is its own. The pin is the draft's section 3 value."""
+    assert S.PINNED_SHA256 == "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6"
+    p = _written(tmp_path)
+    with pytest.raises(S.RangeRefused, match="PINNED_SHA256"):
+        S.load_range(p, caps=LS.stop_caps())
+    monkeypatch.setattr(LS, "S1_PATH", p)
+    with pytest.raises(LS.LeverRefused) as e:
+        LS.bounds("S1")
+    assert not isinstance(e.value, LS.NotComputed)
+    monkeypatch.setattr(S, "PINNED_SHA256", hashlib.sha256(p.read_bytes()).hexdigest())
+    assert set(S.load_range(p, caps=LS.stop_caps())["by_session"]) == set(S.SESSIONS)
+    # the mutant without the pin's check loads the unpinned file: killed by the first assertion above
+    src = textwrap.dedent(inspect.getsource(S.load_range))
+    old = "    if sha != PINNED_SHA256:\n"
+    assert src.count(old) == 1
+    ns: dict = {}
+    exec(compile("from __future__ import annotations\n" + src.replace(old, "    if False:\n"), S.__file__, "exec"),
+         S.__dict__, ns)
+    monkeypatch.setattr(S, "PINNED_SHA256", "0" * 64)
+    assert set(ns["load_range"](p, caps=LS.stop_caps())["by_session"]) == set(S.SESSIONS)
 
 
 # ------------------------------------------------------------------------------------------------ mutants
