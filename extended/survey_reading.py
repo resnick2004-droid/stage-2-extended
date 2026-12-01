@@ -1,0 +1,617 @@
+"""Q-234 (E-324 (3), E-325 (2), E-326 (3)): F-13's reading call -- what `survey_runner.DesignRunner` hands the survey
+for one design on one protocol (`survey.RunOutput`), and the three capabilities Q-223's exact-bound screen reads
+(`survey_screen`): the table keys before the campaign, the design's own run with its real path deferred, and the
+baseline arms once a protocol. F-13's draft head item 3 and section 6 (`prereg/DRAFT_F-13_topstep_survey.md`).
+
+    from extended import survey_reading as RD
+    world = RD.load_world()                       # heavy: the search years' bars, the four registered baselines
+    rn = SP.make_runner(**params); rn.world = world   # or the runner loads it on first use (`DesignRunner.world`)
+    rep = rn.table_keys(schedule, protocol)       # survey_screen.TableReport: the route's table, no campaign
+    out = rn.design_run(schedule, protocol)       # RunOutput: the design's arm, its real path Deferred
+    starts, arms = rn.baseline_arms(protocol)     # the four baselines on the protocol's starts and seeds
+    out = rn(schedule, protocol)                  # every arm at once, eagerly (the screen's reference arm)
+
+**The protocol read, never a constant** (E-326 (3)): the seeds are `protocol.seeds`, one column a seed index; the
+starts are the world's sessions inside the protocol's one block, every `protocol.start_stride`-th from
+`protocol.start_offset` (`starts_of`), so a screen's coarse size (its seeds and stride, the survey-spec block's
+`screen` key, `survey.SCREEN_KEYS`) and the deciding size are read by one code path. Each start is read at its own
+horizon, min(252, its sessions left to the block's end) -- H4-B's (`scripts/h4_rebaseline.py` `_h4b_start_chunk`),
+W42-R1's sessions-left rule, which W42-R2 carries -- so nothing reads past the block (the protocol's horizon is 0;
+any other refuses).
+
+**One unit, one convention, the design and every baseline alike** (CHARTER 3.8; F-13 section 1): each start's lanes
+are the race on the coin field (`survey_seeds`' `survey_topstep_coins`, part SV-C; the tests' role and part SV-T on a
+synthetic world only), and each lane's measures are H4's own per-unit function, `h4_audit.extract_unit_measures`
+(every key of `wave42_r2.REQUIRED`, with H4's never-blank rule on each key's complete starts), at each arm's latency
+(`BASELINE_LATENCY`, H4's; a design's the largest of its components' L). **The design** runs through
+`survey_runner.run_unit` only (the route's race, accounted, every lane's log checked; the causal threshold its own,
+`causal_min_rpc`). **The baselines** run through the firm path's baseline mode as H4 ran them (F-13 section 1:
+`three_way_baseline`'s race on each registered job's blocks, arguments and facts), with one difference, ruled: the
+out-of-room end is causal (E-323 m2-3, E-325 (2)) -- through `survey_replay.simulate`, every lever off (the vendored
+path bit for bit, `levers_path`'s (0)), at `survey_runner.arm_min_rpc(name)`, the least stop the arm's own declared
+rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identity names.
+
+**The gate's keys on the design's arm** (`survey_parts.GATE_KEYS`): the table keys (`survey_screen.TABLE_KEYS`) from
+the runner's own table, `survey_screen.route_table_keys` on the protocol's years and the world's stop band, broadcast
+over the units (the screen's S-I2 compares them unit by unit with the screen's own table, built apart); and
+`realised_risk`, a path key, per unit: the share of the unit's booked trades whose realised risk lies within
+`survey_parts.REALISED_TOL` of its allowance-capped intention (the firm path's per-trade ledger, `realised_risk` and
+`intended_capped_risk`), 1.0 for a unit that books no trade (no trade departs from its intention; supply gates an
+empty schedule).
+
+**The real path** (`survey.AS_TRADED`, `survey.REFLECTED`; CHARTER 3.8's exception, the no-harm floor only): the same
+units through the route's accounting at the outcomes `REAL_OUTCOMES` -- `rebooked` (each trade's historical gross at
+its own w on its trigger's side, the race arm's costs) and `as_walked` (the reflected path, the coin side) -- the
+design's own causal threshold, the deciding `off` arm. `design_run` returns it `survey_screen.Deferred`.
+
+**The user's book** (`survey.book_check`): every booked trade of a (start, seed) path as a `components.Position` --
+its account, its block day, from its fill bar's end to its exit bar's end at the R it was read at, its side the
+table's (the design's trigger side) -- so an overlap across the user's accounts refuses there.
+
+**The world** (`World`): the bars as a `triggers.History`, the void calendar, the day kinds, the declared news windows,
+the fee by stop, a micro's dollars a tick, the market entry's ticks, the stop band, the base job, the four baselines'
+jobs, the coin role and the data the run reads (by raw sha256). `load_world` builds the real one inside
+`extended.search_cut` (heavy; built here, run by the lead's clean run under the lock); a synthetic world is the tests'.
+
+Nothing here writes a file or reads a held-out day.
+"""
+from __future__ import annotations
+
+import collections
+import hashlib
+import math
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+import numpy as np
+
+from extended import survey_runner as RN
+from extended import survey_screen as SCR
+from extended import survey_seeds as SVS
+
+TASK = "Q-234"
+#: F-13's search block (section 2): the one block a protocol of the survey reads
+SEARCH_BLOCK = ("2020-01-02", "2023-12-29")
+#: the real path's readings and the race outcome each reads (`three_way_baseline.OUTCOMES`): the trigger's own sides,
+#: re-booked as walked, and the reflected path
+REAL_OUTCOMES = {"as_traded": "rebooked", "reflected": "as_walked"}
+#: each baseline's registered latency (F-13 section 1: P-14 at five minutes, P-15 and P-16 latency-free, the coin at
+#: L = 5), H4's (`scripts/h4_rebaseline.py` `BASELINE_LATENCY`; a test holds the two equal)
+BASELINE_LATENCY = {"naive_coin": 5.0, "p14": 5.0, "p15": 0.0, "p16": 0.0}
+#: a table row's side (`design_trades`' `side` column, the design's own trigger side) as a position's
+SIDES = {"long": 1, "short": -1}
+#: the firm whose positions the book holds
+FIRM = "topstep_50k"
+#: the tests' coin role (a synthetic world only) and its part
+TESTS_ROLE = "survey_topstep_tests"
+#: a year of sessions, every start's longest horizon (H4-B's `min(JM.YEAR, sessions left)`)
+YEAR = 252
+#: the prepared designs kept between `table_keys`, `design_run` and the real path's thunk (most recent first)
+KEEP = 4
+
+
+class ReadingRefused(RN.RunnerRefused):
+    """A world, a protocol or a reading the reading call cannot stand behind: a defect, never a refused cell."""
+
+
+# ------------------------------------------------------------------------------------------------ the world
+
+
+@dataclass(frozen=True)
+class BaselineJob:
+    """One registered baseline's job on the search years (H4's `BaselineBundle`'s parts): its session dates, vendored
+    day blocks, firm-path arguments and per-trade facts."""
+
+    name: str
+    dates: tuple[str, ...]
+    blocks: Sequence[Any] = field(repr=False)
+    args: Mapping[str, Any] = field(repr=False)
+    facts: Mapping[tuple[int, int], Any] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class World:
+    """Everything a reading reads besides the design (the module docstring)."""
+
+    hist: Any = field(repr=False)
+    cal: Any = field(repr=False)
+    day_kinds: Mapping[str, str] = field(repr=False)
+    news_windows: Callable[[int], Sequence[Any]] = field(repr=False)
+    fee_for_stop: Callable[[int], float] = field(repr=False)
+    tick_value: float
+    market_entry_ticks: float
+    band: tuple[float, float]
+    base: Any = field(repr=False)
+    baselines: Mapping[str, BaselineJob] = field(repr=False)
+    data: Mapping[str, str]
+    coin_role: str = SVS.COIN_ROLE
+    synthetic: bool = False
+
+    @property
+    def dates(self) -> tuple[str, ...]:
+        return tuple(str(d) for d in self.hist.days)
+
+    def coin(self) -> tuple[Any, int]:
+        """(the coin field's seed, its part): the survey's coin role and part SV-C, or on a synthetic world the
+        tests' role and part SV-T -- issued by `survey_seeds` and checked by its `check_use` to draw coin keys in that
+        part (the red team's m-4: the race builds the keys through `three_way_keys`, which guards H3's and H4's blocks
+        only, so the survey block's role and part are checked here, before any draw)."""
+        if self.coin_role == SVS.COIN_ROLE and not self.synthetic:
+            seed, part = SVS.issue(SVS.COIN_ROLE), SVS.PARTS["SV-C"]
+        elif self.coin_role == TESTS_ROLE and self.synthetic:
+            seed, part = SVS.issue(TESTS_ROLE), SVS.PARTS["SV-T"]
+        else:
+            raise ReadingRefused(f"REFUSED: a {'synthetic' if self.synthetic else 'real'} world reads the coin role "
+                                 f"{TESTS_ROLE if self.synthetic else SVS.COIN_ROLE!r}, got {self.coin_role!r}")
+        SVS.check_use(seed, "coin", part)
+        return seed, part
+
+
+def check_world(world: World, coin_role: str) -> None:
+    """The world a runner reads: its coin role the runner's declared one (a synthetic world the tests' role), every
+    survey baseline present on the world's own sessions, its band an interval, its sessions inside the search years."""
+    from extended import survey as SV
+
+    if not isinstance(world, World):
+        raise ReadingRefused(f"REFUSED: the runner reads a survey_reading.World, got {type(world).__name__}")
+    if not world.synthetic and world.coin_role != coin_role:
+        raise ReadingRefused(f"REFUSED: the world's coin role {world.coin_role!r} is not the runner's {coin_role!r}")
+    world.coin()
+    if set(world.baselines) != set(SV.BASELINES):
+        raise ReadingRefused(f"REFUSED: the world carries the baselines {sorted(world.baselines)}, not "
+                             f"{sorted(SV.BASELINES)}")
+    for name, job in world.baselines.items():
+        if job.name != name or tuple(job.dates) != world.dates:
+            raise ReadingRefused(f"REFUSED: baseline {name}'s job is not on the world's sessions (paired starts)")
+    lo, hi = world.band
+    if not (math.isfinite(lo) and math.isfinite(hi)) or lo > hi:
+        raise ReadingRefused(f"REFUSED: the stop band {world.band} is not an interval")
+    tv = RN.micro_tick_value()                         # the red team's m-9: every threshold scales with it
+    if float(world.tick_value) != tv:
+        raise ReadingRefused(f"REFUSED: the world's tick value {world.tick_value!r} is not a micro's dollars a tick "
+                             f"{tv!r} (survey_runner.micro_tick_value), on which every causal threshold is declared")
+    d = world.dates
+    if not d or d[0] < SEARCH_BLOCK[0] or d[-1] > SEARCH_BLOCK[1] or list(d) != sorted(set(d)):
+        raise ReadingRefused("REFUSED: the world's sessions are increasing dates inside the search years")
+
+
+# ------------------------------------------------------------------------------------------------ the starts
+
+
+@dataclass(frozen=True)
+class Start:
+    index: int                 # the session's index in the world's dates (the blocks' day)
+    date: str
+    left: int                  # sessions left to the block's end, the start counted (W42-R1's definition)
+
+    @property
+    def horizon(self) -> int:
+        return min(YEAR, int(self.left))
+
+
+def starts_of(dates: Sequence[str], protocol: Any) -> list[Start]:
+    """The protocol's starts on the world's sessions: inside its one block, every `start_stride`-th from
+    `start_offset` (the module docstring). A protocol with another horizon than 0 or more than one block refuses."""
+    blocks = tuple(tuple(b) for b in protocol.blocks)
+    if len(blocks) != 1:
+        raise ReadingRefused(f"REFUSED: F-13's protocol reads one block, got {blocks}")
+    if int(protocol.horizon) != 0:
+        raise ReadingRefused(f"REFUSED: F-13's protocol reads 0 sessions past its block, got {protocol.horizon}")
+    b0, b1 = (str(x) for x in blocks[0])
+    if b0 < SEARCH_BLOCK[0] or b1 > SEARCH_BLOCK[1]:
+        raise ReadingRefused(f"REFUSED: the block {blocks[0]} leaves the search years")
+    idx = [i for i, d in enumerate(dates) if b0 <= str(d) <= b1]
+    if not idx:
+        raise ReadingRefused(f"REFUSED: no session of the world lies in the block {blocks[0]}")
+    stride, offset = (int(x) for x in getattr(protocol, "starts", (1, 0)))
+    last = idx[-1]
+    return [Start(i, str(dates[i]), last - i + 1) for i in idx[offset::stride]]
+
+
+def calendar_set(dates: Sequence[str]) -> frozenset:
+    return frozenset(date.fromisoformat(str(x)) for x in dates)
+
+
+# ------------------------------------------------------------------------------------------------ per unit
+
+
+def required_keys() -> tuple[str, ...]:
+    """Every per-unit key W42-R2 reads (`wave42_r2.REQUIRED`)."""
+    from extended import wave42_r2 as W2
+
+    return tuple(W2.REQUIRED)
+
+
+def realised_share(trades: Sequence[Mapping[str, Any]]) -> float:
+    """`realised_risk` of one unit (the module docstring): the share of its booked trades (contracts above zero) whose
+    realised risk is within `survey_parts.REALISED_TOL` of its allowance-capped intention; 1.0 with none. A booked
+    trade without both figures refuses."""
+    from extended import survey_parts as SP
+
+    n = ok = 0
+    for r in trades:
+        if not r.get("contracts"):
+            continue
+        real, want = r.get("realised_risk"), r.get("intended_capped_risk")
+        if real is None or want is None or not (math.isfinite(float(real)) and math.isfinite(float(want))) \
+                or float(want) <= 0:
+            raise ReadingRefused(f"REFUSED: a booked trade reports no realised risk or capped intention: {dict(r)}")
+        n += 1
+        ok += int(abs(float(real) / float(want) - 1.0) <= SP.REALISED_TOL + 1e-12)
+    return 1.0 if n == 0 else ok / n
+
+
+def exit_minute(block: Any, j: int, R: Any) -> float:
+    """A taken trade's exit bar's end at the R it was read at (the block's `exit_by_rr`), else the block's exit."""
+    by = getattr(block, "exit_by_rr", None)
+    if R is not None and by is not None and float(R) in by and math.isfinite(float(by[float(R)][j])):
+        return float(by[float(R)][j])
+    return float(block.exit_t[j])
+
+
+def booked(log: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """A lane's race log rows that booked a trade (`missed` and `day_end` apart)."""
+    return [r for r in log if r.get("law") not in ("missed", "day_end")]
+
+
+def intervals(log: Sequence[Mapping[str, Any]], facts: Mapping[tuple[int, int], Any], blocks: Sequence[Any]
+              ) -> list[dict[str, Any]]:
+    """H4's overlap rows of a lane (`h4_audit.count_strict_overlaps`' keys): each booked trade's day, fill bar's end
+    and exit bar's end at its R."""
+    out = []
+    for r in booked(log):
+        i, j = int(r["i"]), int(r["j"])
+        out.append({"day_idx": i, "fill_bar": float(facts[(i, j)].entry),
+                    "exit_bar_at_R": exit_minute(blocks[i], j, r.get("R")), "law": r.get("law"), "i": i, "j": j,
+                    "acct": r.get("acct"), "R": r.get("R")})
+    return out
+
+
+def positions_of(rows: Sequence[Mapping[str, Any]], sides: Mapping[tuple[int, int], int], dates: Sequence[str]
+                 ) -> list[Any]:
+    """The user's positions of one path (the module docstring)."""
+    from extended import components as C
+
+    out = []
+    for r in rows:
+        k = (int(r["i"]), int(r["j"]))
+        if k not in sides:
+            raise ReadingRefused(f"REFUSED: a booked trade {k} is not a row of the design's table")
+        out.append(C.Position(FIRM, str(r["acct"]), int(r["i"]), int(r["fill_bar"]), int(math.ceil(r["exit_bar_at_R"])),
+                              int(sides[k]), ref=f"{dates[k[0]]}#{k[1]}"))
+    return out
+
+
+def table_sides(table: Any, dates: Sequence[str]) -> dict[tuple[int, int], int]:
+    """Each table row's side keyed as the facts are (`survey_route.facts`: block day, index within the day, in the
+    table's order)."""
+    t = table.trades
+    at = {str(d): i for i, d in enumerate(dates)}
+    day_n: dict[int, int] = {}
+    out = {}
+    for p in range(len(t)):
+        di = at[str(t["date"].iloc[p])]
+        j = day_n.get(di, 0)
+        day_n[di] = j + 1
+        s = SIDES.get(t["side"].iloc[p])
+        if s is None:
+            raise ReadingRefused(f"REFUSED: the table's row {p} has no side ({t['side'].iloc[p]!r})")
+        out[(di, j)] = s
+    return out
+
+
+def unit_rows(rec: Any, st: Start, seeds: Sequence[int], *, name: str, arm: str, blocks: Sequence[Any],
+              facts: Mapping[tuple[int, int], Any], latency: float, lag: int) -> list[dict[str, Any]]:
+    """One start's lanes as H4's per-unit rows (`h4_audit.extract_unit_measures`), each with its overlap rows."""
+    from extended import h4_audit as HA
+
+    out = []
+    for j, c in enumerate(seeds):
+        rows = intervals(rec.logs[j], facts, blocks)
+        row = HA.extract_unit_measures(
+            baseline=name, arm=arm, reading="survey", start=st.index, start_date=st.date, seed_index=int(c),
+            sessions_left=int(st.left), rel=rec.rel[j], first_pass=int(rec.first_pass[j]),
+            first_pay=int(rec.first_pay[j]), arrivals=rec.arrivals[j], path=rec.paths[j], log_rows=rec.logs[j],
+            blocks=blocks, latency=float(latency), strict_overlaps=HA.count_strict_overlaps(rows),
+            payout_lag=int(lag))
+        row["_rows"] = rows
+        row["_trades"] = list(getattr(rec.paths[j], "trades", None) or [])
+        out.append(row)
+    return out
+
+
+def matrices(per_start: Sequence[Sequence[Mapping[str, Any]]], keys: Sequence[str]) -> dict[str, np.ndarray]:
+    """{key: start-by-seed matrix} of the units' rows."""
+    return {k: np.array([[float(u[k]) for u in lanes] for lanes in per_start], dtype=float) for k in keys}
+
+
+# ------------------------------------------------------------------------------------------------ the arms
+
+
+def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World, protocol: Any
+               ) -> tuple[dict[str, np.ndarray], dict[str, list[Any]]]:
+    """The design's arm (every key W42-R2 reads and the gate's) and its positions per (start, seed) path, each
+    start's lanes through `survey_runner.run_unit` -- the race, the deciding `off` arm."""
+    from extended import survey_parts as SP
+
+    seed, part = world.coin()
+    cal = calendar_set(prep.dates)
+    lag = int(prep.args["path"]["payout_lag_days"])
+    lat = design_latency(prep)
+    sides = table_sides(prep.table, prep.dates)
+    table = SCR.route_table_keys(prep.table, years=SCR.search_years(protocol.blocks), band=tuple(world.band))
+    per, pos, real = [], {}, []
+    for st in starts:
+        run = RN.run_unit(prep, st.index, list(seeds), st.horizon, arm=RN.POINT, seed=seed, part=part, history=0,
+                          calendar=cal)
+        lanes = unit_rows(run.records, st, seeds, name="design", arm=RN.POINT, blocks=prep.blocks,
+                          facts=prep.facts, latency=lat, lag=lag)
+        per.append(lanes)
+        real.append([realised_share(u["_trades"]) for u in lanes])
+        for c, u in zip(seeds, lanes):
+            pos[f"{st.date}|{int(c)}"] = positions_of(u["_rows"], sides, prep.dates)
+    arm = matrices(per, required_keys())
+    shape = (len(starts), len(seeds))
+    for k in SCR.TABLE_KEYS:
+        arm[k] = np.full(shape, float(table[k]))
+    arm["realised_risk"] = np.asarray(real, dtype=float).reshape(shape)
+    missing = [k for k in SP.GATE_KEYS if k not in arm]
+    if missing:
+        raise ReadingRefused(f"REFUSED: the design's arm lacks the gate's keys {missing}")
+    return arm, pos
+
+
+def design_latency(prep: Any) -> float:
+    """The design's L for measure (30)'s screen hours: the largest of its components' latencies (0 for a ticket)."""
+    lat = [float(sl.latency) for sl in prep.job.route.slots if sl.latency is not None]
+    return max(lat) if lat else 0.0
+
+
+def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World) -> dict[str, dict]:
+    """The real path's two readings (`REAL_OUTCOMES`) on the same units, through the route's accounting at the
+    design's own causal threshold and levers, the deciding `off` arm."""
+    from extended import survey_route as SR
+
+    seed, part = world.coin()
+    cal = calendar_set(prep.dates)
+    RN.check_sizing(prep.args["draws"]["sizing"], world.tick_value)
+    lag = int(prep.args["path"]["payout_lag_days"])
+    lat = design_latency(prep)
+    out = {}
+    for reading, outcome in REAL_OUTCOMES.items():
+        per = []
+        for st in starts:
+            rec, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, st.index, list(seeds),
+                                       st.horizon, dates=list(prep.dates), levers=prep.job.levers, seed=seed,
+                                       part=part, history=0, block_sessions=len(prep.dates), calendar=cal,
+                                       arm=RN.ARMS[RN.POINT], keep_paths=True, min_rpc=float(prep.job.min_rpc),
+                                       outcome=outcome)
+            per.append(unit_rows(rec, st, seeds, name="design", arm=reading, blocks=prep.blocks, facts=prep.facts,
+                                 latency=lat, lag=lag))
+        out[reading] = matrices(per, required_keys())
+    return out
+
+
+def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int], *, world: World
+                 ) -> dict[str, np.ndarray]:
+    """One baseline's arm: its registered job through the baseline mode's race (`survey_replay.simulate`, every
+    lever off), at the causal threshold of its own declared rule (`survey_runner.arm_min_rpc`), on the design's
+    units and coin field."""
+    from extended import survey_replay as SRP
+
+    if not isinstance(job, BaselineJob):
+        raise ReadingRefused(f"REFUSED: a baseline arm reads a registered baseline's job, got {type(job).__name__}")
+    seed, part = world.coin()
+    cal = calendar_set(job.dates)
+    min_rpc = RN.arm_min_rpc(job.name, world.tick_value)
+    lag = int(job.args["path"]["payout_lag_days"])
+    lv = SRP.levers_of({})
+    per = []
+    for st in starts:
+        rec = SRP.simulate(job.blocks, job.args, job.facts, st.index, list(seeds), st.horizon, levers=lv,
+                           dates=list(job.dates), min_rpc=min_rpc, seed=seed, part=part, history=0,
+                           block_sessions=len(job.dates), calendar=cal, keep_paths=True, log=True)
+        per.append(unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
+                             latency=BASELINE_LATENCY[job.name], lag=lag))
+    return matrices(per, required_keys())
+
+
+# ------------------------------------------------------------------------------------------------ the reading call
+
+
+def check_protocol(protocol: Any) -> None:
+    from extended import search_space as SS
+
+    if type(protocol) is not SS.Protocol:
+        raise ReadingRefused(f"REFUSED: the reading call reads a search_space.Protocol, got {type(protocol).__name__}")
+
+
+class Prepared:
+    """The runner's prepared designs, the most recent `KEEP` kept (a design's `table_keys`, `design_run` and real
+    path read one preparation; `prepare` builds the route's table itself, apart from the screen's)."""
+
+    def __init__(self) -> None:
+        self._by: collections.OrderedDict[str, Any] = collections.OrderedDict()
+
+    def get(self, key: str, make: Callable[[], Any]) -> Any:
+        if key in self._by:
+            self._by.move_to_end(key)
+            return self._by[key]
+        v = make()
+        self._by[key] = v
+        while len(self._by) > KEEP:
+            self._by.popitem(last=False)
+        return v
+
+
+def design_id(schedule: Mapping[str, Any]) -> str:
+    from extended import search_space as SS
+
+    return SS.design_id(dict(schedule["design"]))
+
+
+def table_report(runner: Any, schedule: Mapping[str, Any], protocol: Any) -> Any:
+    """The screen's table keys (`survey_screen.route_report`): the design's route table built from the bars, no
+    campaign, on the protocol's blocks and the world's stop band."""
+    from extended import survey_route as SR
+
+    check_protocol(protocol)
+    w = runner.world
+    job = runner.job(schedule, w.base)
+    table = SR.build(job.route, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
+                     fee_for_stop=w.fee_for_stop, tick_value=w.tick_value, market_entry_ticks=w.market_entry_ticks)
+    return SCR.route_report(table, protocol.blocks, band=tuple(w.band))
+
+
+def prepared(runner: Any, schedule: Mapping[str, Any]) -> Any:
+    """The design's job prepared on the world (`survey_runner.prepare`), kept for its other readings."""
+    w = runner.world
+
+    def make():
+        job = runner.job(schedule, w.base)
+        return RN.prepare(job, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
+                          fee_for_stop=w.fee_for_stop, tick_value=w.tick_value,
+                          market_entry_ticks=w.market_entry_ticks)
+
+    return runner._prepared.get(design_id(schedule), make)
+
+
+def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, deferred: bool) -> Any:
+    """`survey.RunOutput` of the design's arm alone, its real path `Deferred` (or computed, `deferred` False)."""
+    from extended import survey as SV
+
+    check_protocol(protocol)
+    w = runner.world
+    prep = prepared(runner, schedule)
+    starts = starts_of(prep.dates, protocol)
+    seeds = tuple(int(c) for c in protocol.seeds)
+    arm, pos = design_arm(prep, starts, seeds, world=w, protocol=protocol)
+    h = SCR.table_hash(prep.table)
+    del prep                            # a deferred real path holds the schedule, never the prepared table (memory)
+
+    def thunk() -> Mapping[str, Mapping[str, Any]]:
+        again = prepared(runner, schedule)              # the kept preparation, or the same one rebuilt
+        if SCR.table_hash(again.table) != h:
+            raise ReadingRefused("REFUSED: the real path's table is not the one the design's arm read")
+        got = real_arms(again, starts, seeds, world=w)
+        return {SV.AS_TRADED: got["as_traded"], SV.REFLECTED: got["reflected"]}
+
+    real: Any = SCR.Deferred(thunk) if deferred else thunk()
+    return SV.RunOutput(starts=tuple(s.date for s in starts), arms={SV.DESIGN_ARM: arm}, real_path=real,
+                        side_source=SV.TRIGGER, positions=pos, data=dict(w.data), seeds=seeds,
+                        blocks=tuple((str(a), str(b)) for a, b in protocol.blocks), horizon=int(protocol.horizon),
+                        tag=SV.SEARCH_TAG, trades_hash=h,
+                        horizons=tuple(int(s.horizon) for s in starts))
+
+
+def baseline_output(runner: Any, protocol: Any) -> tuple[tuple[str, ...], dict[str, dict[str, np.ndarray]]]:
+    """(the starts, {baseline: arm}): every survey baseline on the protocol's starts and seeds, no design read."""
+    from extended import survey as SV
+
+    check_protocol(protocol)
+    w = runner.world
+    starts = starts_of(w.dates, protocol)
+    seeds = tuple(int(c) for c in protocol.seeds)
+    arms = {b: baseline_arm(w.baselines[b], starts, seeds, world=w) for b in SV.BASELINES}
+    return tuple(s.date for s in starts), arms
+
+
+def full_output(runner: Any, schedule: Mapping[str, Any], protocol: Any) -> Any:
+    """The reference: the design's arm, every baseline and the real path, eagerly, in one `RunOutput`."""
+    import dataclasses
+
+    out = design_output(runner, schedule, protocol, deferred=False)
+    starts, base = baseline_output(runner, protocol)
+    if starts != out.starts:
+        raise ReadingRefused("REFUSED: the baselines were read on other starts than the design's (paired)")
+    return dataclasses.replace(out, arms={**out.arms, **base})
+
+
+# ------------------------------------------------------------------------------------------------ the real world
+
+
+def raw_sha(p: Path) -> str:
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
+def load_world(root: Path | None = None) -> World:
+    """**Heavy**: the real world on the search years -- the bars inside `extended.search_cut` (as
+    `identity/screen_identity.py` reads them), the void calendar, the day kinds, the fee by stop and the stop band (as
+    H4's runner reads them), no news window reaching Topstep's accounts (F-13 section 4), and the four registered
+    baselines' jobs built exactly as H4 builds them (`scripts/h4_rebaseline.py` `build_bundle`, each inside its own
+    search cut, I-1's sub-hash verified). The base job's bankroll is the registered jobs' one bankroll (refused when
+    they differ). The data report: the search calendar and H4's registered constants, by raw sha256 (F-13's runner
+    part's declared data). Built for the lead's clean run under the lock; never run by a test."""
+    import importlib.util
+
+    from extended import ROOT, VENDOR_STAGE2, use_vendored_stage2
+    from extended import day_calendar as DC
+    from extended import design_trades as DT
+    from extended import h4_audit as HA
+    from extended import search_cut as SC
+    from extended import survey as SV
+    from extended import three_way_firm as TF
+
+    root = Path(root or ROOT)
+    use_vendored_stage2()
+    import atlas_a3 as A
+    import rc_screen as RS
+
+    spec = importlib.util.spec_from_file_location("h4_rebaseline_for_survey", root / "scripts" / "h4_rebaseline.py")
+    h4 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(h4)
+    last = SEARCH_BLOCK[1]
+    cal = DC.load_sources(flags=root / "results" / "h2_overnight_flags.csv", manifest=TF.MANIFEST,
+                          calendar=root / "config" / "calendar_early_closes.csv")
+    SC.authorise(purpose="survey_reading", declaration=None,
+                 what="F-13's reading call: the search years' bars for the design route", last=last, bars=True,
+                 root=VENDOR_STAGE2)
+    with SC.cut(last=last, root=VENDOR_STAGE2) as cut_log:
+        L = RS.inputs()["L"]
+        cfg, fcfg, tv = L["cfg"], L["fcfg"], float(L["tv"])
+        days_df = L["days"].copy()
+        days_df["date"] = days_df["date"].astype(str)
+        days_df = days_df.sort_values("date", kind="stable").reset_index(drop=True)
+        days = days_df["date"].tolist()
+        SC.check_calendar(days, calendar_path=root / HA.H4_SEARCH_CALENDAR_REL, last=last)
+        kinds = dict(zip(days_df["date"], days_df["day_kind"].astype(str)))
+        arr_fn = A.bar_arrays(dict(cfg), list(days))
+        arrays = {str(d): arr_fn(str(d)) for d in days}
+        problems = cut_log.problems()
+    if problems:
+        raise ReadingRefused(f"REFUSED (search_cut): {problems}")
+    hist = DT.history_from_arrays(days, arrays)
+    del arrays
+    jobs = {}
+    for b in SV.BASELINES:
+        bd = h4.build_bundle(b, last_day=last, root=root)
+        jobs[b] = BaselineJob(b, tuple(str(d) for d in bd.dates), list(bd.blocks), dict(bd.args), dict(bd.facts))
+    banks = {float(j.args["path"]["initial_bankroll"]) for j in jobs.values()}
+    if len(banks) != 1:
+        raise ReadingRefused(f"REFUSED: the registered baselines' bankrolls differ: {sorted(banks)}")
+    fees: dict[int, float] = {}
+
+    def fee(s: int) -> float:
+        if s not in fees:
+            fees[s] = float(A.fee_by_stop(fcfg, (int(s),), tv)[int(s)])
+        return fees[s]
+
+    sb = h4._load_nq_stop_band(root)                     # the Combine band, as H4's gate and the screen's identity
+    band = (float(sb["combine_lo"]), float(sb["combine_hi"]))
+    base = RN.base_job(seed=SVS.issue(SVS.COIN_ROLE), bankroll=banks.pop())
+    data = {rel: raw_sha(root / rel) for rel in (HA.H4_SEARCH_CALENDAR_REL, HA.H4_REG_CONSTANTS_REL)}
+    w = World(hist=hist, cal=cal, day_kinds=kinds, news_windows=lambda i: (), fee_for_stop=fee, tick_value=tv,
+              market_entry_ticks=float(cfg["slip_ticks"]), band=band, base=base, baselines=jobs, data=data,
+              coin_role=SVS.COIN_ROLE)
+    check_world(w, SVS.COIN_ROLE)
+    return w
+
+
+__all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
+           "ReadingRefused", "BaselineJob", "World", "check_world", "Start", "starts_of", "calendar_set",
+           "required_keys", "realised_share", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
+           "unit_rows", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
+           "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
+           "raw_sha", "load_world"]
