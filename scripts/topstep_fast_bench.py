@@ -9,6 +9,11 @@ Measured per (variant, horizon): TB's and the prototype's wall seconds on the sa
 lane-session (lanes x horizon) and a lane-trade (the trades the race booked or refused, TB's log rows), the
 prototype's time by stage, and the comparison's differing lanes by branch. `--scale`: the prototype alone at more
 lanes (its rate as the lane count grows; TB's is linear in lanes, SPEED_PROFILE Part 1).
+
+**A named exemption, limited to synthetic fixtures** (E-323, the lead's ruling on B-1's open point;
+`extended/topstep_audit.py`'s `bench_admits`): the fast path runs here outside an `Audit` only on the fixtures'
+jobs -- the coin field the tests' issued role in the tests' part, and no module that builds a job from bars imported in
+the process. Any other job is refused at run time.
 """
 from __future__ import annotations
 
@@ -59,7 +64,9 @@ def main() -> None:
     ap.add_argument("--variants", default="base,race,table")
     ap.add_argument("--kernel", default="numpy", choices=("numpy", "numba"))
     ap.add_argument("--fast-only", action="store_true", help="the prototype alone (its own process's peak memory)")
+    ap.add_argument("--horizons", default="63,252", help="the horizons, in sessions")
     a = ap.parse_args()
+    hs = tuple(int(x) for x in a.horizons.split(",") if x)
     t0 = time.perf_counter()
     if a.kernel == "numba":                       # compile before any timing (one small run of every variant)
         for v in a.variants.split(","):
@@ -68,13 +75,13 @@ def main() -> None:
         print(json.dumps({"warmup_s": round(time.perf_counter() - t0, 2), "peak_mb": _peak_mb()}), flush=True)
     if not a.fast_only:
         for v in a.variants.split(","):
-            for h in (63, 252):
+            for h in hs:
                 r = measured(CK.compare(v, 0, h, a.lanes, kernel=a.kernel))
                 r["kernel"] = a.kernel
                 print(json.dumps(r), flush=True)
     for v in (a.variants.split(",") if a.fast_only else (["base"] if a.scale else [])):
         blocks, args, facts = FX.job(v)
-        for lanes, h in ((a.lanes, 63), (a.lanes, 252), (a.scale, 63), (a.scale, 252)):
+        for lanes, h in [(n_, h_) for n_ in (a.lanes, a.scale) for h_ in hs]:
             t = time.perf_counter()
             r = TF2.simulate(blocks, args, facts, 0, range(lanes), h, seed=FX.SEED, part=FX.PART, history=0,
                              kernel=a.kernel)

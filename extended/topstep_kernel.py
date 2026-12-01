@@ -2,7 +2,8 @@
 draws, the numpy prototype kept as its reference.
 
     from extended import topstep_kernel as KN
-    KN.require()                                   # refuses (KernelMissing) when numba is not installed: no fallback
+    KN.require()                                   # refuses (KernelMissing) when numba or llvmlite is missing or
+                                                   # not the pinned version: no fallback
     U = KN.uniforms(keys, first, n, twin)          # == topstep_fast._Streams' read, bit for bit
     val, kind = KN.walk(keys, first, n, G, L, s, twin)   # == topstep_fast._walk_streams on the same streams
 
@@ -30,8 +31,9 @@ from functools import lru_cache
 import numpy as np
 
 TASK = "Q-237"
-#: the version E-320 (2) pins (pyproject.toml, optional group `fast`)
+#: the versions E-320 (2) pins (pyproject.toml, optional group `fast`): numba and the llvmlite it compiles with
 NUMBA_VERSION = "0.68.1"
+LLVMLITE_VERSION = "0.50.0"
 #: the defects the identity's mutants compile in (0: none, the kernel)
 MUTANTS = {0: "none", 1: "nine Philox rounds", 2: "the uniform from 53 bits (>> 11)", 3: "the first block at counter 0",
            4: "the twin ignored", 5: "the plain step's sides swapped (up at u >= 1/2)", 6: "q_top read as q_bot",
@@ -51,6 +53,21 @@ def require() -> None:
                             f"numpy prototype is the reference and is not substituted silently ({e})") from None
     if numba.__version__ != NUMBA_VERSION:
         raise KernelMissing(f"REFUSED (E-320 (2)): numba {numba.__version__} is not the pinned {NUMBA_VERSION}")
+    try:                                                       # E-323 m-6: the compiler beside it, pinned too
+        import llvmlite
+    except ImportError as e:                                   # pragma: no cover - the refusal itself
+        raise KernelMissing(f"REFUSED (E-320 (2)): llvmlite is not installed ({e})") from None
+    if llvmlite.__version__ != LLVMLITE_VERSION:
+        raise KernelMissing(f"REFUSED (E-320 (2), E-323 m-6): llvmlite {llvmlite.__version__} is not the pinned "
+                            f"{LLVMLITE_VERSION}")
+
+
+def _admit(what: str) -> None:
+    """E-323 B-1: the kernel runs only inside an admitted fast-path call, or under pytest
+    (`extended.topstep_audit.admit_kernel`)."""
+    from extended import topstep_audit as TA
+
+    TA.admit_kernel(what)
 
 
 def _intrinsics():
@@ -77,9 +94,15 @@ def _intrinsics():
 _umulhi = None
 
 
-@lru_cache(maxsize=None)
 def make(mutant: int = 0):
-    """(uniforms, walk) compiled with `mutant`'s defect (0: none). Cached a process."""
+    """(uniforms, walk, walk_ib) compiled with `mutant`'s defect (0: none), admitted first (E-323 B-1). Cached a
+    process."""
+    _admit("make")
+    return _make(int(mutant))
+
+
+@lru_cache(maxsize=None)
+def _make(mutant: int = 0):
     require()
     import numba
 
@@ -229,7 +252,8 @@ def make(mutant: int = 0):
 
 def uniforms(keys: np.ndarray, first: int, n: int, twin: bool, mutant: int = 0) -> np.ndarray:
     """The declared uniforms first .. first + n - 1 of every key row (`keys`: n x 2 uint64, the Philox keys)."""
-    return make(mutant)[0](np.ascontiguousarray(keys, np.uint64), int(first), int(n), bool(twin))
+    _admit("uniforms")
+    return _make(int(mutant))[0](np.ascontiguousarray(keys, np.uint64), int(first), int(n), bool(twin))
 
 
 def walk(keys: np.ndarray, first: int, n: int, G, L, s: float, twin: bool, mutant: int = 0):
@@ -237,10 +261,11 @@ def walk(keys: np.ndarray, first: int, n: int, G, L, s: float, twin: bool, mutan
     uniforms read)."""
     from extended import three_way_redraw as RD
 
+    _admit("walk")
     keys = np.ascontiguousarray(keys, np.uint64)
     m = keys.shape[0]
     G, L, u_, d, qt, qb, qbb = RD._ends_lanes(G, L, float(s), m)
-    return make(mutant)[1](keys, int(first), int(n), np.ascontiguousarray(u_, np.int64),
+    return _make(int(mutant))[1](keys, int(first), int(n), np.ascontiguousarray(u_, np.int64),
                            np.ascontiguousarray(d, np.int64), np.ascontiguousarray(qt, float),
                            np.ascontiguousarray(qb, float), np.ascontiguousarray(qbb, float),
                            np.ascontiguousarray(G, float), np.ascontiguousarray(L, float), float(s), bool(twin))
@@ -250,12 +275,13 @@ def walk_ib(IB: np.ndarray, G, L, s: float, mutant: int = 0):
     """The compiled step on given 52-bit draws (the identity's planted corners only)."""
     from extended import three_way_redraw as RD
 
+    _admit("walk_ib")
     IB = np.ascontiguousarray(IB, np.uint64)
     G, L, u_, d, qt, qb, qbb = RD._ends_lanes(G, L, float(s), IB.shape[0])
-    return make(mutant)[2](IB, np.ascontiguousarray(u_, np.int64), np.ascontiguousarray(d, np.int64),
+    return _make(int(mutant))[2](IB, np.ascontiguousarray(u_, np.int64), np.ascontiguousarray(d, np.int64),
                            np.ascontiguousarray(qt, float), np.ascontiguousarray(qb, float),
                            np.ascontiguousarray(qbb, float), np.ascontiguousarray(G, float),
                            np.ascontiguousarray(L, float), float(s))
 
 
-__all__ = ["TASK", "NUMBA_VERSION", "MUTANTS", "KernelMissing", "require", "make", "uniforms", "walk", "walk_ib"]
+__all__ = ["TASK", "NUMBA_VERSION", "LLVMLITE_VERSION", "MUTANTS", "KernelMissing", "require", "make", "uniforms", "walk", "walk_ib"]

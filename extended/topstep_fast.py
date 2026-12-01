@@ -19,7 +19,8 @@ lockstep.py`'s `simulate_lockstep_path` with `shared_days.SharedDayDraws(replay=
 - the Combine: its session's slots, the need-aware exit (D-306) and the consistency-capped exit (D-313), the floor's
   liquidation clip, a breach, the 16:00 CT lock (the trailing floor and its lock at the start), the
   consistency-raised target and the pass, `combine_max_days`;
-- the hold queue, the activation fee at activation, the seat freed the day after a funded account ends;
+- the hold queue, the activation fee at activation, the seat freed the day after a funded account ends -- or at that
+  close under `seat_frees = "same_evening"` (D-339);
 - the funded account: the trailing floor and its lock, a breach, the Standard path's winning days or the Consistency
   path, the request day left out of the cycle (8284233), the payout (its cap, share of the balance, keep balance,
   minimum, split and fee; the floor hardened at the lock), the payout's arrival after the lag, `funded_horizon_days`;
@@ -29,8 +30,10 @@ lockstep.py`'s `simulate_lockstep_path` with `shared_days.SharedDayDraws(replay=
   balance, or its entry tier), the stand-aside (D-301), the room cap (D-313) and out of room (D-318), the fee at size
   (D-324);
 - the router: the longest-waiting account (D-216's stamps; ties by the day's key order), `can_take` (D-318), each
-  account's session cap (D-162), the strict rule (D-429) with each position held to its exit at its account's R
-  (D-349, D-351), or flat-account routing without it;
+  account's session cap (D-162), the cross-account rule (D-339: a trade refused while a position on the opposite side
+  is open on any of the lane's accounts, its sides required, D-348), the strict rule (D-429), each position held to its
+  exit at its account's R whenever the holding is on in effect -- its switch, the cross-account rule or the strict rule
+  (D-349, D-351, `SharedDayDraws`' own reading) -- or flat-account routing by the log's exit without them;
 - the race (`RaceOver._law`): the take at the fill (a fill failure at the floor, a day ended at a daily limit), the
   need-capped target, the race by kind, R-10's walk, the time-limited move law (two phases), measure 28's missed
   share, measure 29's worse fill, P3's plant, the antithetic twin -- on the unit's coin field, the same uniforms
@@ -39,9 +42,13 @@ lockstep.py`'s `simulate_lockstep_path` with `shared_days.SharedDayDraws(replay=
 **Refused, not covered** (each raises): the Responsible Trading Program and tier 3's denial (a `ConductModel` with
 `rtp` or `enforcement_p`), resets, the Focused Trader Program, the D-630 entry options, flips,
 the XFA second trade and collect phase, a household rule, another account class (a daily loss limit's fixture class
-included), activation on pass, `seat_frees="same_evening"`, `stop_day_on_win/loss`, a routing rule, the cross-account
-rule, `max_attempts`, `reinvest=False`, a shared wallet, the KeyGuard's records, `fixed_risk` sizing, a policy node
-other than Phase / Tiers / Leaf, a leaf sourcing a flip or a collect.
+included), activation on pass, `stop_day_on_win/loss`, a routing rule, `max_attempts`, `reinvest=False`, a shared
+wallet, the KeyGuard's records, `fixed_risk` sizing, a policy node other than Phase / Tiers / Leaf, a leaf sourcing a
+flip or a collect; a room-capped job outside the registered baselines' and the tests' coin fields (E-323 m-5: D-318's
+end reads a look-ahead, `topstep_coverage.ROOM_CAP_ROLES`).
+
+**The guard (E-323 B-1)**: `simulate` is admitted first (`extended.topstep_audit.admit_fast`): only inside an open
+`topstep_audit.Audit`'s run or under a named exemption; its body `_simulate` refuses outside that admission.
 
 **Step (b)** (E-319 (2)(b), E-320 (3)): every option is held to `extended/topstep_coverage.py`'s table (implemented,
 inert, supplied or refused by name); D-501's purchase budget is implemented; TB's own refusals are repeated here (the
@@ -74,6 +81,8 @@ L_NONE, L_RACE, L_WALK, L_MOVE, L_FILL, L_DAYEND, L_MISSED = range(7)
 _KIND_CODE = {"t": 0, "s": 1, "f": 2, "b": 3}
 
 Refused = COV.Refused
+#: E-323 m-5: the coin fields a room-capped job runs under (`topstep_coverage.ROOM_CAP_ROLES`, checked there)
+ROOM_CAP_ROLES = COV.ROOM_CAP_ROLES
 
 #: the logic mutants (positive controls of the identity, never a run's): name -> the defect compiled in
 LOGIC_MUTANTS: dict[str, str] = {
@@ -91,7 +100,7 @@ LOGIC_MUTANTS: dict[str, str] = {
     "lag_short": "a payout arrives a day early",
     "rebill_late": "the rebill a day late",
     "activation_free": "the activation fee not charged",
-    "seat_same_evening": "a funded seat freed the same evening",
+    "seat_rule_flipped": "the seat-freeing rule flipped (the same evening for the next session, and back)",
     "queue_ignored": "purchases made while a pass waits",
     "total_cap_no_queue": "the accounts in all counted without the hold queue",
     "budget_window_short": "the purchase budget's window a day short",
@@ -111,6 +120,11 @@ LOGIC_MUTANTS: dict[str, str] = {
     "breakeven_as_stop": "a move's breakeven booked as a stop",
     "fill_floor_room": "a fill failure read against the floor's room only",
     "ruin_no_queue": "ruin read without the hold queue",
+    "cross_account_ignored": "the cross-account rule's opposite position not refused (D-339)",
+    "cross_same_side": "the cross-account rule refuses a trade on the same side, not the opposite (D-339)",
+    "cross_hold_not_implied": "the cross-account rule without the holding it implies (D-351): positions held to the "
+                              "log's single exit",
+    "cross_open_inclusive": "a position counted open at its own exit minute by the cross-account rule",
 }
 
 
@@ -147,6 +161,7 @@ class _Trade:
     G_by_rr: dict                # R -> FV3's target ticks, float
     walk: tuple | None = None    # (s, n) of the walk without a move
     move: tuple | None = None    # (s1, n1, s2, n2) of the move law
+    side: int = 0                # D-339: the trade's side (+1 / -1; 0 where the log carries none)
 
 
 @dataclass
@@ -171,6 +186,7 @@ def _compile(blocks: Sequence[Any], facts: Mapping[tuple[int, int], Any], start:
         exit_t = np.asarray(b.exit_t if b.exit_t is not None else [], float)
         rpc = np.asarray(b.risk_per_contract, float) if m else np.zeros(0)
         fee = getattr(b, "fee", None)
+        sides = np.asarray(b.sides, int) if (m and getattr(b, "sides", None) is not None) else None
         subs: dict[int, int] = {}
         day = []
         for j in range(m):
@@ -193,7 +209,7 @@ def _compile(blocks: Sequence[Any], facts: Mapping[tuple[int, int], Any], start:
             t = _Trade(h=h, j=j, i=i, entry=float(entry[j]), exit_t=float(exit_t[j]), exit_by_rr=ex_rr, u_by_rr=u_rr,
                        rpc=float(rpc[j]), log_fee=(None if fee is None else float(np.asarray(fee, float)[j])),
                        moment=K.moment(i, int(f.decision), sub), underlying=f.underlying, f=f, kind_by_rr=kinds,
-                       G_by_rr=G)
+                       G_by_rr=G, side=(int(sides[j]) if sides is not None and len(sides) > j else 0))
             K.UNDERLYING[f.underlying]                      # an unknown underlying refuses here (KeyError)
             if f.has_move:
                 d1 = float(int(f.be_open) - int(f.entry))
@@ -464,34 +480,26 @@ _F_BOOL = {"closed", "abandoned", "credited"}
 PATH_FIELDS = ("final_cash", "total_fees", "total_payouts", "attempts_started", "accounts_funded",
                "accounts_ever_paid", "days_to_first_payout", "peak_queue_length", "passes_on_hold_at_end",
                "passes_forfeited", "combines_abandoned", "combines_out_of_room", "combines_abandoned_by_policy",
-               "funded_abandoned", "ruined", "ruin_day")
+               "funded_abandoned", "ruined", "ruin_day", "initial_bankroll", "max_drawdown", "max_drawdown_frac",
+               "payout_gaps")
 
 
 # ------------------------------------------------------------------------------------------------ the simulation
 
 
 def _validate(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: J.ArmSpec, blocks: Sequence[Any],
-              start: int, horizon: int) -> None:
-    """Every option against the coverage table (`topstep_coverage.check`), then the vendored refusals TB's call would
-    raise on the same job (so the fast path refuses where TB refuses, never runs what TB would not)."""
-    from propedge.contract.payout_timing import DEFAULT_PAYOUT_TIMING, check_payout_timing
-    from propedge.campaign.lockstep import check_purchase_budget
-
-    COV.check(args, tb_kw, arm)
-    dr, pk = args["draws"], args["path"]
-    if dr.get("mode") != "rotation":
-        raise Refused(f"REFUSED (Q-237 coverage): draws.mode = {dr.get('mode')!r}; rotation only (TB's baselines)")
+              start: int, horizon: int, seed: Any) -> None:
+    """Every option against the coverage table and the refusals that read options alone (`topstep_coverage.check_job`:
+    the table, rotation, the payout timing, D-501's budget, the policy's tier 1, the bankroll, the room cap's roles),
+    then the vendored refusals that read the blocks (so the fast path refuses where TB refuses, never runs what TB
+    would not)."""
+    COV.check_job(args, tb_kw, arm, seed)
+    dr = args["draws"]
     proto = dr["protocol"]
     busiest = max((len(np.asarray(b.pnl)) for b in blocks[start:start + horizon]), default=0)
     if int(proto.trades_per_day) < busiest:
         raise Refused(f"(SharedDayDraws) the protocol's trades_per_day ({proto.trades_per_day}) is below the window's "
                       f"busiest day ({busiest} trades)")
-    try:
-        check_payout_timing(pk["payout_timing"] if "payout_timing" in pk else DEFAULT_PAYOUT_TIMING)
-        check_purchase_budget(pk.get("purchase_budget"))
-    except ValueError as e:
-        raise Refused(f"(the vendored path) {e}") from None
-    pk["risk_policy"].validate()                     # D-151's tier 1, as simulate_lockstep_path validates it
 
 
 def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
@@ -500,14 +508,39 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
              kernel_mutant: int = 0, block_sessions: int | None = None, dates: Any = None,
              calendar: frozenset | None = None, budget: float | None = None, guard: Any = None,
              outcome: str = "race", logic_mutant: str | None = None) -> FastResult:
+    """The fast path, **admitted first** (E-323 B-1, `extended.topstep_audit.admit_fast`): only inside an open
+    `topstep_audit.Audit`'s run or under a named exemption (pytest; the identity script; the bench on synthetic
+    fixtures), a planted defect (`logic_mutant`, `kernel_mutant`, a mutant ledger `rules`) only under pytest; refused
+    (`topstep_audit.GuardRefused`) otherwise, before anything is read. Then `_simulate`, its kernel calls admitted."""
+    from extended import topstep_audit as TA
+
+    TA.admit_fast(seed=seed, part=part, logic_mutant=logic_mutant, kernel_mutant=kernel_mutant, rules_override=rules)
+    with TA._fast_body():
+        return _simulate(blocks, args, facts, start, seed_indices, horizon, seed=seed, part=part, history=history,
+                         arm=arm, log=log, rules=rules, kernel=kernel, kernel_mutant=kernel_mutant,
+                         block_sessions=block_sessions, dates=dates, calendar=calendar, budget=budget, guard=guard,
+                         outcome=outcome, logic_mutant=logic_mutant)
+
+
+def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
+              seed_indices: Sequence[int], horizon: int, *, seed: Any, part: int, history: int,
+              arm: J.ArmSpec = J.ArmSpec(), log: bool = False, rules: Any = None, kernel: str = "numpy",
+              kernel_mutant: int = 0, block_sessions: int | None = None, dates: Any = None,
+              calendar: frozenset | None = None, budget: float | None = None, guard: Any = None,
+              outcome: str = "race", logic_mutant: str | None = None) -> FastResult:
     """TB's units (start, c), c in `seed_indices`, all at once. `rules` replaces the job's rules (a mutant's ledger,
     for the positive controls only); None reads the job's own. `kernel` (E-320 (2)): "numpy", the reference, or
     "numba", the compiled draws and walk (`extended.topstep_kernel`), refused when numba is missing -- never a silent
     fallback. `kernel_mutant`: a defect compiled into the kernel (its identity's positive controls only).
     `block_sessions`, `dates`, `calendar`, `budget`, `guard`, `outcome`: TB's keywords, checked as TB checks them
     (`block_sessions` None: the blocks' length); `budget`, `guard` and any outcome but "race" refused (coverage).
-    `logic_mutant`: one of `LOGIC_MUTANTS`, a defect compiled into the path (the identity's positive controls only)."""
+    `logic_mutant`: one of `LOGIC_MUTANTS`, a defect compiled into the path (the identity's positive controls only).
+    Refused unless `simulate` admitted the call (E-323 B-1)."""
     import time
+
+    from extended import topstep_audit as TA
+
+    TA.require_body()
 
     from extended import three_way_firm as TFM
     from extended import use_vendored_stage2
@@ -544,7 +577,7 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
     if len(blocks) < start + horizon:
         raise Refused("the job's blocks end before the window")
     _validate(args, {"block_sessions": block_sessions, "dates": dates, "calendar": calendar, "budget": budget,
-                     "guard": guard, "outcome": outcome, "log": log}, arm, blocks, start, horizon)
+                     "guard": guard, "outcome": outcome, "log": log}, arm, blocks, start, horizon, seed)
     COV.check_facts(facts)
     dr, pk = args["draws"], args["path"]
     proto, sizing = dr["protocol"], dr["sizing"]
@@ -567,7 +600,13 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
     excl_next = bool(request_day_excluded(pk.get("payout_timing", DEFAULT_PAYOUT_TIMING)))
     gap = dr.get("one_at_a_time")
     gap = None if gap is None else float(gap)
-    hold_own = bool(dr.get("hold_to_own_exit")) or gap is not None
+    cross = bool(dr.get("cross_account", False))                  # D-339: the cross-account rule
+    # D-351 / D-429: the holding to each position's own exit, as SharedDayDraws turns it on -- its switch, the
+    # cross-account rule (which implies it) or the strict rule
+    hold_own = bool(dr.get("hold_to_own_exit")) or (cross and LM != "cross_hold_not_implied") or gap is not None
+    same_evening = str(params.get("seat_frees", "next_session")) == "same_evening"     # D-339: the seat's freeing
+    if LM == "seat_rule_flipped":
+        same_evening = not same_evening
     able = bool(dr.get("route_able", False))
     stop_q = bool(pk.get("stop_buying_when_queued", True))
     sub_fee, act_fee = float(pk["subscription"]), float(pk["activation"])
@@ -590,6 +629,13 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
     sa = {k: sizing.stand_aside_for(k) for k in ("combine", "funded")}
     rcap = {k: sizing.room_capped(k) for k in ("combine", "funded")}
     fee_sched = sizing.fee_schedule
+    win = list(blocks[start:start + horizon])                     # SharedDayDraws' route blocks (TB's window)
+    if cross and any(len(np.asarray(b.pnl)) and getattr(b, "sides", None) is None for b in win):
+        raise Refused("(SharedDayDraws) the cross-account rule needs each trade's side on every trade day (D-339, "
+                      "D-348)")
+    if hold_own and any(len(np.asarray(b.pnl)) and b.exit_by_rr is None for b in win):
+        raise Refused("(SharedDayDraws) holding a position to its own exit (and the cross-account rule, which implies "
+                      "it) needs each trade's exit time at every R on every trade day (D-349, D-351)")
     job = _compile(blocks, facts, start, horizon)
     policy = _Policy(pk["risk_policy"], job.rr_menu)
     H = int(horizon) + 1
@@ -623,6 +669,8 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
     ruined = np.zeros(n, bool)
     ruin_day = np.full(n, NONE, np.int64)
     cash_series = np.zeros((n, H))
+    active_series = np.zeros((n, H), np.int64)        # funded accounts held at each close (CampaignPath's)
+    arrivals: list = []                               # (lanes, day) of every payout's arrival (the campaign's gaps)
     trades_by_day = np.zeros((n, H), np.int64)
     # ---- Combine slots
     zc = lambda dt=float, v=0: np.full((n, Cc), v, dt)                         # noqa: E731
@@ -994,17 +1042,28 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
         t0 = time.perf_counter()
         if trades and live_u.any():
             open_until = np.full((n, U), -np.inf)
+            open_side = np.zeros((n, U), np.int64)
+            anyl = live_u.any(axis=1)
             nass = np.zeros((n, U), np.int64)
             capm = np.concatenate([np.broadcast_to(cap_micros(True, c_B), (n, Cc)), cap_micros(False, f_B)], axis=1)
             for q, t in enumerate(trades):
                 te = t.entry
+                if cross and t.side != 0 and LM != "cross_account_ignored":
+                    # D-339: refused while a position on the opposite side is open on any of the lane's accounts
+                    want = t.side if LM == "cross_same_side" else -t.side
+                    held = (open_until >= te) if LM == "cross_open_inclusive" else (open_until > te)
+                    opp = (live_u & held & (open_side == want)).any(axis=1)
+                    fire("router opposite (cross-account)", opp & anyl)
+                else:
+                    opp = np.zeros(n, bool)
                 if gap is not None:
                     g_ = 0.0 if LM == "strict_gap_ignored" else gap
-                    busy = (live_u & (open_until + g_ > te)).any(axis=1)
-                    fire("router busy (strict rule)", busy & live_u.any(axis=1))
+                    busy = ~opp & (live_u & (open_until + g_ > te)).any(axis=1)
+                    fire("router busy (strict rule)", busy & anyl)
                 else:
                     busy = np.zeros(n, bool)
-                el = live_u & ~busy[:, None] & (nass < cap_u) & (open_until < te)
+                blocked = opp | busy
+                el = live_u & ~blocked[:, None] & (nass < cap_u) & (open_until < te)
                 if able and el.any():
                     ok = np.isfinite(u_at(t, rr_u)) | np.isnan(rr_u)
                     roomu = B_u - F_u
@@ -1017,7 +1076,7 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
                 key = np.where(el, stamp_u * (1 << 42) + tie, np.iinfo(np.int64).max)
                 k = np.argmin(key, axis=1)
                 got = el[lanes, k]
-                fire("router no account", ~got & ~busy & live_u.any(axis=1))
+                fire("router no account", ~got & ~blocked & anyl)
                 if got.any():
                     a = np.flatnonzero(got)
                     kk = k[a]
@@ -1033,6 +1092,7 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
                     else:
                         ex = np.full(a.size, t.exit_t)
                     open_until[a, kk] = ex
+                    open_side[a, kk] = t.side
                     tick[a] += 1
                     stamp_u[a, kk] = tick[a]
                     fire("router routed", a.size)
@@ -1360,6 +1420,7 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
                 newc = ~(cr[ln, fi[ln, r]] == 1)
                 ever_paid[ln[newc]] += 1
                 cr[ln, fi[ln, r]] = 1
+                arrivals.append((ln.copy(), day))
                 fire("payout arrived", ln.size)
         # 4. Combines resolved today: a pass to the hold queue (purchase order), anything else finished
         res = c_occ & (c_res != NONE)
@@ -1382,7 +1443,9 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
                     q_len[pa] += 1
                 c_occ[a, s_[a]] = False
         # 5. funded accounts that ended before today free their seat; the queue fills a free seat
-        endd = f_occ & (f_ended != NONE) & ((f_ended <= day) if LM == "seat_same_evening" else (f_ended < day))
+        # D-339: under `seat_frees = "same_evening"` a funded account frees its seat at the close it ended on, else
+        # the day after
+        endd = f_occ & (f_ended != NONE) & ((f_ended <= day) if same_evening else (f_ended < day))
         if endd.any():
             a, b = np.nonzero(endd)
             put_f(a, b)
@@ -1490,6 +1553,7 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
             ruin_day[rn] = day
             fire("ruin", rn)
         cash_series[:, day] = cash
+        active_series[:, day] = f_occ.sum(axis=1)
         timers["close"] += time.perf_counter() - t0
 
     # the end: accounts still live, passes still waiting
@@ -1508,6 +1572,11 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
             pays.setdefault((l_, f_), []).append((int(r_), float(v_)))
     if log:
         cat = [np.concatenate([r[k] for r in rows]) if rows else np.zeros(0) for k in range(11)]
+    arr_days: dict = {}
+    for ln_, d_ in arrivals:
+        for l_ in ln_.tolist():
+            arr_days.setdefault(l_, []).append(int(d_))
+    bank0 = float(pk["initial_bankroll"])
     lanes_out = []
     for l_ in range(n):
         combs = []
@@ -1540,8 +1609,17 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
                 "combines_out_of_room": int(c_oor_n[l_]), "combines_abandoned_by_policy": int(c_abpol_n[l_]),
                 "funded_abandoned": int(f_ab_n[l_]), "ruined": bool(ruined[l_]),
                 "ruin_day": None if ruin_day[l_] == NONE else int(ruin_day[l_])}
-        lane = {"cash": cash_series[l_].copy(), "trades_by_day": trades_by_day[l_].copy(), "path": path,
-                "combines": combs, "funded": funds}
+        # CampaignPath's derived totals, as the vendored loop folds them day by day: the peak from the bankroll, the
+        # largest fall from it, its share of the last peak; the gaps between successive payout arrivals
+        peak, mdd = bank0, 0.0
+        for c_ in cash_series[l_].tolist():
+            peak = max(peak, c_)
+            mdd = max(mdd, peak - c_)
+        ad = arr_days.get(l_, [])
+        path.update(initial_bankroll=bank0, max_drawdown=float(mdd), max_drawdown_frac=float(mdd / peak) if peak else 0.0,
+                    payout_gaps=tuple(int(b - a) for a, b in zip(ad, ad[1:])))
+        lane = {"cash": cash_series[l_].copy(), "active_funded": active_series[l_].copy(),
+                "trades_by_day": trades_by_day[l_].copy(), "path": path, "combines": combs, "funded": funds}
         if log:
             m = cat[0] == l_
             lane["trades"] = sorted(zip(cat[1][m].astype(int).tolist(), cat[2][m].astype(int).tolist(),
@@ -1554,4 +1632,4 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
                       lane_trades=int(n_rows), timers=timers)
 
 
-__all__ = ["TASK", "LAWS", "Refused", "FastResult", "PATH_FIELDS", "LOGIC_MUTANTS", "simulate"]
+__all__ = ["TASK", "LAWS", "Refused", "FastResult", "PATH_FIELDS", "LOGIC_MUTANTS", "ROOM_CAP_ROLES", "simulate"]

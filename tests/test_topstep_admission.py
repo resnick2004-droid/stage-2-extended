@@ -3,14 +3,21 @@
 
 - **Coverage**: every option of TB's call, the vendored `SharedDayDraws` and `simulate_lockstep_path`, the protocol,
   its params, the legs' policies, the sizing rule, the rules, the conduct model, the risk policy's leaves, the arms and
-  the trades' facts is a row of `extended/topstep_coverage.py` (implemented, inert, supplied or refused); every option
-  the registered jobs' builder (`customer_slices.engine_args`, every optional argument set) hands out is a row; each
-  refused option refuses by name, and an option in no row refuses; the options at their inert values run.
+  the trades' facts is a row of `extended/topstep_coverage.py` (implemented, inert, supplied or refused); each refused
+  option refuses by name, and an option in no row refuses; the options at their inert values run.
+- **The real jobs' options (E-323 F-1)**: the four registered jobs' own option sets, built without bars as their
+  builders build them (`scripts/topstep_fast_identity.py`'s `job_options` and `preflight`), each a row and each admitted
+  under H4-B's race arms -- the cross-account rule, the holding, the same-evening seat, the inputs to the cent and the
+  room cap among them -- and the pre-flight refuses them by name under the table as it stood at 8f670fd (its positive
+  control: the failed run's refusal, found before any build).
 - **Branch fixtures** (`tests/topstep_fast_fixture.py`'s `BRANCH_FIXTURES`): each equals TB lane for lane at tolerance
   zero, its declared branches fire on TB's side, and every compared branch count (`TB_EQUAL`: TB's records, its race
   log and its draws' reports against the fast path's own counters) is equal.
 - **Logic mutants** (`topstep_fast.LOGIC_MUTANTS`): each changes some lane against TB on its fixtures, with no
   exception -- killed by the identity, not by a crash.
+- **Option mutants** (E-323 B-2, `topstep_admission_checks.OPTION_MUTANTS`): the fast path reading one changed option
+  (the inputs off the cent, the holding off without the strict rule, the four ledger fields, the seat rule, the
+  cross-account rule), TB the true job: each killed on its fixtures.
 - **The second rung of one alert** without the strict rule: both paths refuse alike.
 - **The standing sampled TB audit** (`extended/topstep_audit.py`): a clean run passes and audits lanes; each mutant
   planted in the fast path is refused by the audit (its difference from TB); a literal seed and a run auditing fewer
@@ -86,9 +93,23 @@ def test_every_vendored_option_is_a_row_of_the_coverage_table(cov):
     assert cov["missing"] == {}, cov["missing"]
 
 
-def test_every_option_the_registered_job_builder_hands_out_is_a_row(cov):
+def test_every_option_the_registered_jobs_carry_is_a_row_and_admitted(cov):
     assert cov["builder_missing"] == [], cov["builder_missing"]
-    assert {"purchase_budget", "risk_policy", "conduct", "rules"} <= set(cov["builder"]["path"])
+    real = {k: v for k, v in cov["real_jobs"].items() if k != "control_old_table"}
+    assert set(real) == {"p14", "p15", "p16", "naive_coin"}
+    for name, job in real.items():
+        assert job["preflight"] == "admitted", (name, job["preflight"])
+        assert {"purchase_budget", "risk_policy", "conduct", "rules"} <= set(job["path"]), name
+        v = job["values"]
+        # the options the failed run met, captured from the builders themselves (not a hand-made set)
+        assert v["draws"]["cross_account"] is True and v["draws"]["hold_to_own_exit"] is True, name
+        assert v["params"]["seat_frees"] == "same_evening" and v["params"]["decision_inputs_cents"] is True, name
+        assert v["room_cap"] == ["combine"], name
+
+
+def test_the_preflight_refuses_by_name_under_the_old_table(cov):
+    ctl = cov["real_jobs"]["control_old_table"]
+    assert set(ctl) == {"p14", "p15", "p16", "naive_coin"} and set(ctl.values()) == {"refused-by-name"}, ctl
 
 
 def test_every_refused_option_refuses_by_name(cov):
@@ -156,6 +177,31 @@ def test_each_logic_mutant_is_killed_by_the_identity_not_by_a_crash(fx, mutant):
     assert any(v > 0 for v in r["fixtures"].values()), r
 
 
+def _option_mutant_names() -> list[str]:
+    import ast
+
+    src = (ROOT / "tests" / "topstep_admission_checks.py").read_text(encoding="utf-8")
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "OPTION_MUTANTS":
+            return [k.value for k in node.value.keys]
+    raise AssertionError("OPTION_MUTANTS not found")
+
+
+def test_there_are_option_mutants_for_cents_holding_and_the_four_ledger_fields():
+    names = _option_mutant_names()
+    for want in ("cents off", "exits at R ignored", "cons_cap", "cons_min_days", "payout_fee",
+                 "require_profit_since_payout"):
+        assert any(want in n for n in names), want
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("mutant", _option_mutant_names())
+def test_each_option_mutant_is_killed_by_the_identity_not_by_a_crash(fx, mutant):
+    r = fx["option_mutants"][mutant]
+    assert r["error"] is None, r["error"]
+    assert any(v > 0 for v in r["fixtures"].values()), r
+
+
 @pytest.mark.slow
 def test_a_second_rung_of_one_alert_is_refused_by_both_paths_alike(fx):
     r = fx["second_rung"]
@@ -174,6 +220,7 @@ def au() -> dict:
 @pytest.mark.slow
 def test_the_audit_passes_a_clean_run_and_audits_lanes(au):
     assert au["clean"]["audited"] >= 2 and au["clean_units"] == au["clean"]["audited"]
+    assert au["clean"]["spec"] == "tests"
 
 
 @pytest.mark.slow
@@ -183,9 +230,16 @@ def test_the_audit_refuses_a_planted_defect(au, m):
 
 
 @pytest.mark.slow
-def test_the_audit_refuses_a_literal_seed_and_too_few_lanes(au):
-    assert au["literal seed"] == "refused"
+def test_the_audit_refuses_an_undeclared_spec_too_few_lanes_and_a_run_outside_its_block(au):
+    assert au["literal seed"] == "refused" and au["undeclared spec"] == "refused"
     assert au["too few audited"] == "refused"
+    assert au["run outside the block"] == "refused"
+
+
+@pytest.mark.slow
+def test_a_non_tests_audit_names_where_never_a_value(au):
+    assert "differs from TB" in au["non-tests spec message"], au["non-tests spec message"]
+    assert au["non-tests spec carries a value"] is False, au["non-tests spec message"]
 
 
 @pytest.mark.slow
@@ -197,6 +251,8 @@ def test_the_compiled_kernel_path_equals_tb_on_every_branch_fixture(fx_numba):
         assert all(v[0] == v[1] for v in r["count_pairs"].values()), name
         assert all(v > 0 for v in r["must_fire"].values()), name
     assert all(v["error"] is None and any(x > 0 for x in v["fixtures"].values()) for v in fx_numba["mutants"].values())
+    assert all(v["error"] is None and any(x > 0 for x in v["fixtures"].values())
+               for v in fx_numba["option_mutants"].values())
 
 
 @pytest.mark.slow
@@ -211,5 +267,35 @@ def test_the_real_job_identity_script_runs_on_a_synthetic_job():
     r = json.loads(out.stdout.strip().splitlines()[-1])
     idt, rate = r["identity"], r["rate"]
     assert idt["compared_lanes"] > 0 and idt["differing_lanes"] == 0, idt
+    assert all(v["compared"] > 0 and v["differ"] == 0 for v in idt["per_arm"].values()), idt["per_arm"]
     assert idt["share_move"] is not None and idt["share_walk"] is not None
     assert rate["lanes"] == 128 and rate["fast_us_lane_session"] > 0 and rate["fast_us_lane_trade"] > 0
+    assert rate["audit"]["spec"] == "q237_identity_rate" and rate["audit"]["audited"] >= 1
+    assert sum(rate["laws_audited_tb"].values()) > 0
+
+
+def test_the_identity_scripts_verdict_needs_every_baseline_and_arm_compared():
+    """m-2: HOLDS only when every requested baseline x arm compared more than zero lanes and none differ."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import topstep_fast_identity as TI
+
+    def res(name, **arms):
+        return {"baseline": name,
+                "identity": {"per_arm": {a: {"compared": c, "differ": d} for a, (c, d) in arms.items()}}}
+
+    arms = ("off", "worse_1")
+    assert TI.verdict([res("p14", off=(3, 0), worse_1=(3, 0))], ["p14"], arms) == "HOLDS"
+    assert TI.verdict([res("p14", off=(3, 0), worse_1=(0, 0))], ["p14"], arms) == "REFUSED"
+    assert TI.verdict([res("p14", off=(3, 0))], ["p14"], arms) == "REFUSED"
+    assert TI.verdict([res("p14", off=(3, 1), worse_1=(3, 0))], ["p14"], arms) == "DIFFERS"
+    assert TI.verdict([res("p14", off=(3, 0), worse_1=(3, 0))], ["p14", "p15"], arms) == "REFUSED"
+    assert TI.verdict([{"baseline": "p14", "refused": "x"}], ["p14"], arms) == "REFUSED"
+
+
+def test_the_identity_script_refuses_an_unknown_or_an_as_walked_arm():
+    env = dict(os.environ, OMP_NUM_THREADS="1")
+    for arms in ("off,wrose_1", "off_as_walked", ""):
+        out = subprocess.run([sys.executable, str(ROOT / "scripts" / "topstep_fast_identity.py"), "--arms", arms],
+                             capture_output=True, text=True, timeout=600, cwd=str(ROOT), env=env)
+        assert out.returncode != 0 and "REFUSED" in (out.stderr + out.stdout), (arms, out.stdout[-500:])
+        assert "preflight" not in out.stdout                       # refused before the pre-flight, before any build

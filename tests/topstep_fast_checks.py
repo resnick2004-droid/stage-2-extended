@@ -114,8 +114,7 @@ def compare(variant: str, start: int, horizon: int, lanes: int, *, tb_chunk: int
     by_branch: dict = {}
     examples: list = []
     diff_lanes = 0
-    for j, (m, t) in enumerate(zip(fast.lanes, theirs)):
-        d = first_difference(m, t)
+    for j, d in enumerate(TA.compare_lanes(fast.lanes, theirs)):            # m-7: a length check first
         if d is not None:
             diff_lanes += 1
             by_branch[d[0]] = by_branch.get(d[0], 0) + 1
@@ -156,7 +155,7 @@ def mutants(variant: str = "base", start: int = 0, horizon: int = 126, lanes: in
     for name, mk in MUTANTS.items():
         fast = TF2.simulate(blocks, args, facts, start, range(lanes), horizon, seed=FX.SEED, part=FX.PART, history=0,
                             log=True, rules=mk(args["path"]["rules"]))
-        out[name] = sum(first_difference(m, t) is not None for m, t in zip(fast.lanes, theirs))
+        out[name] = sum(d is not None for d in TA.compare_lanes(fast.lanes, theirs))
     return {"variant": variant, "lanes": lanes, "horizon": horizon, "caught": out}
 
 
@@ -183,12 +182,36 @@ def refusals() -> dict:
         "purchase budget malformed": lambda a: a["path"].update(purchase_budget=(0, 20)),   # step (b): D-501 implemented
         "wallet stop": lambda a: a["path"].update(wallet_stop=1000.0),
         "account class": lambda a: a["path"].update(combine_account_cls=object),
-        "cross-account": lambda a: a["draws"].update(cross_account=True),
+        "seat rule unknown": lambda a: a["draws"].update(protocol=dataclasses.replace(
+            a["draws"]["protocol"], params={**a["draws"]["protocol"].params, "seat_frees": "never"})),
+        "room cap under another coin field": None,
         "routing rule": lambda a: a["draws"].update(routing_rule="random"),
         "no policy": lambda a: a["path"].update(risk_policy=None),
         "max attempts": lambda a: a["path"].update(max_attempts=3),
     }
-    return {k: tries(f) for k, f in cases.items()}
+    out = {k: tries(f) for k, f in cases.items() if f is not None}
+    # D-348: the cross-account rule on blocks without sides; D-349: the holding on blocks without per-R exits
+    for name, kw in (("cross-account without sides", dict(sides=None)), ("holding without per-R exits",
+                                                                        dict(exit_by_rr=None))):
+        nb = [dataclasses.replace(b, **kw) for b in blocks]
+        a = {"draws": dict(args["draws"], cross_account=True), "path": dict(args["path"]), "seed": args["seed"]}
+        try:
+            TF2.simulate(nb, a, facts, 0, range(2), 5, seed=FX.SEED, part=FX.PART, history=0)
+            out[name] = False
+        except TF2.Refused:
+            out[name] = True
+    # m-5: a room-capped job under a coin field outside ROOM_CAP_ROLES is refused before it runs
+    from extended import three_way_seeds as S
+
+    a = {"draws": dict(args["draws"], sizing=dataclasses.replace(args["draws"]["sizing"], room_cap=("combine",))),
+         "path": dict(args["path"]), "seed": args["seed"]}
+    try:
+        # a design-check role (an undated synthetic run is admitted under it, so only the room cap can refuse)
+        TF2.simulate(blocks, a, facts, 0, range(2), 5, seed=S.issue("h3_0_probe"), part=S.PARTS["H3-0"], history=0)
+        out["room cap under another coin field"] = False
+    except TF2.Refused as e:
+        out["room cap under another coin field"] = "m-5" in str(e)
+    return out
 
 
 def kernel_mutants(variant: str = "base", start: int = 0, horizon: int = 63, lanes: int = 12) -> dict:
@@ -201,7 +224,7 @@ def kernel_mutants(variant: str = "base", start: int = 0, horizon: int = 63, lan
     for m, name in KN.MUTANTS.items():
         fast = TF2.simulate(blocks, args, facts, start, range(lanes), horizon, seed=FX.SEED, part=FX.PART, history=0,
                             log=True, arm=J.ArmSpec(twin=True), kernel="numba", kernel_mutant=m)
-        out[name] = sum(first_difference(a, b) is not None for a, b in zip(fast.lanes, theirs))
+        out[name] = sum(d is not None for d in TA.compare_lanes(fast.lanes, theirs))
     return {"variant": variant, "lanes": lanes, "horizon": horizon, "differing_lanes": out}
 
 

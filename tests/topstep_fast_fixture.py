@@ -41,9 +41,14 @@ from extended import three_way_seeds as S
 
 SEED = S.issue("tests")
 PART = S.PARTS["tests"]
-#: this item's own generator words beside the tests' seed (a list key, no arithmetic on the seed)
+#: this item's own generator words beside the tests' seed (a list key, no arithmetic on the seed). Every stream of
+#: Q-237's tests is `default_rng([tests seed, FIXTURE_WORD, k])`, three words, k its own (E-323 m-4; held distinct across
+#: the files by `tests/test_topstep_audit_scan.py`): k = 0 .. 4 the variants' trades (`_rng`), 5 .. 9 the variants'
+#: sides (`_sides_rng`), 101 .. 102 `tests/test_topstep_fast.py`'s generators, 103 .. 105 `tests/test_topstep_kernel.py`'s
 FIXTURE_WORD = 237
 VARIANTS = ("base", "table", "tight", "race", "paths")
+#: the stream index of each variant's sides (k above): the variant's index past the trades' streams
+SIDES_STREAM = {v: 5 + i for i, v in enumerate(VARIANTS)}
 N_DAYS = 300
 RS = (1.5, 2.0, 3.0)
 STOPS = (40, 60, 100, 150, 200)            # ticks
@@ -59,10 +64,24 @@ def _rng(variant: str) -> np.random.Generator:
     return np.random.default_rng([int(SEED), FIXTURE_WORD, VARIANTS.index(variant)])
 
 
-def blocks_and_facts(variant: str, n_days: int = N_DAYS, same_moment: bool = True) -> tuple[list, dict]:
+def _sides_rng(variant: str) -> np.random.Generator:
+    return np.random.default_rng([int(SEED), FIXTURE_WORD, SIDES_STREAM[variant]])
+
+
+def blocks_and_facts(variant: str, n_days: int = N_DAYS, same_moment: bool = True, sides: str = "long",
+                     distinct_alerts: bool = False) -> tuple[list, dict]:
     """The log's day blocks and every trade's facts: 1 to 4 trades a day at random fills (some before 13:00 CT, so a
     move bar before the limit: the move law; some after: the race or the walk by kind), random stops, kinds at every R,
-    exits at every R, a few trades at one alert minute (two subs), a few outcomes left blank at an R (no outcome)."""
+    exits at every R, a few trades at one alert minute (two subs), a few outcomes left blank at an R (no outcome).
+    `sides`: "long" (every trade +1, as before) or "mixed" (each trade +1 or -1 from the variant's own sides stream,
+    for D-339's cross-account rule); `distinct_alerts`: no two trades of a day at one alert minute (each decision moved
+    to one minute past the previous trade's when it would repeat it; still at or before its fill) -- routing without
+    the strict rule never hands a lane a second rung of an alert. Neither draws from the trades' stream."""
+    if distinct_alerts and same_moment:
+        raise ValueError("distinct alerts need same_moment=False")
+    srng = _sides_rng(variant) if sides == "mixed" else None
+    if sides not in ("long", "mixed"):
+        raise ValueError("sides is 'long' or 'mixed'")
     rng = _rng(variant)
     blocks, facts = [], {}
     for i in range(n_days):
@@ -74,6 +93,10 @@ def blocks_and_facts(variant: str, n_days: int = N_DAYS, same_moment: bool = Tru
         if k >= 2 and rng.random() < 0.15 and same_moment:     # two trades at one alert minute: subs 0 and 1
             dec[1] = dec[0]
             et[1] = et[0]
+        if distinct_alerts:
+            for j in range(1, k):
+                if dec[j] <= dec[j - 1]:
+                    dec[j] = dec[j - 1] + 1                   # fills 5 minutes apart: still at or before its fill
         r_by, ex_by, walked_by, kinds_by = {}, {}, {}, [dict() for _ in range(k)]
         be = [TB.move_bar(int(et[j])) for j in range(k)]
         for R in RS:
@@ -98,7 +121,8 @@ def blocks_and_facts(variant: str, n_days: int = N_DAYS, same_moment: bool = Tru
                                exit_reasons=tuple("x" * k), risk_per_contract=rpc.astype(float),
                                mae=np.full(k, 150.0), entry_t=et, exit_t=ex_by[RS[0]].astype(float),
                                r_by_rr=r_by, mae_by_rr={R: np.full(k, 0.3) for R in RS}, fee=np.full(k, LOG_FEE),
-                               sides=np.ones(k), exit_by_rr={R: v.astype(float) for R, v in ex_by.items()}))
+                               sides=(np.ones(k) if srng is None else np.where(srng.random(k) < 0.5, 1.0, -1.0)),
+                               exit_by_rr={R: v.astype(float) for R, v in ex_by.items()}))
         for j in range(k):
             ent = int(et[j])
             facts[(i, j)] = TB.TradeFacts(
@@ -130,15 +154,16 @@ def _table_policy() -> RiskPolicy:
 
 def job(variant: str = "base", n_days: int = N_DAYS, *, rules: dict | None = None, path: dict | None = None,
         draws: dict | None = None, params: dict | None = None, sizing: dict | None = None, proto: dict | None = None,
-        policy: Any = None, same_moment: bool = True) -> tuple[list, dict, dict]:
+        policy: Any = None, same_moment: bool = True, sides: str = "long",
+        distinct_alerts: bool = False) -> tuple[list, dict, dict]:
     """(blocks, args, facts) for one variant -- `args` exactly as TB takes a job's ({"draws", "path", "seed"}). The
     keywords (step (b)'s branch fixtures) change the job before it is handed to both paths: `rules` (the ledger's
     fields), `path` and `draws` (the job's options), `params` and `proto` (the protocol's), `sizing` (the rule's
     fields), `policy` (a RiskPolicy, or a callable of the protocol), `same_moment` (False: no two trades at one alert
-    minute, for routing without the strict rule)."""
+    minute, for routing without the strict rule), `sides` and `distinct_alerts` (`blocks_and_facts`)."""
     if variant not in VARIANTS:
         raise ValueError(f"variant is one of {VARIANTS}")
-    blocks, facts = blocks_and_facts(variant, n_days, same_moment)
+    blocks, facts = blocks_and_facts(variant, n_days, same_moment, sides, distinct_alerts)
     rules_over, path_over, draws_over = dict(rules or {}), dict(path or {}), dict(draws or {})
     sizing_over, policy_over = dict(sizing or {}), policy
     rules = rules_from_ledger()
@@ -207,6 +232,84 @@ def _abandon_combine_policy(proto: Any) -> RiskPolicy:
     return RiskPolicy(id="q237_abandon_combine", root=Phase(combine=combine, funded=Leaf("f", 600.0, 2.0)),
                       description="Q-237's Combine abandon (fixture only)")
 
+
+def _r3_combine_policy(proto: Any) -> RiskPolicy:
+    """The Combine traded at 3R (its exit at 3R later or earlier than the log's single exit, the 1.5R one), the funded
+    leg at 2R: holding a position to its own exit (D-351) moves which trades an account can take."""
+    return RiskPolicy(id="q237_r3", root=Phase(combine=Leaf("c", float(proto.combine_risk), 3.0),
+                                               funded=Leaf("f", float(proto.funded_risk), 2.0)),
+                      description="Q-237's holding fixture (fixture only)")
+
+
+def _plant_cents_edge(blocks: list, args: dict, facts: dict, spec: dict) -> tuple[list, dict, dict]:
+    """D-328's fixture (E-323 B-2): TB (the reference) runs the job over 1, 2, ... sessions; the first running Combine
+    whose balance at that close carries a float residue off the cent (sums of cent P&Ls: its cent rounding differs from
+    it) gives the edge E, its rounding. The Combine's policy then trades as before everywhere but at a balance read as
+    exactly E, where it abandons (D-329): with the inputs to the cent the account at E is abandoned at that close; read
+    as the float, its balance falls just below or above E and it trades on (D-328's own case). Planted from TB's own
+    run, never from the fast path's."""
+    import math
+
+    edge = None
+    for h in range(1, 61):
+        rec = TB.simulate(blocks, args, facts, int(spec["start"]), list(range(int(spec["lanes"]))), h, seed=SEED,
+                          part=PART, history=0, block_sessions=len(blocks), outcome="race", keep_paths=True)
+        for p in rec.paths:
+            for c in p.combines:
+                b = float(c.balance)
+                if c.resolved_on is None and b != 0.0 and float(round(b + 0.0, 2)) != b:
+                    edge = float(round(b + 0.0, 2))
+                    break
+            if edge is not None:
+                break
+        if edge is not None:
+            break
+    if edge is None:
+        raise ValueError("the cents fixture found no running Combine's balance off the cent in 60 sessions")
+    proto = args["draws"]["protocol"]
+    trade = Leaf("c", float(proto.combine_risk), float(proto.combine_rr))
+    at_edge = Leaf("c at the cent edge", 0.0, None, max_trades=0, abandon=True)
+    combine = Tiers(on="balance", name="cent edge", tiers=((-1e12, trade), (edge, at_edge),
+                                                            (math.nextafter(edge, math.inf), trade)))
+    pol = RiskPolicy(id="q237_cents_edge", root=Phase(combine=combine,
+                                                       funded=Leaf("f", float(proto.funded_risk), float(proto.funded_rr))),
+                     description="Q-237's D-328 fixture: an abandon at one balance read to the cent (fixture only)")
+    return blocks, {**args, "path": {**args["path"], "risk_policy": pol}}, facts
+
+
+def _plant_exit_at_next_entry(blocks: list, args: dict, facts: dict, spec: dict) -> tuple[list, dict, dict]:
+    """D-339's boundary (E-323 F-1): on every day with two trades or more, the first trade exits -- at every R and in
+    the log -- at the minute the second enters, on the opposite side. A position is open strictly before its exit
+    (`TradeRouter`: `open_until > t`), so the second is not refused for the first; read as open at its own exit minute,
+    it would be. Only the exits and the sides move: no draw, no fact."""
+    out = []
+    for b in blocks:
+        et = np.asarray(b.entry_t, float)
+        if len(et) >= 2:
+            ex = {R: np.asarray(v, float).copy() for R, v in b.exit_by_rr.items()}
+            for v in ex.values():
+                v[0] = et[1]
+            xt = np.asarray(b.exit_t, float).copy()
+            xt[0] = et[1]
+            sd = np.asarray(b.sides, float).copy()
+            sd[1] = -sd[0]
+            b = dataclasses.replace(b, exit_by_rr=ex, exit_t=xt, sides=sd)
+        out.append(b)
+    return out, args, facts
+
+
+#: E-323 F-1: the registered jobs' option shape (`atlas_a3.gate_kwargs` on FV3-C's config through
+#: `customer_slices.engine_args`, as `scripts/topstep_fast_identity.py`'s pre-flight reads it): the cross-account rule
+#: with the holding, the strict rule at 5 minutes, the seat freed the same evening, the inputs to the cent, the
+#: Combine room-capped, the stand-aside's floor, the MAE settlement, the 5 PM payout timing, D-501's 20 in 21 budget,
+#: five Combines and five seats in five accounts
+_REGISTERED_SHAPE = dict(
+    sides="mixed", params=dict(decision_inputs_cents=True, no_trade_standard_path_only=True,
+                               seat_frees="same_evening"),
+    sizing=dict(room_cap=("combine",), stand_aside=(("combine", 0.0, 22.5), ("funded", 0.0, 22.5))),
+    draws=dict(cross_account=True, hold_to_own_exit=True, one_at_a_time=5.0, settlement="mae"),
+    path=dict(payout_timing="after_5pm_ct", purchase_budget=(20, 21), max_concurrent_combines=5,
+              max_concurrent_accounts=5, max_total_accounts=5))
 
 #: step (b)'s branch fixtures (E-319 (2)(b)): name -> the job's keywords (`job`), the window and lanes, the arm, and the
 #: branches that must fire there (counted on TB's side by `tests/topstep_admission_checks.py` from TB's records, its
@@ -299,6 +402,32 @@ BRANCH_FIXTURES: dict[str, dict[str, Any]] = {
     "arm_plant": dict(arm="plant", start=5, fire=_RACE),
     "arm_worse": dict(arm="worse", start=5, fire=_RACE),
     "arm_missed": dict(arm="missed", start=5, fire=("trade missed",)),
+    # ---- E-323 (3): D-339, D-351 and D-328 told from their absence
+    "cross_account": dict(sides="mixed", same_moment=False, distinct_alerts=True,
+                          draws=dict(cross_account=True, hold_to_own_exit=True, one_at_a_time=None),
+                          fire=("router opposite (cross-account)",) + _RACE),
+    "cross_implied_hold": dict(sides="mixed", same_moment=False, distinct_alerts=True, policy=_r3_combine_policy,
+                               draws=dict(cross_account=True, hold_to_own_exit=False, one_at_a_time=None),
+                               path=dict(max_concurrent_combines=1, max_concurrent_accounts=1, max_total_accounts=2),
+                               fire=("router opposite (cross-account)", "router no account")),
+    "cross_at_exit_minute": dict(sides="mixed", same_moment=False, distinct_alerts=True, plant=_plant_exit_at_next_entry,
+                                 draws=dict(cross_account=True, hold_to_own_exit=True, one_at_a_time=None),
+                                 fire=("router opposite (cross-account)",) + _RACE),
+    "cross_with_strict": dict(sides="mixed", draws=dict(cross_account=True, hold_to_own_exit=False, one_at_a_time=5.0),
+                              fire=("router busy (strict rule)",) + _RACE),
+    "hold_without_strict": dict(same_moment=False, distinct_alerts=True, policy=_r3_combine_policy,
+                                draws=dict(cross_account=False, hold_to_own_exit=True, one_at_a_time=None),
+                                path=dict(max_concurrent_combines=1, max_concurrent_accounts=1, max_total_accounts=2),
+                                fire=("router no account",) + _RACE),
+    "seat_same_evening": dict(params=dict(seat_frees="same_evening"), rules=dict(xfa_mll_start=-700.0),
+                              path=dict(max_concurrent_accounts=1, max_total_accounts=None,
+                                        stop_buying_when_queued=False),
+                              fire=("funded breach", "lanes with a pass waiting (peak queue > 0)")),
+    "cents_edge": dict(variant="race", params=dict(decision_inputs_cents=True), plant=_plant_cents_edge,
+                       fire=("combine abandoned by the policy",)),
+    "registered_shape": dict(**_REGISTERED_SHAPE, horizon=252,
+                             fire=("combine passed", "funded payout", "router busy (strict rule)",
+                                   "combine room capped")),
 }
 #: every fixture's defaults
 FIXTURE_DEFAULTS: dict[str, Any] = dict(variant="base", start=0, horizon=126, lanes=12, arm=None)
@@ -307,9 +436,11 @@ FIXTURE_DEFAULTS: dict[str, Any] = dict(variant="base", start=0, horizon=126, la
 def branch_job(name: str) -> tuple[list, dict, dict, dict]:
     """(blocks, args, facts, spec) of one branch fixture; spec: variant, start, horizon, lanes, arm, fire."""
     spec = {**FIXTURE_DEFAULTS, **BRANCH_FIXTURES[name]}
-    kw = {k: spec[k] for k in ("rules", "path", "draws", "params", "sizing", "proto", "policy", "same_moment")
-          if k in spec}
+    kw = {k: spec[k] for k in ("rules", "path", "draws", "params", "sizing", "proto", "policy", "same_moment", "sides",
+                               "distinct_alerts") if k in spec}
     blocks, args, facts = job(spec["variant"], **kw)
+    if "plant" in spec:
+        blocks, args, facts = spec["plant"](blocks, args, facts, spec)
     return blocks, args, facts, spec
 
 

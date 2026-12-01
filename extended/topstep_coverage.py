@@ -32,8 +32,9 @@ Each row's status is one of:
 - `supplied`    -- TB itself supplies it (a job cannot): the vendored call's own arguments.
 
 `tests/test_topstep_admission.py` fails if any option of those signatures and dataclasses is missing from the table,
-if a refused option does not refuse by name, or if a registered job builder (`customer_slices.engine_args`, every
-optional argument set) hands out an option the table does not hold.
+if a refused option does not refuse by name, or if one of the four registered jobs -- its option set built without bars
+as its builder builds it (`scripts/topstep_fast_identity.py`'s `job_options`, E-323 F-1) -- carries an option the
+table does not hold or `check_job` refuses.
 """
 from __future__ import annotations
 
@@ -96,8 +97,12 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "draws.markets": (REFUSED, "one market (None) only"),
     "draws.route_able": (IMPLEMENTED, "D-318's can_take, on or off"),
     "draws.flip": (REFUSED, "the flip stream (D-339)"),
-    "draws.cross_account": (REFUSED, "the cross-account rule (D-339)"),
-    "draws.hold_to_own_exit": (IMPLEMENTED, "D-351, on or off"),
+    "draws.cross_account": (IMPLEMENTED, "D-339's cross-account rule: a trade refused while a position on the opposite "
+                                         "side is open on any of the lane's accounts, each held to its exit at its "
+                                         "account's R (D-351's holding, which the rule implies); its sides required "
+                                         "on every trade day (D-348)"),
+    "draws.hold_to_own_exit": (IMPLEMENTED, "D-351, on or off; on in effect under the cross-account or the strict rule "
+                                            "(SharedDayDraws' own reading); the per-R exits required (D-349)"),
     "draws.one_at_a_time": (IMPLEMENTED, "D-429's strict rule at its gap, or None"),
     "draws.routing_rule": (REFUSED, "D-568's routing rules"),
     "draws.mean_block": (REFUSED, "D-663's resampled calendar (a replay draws none)"),
@@ -164,10 +169,12 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "protocol.params": (IMPLEMENTED, "the keys below; any other key refused"),
     "params.need_aware_exits": (IMPLEMENTED, "D-306"),
     "params.consistency_cap_exits": (IMPLEMENTED, "D-313"),
-    "params.decision_inputs_cents": (IMPLEMENTED, "D-328"),
+    "params.decision_inputs_cents": (IMPLEMENTED, "D-328: the policy's dollar inputs rounded to the cent (a fixture "
+                                                  "at a sub-cent balance tells it from its absence)"),
     "params.no_trade_standard_path_only": (INERT, "D-324: reads an account's policy_override, which only the RTP "
                                                   "sets (refused)"),
-    "params.seat_frees": (REFUSED, "'same_evening' (D-339); 'next_session' implemented"),
+    "params.seat_frees": (IMPLEMENTED, "D-339: 'next_session' (the seat freed the day after a funded account ends) "
+                                       "or 'same_evening' (at that close)"),
     "params.xfa_second_trade": (REFUSED, "the XFA's second trade (D-368)"),
     "params.xfa_collect_from": (REFUSED, "the collect phase (D-368)"),
     # ---- the legs' propsim.Policy
@@ -185,7 +192,12 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "sizing.combine_limit_micros": (IMPLEMENTED, "the Combine's contract limit"),
     "sizing.headroom_frac": (IMPLEMENTED, "the share of the limit used"),
     "sizing.stand_aside": (IMPLEMENTED, "D-301's stand-aside per kind"),
-    "sizing.room_cap": (IMPLEMENTED, "D-313's room cap and D-318's out of room per kind"),
+    "sizing.room_cap": (IMPLEMENTED, "D-313's room cap and D-318's out of room per kind. D-318's end reads a "
+                                     "LOOK-AHEAD carried from TB: the least stop offering the account's R over the "
+                                     "whole window, later sessions included (sizing._min_offered_rpc); so a "
+                                     "room-capped job runs on the fast path only under the four registered "
+                                     "baselines' coin field or the tests' (topstep_fast.ROOM_CAP_ROLES; E-323 m-5), "
+                                     "until a causal threshold is ruled with H3-D's jobs"),
     "sizing.fee_schedule": (IMPLEMENTED, "D-324's fee at size, or the facts' fee a contract"),
     # ---- propsim.Rules (Topstep's verified ledger)
     "rules.profit_target": (IMPLEMENTED, "the Combine's target"),
@@ -261,14 +273,14 @@ COVERAGE: dict[str, tuple[str, str]] = {
 #: of these, or a callable that returns True for it
 INERT_VALUES: dict[str, tuple] = {
     "tb.budget": (None,), "tb.guard": (None,), "tb.outcome": ("race",),
-    "draws.markets": (None,), "draws.flip": (None,), "draws.cross_account": (False, None),
+    "draws.markets": (None,), "draws.flip": (None,),
     "draws.routing_rule": (None,), "draws.mean_block": (None,),
     "path.reinvest": (True,), "path.max_attempts": (None,), "path.activation_timing": ("on_activation",),
     "path.reset_failed_combines": (False,), "path.wallet": (None,), "path.flip_draw_factory": (None,),
     "path.flip": (None,), "path.funded_account_cls": (None,), "path.household_closure": (None, False),
     "path.focused_trader": (None,), "path.combine_account_cls": (None,), "path.wallet_stop": (None,),
     "path.pause_after_funded": (None,), "path.seat_ramp": (None,),
-    "params.seat_frees": ("next_session",), "params.xfa_second_trade": (False, None, 0),
+    "params.xfa_second_trade": (False, None, 0),
     "params.xfa_collect_from": (None,),
     "policy.stop_day_on_win": (False,), "policy.stop_day_on_loss": (False,),
     "conduct.rtp": (False,), "conduct.enforcement_p": (0.0,),
@@ -388,6 +400,46 @@ def check(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any) -> None:
         admit(f"arm.{k}", v)
 
 
+#: E-323 m-5: the coin fields a room-capped job runs under on the fast path -- the four registered baselines' (H4-B's
+#: coin field, `h4b_coins`) and the tests' -- until a causal out-of-room threshold is ruled with H3-D's jobs
+ROOM_CAP_ROLES = ("h4b_coins", "tests")
+
+
+def check_job(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any, seed: Any) -> None:
+    """Everything the fast path refuses from a job's options alone, before any block is read (the fast path's own
+    check and `scripts/topstep_fast_identity.py`'s pre-flight, F-1): `check`'s table; rotation only; the payout timing
+    and D-501's budget as the vendored path checks them; the policy's tier-1 validation (D-151); a bankroll below one
+    subscription (the vendored early return); a room-capped job outside `ROOM_CAP_ROLES` (m-5)."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.lockstep import check_purchase_budget
+    from propedge.contract.payout_timing import DEFAULT_PAYOUT_TIMING, check_payout_timing
+
+    check(args, tb_kw, arm)
+    dr, pk = args["draws"], args["path"]
+    if dr.get("mode") != "rotation":
+        raise Refused(f"REFUSED (Q-237 coverage): draws.mode = {dr.get('mode')!r}; rotation only (TB's baselines)")
+    try:
+        check_payout_timing(pk["payout_timing"] if "payout_timing" in pk else DEFAULT_PAYOUT_TIMING)
+        check_purchase_budget(pk.get("purchase_budget"))
+    except ValueError as e:
+        raise Refused(f"(the vendored path) {e}") from None
+    pk["risk_policy"].validate()                     # D-151's tier 1, as simulate_lockstep_path validates it
+    seat = str((getattr(dr["protocol"], "params", None) or {}).get("seat_frees", "next_session"))
+    if seat not in ("next_session", "same_evening"):
+        raise Refused(f"(the vendored path) seat_frees is 'next_session' or 'same_evening', got {seat!r}")
+    if float(pk["initial_bankroll"]) < float(pk["subscription"]):
+        raise Refused("(the vendored path) a bankroll below one subscription: simulate_lockstep_path returns before any "
+                      "day runs, a record the fast path does not reproduce")
+    if tuple(dr["sizing"].room_cap or ()) and getattr(seed, "role", None) not in ROOM_CAP_ROLES:
+        raise Refused("REFUSED (E-323 m-5): sizing.room_cap reads D-318's out-of-room end against the least stop "
+                      "offering the account's R over the whole window -- sessions after the current one included (a "
+                      "look-ahead carried from TB); a room-capped job runs on the fast path only as the four "
+                      f"registered baselines' coin field or the tests' ({ROOM_CAP_ROLES}), until a causal threshold is "
+                      "ruled with H3-D's jobs")
+
+
 def check_facts(facts: Mapping[Any, Any]) -> None:
     """Every TradeFacts field in the table (a field added to the class refuses here)."""
     for f in facts.values():
@@ -397,4 +449,4 @@ def check_facts(facts: Mapping[Any, Any]) -> None:
 
 
 __all__ = ["TASK", "IMPLEMENTED", "REFUSED", "INERT", "SUPPLIED", "STATUSES", "Refused", "COVERAGE", "INERT_VALUES",
-           "status", "admit", "check", "check_facts"]
+           "ROOM_CAP_ROLES", "status", "admit", "check", "check_job", "check_facts"]

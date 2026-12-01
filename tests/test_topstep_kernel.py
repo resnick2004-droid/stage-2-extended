@@ -75,7 +75,7 @@ def _barriers(rng, m, s):
 
 @pytest.mark.parametrize("twin", [False, True])
 def test_the_kernels_walk_is_the_prototypes(twin):
-    rng = np.random.default_rng([int(SEED), 237, 3])
+    rng = np.random.default_rng([int(SEED), 237, 103])
     m = 400
     lanes = np.arange(m)
     kinds = set()
@@ -105,7 +105,7 @@ def _turn_fixture():
     L = np.full(m, 4.0 + 5e-10)
     _, _, u_, d, qt, qb, qbb = RD._ends_lanes(G, L, s, m)
     assert (qt < 0.5).all() and (qb > 0.5).all()
-    rng = np.random.default_rng([int(SEED), 237, 4])
+    rng = np.random.default_rng([int(SEED), 237, 104])
     IB = rng.integers(0, 2 ** 52, size=(m, n), dtype=np.uint64)
     # planted on the grid inside [q_top, 1/2) and [1/2, q_bot): u = (2 ib + 1) 2^-53, ib = floor(u 2^52)
     lo = np.uint64(int(np.floor(float(qt[0]) * 2 ** 52)) + 1)
@@ -133,7 +133,7 @@ def test_every_kernel_mutant_differs_from_the_reference(mutant):
     lanes = np.arange(300)
     st32 = _state(lanes, 6060)
     ks = _keys(st32)
-    rng = np.random.default_rng([int(SEED), 237, 5])
+    rng = np.random.default_rng([int(SEED), 237, 105])
     G, L = _barriers(rng, 300, 2.0)
     caught = False
     for twin in (False, True):

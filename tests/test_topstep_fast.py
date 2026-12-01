@@ -65,7 +65,7 @@ def _walk_both(G, L, s, n, moment, chunks=None):
 
 
 def test_the_block_walk_is_the_step_walk():
-    rng = np.random.default_rng([int(SEED), 237, 1])
+    rng = np.random.default_rng([int(SEED), 237, 101])
     for rep in range(6):
         m = 300
         s = int(rng.integers(1, 5))
@@ -74,6 +74,7 @@ def test_the_block_walk_is_the_step_walk():
         G[:10] = s * rng.integers(1, 8, 10)                            # barriers on the lattice
         L[10:20] = s * rng.integers(1, 8, 10)
         G[20:25], L[20:25] = 0.5 * s, 0.4 * s                         # both ends within one step: q_both
+        G[25:30], L[25:30] = 1e6, 1e6                                 # out of reach: the time limit (kind 0) in every rep
         n = int(rng.integers(50, 1025))
         v, k, v0, k0, _ = _walk_both(G, L, s, n, 1000 + rep)
         assert np.array_equal(k, k0) and np.array_equal(v, v0)
@@ -90,7 +91,7 @@ def test_a_residual_off_the_lattice_takes_the_turn_fallback(monkeypatch):
     L = np.full(m, 4.0 + 5e-10)
     G2, L2, u_, d, qt, qb, qbb = RD._ends_lanes(G, L, s, m)
     assert (qt < 0.5).all() and (qb > 0.5).all()
-    rng = np.random.default_rng([int(SEED), 237, 2])
+    rng = np.random.default_rng([int(SEED), 237, 102])
     U = rng.random((m, n))
     plant = rng.random((m, n)) < 0.3
     U = np.where(plant, np.where(rng.random((m, n)) < 0.5, 0.5 * (qt[0] + 0.5), 0.5 * (qb[0] + 0.5)), U)

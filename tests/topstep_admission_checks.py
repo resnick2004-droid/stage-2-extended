@@ -17,6 +17,7 @@ only reads. Each count is compared with the fast path's own counter of the same 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import inspect
 import json
 import math
@@ -89,10 +90,24 @@ class CountingRace(TB.RaceOver):
 
 def install() -> None:
     from propedge.campaign import lockstep as LS
+    from propedge.campaign import shared_days as SD
 
     TB.RaceOver = CountingRace
     if getattr(LS.CombineAccount.trade_day, "_q237", False):
         return
+    r_orig = SD.TradeRouter.begin_day
+
+    @functools.wraps(r_orig)                  # the lockstep reads the hook's signature (which keywords it takes)
+    def r_day(self, *a, **kw):
+        before = (self.skipped_opposite, self.skipped_busy, self.skipped)
+        out = r_orig(self, *a, **kw)
+        _add("router opposite (cross-account)", self.skipped_opposite - before[0])
+        _add("router busy (strict rule)", self.skipped_busy - before[1])
+        _add("router no account", self.skipped - before[2])
+        return out
+
+    r_day._q237 = True
+    SD.TradeRouter.begin_day = r_day
     c_orig, f_orig = LS.CombineAccount.trade_day, LS.FundedAccount.trade_day
 
     def c_day(self, rules, policy, rel_day, calendar_day, *a, **kw):
@@ -185,7 +200,8 @@ _SAME = ("combine no outcome at R", "funded no outcome at R", "combine unsized",
          "funded consistency share blocks the payout",
          "funded standard eligibility held by no profit since the payout", "funded payout at its cap",
          "funded request held to the keep balance", "funded eligible, request under the minimum", "funded payout",
-         "payout arrived", "purchase refused: the budget alone")
+         "payout arrived", "purchase refused: the budget alone", "router opposite (cross-account)",
+         "router busy (strict rule)", "router no account")
 TB_EQUAL: tuple = tuple((k, (k,)) for k in _SAME) + (
     ("combine out of room", ("combine out of room (session start)", "combine out of room (close)")),
     ("combine abandoned by the policy", ("combine abandoned by the policy (session start)",
@@ -238,8 +254,7 @@ def run_fast(blocks, args, facts, spec, kernel="numpy", logic_mutant=None):
 
 def diff_lanes(fast_lanes, tb_lanes) -> tuple[int, dict, list]:
     by, ex, n = {}, [], 0
-    for j, (m, t) in enumerate(zip(fast_lanes, tb_lanes)):
-        d = TA.first_difference(m, t)
+    for j, d in enumerate(TA.compare_lanes(fast_lanes, tb_lanes)):          # m-7: refused on a length difference
         if d is not None:
             n += 1
             by[d[0]] = by.get(d[0], 0) + 1
@@ -278,7 +293,7 @@ MUTANT_FIXTURES: dict[str, tuple[str, ...]] = {
     "lag_short": ("base", "lag_long"),
     "rebill_late": ("rebill",),
     "activation_free": ("base",),
-    "seat_same_evening": ("funded_breach", "buy_while_queued", "base"),
+    "seat_rule_flipped": ("seat_same_evening", "funded_breach", "buy_while_queued", "base"),
     "queue_ignored": ("hold_queue", "activation_unaffordable"),
     "total_cap_no_queue": ("total_cap_with_queue", "hold_queue"),
     "budget_window_short": ("budget_binds",),
@@ -298,11 +313,53 @@ MUTANT_FIXTURES: dict[str, tuple[str, ...]] = {
     "breakeven_as_stop": ("base",),
     "fill_floor_room": ("fill_failure",),
     "ruin_no_queue": ("activation_unaffordable",),
+    "cross_account_ignored": ("cross_account", "cross_implied_hold"),
+    "cross_same_side": ("cross_account", "cross_implied_hold"),
+    "cross_hold_not_implied": ("cross_implied_hold",),
+    "cross_open_inclusive": ("cross_at_exit_minute", "cross_account", "cross_implied_hold"),
+}
+
+
+def _with(**over):
+    """An option-level mutant: the fast path reads the job with these options changed, TB the true job."""
+    def f(blocks, args):
+        a = {"draws": dict(args["draws"]), "path": dict(args["path"]), "seed": args["seed"]}
+        if "params" in over:
+            p = a["draws"]["protocol"]
+            a["draws"]["protocol"] = dataclasses.replace(p, params={**p.params, **over["params"]})
+        a["draws"].update(over.get("draws", {}))
+        if "rules" in over:
+            a["path"]["rules"] = dataclasses.replace(a["path"]["rules"], **over["rules"](a["path"]["rules"]))
+        return blocks, a
+    return f
+
+
+#: E-323 B-2: option-level mutants (the fast path reads one changed option, TB the true job), each killed by the
+#: identity on its fixtures: D-328's inputs to the cent, D-351's holding without the strict rule, the four ledger fields
+#: the logic mutants did not name, D-339's seat rule and its cross-account rule
+OPTION_MUTANTS: dict[str, tuple] = {
+    "cents off (D-328)": (_with(params=dict(decision_inputs_cents=False)),
+                          ("cents_edge", "policy_table", "room_cap_out_of_room", "hold_queue")),
+    "exits at R ignored without the strict rule (D-351)": (_with(draws=dict(hold_to_own_exit=False)),
+                                                           ("hold_without_strict", "no_strict_hold")),
+    "cons_cap +500": (_with(rules=lambda r: dict(cons_cap=r.cons_cap + 500.0)),
+                      ("consistency_path", "keep_balance", "consistency_blocked", "consistency_after_5pm")),
+    "cons_cap -500": (_with(rules=lambda r: dict(cons_cap=r.cons_cap - 500.0)),
+                      ("consistency_path", "keep_balance", "consistency_blocked", "consistency_after_5pm")),
+    "cons_min_days +1": (_with(rules=lambda r: dict(cons_min_days=r.cons_min_days + 1)),
+                         ("consistency_path", "keep_balance", "consistency_blocked", "consistency_after_5pm")),
+    "payout_fee +5": (_with(rules=lambda r: dict(payout_fee=r.payout_fee + 5.0)), ("payout_fee_split", "base")),
+    "require_profit_since_payout flipped": (
+        _with(rules=lambda r: dict(require_profit_since_payout=not r.require_profit_since_payout)),
+        ("profit_since_payout", "profit_since_off", "base")),
+    "seat_frees flipped (D-339)": (_with(params=dict(seat_frees="next_session")),
+                                   ("seat_same_evening", "registered_shape")),
+    "cross_account off (D-339)": (_with(draws=dict(cross_account=False)), ("cross_account", "cross_implied_hold")),
 }
 
 
 def fixtures(kernel: str = "numpy") -> dict:
-    out: dict = {"kernel": kernel, "fixtures": {}, "mutants": {}}
+    out: dict = {"kernel": kernel, "fixtures": {}, "mutants": {}, "option_mutants": {}}
     cache: dict = {}
     for name in FX.BRANCH_FIXTURES:
         blocks, args, facts, spec = FX.branch_job(name)
@@ -330,6 +387,18 @@ def fixtures(kernel: str = "numpy") -> dict:
                 break
             rec["fixtures"][name] = diff_lanes(fast.lanes, tb_lanes)[0]
         out["mutants"][m] = rec
+    for m, (mk, names) in OPTION_MUTANTS.items():
+        rec = {"fixtures": {}, "error": None}
+        for name in names:
+            blocks, args, facts, spec, tb_lanes = cache[name]
+            b2, a2 = mk(blocks, args)
+            try:
+                fast, _ = run_fast(b2, a2, facts, spec, kernel)
+            except Exception as e:                           # noqa: BLE001 -- a crash is recorded, never a kill
+                rec["error"] = f"{name}: {type(e).__name__}: {e}"[:300]
+                break
+            rec["fixtures"][name] = diff_lanes(fast.lanes, tb_lanes)[0]
+        out["option_mutants"][m] = rec
     # the second rung of one alert: without the strict rule both paths refuse, or both run and agree
     blocks, args, facts = FX.job("base", draws=dict(one_at_a_time=None, hold_to_own_exit=True))
     spec = {**FX.FIXTURE_DEFAULTS, "fire": ()}
@@ -380,30 +449,44 @@ def _option_names() -> dict:
     }
 
 
-def _builder_options() -> dict:
-    """What the registered jobs' builder (`customer_slices.engine_args`, every optional argument set) hands TB."""
-    from propedge.campaign.lockstep import ConductModel  # noqa: F401
-    from propedge.contract.adapter import rules_from_ledger
+def _real_job_options() -> dict:
+    """E-323 F-1: the registered jobs' own option sets, built without bars as their builders build them
+    (`scripts/topstep_fast_identity.py`'s `job_options`: FV3-C's config through `atlas_a3.gate_kwargs` and
+    `customer_slices.engine_args`), and the pre-flight's verdict on each under H4-B's race arms."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import topstep_fast_identity as TI
 
-    import customer_slices as cs
-
-    blocks, args, _ = FX.job("base")
-    rules = rules_from_ledger()
-    kw = {"protocol": args["draws"]["protocol"], "sizing": args["draws"]["sizing"], "rules": rules,
-          "bankroll": 1e6, "accounts": 5, "combines": 2, "total_accounts": 5, "rtp": False, "seed": 1,
-          "routing": "able", "one_at_a_time": 5.0, "hold_to_own_exit": True, "routing_rule": "longest_waiting",
-          "wallet_stop": 100.0, "pause_after_funded": 1, "seat_ramp": 1, "settlement": "mae"}
-    out = cs.engine_args(kw, "point", blocks, risk_policy=args["path"]["risk_policy"], purchase_budget=(20, 21))
-    return {"args": sorted(out), "draws": sorted(out["draws"]), "path": sorted(out["path"])}
+    out = {}
+    arms = TI.race_arms(("off", "worse_1", "missed_0.1"))
+    pf = TI.preflight(TI.BASELINES, arms)
+    for name in TI.BASELINES:
+        a = TI.job_options(name)
+        p = a["draws"]["protocol"]
+        out[name] = {"args": sorted(a), "draws": sorted(a["draws"]), "path": sorted(a["path"]),
+                     "params": sorted(p.params or {}), "values": TI.option_values(a), "preflight": pf[name]}
+    # the pre-flight's positive control: under the table as it stood at 8f670fd (the cross-account rule refused) it
+    # refuses every job by that option's name, before any build -- the failed run's refusal, found without bars
+    saved = COV.COVERAGE["draws.cross_account"], dict(COV.INERT_VALUES)
+    try:
+        COV.COVERAGE["draws.cross_account"] = (COV.REFUSED, "the cross-account rule (D-339)")
+        COV.INERT_VALUES["draws.cross_account"] = (False, None)
+        ctl = TI.preflight(TI.BASELINES, arms)
+    finally:
+        COV.COVERAGE["draws.cross_account"] = saved[0]
+        COV.INERT_VALUES.clear()
+        COV.INERT_VALUES.update(saved[1])
+    out["control_old_table"] = {k: ("refused-by-name" if "draws.cross_account" in v else v) for k, v in ctl.items()}
+    return out
 
 
 def coverage() -> dict:
     names = _option_names()
     missing = {k: [n for n in v if f"{k}.{n}" not in COV.COVERAGE] for k, v in names.items()}
     missing = {k: v for k, v in missing.items() if v}
-    built = _builder_options()
-    b_missing = [f"{k}.{n}" for k, v in built.items() if k != "args" for n in v if f"{k}.{n}" not in COV.COVERAGE]
-    b_missing += [f"args.{n}" for n in built["args"] if f"args.{n}" not in COV.COVERAGE]
+    real = _real_job_options()
+    b_missing = sorted({f"{k}.{n}" for nm, job in real.items() if nm != "control_old_table"
+                        for k in ("args", "draws", "path", "params")
+                        for n in job[k] if f"{k}.{n}" not in COV.COVERAGE})
     # each refused option refuses by name (its row's key in the message)
     refused = {}
     blocks, args, facts = FX.job("base")
@@ -411,7 +494,6 @@ def coverage() -> dict:
         "tb.budget": dict(tb=dict(budget=1000.0)), "tb.guard": dict(tb=dict(guard=object())),
         "tb.outcome": dict(tb=dict(outcome="as_walked")),
         "draws.markets": dict(draws=dict(markets=2)), "draws.flip": dict(draws=dict(flip=object())),
-        "draws.cross_account": dict(draws=dict(cross_account=True)),
         "draws.routing_rule": dict(draws=dict(routing_rule="random")), "draws.mean_block": dict(draws=dict(mean_block=5.0)),
         "path.reinvest": dict(path=dict(reinvest=False)), "path.max_attempts": dict(path=dict(max_attempts=3)),
         "path.activation_timing": dict(path=dict(activation_timing="on_pass")),
@@ -423,7 +505,6 @@ def coverage() -> dict:
         "path.combine_account_cls": dict(path=dict(combine_account_cls=object)),
         "path.wallet_stop": dict(path=dict(wallet_stop=100.0)), "path.pause_after_funded": dict(path=dict(pause_after_funded=1)),
         "path.seat_ramp": dict(path=dict(seat_ramp=1)),
-        "params.seat_frees": dict(params=dict(seat_frees="same_evening")),
         "params.xfa_second_trade": dict(params=dict(xfa_second_trade=True)),
         "params.xfa_collect_from": dict(params=dict(xfa_collect_from=500.0)),
         "policy.stop_day_on_win": dict(policy_leg="stop_day_on_win"), "policy.stop_day_on_loss": dict(policy_leg="stop_day_on_loss"),
@@ -441,7 +522,7 @@ def coverage() -> dict:
                                                                       household_closure=False, purchase_budget=(20, 21)),
                                                        draws=dict(markets=None, cross_account=False)))
     rows = {k: list(v) for k, v in COV.COVERAGE.items()}
-    return {"missing": missing, "builder_missing": b_missing, "builder": built, "refused": refused,
+    return {"missing": missing, "builder_missing": b_missing, "real_jobs": real, "refused": refused,
             "inert_admitted": inert_ok, "rows": rows,
             "statuses": {s: sum(1 for v in COV.COVERAGE.values() if v[0] == s) for s in COV.STATUSES}}
 
@@ -490,36 +571,52 @@ def _try_refusal(blocks, args, facts, key, t) -> str:
 
 
 def audit() -> dict:
-    from extended import three_way_seeds as S
-
+    """The standing audit under its declared tests specs (m-8): a clean run audits lanes; each planted defect refused;
+    an undeclared spec (a literal seed, an int) refused; too few lanes refused at the `with` block's exit; a run outside
+    the block refused; a non-tests spec's refusal carries no value (m-3)."""
     blocks, args, facts, spec = FX.branch_job("base")
     out = {}
-    au = TA.Audit(sample_seed=S.issue("tests"), sample_part=FX.PART, share=0.5, min_lanes=2)
-    au.run(blocks, args, facts, 0, range(8), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
-    au.run(blocks, args, facts, 3, range(8, 14), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
-    out["clean"] = au.close()
+    with TA.Audit("tests") as au:
+        au.run(blocks, args, facts, 0, range(8), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
+        au.run(blocks, args, facts, 3, range(8, 14), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
+    out["clean"] = au.result
     out["clean_units"] = len(au.units)
     for m in ("activation_free", "fee_log", "pass_strict"):
-        au = TA.Audit(sample_seed=S.issue("tests"), sample_part=FX.PART, share=0.5, min_lanes=1)
         try:
-            au.run(blocks, args, facts, 0, range(8), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy",
-                   logic_mutant=m)
-            au.close()
+            with TA.Audit("tests_min1") as au:
+                au.run(blocks, args, facts, 0, range(8), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy",
+                       logic_mutant=m)
             out[f"mutant {m}"] = "passed"
         except TA.AuditRefused as e:
             out[f"mutant {m}"] = "refused" if "differs from TB" in str(e) else f"refused-other: {e}"[:200]
+    for name, bad in (("literal seed", int(FX.SEED)), ("undeclared spec", "no_such_spec")):
+        try:
+            TA.Audit(bad)
+            out[name] = "admitted"
+        except Exception as e:                               # noqa: BLE001
+            out[name] = "refused" if "m-8" in str(e) else f"other: {e}"[:200]
     try:
-        TA.Audit(sample_seed=int(FX.SEED), sample_part=FX.PART, share=0.5)
-        out["literal seed"] = "admitted"
-    except TA.AuditRefused:
-        out["literal seed"] = "refused"
-    au = TA.Audit(sample_seed=S.issue("tests"), sample_part=FX.PART, share=1e-9, min_lanes=1)
-    au.run(blocks, args, facts, 0, range(4), 21, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
-    try:
-        au.close()
+        with TA.Audit("tests_tiny") as au:
+            au.run(blocks, args, facts, 0, range(4), 21, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
         out["too few audited"] = "admitted"
     except TA.AuditRefused:
         out["too few audited"] = "refused"
+    au = TA.Audit("tests")
+    try:
+        au.run(blocks, args, facts, 0, range(2), 5, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
+        out["run outside the block"] = "admitted"
+    except TA.AuditRefused:
+        out["run outside the block"] = "refused"
+    # a non-tests spec: the run's own audit role; a difference names where, never a value
+    try:
+        with TA.Audit("q237_identity_rate") as au:
+            au.run(blocks, args, facts, 0, range(16), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy",
+                   logic_mutant="activation_free")
+        out["non-tests spec message"] = "passed"
+    except TA.AuditRefused as e:
+        msg = str(e)
+        out["non-tests spec message"] = msg
+        out["non-tests spec carries a value"] = ("mine" in msg) or ("theirs" in msg)
     return out
 
 
