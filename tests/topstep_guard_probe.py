@@ -27,7 +27,9 @@ from extended import topstep_fast as TF2  # noqa: E402
 from extended import topstep_kernel as KN  # noqa: E402
 
 BLOCKS, ARGS, FACTS = FX.job("base")
-KW = dict(seed=FX.SEED, part=FX.PART, history=0)
+#: history 1: the run's own audit role (`q237_identity_rate`) is drawn here at a history the run never reads (E-328
+#: m2-2: the run's is 0)
+KW = dict(seed=FX.SEED, part=FX.PART, history=1)
 
 
 def _sim(fn=None, **extra):
@@ -94,8 +96,175 @@ def main() -> None:
         with TA.Audit("q237_identity_rate") as au:
             au.run(BLOCKS, ARGS, FACTS, 0, range(32), 63, **KW, kernel="numpy")
         out["clean audit result"] = au.result
+        out["clean audit results"] = [len(r.lanes) for r in au.results]
     out["clean run through an audit"] = _try(clean)
+    out.update(b2_1())
     print(json.dumps(out, default=str))
+
+
+def _refused_b2(fn) -> str:
+    """E-328 B2-1's controls: "refused" when the form raises the audit's refusal (`AuditRefused`, `GuardRefused`, or
+    the spec module's `AuditSeedRefused`); "ran" when it completes; else the error."""
+    from extended import topstep_seeds as TS
+
+    try:
+        fn()
+    except (TA.AuditRefused, TS.AuditSeedRefused) as e:
+        return "refused" if "REFUSED" in str(e) else f"error: {e}"[:200]
+    except Exception as e:                                   # noqa: BLE001
+        return f"error: {type(e).__name__}: {e}"[:200]
+    return "ran"
+
+
+def b2_1() -> dict:
+    """E-328 B2-1: every way of emptying an `Audit` refuses, under no exemption. Each case would otherwise run lanes
+    on the fast path with none audited, or hand out results the audit did not clear."""
+    import dataclasses
+
+    from extended import topstep_seeds as TS
+
+    out: dict = {}
+    run = dict(blocks=BLOCKS, args=ARGS, facts=FACTS)
+
+    def go(au, lanes=32):
+        au.run(run["blocks"], run["args"], run["facts"], 0, range(lanes), 63, **KW, kernel="numpy")
+
+    def share_reassigned():
+        with TA.Audit("q237_identity_rate") as au:
+            au.share = 0.0
+            go(au)
+    out["B2-1 share reassigned"] = _refused_b2(share_reassigned)
+
+    def least_count_reassigned():
+        with TA.Audit("q237_identity_rate") as au:
+            au.min_lanes = 0
+            go(au)
+    out["B2-1 least count reassigned"] = _refused_b2(least_count_reassigned)
+
+    def counter_reassigned():
+        with TA.Audit("q237_identity_rate") as au:
+            au.audited = 10 ** 6
+    out["B2-1 counter reassigned"] = _refused_b2(counter_reassigned)
+
+    def subclass():
+        class Quiet(TA.Audit):
+            def pick(self, *a, **k):
+                return []
+
+        with Quiet("q237_identity_rate") as au:
+            go(au)
+    out["B2-1 subclass"] = _refused_b2(subclass)
+
+    def spec_replaced_on_the_audit():
+        with TA.Audit("q237_identity_rate") as au:
+            au.spec = TS.AUDIT_SPECS["tests_tiny"]
+            go(au)
+    out["B2-1 spec replaced on the audit"] = _refused_b2(spec_replaced_on_the_audit)
+
+    def spec_replaced_in_the_table():
+        sp = TS.AUDIT_SPECS["q237_identity_rate"]
+        try:
+            TS.AUDIT_SPECS["q237_identity_rate"] = dataclasses.replace(sp, share=1e-12)    # type: ignore[index]
+        except TypeError:
+            raise TS.AuditSeedRefused("REFUSED: the spec table is read-only") from None
+        with TA.Audit("q237_identity_rate") as au:
+            go(au)
+    out["B2-1 spec replaced in the table"] = _refused_b2(spec_replaced_in_the_table)
+
+    def spec_altered_in_place():
+        sp = TS.AUDIT_SPECS["q237_identity_rate"]
+        was = sp.share
+        object.__setattr__(sp, "share", 1e-12)
+        try:
+            with TA.Audit("q237_identity_rate") as au:
+                go(au)
+        finally:
+            object.__setattr__(sp, "share", was)
+    out["B2-1 spec altered in place"] = _refused_b2(spec_altered_in_place)
+
+    def member_replaced_on_the_class():
+        TA.Audit.pick = lambda self, *a, **k: []
+    out["B2-1 member replaced on the class"] = _refused_b2(member_replaced_on_the_class)
+
+    def member_replaced_past_the_seal():
+        orig = vars(TA.Audit)["pick"]
+        type.__setattr__(TA.Audit, "pick", lambda self, *a, **k: [])
+        try:
+            with TA.Audit("q237_identity_rate") as au:
+                go(au)
+        finally:
+            type.__setattr__(TA.Audit, "pick", orig)
+    out["B2-1 member replaced past the seal"] = _refused_b2(member_replaced_past_the_seal)
+
+    def fake_open_run():
+        class Fake:
+            is_open = True
+
+        tok = getattr(TA, "_RUN").set(Fake())
+        try:
+            _sim()
+        finally:
+            getattr(TA, "_RUN").reset(tok)
+    out["B2-1 a fake open run"] = _refused_b2(fake_open_run)
+
+    def stale_ticket():
+        with TA.Audit("q237_identity_rate") as au:
+            tok = getattr(TA, "_RUN").set((au, object()))
+            try:
+                _sim()
+            finally:
+                getattr(TA, "_RUN").reset(tok)
+    out["B2-1 an open audit's run variable without its ticket"] = _refused_b2(stale_ticket)
+
+    held: dict = {}
+
+    def exception_swallowed():
+        try:
+            with TA.Audit("q237_identity_rate") as au:
+                held["au"] = au
+                go(au)
+                raise KeyboardInterrupt
+        except KeyboardInterrupt:
+            pass
+        held["result"], held["failed"] = au.result, au.failed
+        return au.results
+    out["B2-1 exception swallowed: results"] = _refused_b2(exception_swallowed)
+    out["B2-1 exception swallowed: result"] = held.get("result", "unset")
+    out["B2-1 exception swallowed: failed"] = held.get("failed", "unset")
+
+    def refusal_caught_inside():
+        # every refusal inside the block caught there: the block then exits normally, and its exit refuses
+        with TA.Audit("q237_identity_rate") as au:
+            held["caught"] = au
+            try:
+                au.run(BLOCKS, ARGS, FACTS, 0, range(2), 5, **KW, kernel="numpy", logic_mutant="fee_log")
+            except TA.AuditRefused:
+                pass
+            try:
+                go(au)
+            except TA.AuditRefused:
+                pass
+    out["B2-1 refusal caught inside the block"] = _refused_b2(refusal_caught_inside)
+    out["B2-1 refusal caught inside the block: results"] = _refused_b2(lambda: held["caught"].results)
+
+    def results_before_the_exit():
+        with TA.Audit("q237_identity_rate") as au:
+            go(au)
+            return au.results
+    out["B2-1 results read inside the block"] = _refused_b2(results_before_the_exit)
+
+    def closed_early_by_hand():
+        with TA.Audit("q237_identity_rate") as au:
+            go(au)
+            au.__exit__(None, None, None)                    # its own exit then refuses: an Audit is closed once
+    out["B2-1 closed by hand inside the block"] = _refused_b2(closed_early_by_hand)
+
+    def reinitialised():
+        with TA.Audit("q237_identity_rate") as au:
+            go(au)
+            au.__init__("q237_identity_rate")
+    out["B2-1 reinitialised inside the block"] = _refused_b2(reinitialised)
+    return out
 
 
 if __name__ == "__main__":

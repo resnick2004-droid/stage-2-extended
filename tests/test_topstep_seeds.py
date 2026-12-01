@@ -124,3 +124,26 @@ def test_the_audit_reads_its_role_share_and_count_from_the_spec():
     assert TS.is_issued(au.sample_seed) and au.sample_seed.role == "q237_audit"
     t = TA.Audit("tests")
     assert S.is_issued(t.sample_seed) and t.sample_seed.role == "tests"
+
+
+def test_the_spec_table_is_read_only_and_an_altered_spec_is_refused():
+    """E-328 B2-1: no spec is replaced in the table, and a spec altered in place (past its frozen dataclass) is refused
+    at its use by `declared` -- and so by `Audit`."""
+    import dataclasses
+
+    sp = TS.AUDIT_SPECS["q237_identity_rate"]
+    with pytest.raises(TypeError):
+        TS.AUDIT_SPECS["q237_identity_rate"] = dataclasses.replace(sp, share=1e-12)   # type: ignore[index]
+    assert TS.declared(sp) is sp
+    with pytest.raises(TS.AuditSeedRefused):
+        TS.declared(dataclasses.replace(sp))                     # an equal copy is not the declared object
+    was = sp.share
+    object.__setattr__(sp, "share", 1e-12)
+    try:
+        with pytest.raises(TS.AuditSeedRefused):
+            TS.declared(sp)
+        with pytest.raises(TS.AuditSeedRefused):
+            TA.Audit("q237_identity_rate")
+    finally:
+        object.__setattr__(sp, "share", was)
+    assert TS.declared(sp) is sp

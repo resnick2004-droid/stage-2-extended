@@ -307,9 +307,12 @@ def verdict(results: list[dict], names, arms) -> str:
 
 
 def rate_baseline(name: str, kernel: str, *, bundle=None, coin_role: str = "h4b_coins", coin_part: str = "H4-B",
-                  dated: bool = True, max_starts: int | None = None) -> dict:
+                  dated: bool = True, max_starts: int | None = None, history: int = 0) -> dict:
     """The fast path's rate at H4-B's width (every seed index, the first start of each search year, arm `off`) through
-    the standing audit (`RATE_AUDIT`); the mix from the audited lanes' TB side. Run only after the identity HOLDS."""
+    the standing audit (`RATE_AUDIT`); the mix from the audited lanes' TB side. Run only after the identity HOLDS. The
+    fast results are read from `au.results`, handed out only after the audit's block closed clean (E-328 B2-1).
+    `history` is the light test's hook only (E-328 m2-2: the tests read a history the run never reads); the run reads
+    H4-B's history 0."""
     import h4_rebaseline as H4R
 
     from extended import h4_audit as HA
@@ -323,7 +326,7 @@ def rate_baseline(name: str, kernel: str, *, bundle=None, coin_role: str = "h4b_
     n_sess = len(dates)
     cal = frozenset(date.fromisoformat(d) for d in dates)
     coin, part = _coin(coin_role, coin_part)
-    kw = dict(seed=coin, part=part, history=0, block_sessions=n_sess, dates=dates if dated else None,
+    kw = dict(seed=coin, part=part, history=int(history), block_sessions=n_sess, dates=dates if dated else None,
               calendar=cal if dated else None)
     firsts, seen = [], set()
     for i, d in enumerate(dates):
@@ -331,14 +334,13 @@ def rate_baseline(name: str, kernel: str, *, bundle=None, coin_role: str = "h4b_
             seen.add(d[:4])
             firsts.append(i)
     off = race_arms(("off",))["off"]
-    lane_sessions = lane_trades = 0
+    lane_sessions = 0
     with TA.Audit(RATE_AUDIT) as au:
         for s in firsts[:len(firsts) if max_starts is None else 1]:
             obs = min(JM.YEAR, n_sess - s)
-            fast = au.run(bundle.blocks, bundle.args, bundle.facts, s, range(HA.H4_J), obs, arm=off, kernel=kernel,
-                          **kw)
+            au.run(bundle.blocks, bundle.args, bundle.facts, s, range(HA.H4_J), obs, arm=off, kernel=kernel, **kw)
             lane_sessions += HA.H4_J * obs
-            lane_trades += fast.lane_trades
+    lane_trades = sum(int(r.lane_trades) for r in au.results)          # handed out only now (E-328 B2-1)
     res = au.result
     price = {"baseline": name, "stage": "rate", "lanes": HA.H4_J, "starts": firsts, "kernel": kernel,
              "build_s": round(build_s, 1), "audit": {k: res[k] for k in ("spec", "audited", "calls")},
@@ -352,12 +354,12 @@ def rate_baseline(name: str, kernel: str, *, bundle=None, coin_role: str = "h4b_
     return {"baseline": name, "rate": price, "peak_mb": _peak_mb(), "pid": os.getpid()}
 
 
-def run_baseline(name: str, kernel: str, arms_wanted: tuple[str, ...], **hooks) -> dict:
+def run_baseline(name: str, kernel: str, arms_wanted: tuple[str, ...], *, rate_history: int = 0, **hooks) -> dict:
     """The light test's one-job loop (`tests/topstep_identity_smoke.py`): the identity, then -- only if it holds on
-    every arm -- the rate through the audit."""
+    every arm -- the rate through the audit (at `rate_history`, the light test's hook: E-328 m2-2)."""
     r = identity_baseline(name, kernel, arms_wanted, **hooks)
     if verdict([r], [name], race_arms(arms_wanted)) == "HOLDS":
-        r["rate"] = rate_baseline(name, kernel, **{k: v for k, v in hooks.items()})["rate"]
+        r["rate"] = rate_baseline(name, kernel, history=rate_history, **hooks)["rate"]
     return r
 
 

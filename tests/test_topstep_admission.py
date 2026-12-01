@@ -221,6 +221,7 @@ def au() -> dict:
 def test_the_audit_passes_a_clean_run_and_audits_lanes(au):
     assert au["clean"]["audited"] >= 2 and au["clean_units"] == au["clean"]["audited"]
     assert au["clean"]["spec"] == "tests"
+    assert au["clean_results"] == [8, 6]                 # every run's fast lanes, handed out after the clean exit
 
 
 @pytest.mark.slow
@@ -240,6 +241,7 @@ def test_the_audit_refuses_an_undeclared_spec_too_few_lanes_and_a_run_outside_it
 def test_a_non_tests_audit_names_where_never_a_value(au):
     assert "differs from TB" in au["non-tests spec message"], au["non-tests spec message"]
     assert au["non-tests spec carries a value"] is False, au["non-tests spec message"]
+    assert "trade law" not in au["non-tests spec message"] and " exit " not in au["non-tests spec message"]   # m2-6
 
 
 @pytest.mark.slow
@@ -299,3 +301,84 @@ def test_the_identity_script_refuses_an_unknown_or_an_as_walked_arm():
                              capture_output=True, text=True, timeout=600, cwd=str(ROOT), env=env)
         assert out.returncode != 0 and "REFUSED" in (out.stderr + out.stdout), (arms, out.stdout[-500:])
         assert "preflight" not in out.stdout                       # refused before the pre-flight, before any build
+
+
+# ------------------------------------------------------------------------------------------------ E-328 m2-7
+
+#: `scripts/h4_rebaseline.py`'s job builders as the pre-flight (`scripts/topstep_fast_identity.job_options`) re-derives
+#: them: each builder's job-making statements and its module aliases, in source order. A change to any of them fails
+#: here, so `job_options` is re-checked against the builder before the identity runs again.
+H4_BUILDER_PINS = {
+    "build_registered_bundle": (
+        "I_in = RS.inputs()",
+        "jobs_d518, _ = UJ.build_d518(vroot / 'results', ['p14'])",
+        "job = jobs_d518['p14']['point']",
+        "I_in, b_p15 = D.build_cells()",
+        "camp = UJ._rc_campaign(I_in, b_p15, D.P15.cell, D.P15)",
+        "job = UJ._single_jobs(camp, I_in['plan'], C.BUDGET)['point']",
+        "I_in, b_p16 = R150.build_cells()",
+        "camp = UJ._rc_campaign(I_in, b_p16, R150.SPEC.cell, R150.SPEC)",
+        "job = UJ._single_jobs(camp, I_in['plan'], C.BUDGET)['point']",
+    ),
+    "build_naive_coin_bundle": (
+        "I_in = RS.inputs()",
+        "cap = max(int(reg['p16']['capacity']), int(B.capacity(t_pad, fcfg)))",
+        "camp = D.rc_campaign(I_in, t_pad, days, e_by, lb_by, cap, R150.SPEC)",
+        "job = UJ._single_jobs(camp, I_in['plan'], C.BUDGET)['point']",
+    ),
+    "build_bundle": (
+        "return build_naive_coin_bundle(last_day=last_day, root=root)",
+        "return build_registered_bundle(baseline, last_day=last_day, root=root)",
+    ),
+}
+H4_BUILDER_ALIASES = {
+    "build_registered_bundle": (("a3_brk30", "B"), ("a3_brk30_cb20", "C"), ("atlas_a3", "A"), ("customer_slices", "cs"),
+                                ("rc150_dev_test", "R150"), ("rc_dev_test", "D"), ("rc_screen", "RS"),
+                                ("score_fv3_grid", "gf"), ("user_journey", "UJ")),
+    "build_naive_coin_bundle": (("a3_brk30", "B"), ("a3_brk30_cb20", "C"), ("atlas_a3", "A"), ("rc150_dev_test", "R150"),
+                                ("rc_dev_test", "D"), ("rc_screen", "RS"), ("user_journey", "UJ"),
+                                ("zero_edge_decomposition", "zd")),
+    "build_bundle": (),
+}
+_PINNED_NAMES = {"job", "jobs_d518", "camp", "cap", "I_in", "b_p15", "b_p16"}
+
+
+def _builder_statements(src: str) -> tuple[dict, dict]:
+    import ast
+
+    stmts, aliases = {}, {}
+    for fn in ast.parse(src).body:
+        if not (isinstance(fn, ast.FunctionDef) and fn.name in H4_BUILDER_PINS):
+            continue
+        nodes = sorted((n for n in ast.walk(fn) if isinstance(n, (ast.Assign, ast.Return, ast.Import))),
+                       key=lambda n: (n.lineno, n.col_offset))
+        out = []
+        for n in nodes:
+            if isinstance(n, ast.Assign):
+                names = {x.id for x in ast.walk(n) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)}
+                if names & _PINNED_NAMES:
+                    out.append(ast.unparse(n))
+            elif isinstance(n, ast.Return) and fn.name == "build_bundle":
+                out.append(ast.unparse(n))
+        stmts[fn.name] = tuple(out)
+        aliases[fn.name] = tuple((a.name, a.asname) for n in nodes if isinstance(n, ast.Import) for a in n.names)
+    return stmts, aliases
+
+
+def test_the_preflights_builder_calls_are_pinned_against_h4_rebaseline():
+    """E-328 m2-7: the pre-flight re-derives the registered jobs' builder calls; their one drift surface,
+    `scripts/h4_rebaseline.py`'s builders, is pinned statement by statement (the vendored builders are frozen)."""
+    stmts, aliases = _builder_statements((ROOT / "scripts" / "h4_rebaseline.py").read_text(encoding="utf-8"))
+    assert stmts == H4_BUILDER_PINS, stmts
+    assert aliases == H4_BUILDER_ALIASES, aliases
+
+
+def test_the_builder_pin_fails_on_a_changed_call():
+    """The pin's positive control: one argument of one builder call changed (the budget), and an alias swapped."""
+    src = (ROOT / "scripts" / "h4_rebaseline.py").read_text(encoding="utf-8")
+    bad = src.replace("job = UJ._single_jobs(camp, I_in[\"plan\"], C.BUDGET)[\"point\"]",
+                      "job = UJ._single_jobs(camp, I_in[\"plan\"], None)[\"point\"]", 1)
+    assert bad != src
+    assert _builder_statements(bad)[0] != H4_BUILDER_PINS
+    bad2 = src.replace("import rc_dev_test as D", "import rc150_dev_test as D", 1)
+    assert bad2 != src and _builder_statements(bad2)[1] != H4_BUILDER_ALIASES

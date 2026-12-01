@@ -25,6 +25,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+if __name__ == "__main__":
+    # E-328 m2-1: the pytest exemption needs pytest loaded in the process as well as its variable; this helper runs as
+    # a child of a pytest test (its variable inherited), so it loads pytest -- only as that main, never when imported
+    import pytest  # noqa: E402, F401
+
 from extended import use_vendored_stage2  # noqa: E402
 
 use_vendored_stage2()
@@ -205,12 +210,32 @@ def refusals() -> dict:
 
     a = {"draws": dict(args["draws"], sizing=dataclasses.replace(args["draws"]["sizing"], room_cap=("combine",))),
          "path": dict(args["path"]), "seed": args["seed"]}
-    try:
-        # a design-check role (an undated synthetic run is admitted under it, so only the room cap can refuse)
-        TF2.simulate(blocks, a, facts, 0, range(2), 5, seed=S.issue("h3_0_probe"), part=S.PARTS["H3-0"], history=0)
-        out["room cap under another coin field"] = False
-    except TF2.Refused as e:
-        out["room cap under another coin field"] = "m-5" in str(e)
+    # E-328 m2-3: a seed with no role (the tests' seed as a plain int), never a run role's; m2-4: an int carrying a
+    # baseline role's name but not issued. Each is refused by m-5 at its own site (`topstep_coverage.check_job`, the
+    # fast path's option check: no block read, no key built). Through the path, an undated synthetic run under an
+    # unissued seed is refused first by TB's own undated-run check (`three_way_firm.check_dates`), so the path's
+    # refusal is checked as a refusal (before any key), and m-5's message at its site.
+    from extended import topstep_coverage as COV
+
+    class _Claims(int):
+        role = "h4b_coins"
+
+    tb_kw = {"block_sessions": None, "dates": None, "calendar": None, "budget": None, "guard": None,
+             "outcome": "race", "log": False}
+    for name, sd in (("room cap under another coin field", int(FX.SEED)),
+                     ("room cap under an unissued seed claiming a baseline role", _Claims(int(FX.SEED)))):
+        try:
+            COV.check_job(a, tb_kw, J.ArmSpec(), sd)
+            out[name] = False
+        except COV.Refused as e:
+            out[name] = "m-5" in str(e)
+        try:
+            TF2.simulate(blocks, a, facts, 0, range(2), 5, seed=sd, part=FX.PART, history=0)
+            out[name + " (through the path)"] = False
+        except TF2.Refused:
+            out[name + " (through the path)"] = True
+    COV.check_job(a, tb_kw, J.ArmSpec(), FX.SEED)            # the tests' issued role: admitted (the negative control)
+    assert not S.is_issued(int(FX.SEED))
     return out
 
 

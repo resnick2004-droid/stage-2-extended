@@ -1,21 +1,26 @@
-"""Q-237 (E-319 (2)(b); E-323 (3) B-1, m-1, m-3, m-7, m-8): the vectorised Topstep path's lane-for-lane comparison with
+"""Q-237 (E-319 (2)(b); E-323 (3) B-1, m-1, m-3, m-7, m-8; E-328 B2-1, m2-1, m2-6): the vectorised Topstep path's lane-for-lane comparison with
 TB, **the standing sampled TB audit** every run on the fast path carries, and **the run-time guard** that refuses the
 fast path and its kernel outside it.
 
     from extended import topstep_audit as TA
     with TA.Audit("<a declared spec of extended/topstep_seeds.py>") as au:
-        out = au.run(blocks, args, facts, start, seed_indices, horizon, seed=..., part=..., history=..., ...)
-    # the exit closes the audit: refused (AuditRefused) if fewer lanes were audited than the spec declares
+        au.run(blocks, args, facts, start, seed_indices, horizon, seed=..., part=..., history=..., ...)
+    # the exit closes the audit: refused (AuditRefused) if fewer lanes were audited than the spec declares, or if
+    # anything inside the block refused or raised (E-328 B2-1)
+    outs = au.results          # the fast path's results, handed out only now (refused for a failed audit)
 
 **The guard (B-1).** `extended.topstep_fast.simulate` and the kernel's entry points (`extended.topstep_kernel`'s
 `make`, `uniforms`, `walk`, `walk_ib`) refuse (`GuardRefused`) unless they are called
 - by `Audit.run` of an open `Audit` (entered by `with`), or
-- under one of the **named exemptions**, exactly: `pytest` (the process runs under pytest, or is a child pytest started:
-  its `PYTEST_CURRENT_TEST`), `identity` (the process's main file is `scripts/topstep_fast_identity.py`, which compares
-  every lane it runs with TB), and `bench` (the main file is `scripts/topstep_fast_bench.py`, admitted **only on
+- under one of the **named exemptions**, exactly: `pytest` (pytest's `PYTEST_CURRENT_TEST` set **and** pytest loaded
+  in the process, `_pytest` in `sys.modules` -- the variable alone exempts nothing, E-328 m2-1; a child pytest started
+  imports pytest), `identity` (the process's main file -- `__main__.__file__` and `sys.argv[0]` naming one file -- is
+  `scripts/topstep_fast_identity.py`, which compares every lane it runs with TB), and `bench` (the main file is
+  `scripts/topstep_fast_bench.py`, admitted **only on
   synthetic fixtures**: the coin field the tests' issued role in the tests' part, and no module that builds a job from
   bars imported in the process, `BAR_BUILDERS`; any other job refused).
-The kernel is admitted inside an admitted fast-path call, or under pytest. A planted defect (`logic_mutant`,
+The admitted call is the one an open `Audit`'s own `run` issued (a ticket a call, `type(au) is Audit`, its spec
+declared). The kernel is admitted inside an admitted fast-path call, or under pytest. A planted defect (`logic_mutant`,
 `kernel_mutant`, a mutant ledger `rules`) is refused outside pytest, an `Audit` included. `tests/test_topstep_audit_scan.py`'s
 static scan is the second line.
 
@@ -24,8 +29,10 @@ static scan is the second line.
 audit sample, `extended/h4_audit.sample_uniform`), is re-run on TB (`extended/three_way_baseline.simulate`, outcome
 "race", the same keywords) and compared at tolerance zero (`first_difference`); any difference refuses the run
 (`AuditRefused`, naming the lane and the branch of its first difference -- its values only under a tests spec). The
-role, its part, the share and the least lane count are a declared spec's (`extended/topstep_seeds.py`, m-8): never typed
-at the call; the tests' specs only under pytest.
+role, its part, the share and the least lane count are a declared spec's (`extended/topstep_seeds.py`, m-8), read from
+the spec at each use (E-328 B2-1): never typed at the call, never stored on the audit; the tests' specs only under
+pytest. `Audit` is sealed: no attribute stored, no subclass, no member replaced; `run` returns nothing and `results`
+hands the fast path's results out only after the block closed clean with the lane count met.
 
 **The comparison** (`tb_lane`, `first_difference`; m-1): TB's own objects' fields, each **compared**, or **inert at a
 value** (checked: a covered job leaves it there), or **not emitted** (the fast path produces nothing in its place; its
@@ -80,19 +87,33 @@ _FAST: ContextVar = ContextVar("q237_fast_body", default=False)    # inside an a
 
 
 def _main_file() -> str | None:
+    """The process's main file: `__main__.__file__` **and** `sys.argv[0]`, resolved, when they name one file (E-328
+    m2-1: a store to one of them alone exempts nothing); None otherwise (`python -c`, an interactive session, a relative
+    `argv[0]` after a change of directory -- each fails closed). A spawned pool child carries its parent's `argv` and
+    main file, so it agrees with its parent."""
     m = sys.modules.get("__main__")
     f = getattr(m, "__file__", None)
-    return None if f is None else str(f)
+    a = sys.argv[0] if getattr(sys, "argv", None) else None
+    if not f or not a or not isinstance(f, str) or not isinstance(a, str):
+        return None
+    try:
+        pf, pa = Path(f).resolve(), Path(a).resolve()
+    except (OSError, ValueError):
+        return None
+    return str(pf) if pf == pa else None
 
 
-def exemption_of(main_file: str | None, env: Mapping[str, str]) -> str | None:
-    """The named exemption a process with this main file and environment runs under, or None."""
-    if env.get("PYTEST_CURRENT_TEST"):
+def exemption_of(main_file: str | None, env: Mapping[str, str], modules: Mapping[str, Any]) -> str | None:
+    """The named exemption a process with this main file, environment and loaded modules runs under, or None.
+    `pytest` needs both pytest's variable and pytest itself loaded in the process (`_pytest` in `modules`, E-328 m2-1:
+    the variable alone, exported in a shell or set by a script, exempts nothing; `scripts/run_clean.py` refuses a run
+    carrying it)."""
+    if env.get("PYTEST_CURRENT_TEST") and "_pytest" in modules:
         return "pytest"
     if main_file:
         try:
             p = Path(main_file).resolve()
-        except OSError:
+        except (OSError, ValueError):
             return None
         if p == (ROOT / IDENTITY_SCRIPT).resolve():
             return "identity"
@@ -102,7 +123,7 @@ def exemption_of(main_file: str | None, env: Mapping[str, str]) -> str | None:
 
 
 def exemption() -> str | None:
-    return exemption_of(_main_file(), os.environ)
+    return exemption_of(_main_file(), os.environ, sys.modules)
 
 
 def bench_admits(seed: Any, part: Any, modules: Mapping[str, Any]) -> str | None:
@@ -128,9 +149,9 @@ def admit_fast(*, seed: Any, part: Any, logic_mutant: Any = None, kernel_mutant:
     if (logic_mutant is not None or int(kernel_mutant or 0) != 0 or rules_override is not None) and ex != "pytest":
         raise GuardRefused("REFUSED (E-323 B-1): a planted defect (logic_mutant, kernel_mutant or a mutant ledger) runs "
                            "only under pytest, the identity's positive controls")
-    au = _RUN.get()
-    if au is not None and au.is_open:
-        return "audit"
+    cur = _RUN.get()
+    if cur is not None:
+        return _admit_audit_call(cur)
     if ex in ("pytest", "identity"):
         return ex
     if ex == "bench":
@@ -141,6 +162,22 @@ def admit_fast(*, seed: Any, part: Any, logic_mutant: Any = None, kernel_mutant:
     raise GuardRefused("REFUSED (E-323 B-1): the vectorised Topstep path runs only inside an open "
                        "extended.topstep_audit.Audit (`with Audit(spec) as au: au.run(...)`), or under a named "
                        f"exemption {EXEMPTIONS}")
+
+
+def _admit_audit_call(cur: Any) -> str:
+    """The fast-path call `Audit.run` makes (E-328 B2-1): admitted only for an `Audit` itself (no subclass, its methods
+    the class's own), under its declared spec, open and unfailed, holding the ticket its `run` issued for this one call
+    (consumed here: one fast-path call a `run`)."""
+    try:
+        au, ticket = cur
+    except (TypeError, ValueError):
+        raise GuardRefused("REFUSED (E-328 B2-1): the open run is not an Audit's") from None
+    st = _state_of(au)
+    if not st.is_open or st.failed or ticket is None or st.ticket is not ticket:
+        raise GuardRefused("REFUSED (E-328 B2-1): the fast path is admitted only for the call its open Audit's run "
+                           "issued")
+    st.ticket = None
+    return "audit"
 
 
 @contextlib.contextmanager
@@ -316,18 +353,24 @@ def _eq(a, b) -> bool:
 
 #: a lane's compared parts, in the order the comparison reads them
 LANE_KEYS = ("trades", "combines", "funded", "path", "trades_by_day", "active_funded", "cash")
+#: the columns of a trade row (`tb_lane`'s tuple), named in a difference under `values=False` (E-328 m2-6)
+TRADE_COLUMNS = ("i", "j", "account_kind", "account", "room", "out", "law", "exit", "R", "fee")
 
 
 def first_difference(mine: dict, theirs: dict, values: bool = True) -> tuple[str, str] | None:
     """(the branch, a description) of the first difference, or None: the trades first (in block-day order), then the
     accounts, the path's totals, the trades a day, the funded accounts held a day, the cash. `values` False: the
-    description names where, never a value (m-3)."""
+    description names where, never a value (m-3), and a trade's branch names its column, never TB's
+    law or exit code (E-328 m2-6)."""
     if set(mine) - {"trades"} != set(theirs) - {"trades"} or not set(LANE_KEYS) - {"trades"} <= set(theirs):
         return "lane keys", f"mine {sorted(mine)} theirs {sorted(theirs)}"
     v = (lambda s: s) if values else (lambda s: "")                     # noqa: E731
     tm, tt = mine.get("trades", []), theirs["trades"]
     for q, (a, b) in enumerate(zip(tm, tt)):
         if len(a) != len(b) or not all(_eq(x, y) for x, y in zip(a, b)):
+            if not values:                      # E-328 m2-6: the row and the column, never TB's law or exit code
+                col = next((TRADE_COLUMNS[i] for i, (x, y) in enumerate(zip(a, b)) if not _eq(x, y)), "length")
+                return f"trades.{col}", f"row {q}"
             return f"trade law {b[6]}" + (f" exit {b[7]}" if b[6] in ("race", "walk", "move") else ""), \
                 f"row {q}" + v(f": mine {a} theirs {b}")
     if len(tm) != len(tt):
@@ -374,110 +417,282 @@ def sample_uniform(seed: Any, part: int, history: int, start: int, seed_index: i
     return float(K.uniforms(key, 1)[0])
 
 
-class Audit:
+class _Sealed(type):
+    """`Audit`'s class: its attributes are neither reassigned nor deleted after its definition (E-328 B2-1)."""
+
+    def __setattr__(cls, name: str, value: Any) -> None:
+        raise AuditRefused(f"REFUSED (E-328 B2-1): {cls.__name__}.{name} is not reassigned")
+
+    def __delattr__(cls, name: str) -> None:
+        raise AuditRefused(f"REFUSED (E-328 B2-1): {cls.__name__}.{name} is not deleted")
+
+
+class _State:
+    """One `Audit`'s state, written only by `Audit`'s own methods and the fast path's admission of its call."""
+
+    __slots__ = ("spec", "audited", "calls", "tb_seconds", "fast_seconds", "units", "tb_laws", "tb_lane_sessions",
+                 "is_open", "entered", "closed", "failed", "clean", "result", "kept", "ticket")
+
+
+class Audit(metaclass=_Sealed):
     """The standing sampled TB audit of one run on the fast path (E-319 (2)(b)), from a declared spec
     (`extended/topstep_seeds.AUDIT_SPECS`, m-8). Open only inside `with`; the exit closes it and refuses a run that
-    audited fewer lanes than the spec declares."""
+    audited fewer lanes than the spec declares.
+
+    **Sealed (E-328 B2-1).** Its share, least count, part and sample seed are read from the declared spec at each use
+    (`topstep_seeds.declared`), never from a copy; no attribute of an `Audit` is stored or deleted (its counters live in
+    its private state, written only by its own methods); `Audit` takes no subclass and its methods are not reassigned;
+    the fast path admits only the call an open `Audit`'s own `run` issued, `type(au) is Audit` (`_admit_audit_call`).
+    `run` returns nothing: **the fast path's results are handed out only by `results`, after the `with` block closed
+    clean with the declared lane count met.** An exception that leaves the block, or any refusal inside it (a
+    difference, a refused run -- even one the caller caught there), fails the audit: its exit refuses, and `results`
+    refuses and `result` is None for good."""
+
+    __slots__ = ("_q237_state",)
+
+    def __init_subclass__(cls, **kw: Any) -> None:
+        raise AuditRefused("REFUSED (E-328 B2-1): Audit takes no subclass (its pick, run and exit are its own)")
 
     def __init__(self, spec: str):
         from extended import three_way_seeds as S
         from extended import topstep_seeds as TS
 
-        self.spec = TS.spec(spec)
-        if self.spec.tests_only and exemption() != "pytest":
-            raise AuditRefused(f"REFUSED (m-8): the audit spec {self.spec.name!r} is the tests' and runs only under "
-                               "pytest")
-        self.sample_seed = self.spec.seed()
-        if not (TS.is_issued(self.sample_seed) or (S.is_issued(self.sample_seed) and self.spec.role == "tests")):
+        if type(self) is not Audit:
+            raise AuditRefused("REFUSED (E-328 B2-1): Audit takes no subclass")
+        try:
+            object.__getattribute__(self, "_q237_state")
+        except AttributeError:
+            pass
+        else:
+            raise AuditRefused("REFUSED (E-328 B2-1): an Audit is initialised once")
+        sp = TS.declared(TS.spec(spec))
+        if sp.tests_only and exemption() != "pytest":
+            raise AuditRefused(f"REFUSED (m-8): the audit spec {sp.name!r} is the tests' and runs only under pytest")
+        seed = sp.seed()
+        if not (TS.is_issued(seed) or (S.is_issued(seed) and sp.role == "tests")):
             raise AuditRefused("REFUSED (m-8): the audit sample's seed is its spec's issued role seed")
-        self.sample_part = int(self.spec.part)
-        self.share = float(self.spec.share)
-        self.min_lanes = int(self.spec.min_lanes)
-        self.audited = 0
-        self.calls = 0
-        self.tb_seconds = 0.0
-        self.fast_seconds = 0.0
-        self.units: list = []
-        self.tb_laws: dict = {}                    # the audited lanes' trades by law, TB's side (the mix, m-3)
-        self.tb_lane_sessions = 0
-        self.is_open = False
-        self.closed = False
-        self.result: dict | None = None
+        st = _State()
+        st.spec = sp
+        st.audited = st.calls = st.tb_lane_sessions = 0
+        st.tb_seconds = st.fast_seconds = 0.0
+        st.units, st.tb_laws, st.kept = [], {}, []
+        st.is_open = st.entered = st.closed = st.failed = st.clean = False
+        st.result = st.ticket = None
+        object.__setattr__(self, "_q237_state", st)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        raise AuditRefused(f"REFUSED (E-328 B2-1): Audit.{name} is not stored (the declared spec gives the share and "
+                           "the least count; the counters are the audit's own)")
+
+    def __delattr__(self, name: str) -> None:
+        raise AuditRefused(f"REFUSED (E-328 B2-1): Audit.{name} is not deleted")
+
+    # ---- read-only views: the declared spec's, or the audit's own state
+    @property
+    def spec(self):
+        return _state_of(self).spec
+
+    @property
+    def sample_seed(self):
+        return self.spec.seed()
+
+    @property
+    def sample_part(self) -> int:
+        return int(self.spec.part)
+
+    @property
+    def share(self) -> float:
+        return float(self.spec.share)
+
+    @property
+    def min_lanes(self) -> int:
+        return int(self.spec.min_lanes)
+
+    @property
+    def audited(self) -> int:
+        return _state_of(self).audited
+
+    @property
+    def calls(self) -> int:
+        return _state_of(self).calls
+
+    @property
+    def tb_seconds(self) -> float:
+        return _state_of(self).tb_seconds
+
+    @property
+    def fast_seconds(self) -> float:
+        return _state_of(self).fast_seconds
+
+    @property
+    def tb_lane_sessions(self) -> int:
+        return _state_of(self).tb_lane_sessions
+
+    @property
+    def units(self) -> tuple:
+        return tuple(_state_of(self).units)
+
+    @property
+    def tb_laws(self) -> dict:
+        return dict(_state_of(self).tb_laws)
+
+    @property
+    def is_open(self) -> bool:
+        return _state_of(self).is_open
+
+    @property
+    def closed(self) -> bool:
+        return _state_of(self).closed
+
+    @property
+    def failed(self) -> bool:
+        return _state_of(self).failed
+
+    @property
+    def result(self) -> dict | None:
+        """The closed audit's summary; None unless its block closed clean with the lane count met."""
+        st = _state_of(self)
+        return dict(st.result) if st.clean and st.result is not None else None
+
+    @property
+    def results(self) -> tuple:
+        """The fast path's results of every `run`, in call order -- **only after the `with` block closed clean with the
+        declared lane count met** (E-328 B2-1); refused otherwise (open, failed, or never closed)."""
+        st = _state_of(self)
+        if not st.clean:
+            raise AuditRefused("REFUSED (E-328 B2-1): the fast path's results are handed out only after the audit's "
+                               "`with` block closed clean with its declared lane count met"
+                               + (" (this audit failed: a refusal or an exception inside its block)" if st.failed
+                                  else ""))
+        return tuple(st.kept)
+
+    # ---- the block
     def __enter__(self) -> "Audit":
-        if self.closed or self.is_open:
+        st = _state_of(self)
+        if st.entered:
             raise AuditRefused("REFUSED: an Audit is entered once")
-        self.is_open = True
+        st.entered = st.is_open = True
         return self
 
     def __exit__(self, et, ev, tb) -> bool:
-        self.is_open = False
-        if et is None:
-            self.result = self.close()
-        else:
-            self.closed = True
+        st = _state_of(self)
+        was_closed = st.closed or not st.entered
+        st.is_open, st.closed = False, True
+        if et is not None or was_closed:
+            _fail(st)
+            if et is None:
+                raise AuditRefused("REFUSED (E-328 B2-1): an Audit is closed once, by the exit of its `with` block")
+            return False                                       # the exception propagates; nothing is handed out
+        if st.failed:
+            raise AuditRefused("REFUSED (E-328 B2-1): the audit failed inside its block (a refusal or an exception, "
+                               "even one caught there); nothing is handed out")
+        if st.audited < self.min_lanes:
+            _fail(st)
+            raise AuditRefused(f"REFUSED (the standing TB audit): {st.audited} lanes audited, fewer than the "
+                               f"declared {self.min_lanes} (spec {self.spec.name!r})")
+        st.result = {"spec": self.spec.name, "audited": st.audited, "calls": st.calls,
+                     "tb_seconds": round(st.tb_seconds, 3), "fast_seconds": round(st.fast_seconds, 3),
+                     "tb_laws": dict(sorted(st.tb_laws.items()))}
+        st.clean = True
         return False
 
     def pick(self, start: int, seed_indices: Sequence[int], history: int) -> list[int]:
-        """The positions (into `seed_indices`) of the lanes this start audits."""
-        return [k for k, c in enumerate(seed_indices)
-                if sample_uniform(self.sample_seed, self.sample_part, history, start, int(c)) < self.share]
+        """The positions (into `seed_indices`) of the lanes this start audits: the declared spec's role, part and
+        share, read here."""
+        sp = self.spec
+        seed, part, share = sp.seed(), int(sp.part), float(sp.share)
+        return [k for k, c in enumerate(seed_indices) if sample_uniform(seed, part, history, start, int(c)) < share]
 
     def run(self, blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
             seed_indices: Sequence[int], horizon: int, *, seed: Any, part: int, history: int,
             arm: J.ArmSpec = J.ArmSpec(), block_sessions: int | None = None, dates: Any = None,
-            calendar: frozenset | None = None, kernel: str = "numba", logic_mutant: str | None = None) -> Any:
-        """The fast path on every lane, then TB on the audited ones, compared; refused on any difference."""
+            calendar: frozenset | None = None, kernel: str = "numba", logic_mutant: str | None = None) -> None:
+        """The fast path on every lane, then TB on the audited ones, compared; refused on any difference. Returns
+        nothing: the fast results are kept, and handed out by `results` once the block closed clean (E-328 B2-1)."""
         from extended import three_way_baseline as TB
         from extended import topstep_fast as TF2
 
-        if not self.is_open:
+        st = _state_of(self)
+        if st.failed:
+            raise AuditRefused("REFUSED (E-328 B2-1): this audit failed inside its block; no further run")
+        if not st.is_open:
             raise AuditRefused("REFUSED (B-1): Audit.run outside its `with` block (an audit not entered, or closed)")
-        self.calls += 1
-        ids = [int(c) for c in seed_indices]
-        t0 = time.perf_counter()
-        tok = _RUN.set(self)
         try:
-            fast = TF2.simulate(blocks, args, facts, start, ids, horizon, seed=seed, part=part, history=history,
-                                arm=arm, log=True, kernel=kernel, block_sessions=block_sessions, dates=dates,
-                                calendar=calendar, logic_mutant=logic_mutant)
-        finally:
-            _RUN.reset(tok)
-        self.fast_seconds += time.perf_counter() - t0
-        pick = self.pick(start, ids, history)
-        if not pick:
-            return fast
-        t0 = time.perf_counter()
-        rec = TB.simulate(blocks, args, facts, start, [ids[k] for k in pick], horizon, seed=seed, part=part,
-                          history=history, block_sessions=len(blocks) if block_sessions is None else block_sessions,
-                          dates=dates, arm=arm, outcome="race", keep_paths=True, log=True, calendar=calendar)
-        self.tb_seconds += time.perf_counter() - t0
-        theirs = [tb_lane(p, lg) for p, lg in zip(rec.paths, rec.logs)]
-        mine = [fast.lanes[k] for k in pick]
-        values = self.spec.tests_only
-        for k, d, t in zip(pick, compare_lanes(mine, theirs, values), theirs):
-            self.units.append((int(start), ids[k]))
-            if d is not None:
-                raise AuditRefused(f"REFUSED (the standing TB audit): start {start}, seed index {ids[k]} differs from "
-                                   f"TB at {d[0]}" + (f": {d[1]}" if d[1] else ""))
-            self.audited += 1
-            self.tb_lane_sessions += int(horizon)
-            for r in t["trades"]:
-                self.tb_laws[r[6]] = self.tb_laws.get(r[6], 0) + 1
-        return fast
+            st.calls += 1
+            ids = [int(c) for c in seed_indices]
+            t0 = time.perf_counter()
+            ticket = object()
+            st.ticket = ticket
+            tok = _RUN.set((self, ticket))
+            try:
+                fast = TF2.simulate(blocks, args, facts, start, ids, horizon, seed=seed, part=part, history=history,
+                                    arm=arm, log=True, kernel=kernel, block_sessions=block_sessions, dates=dates,
+                                    calendar=calendar, logic_mutant=logic_mutant)
+            finally:
+                _RUN.reset(tok)
+                st.ticket = None
+            st.fast_seconds += time.perf_counter() - t0
+            pick = self.pick(start, ids, history)
+            if pick:
+                t0 = time.perf_counter()
+                rec = TB.simulate(blocks, args, facts, start, [ids[k] for k in pick], horizon, seed=seed, part=part,
+                                  history=history,
+                                  block_sessions=len(blocks) if block_sessions is None else block_sessions,
+                                  dates=dates, arm=arm, outcome="race", keep_paths=True, log=True, calendar=calendar)
+                st.tb_seconds += time.perf_counter() - t0
+                theirs = [tb_lane(p, lg) for p, lg in zip(rec.paths, rec.logs)]
+                mine = [fast.lanes[k] for k in pick]
+                values = self.spec.tests_only
+                for k, d, t in zip(pick, compare_lanes(mine, theirs, values), theirs):
+                    st.units.append((int(start), ids[k]))
+                    if d is not None:
+                        raise AuditRefused(f"REFUSED (the standing TB audit): start {start}, seed index {ids[k]} "
+                                           f"differs from TB at {d[0]}" + (f": {d[1]}" if d[1] else ""))
+                    st.audited += 1
+                    st.tb_lane_sessions += int(horizon)
+                    for r in t["trades"]:
+                        st.tb_laws[r[6]] = st.tb_laws.get(r[6], 0) + 1
+            st.kept.append(fast)
+        except BaseException:
+            _fail(st)
+            raise
 
-    def close(self) -> dict:
-        self.is_open = False
-        self.closed = True
-        if self.audited < self.min_lanes:
-            raise AuditRefused(f"REFUSED (the standing TB audit): {self.audited} lanes audited, fewer than the "
-                               f"declared {self.min_lanes} (spec {self.spec.name!r})")
-        return {"spec": self.spec.name, "audited": self.audited, "calls": self.calls,
-                "tb_seconds": round(self.tb_seconds, 3), "fast_seconds": round(self.fast_seconds, 3),
-                "tb_laws": dict(sorted(self.tb_laws.items()))}
+
+#: `Audit`'s own members as defined (its methods, views and slot): the admission checks the class still holds these very
+#: objects, so a member replaced past the sealed class (`type.__setattr__`) is refused
+_AUDIT_OWN: tuple = tuple((k, v) for k, v in vars(Audit).items()
+                          if not (k.startswith("__") and k.endswith("__"))
+                          or k in ("__init__", "__enter__", "__exit__", "__setattr__", "__delattr__",
+                                   "__init_subclass__"))
+
+
+def _check_class() -> None:
+    if type(Audit) is not _Sealed or any(vars(Audit).get(k) is not v for k, v in _AUDIT_OWN) \
+            or Audit.__mro__ != (Audit, object):
+        raise GuardRefused("REFUSED (E-328 B2-1): Audit's members were replaced")
+
+
+def _state_of(au: Any) -> _State:
+    """`au`'s state, after checking that `au` is an `Audit` itself (no subclass), its class unaltered, its state its
+    own and its spec declared (`topstep_seeds.declared`)."""
+    if type(au) is not Audit:
+        raise GuardRefused(f"REFUSED (E-328 B2-1): {type(au).__name__} is not extended.topstep_audit.Audit")
+    _check_class()
+    st = object.__getattribute__(au, "_q237_state")
+    if type(st) is not _State:
+        raise GuardRefused("REFUSED (E-328 B2-1): the Audit's state was replaced")
+    from extended import topstep_seeds as TS
+
+    TS.declared(st.spec)
+    return st
+
+
+def _fail(st: _State) -> None:
+    st.failed, st.clean, st.is_open, st.ticket, st.result = True, False, False, None, None
+    st.kept.clear()
 
 
 __all__ = ["TASK", "AuditRefused", "GuardRefused", "EXEMPTIONS", "IDENTITY_SCRIPT", "BENCH_SCRIPT", "BAR_BUILDERS",
            "exemption_of", "exemption", "bench_admits", "admit_fast", "require_body", "admit_kernel", "LOCKSTEP_FIELDS",
            "CAMPAIGN_FIELDS", "COMBINE_FIELDS", "FUNDED_FIELDS", "LOG_KEYS", "tb_lane", "first_difference",
-           "compare_lanes", "LANE_KEYS", "sample_uniform", "Audit"]
+           "compare_lanes", "LANE_KEYS", "TRADE_COLUMNS", "sample_uniform", "Audit"]

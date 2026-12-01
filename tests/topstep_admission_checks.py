@@ -29,6 +29,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+if __name__ == "__main__":
+    # E-328 m2-1: the pytest exemption needs pytest loaded in the process as well as its variable; this helper runs as
+    # a child of a pytest test (its variable inherited), so it loads pytest -- only as that main, never when imported
+    import pytest  # noqa: E402, F401
+
 from extended import use_vendored_stage2  # noqa: E402
 
 use_vendored_stage2()
@@ -581,6 +586,7 @@ def audit() -> dict:
         au.run(blocks, args, facts, 3, range(8, 14), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy")
     out["clean"] = au.result
     out["clean_units"] = len(au.units)
+    out["clean_results"] = [len(r.lanes) for r in au.results]          # handed out after the clean exit (E-328 B2-1)
     for m in ("activation_free", "fee_log", "pass_strict"):
         try:
             with TA.Audit("tests_min1") as au:
@@ -607,10 +613,11 @@ def audit() -> dict:
         out["run outside the block"] = "admitted"
     except TA.AuditRefused:
         out["run outside the block"] = "refused"
-    # a non-tests spec: the run's own audit role; a difference names where, never a value
+    # a non-tests spec: the run's own audit role, at a history the run never reads (E-328 m2-2: the run's is 0); a
+    # difference names where, never a value
     try:
         with TA.Audit("q237_identity_rate") as au:
-            au.run(blocks, args, facts, 0, range(16), 63, seed=FX.SEED, part=FX.PART, history=0, kernel="numpy",
+            au.run(blocks, args, facts, 0, range(16), 63, seed=FX.SEED, part=FX.PART, history=1, kernel="numpy",
                    logic_mutant="activation_free")
         out["non-tests spec message"] = "passed"
     except TA.AuditRefused as e:

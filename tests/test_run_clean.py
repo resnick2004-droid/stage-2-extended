@@ -9,6 +9,9 @@ a tree that lost a line of the run's commit or of its own HEAD, and a union the 
 are refused with nothing copied; collecting twice is a no-op; `--remove` counts the file home once every line of the
 run's copy is in this tree's (a multiset); and a CRLF checkout of the variant log (core.autocrlf, text=auto) unions too.
 
+E-328 m2-1: a run is refused, before the lock and the checkout, when pytest's `PYTEST_CURRENT_TEST` is set in run_clean's
+environment outside pytest's own process; the command's environment never carries it.
+
 All on a temporary git repository with a dummy store (never the licensed data) and a temporary lock file.
 """
 from __future__ import annotations
@@ -480,3 +483,40 @@ def test_a_locked_run_marks_its_command_as_the_holder_and_a_light_run_does_not(r
     assert not RL.LOCK.exists()
     assert RC.main(["--name", "h2", "--", *code(body)]) == 0
     assert holder("h2") == "none"
+
+
+# ------------------------------------------------------------------------------------------------ E-328 m2-1
+
+PRINT_PYTEST_ENV = "import os; print('pytest var:', os.environ.get('PYTEST_CURRENT_TEST'))"
+
+
+def test_a_run_with_pytests_variable_in_its_environment_is_refused(repo, monkeypatch):
+    """E-328 m2-1: run_clean started with pytest's variable (outside pytest's process: `_in_pytest` planted False) runs
+    nothing -- no lock, no checkout, no log."""
+    monkeypatch.setattr(RC, "_in_pytest", lambda: False)
+    monkeypatch.setenv(RC.PYTEST_ENV, "tests/x.py::t (call)")
+    with pytest.raises(SystemExit, match="E-328 m2-1"):
+        RC.main(["--name", "pe0", "--", *code(PRINT_PYTEST_ENV)])
+    assert not (RC.RUNS / "pe0").exists() and not (RC.RUNS / "pe0.log").exists()
+    assert not RL.LOCK.exists()
+    with pytest.raises(SystemExit, match="E-328 m2-1"):
+        RC.main(["--name", "pe0", "--hours", "1", "--mem-gb", "1", "--task", "Q-237", "--", *code(PRINT_PYTEST_ENV)])
+    assert not RL.LOCK.exists() and not (RC.RUNS / "pe0").exists()
+
+
+def test_the_commands_environment_never_carries_pytests_variable(repo):
+    """In pytest's own process (run_clean's tests), the run goes on, but its command does not inherit the variable."""
+    assert os.environ.get(RC.PYTEST_ENV)                         # pytest's own, in this process
+    assert RC.main(["--name", "pe1", "--", *code(PRINT_PYTEST_ENV)]) == 0
+    text = (RC.RUNS / "pe1.log").read_text(encoding="utf-8")
+    assert "pytest var: None" in text, text
+
+
+def test_run_clean_launched_with_pytests_variable_refuses_before_anything():
+    """The same refusal from a real run_clean process (not pytest's: no `_pytest` loaded), its variable inherited from
+    the shell. The commit named does not exist, so even a regressed refusal would make no checkout."""
+    env = dict(os.environ, PYTEST_CURRENT_TEST="tests/x.py::t (call)")
+    out = subprocess.run([sys.executable, str(SCRIPTS / "run_clean.py"), "--name", "q237-m2-1-refusal-probe",
+                          "--commit", "0" * 40, "--", sys.executable, "-c", "pass"], capture_output=True, text=True,
+                         timeout=300, cwd=str(ROOT), env=env)
+    assert out.returncode != 0 and "REFUSED (E-328 m2-1)" in (out.stdout + out.stderr), out.stdout + out.stderr

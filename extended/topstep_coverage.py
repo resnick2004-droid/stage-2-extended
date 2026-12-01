@@ -73,6 +73,10 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "tb.dates": (IMPLEMENTED, "TF.check_dates, as TB (undated only under a synthetic role)"),
     "tb.calendar": (IMPLEMENTED, "TF.check_dates' calendar, as TB"),
     "tb.arm": (IMPLEMENTED, "the arms (arm.* rows)"),
+    # E-328 (the red team's m2-5, m2-8): no journey reading comes from this path. It emits neither TB.simulate's
+    # records (J.Records, the journey measures) nor BaselineRecords' beside counters, so nothing is computed from fast
+    # lanes until a records adapter has its own identity against TB.simulate's records; and every registered job
+    # room-caps the Combine (D-318's look-ahead), so H4-B's TB rows are never compared with a causal-threshold reading.
     "tb.budget": (REFUSED, "a records' reading (TF.records_of); the fast path returns paths, not records"),
     "tb.guard": (REFUSED, "a KeyGuard's records of the keys drawn; not kept by the fast path"),
     "tb.outcome": (REFUSED, "only 'race' (the martingale redraw); 'vendored', 'rebooked' and 'as_walked' refused"),
@@ -405,6 +409,14 @@ def check(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any) -> None:
 ROOM_CAP_ROLES = ("h4b_coins", "tests")
 
 
+def _room_cap_coin(seed: Any) -> bool:
+    """The coin field is an issued seed of a role in `ROOM_CAP_ROLES` (E-328 m2-4: its provenance, not an attribute an
+    `int` subclass could carry)."""
+    from extended import three_way_seeds as S
+
+    return bool(S.is_issued(seed)) and getattr(seed, "role", None) in ROOM_CAP_ROLES
+
+
 def check_job(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any, seed: Any) -> None:
     """Everything the fast path refuses from a job's options alone, before any block is read (the fast path's own
     check and `scripts/topstep_fast_identity.py`'s pre-flight, F-1): `check`'s table; rotation only; the payout timing
@@ -432,7 +444,7 @@ def check_job(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any, seed:
     if float(pk["initial_bankroll"]) < float(pk["subscription"]):
         raise Refused("(the vendored path) a bankroll below one subscription: simulate_lockstep_path returns before any "
                       "day runs, a record the fast path does not reproduce")
-    if tuple(dr["sizing"].room_cap or ()) and getattr(seed, "role", None) not in ROOM_CAP_ROLES:
+    if tuple(dr["sizing"].room_cap or ()) and not _room_cap_coin(seed):
         raise Refused("REFUSED (E-323 m-5): sizing.room_cap reads D-318's out-of-room end against the least stop "
                       "offering the account's R over the whole window -- sessions after the current one included (a "
                       "look-ahead carried from TB); a room-capped job runs on the fast path only as the four "

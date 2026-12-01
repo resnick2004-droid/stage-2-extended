@@ -24,11 +24,17 @@ A spec's role is this block's or the tests' -- never a role that plants or reads
 audit's lanes are never chosen on the uniforms a plant or a coin of the run draws (the red team's m-8). A run that
 needs its own audit (H3-D's deciding runs) adds its own spec and role under its own decision row.
 
+**Read-only (E-328 B2-1).** `AUDIT_SPECS` is a read-only mapping, and `declared(spec)` admits a spec only as the very
+object the table holds with its fields as declared at import -- `Audit` reads its share, least count, part and seed
+through it at each use. The tests that draw the run's role (`q237_identity_rate`) do so at a history the run never
+reads (E-328 m2-2: the run's is 0).
+
 Pure Python; imports only `extended.three_way_seeds` for the tests' role.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
+from types import MappingProxyType
 
 TASK = "Q-237"
 
@@ -106,8 +112,8 @@ def _tests_part() -> int:
     return int(S.PARTS["tests"])
 
 
-#: the declared specs, one row a use
-AUDIT_SPECS: dict[str, AuditSpec] = {
+#: the declared specs, one row a use -- a read-only mapping (E-328 B2-1: no spec is replaced or added after import)
+AUDIT_SPECS = MappingProxyType({
     "q237_identity_rate": AuditSpec(
         "q237_identity_rate", "q237_audit", AUDIT_PART, 0.125, 1, False,
         "the real-job identity script's rate pass at H4-B's width (m-3): every lane it runs on the fast path audited "
@@ -117,7 +123,10 @@ AUDIT_SPECS: dict[str, AuditSpec] = {
                             "the unit tests' planted defects (each refused by the audit)"),
     "tests_tiny": AuditSpec("tests_tiny", "tests", _tests_part(), 1e-9, 1, True,
                             "the lane count's positive control: a share that audits almost nothing"),
-}
+})
+#: each spec's fields as declared, an immutable copy taken at import (E-328 B2-1): `declared` holds a spec to it, so a
+#: frozen spec altered in place (`object.__setattr__`) is refused at its use
+_DECLARED: tuple = tuple((k, astuple(v)) for k, v in AUDIT_SPECS.items())
 
 
 def spec(name: str) -> AuditSpec:
@@ -126,6 +135,20 @@ def spec(name: str) -> AuditSpec:
         raise AuditSeedRefused(f"REFUSED (m-8): the audit takes a declared spec of extended.topstep_seeds.AUDIT_SPECS "
                                f"({sorted(AUDIT_SPECS)}), not {type(name).__name__} {name!r}")
     return AUDIT_SPECS[name]
+
+
+def declared(sp: object) -> AuditSpec:
+    """`sp` itself if it is a declared spec -- the very object `AUDIT_SPECS` holds under its name, its fields as
+    declared at import, its share in (0, 1] and its least count at least one; refused otherwise (E-328 B2-1: the audit
+    reads its share, least count, part and seed from here at each use, never from a copy its caller could change)."""
+    name = getattr(sp, "name", None)
+    if type(sp) is not AuditSpec or not isinstance(name, str) or AUDIT_SPECS.get(name) is not sp:
+        raise AuditSeedRefused(f"REFUSED (E-328 B2-1): {sp!r} is not a declared spec of AUDIT_SPECS")
+    if dict(_DECLARED).get(name) != astuple(sp):
+        raise AuditSeedRefused(f"REFUSED (E-328 B2-1): the spec {name!r} differs from its declaration")
+    if not (0.0 < float(sp.share) <= 1.0) or int(sp.min_lanes) < 1:
+        raise AuditSeedRefused(f"REFUSED (E-328 B2-1): the spec {name!r}'s share or least count is out of range")
+    return sp
 
 
 def check_specs() -> None:
@@ -148,4 +171,4 @@ def check_specs() -> None:
 check_specs()
 
 __all__ = ["TASK", "Q237_AUDIT", "ROLES", "STATUS", "BLOCK", "AUDIT_PART", "AUDIT_KIND", "AuditSeedRefused",
-           "AuditSeed", "issue", "is_issued", "AuditSpec", "AUDIT_SPECS", "spec", "check_specs"]
+           "AuditSeed", "issue", "is_issued", "AuditSpec", "AUDIT_SPECS", "spec", "declared", "check_specs"]
