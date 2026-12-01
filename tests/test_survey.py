@@ -1381,7 +1381,7 @@ def _accept_all(orig):
         got = SV.read_design(ctx, f.design, ctx.ledger.reread, "reread")
         return type("V", (), dict(accepted=True, reason="mutant", rule="m", evaluated=0, held=0,
                                   protocol_sha256=ctx.spec.protocol_sha256, size_at=0.0, size_bound=0.0,
-                                  size_label="mutant",
+                                  size_label="mutant", unsteppable_why={},          # E-325 (3)'s field
                                   reread_limits={n: {"value": float(got[n].value), "se": float(got[n].se)}
                                                  for n in ctx.limit_names}))()
     return m
@@ -2499,3 +2499,41 @@ def test_q234_the_protocol_sha256_binds_the_screen(eng):
     # a protocol declared without a screen hashes as before Q-234 (every earlier declaration's figure stands)
     rec = eng.SS.protocol_record(p, tuple(range(16, 24)))
     assert "screen" not in rec and "start_stride" not in rec
+
+
+def test_e325_m1_every_promoted_cell_refused_at_the_deciding_size_closes_the_search(monkeypatch):
+    """E-325 (3) m-1 (the red team's F-13 draft read): when the book or a gate refuses every promoted cell at the
+    deciding size, the search closes by `every-design-failed-a-gate`, never by the proposer's unnamed refusal at round
+    5; one promoted cell read is enough to go on. The mutant without the close lets the promotion return empty."""
+    def make_ctx():
+        cells = [SimpleNamespace(id=f"c{i}", value=float(i), design={"x": i}) for i in range(3)]
+        return SimpleNamespace(ledger=SimpleNamespace(promote=lambda: None), screen_readings=cells,
+                               screen_selection={c.id: {} for c in cells}, floored=[], promoted=[], readings=[],
+                               spec=SimpleNamespace(screen={"promote": 2}), protocol="deciding")
+
+    monkeypatch.setattr(SV, "passes_floors", lambda ctx, got: (True, None, {}))
+
+    def refused(ctx, design, protocol, role):
+        raise SV._Refused("gate", "planted: every promoted cell refused at the deciding size")
+
+    monkeypatch.setattr(SV, "read_design", refused)
+    ctx = make_ctx()
+    with pytest.raises(SV.SurveyRefused, match=r"every-design-failed-a-gate.*deciding size"):
+        SV.promote(ctx)
+    assert [p["id"] for p in ctx.promoted] == ["c0", "c1"] and ctx.readings == []
+
+    def one_read(ctx, design, protocol, role):
+        if design["x"] == 0:
+            raise SV._Refused("gate", "planted")
+        return {"read": design["x"]}
+
+    monkeypatch.setattr(SV, "read_design", one_read)
+    monkeypatch.setattr(SV, "_keep", lambda ctx, got, size=SV.DECIDING: ctx.readings.append(got))
+    ctx = make_ctx()
+    SV.promote(ctx)
+    assert ctx.readings == [{"read": 1}]
+    monkeypatch.setattr(SV, "read_design", refused)
+    monkeypatch.setattr(SV, "promote", _edit("promote", "    if not kept:", "    if False:")(SV.promote))
+    ctx = make_ctx()
+    SV.promote(ctx)                                  # the mutant: no close, no reading -- the test above would fail
+    assert ctx.readings == []

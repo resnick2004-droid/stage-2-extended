@@ -1720,7 +1720,8 @@ def promote(ctx: Context) -> None:
     """Q-234 item 3 (F-13 section 6, the promotion): the ledger switched to the deciding size once; the screened cells
     passing the floors on their screen reading, by screen composite (best first, ties by id), the first `promote` of
     them re-read at the deciding size -- readings of counted cells, never new designs. None passing closes the search
-    (`every-design-failed-a-gate`)."""
+    (`every-design-failed-a-gate`), and so does every promoted cell refused by the book or a gate at the deciding size
+    (E-325 (3) m-1: the rounds 5 to 8 surrogate needs one deciding-size reading)."""
     ctx.ledger.promote()
     seen: dict[str, Any] = {}
     for r in ctx.screen_readings:
@@ -1736,12 +1737,17 @@ def promote(ctx: Context) -> None:
     if not passing:
         raise SurveyRefused("REFUSED (every-design-failed-a-gate): no screened cell passes the floors on its screen "
                             "reading; nothing is promoted")
+    kept = 0
     for r in passing[:int(ctx.spec.screen["promote"])]:
         ctx.promoted.append({"id": r.id, "screen_value": float(r.value)})
         try:
             _keep(ctx, read_design(ctx, r.design, ctx.protocol, "promotion"), DECIDING)
         except _Refused:
             continue
+        kept += 1
+    if not kept:                        # E-325 (3) m-1: the rounds 5 to 8 surrogate would have no deciding reading
+        raise SurveyRefused("REFUSED (every-design-failed-a-gate): every promoted cell is refused by the book or a "
+                            "gate at the deciding size; no deciding-size reading exists")
 
 
 def beats_baselines(ctx: Context, got: Mapping[str, Any]) -> tuple[bool, dict[str, Any]]:
@@ -1902,7 +1908,9 @@ def choose_finalists(ctx: Context) -> list[dict[str, Any]]:
         rec.update(plateau={"accepted": bool(v.accepted), "reason": v.reason, "rule": v.rule,
                             "evaluated": v.evaluated, "held": v.held, "protocol_sha256": v.protocol_sha256,
                             "reread_limits": v.reread_limits, "size_at": v.size_at, "size_bound": v.size_bound,
-                            "size_label": v.size_label}, kept=bool(v.accepted), reason=v.reason)
+                            "size_label": v.size_label,
+                            "unsteppable": dict(v.unsteppable_why)},          # E-325 (3): beside the verdict
+                   kept=bool(v.accepted), reason=v.reason)
         if v.accepted:
             finalists.append(rec)
     return finalists

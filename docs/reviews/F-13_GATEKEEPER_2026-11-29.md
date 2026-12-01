@@ -107,3 +107,5 @@ values (the draft's own step 14.1).
 - **The confirmation count on NQ** is reported, not refused. NQ's held-back window was spent by Stage 2's P-05, P-06
   and P-10, against D-107's three a market (`vendor/stage2/prereg/REGISTRY.md`). NQ from 2026-07-17 becomes a
   confirmation window only by the operator's decision (Stage 2 D-107, operator item 6), and it is a purchase.
+
+*Edit record (E-325 (2), (3) m-2): on wt/wt-fs1 at `fb654d6` the "Seeds by role" block's seed literals were replaced by their role names, with no other change to this note at that commit; this line is the only later addition.*

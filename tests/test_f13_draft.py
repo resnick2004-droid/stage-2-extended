@@ -28,6 +28,7 @@ import ast
 import hashlib
 import copy
 import importlib.util
+import inspect
 import json
 import re
 import subprocess
@@ -62,7 +63,7 @@ MARK = "**Declaration kind: design search.**"
 AWAIT = "awaiting W42-R2's application, Q-189"
 #: decision rows the draft cites that the lead's records commit adds to master (E-296, E-297): the plain lint may
 #: report them missing only while master lacks them -- the allowance expires by itself once the rows land
-PENDING_ROWS = ("E-296", "E-297", "E-308")
+PENDING_ROWS = ("E-296", "E-297", "E-308", "E-325")
 #: section 7's inputs that come from W42-R1's applied output, each with the output key the head list names
 W42_ROWS = {
     "**the limits**": "`limits`",
@@ -1077,3 +1078,98 @@ def test_q234_fills_name_the_merged_build(text: str) -> None:
     for f in ("extended/survey_seeds.py", "extended/survey_replay.py", "extended/survey_runner.py",
               "extended/survey_playbook.py"):
         assert f in files, f
+
+
+# ------------------------------------------ E-325: the fix round of the fills' red-team read
+# ------------------------------------------ (`docs/reviews/F13_DRAFT_REDTEAM_2026-12-01.md`), each tied to the code
+
+
+def _head_items(t: str) -> dict[int, str]:
+    """The head list of the build before the pin, item number -> its flattened text."""
+    head = t[:t.index("\n## 0. ")]
+    i = head.index("- **The build before the pin**")
+    j = head.index("\n  The survey-spec block's", i)
+    parts = re.split(r"\n  (\d+)\. ", head[i:j])
+    return {int(parts[k]): _flat(parts[k + 1]) for k in range(1, len(parts) - 1, 2)}
+
+
+def test_e325_b1_the_unsteppable_lever_and_the_unreadable_candidate(text: str) -> None:
+    """E-325 (3), remedy (a): section 7 declares the unsteppable lever, the unreadable refusal and the inert reading's
+    consequence, as `plateau.lever_reads` counts them; section 9's gate runs the plateau function as built; the six
+    classes' refusing test exists on the survey's own space."""
+    from extended import plateau as PL, survey as SV
+
+    s7, s9 = _flat(_section(text, 7)), _flat(_section(text, 9))
+    for x in ("**the inert reading and its consequence** (E-325 (3))", "**a lever unsteppable for the candidate asks "
+              "no reads** (E-325 (3), remedy (a) of the red team's B-1", "**every step from it outside its range or "
+              "refused by the space, or every neighbour it reaches inert**", "`PlateauVerdict.unsteppable`",
+              "`unsteppable_why`", "`plateau.ALL_REFUSED` or `plateau.ALL_INERT`", "`plateau.lever_reads`",
+              "**a candidate with no steppable lever holding the per-lever minimum is refused as unreadable** "
+              "(`plateau.UNREADABLE`), never carried", "`tests/test_plateau_classes.py`",
+              "its heavy check waits for it (E-325 (4))"):
+        assert x in s7, x
+    for cls in ("an RL3 NY AM component (`first`)", "P-14 NY AM with `first` off 30 (T1)", "a single-component design",
+                "A12 above zero (A10 and A4)", "A10 at `house_stop` or `house_zero` (A12)", "A4 at `naf` (A12)"):
+        assert cls in s7, cls
+    assert "**The plateau stage is the plateau function as built** (E-325 (3)): `plateau.check` itself runs" in s9
+    assert "single-component and RL3 designs are among the plants" in s9
+    assert "a candidate refused when a plateau neighbour fails a gate" in s9                    # n-5 kept
+    # the code the text names
+    assert callable(PL.lever_reads)
+    assert {"unsteppable", "unsteppable_why"} <= set(PL.PlateauVerdict.__dataclass_fields__)
+    assert PL.UNREADABLE == "unreadable" and PL.ALL_REFUSED != PL.ALL_INERT
+    assert (ROOT / "tests" / "test_plateau_classes.py").is_file()
+    assert '"unsteppable": dict(v.unsteppable_why)' in inspect.getsource(SV.choose_finalists)
+    assert "9. **the power gate's whole-pipeline simulation** (section 9), running the plateau function as built" in \
+        _head(text)
+
+
+def test_e325_2_b_i3_the_head_statuses_and_item_3s_reading_call(text: str) -> None:
+    """E-325 (2): B-I3 an identity at `VENDORED_D318`; every head item carries a done or owed status; item 3 names the
+    owed reading call with its company; item 6 done as `s1_range.PINNED_SHA256`."""
+    from extended import s1_range as S1R, survey_replay as SRP, survey_runner as RN
+
+    s1 = _flat(_section(text, 1))
+    assert ("**B-I3 is an identity** (E-325 (2)): it reproduces H4's per-unit readings as H4 ran them, at the vendored "
+            "out-of-room threshold named `survey_replay.VENDORED_D318`") in s1
+    assert "every survey reading, of a design or a baseline, runs at the causal threshold" in s1
+    assert isinstance(SRP.VENDORED_D318, str)
+    items = _head_items(text)
+    assert sorted(items) == list(range(1, 12))
+    for n, body in items.items():
+        assert "**status: done**" in body or "**status: owed**" in body or "**status: the count done**" in body, n
+    for n in (9, 10):
+        assert "**status: owed**" in items[n], n
+    assert "**but for the identities B-I1 to B-I3, owed** with item 3's reading call" in items[2]
+    for x in ("**but for the survey's reading call `DesignRunner.__call__`, owed**", "with items 9 and 10",
+              "the other baselines' stop sources", "the search years' stop-column check", "BEA's calendar (item 7; "
+              "Q-234a)"):
+        assert x in items[3], x
+    with pytest.raises(RN.RunnerRefused):                              # the reading call is owed: it refuses today
+        RN.DesignRunner.__call__(object.__new__(RN.DesignRunner), {}, None)
+    assert "`s1_range.PINNED_SHA256`" in items[6] and "**status: done**" in items[6] and "still to" not in items[6]
+    assert len(S1R.PINNED_SHA256) == 64
+    assert "**BEA's calendar owed** (Q-234a)" in items[7]
+
+
+def test_e325_3_the_minors_m1_to_m4(text: str) -> None:
+    """E-325 (3) m-1 to m-4: the deciding-size close named (and raised by `survey.promote`); the gatekeeper note's edit
+    record; the seed search's known hits; the joint cap's direction and its bound."""
+    from extended import survey as SV, wave42_r2 as R2
+
+    s1, s6, s12, s16 = (_flat(_section(text, n)) for n in (1, 6, 12, 16))
+    assert ("**closes the search by `every-design-failed-a-gate` at the deciding size** (E-325 (3) m-1; "
+            "`survey.promote` raises it") in s6
+    assert "every promoted cell is refused by the book or a" in inspect.getsource(SV.promote)
+    note = _lf(ROOT / "docs" / "reviews" / "F-13_GATEKEEPER_2026-11-29.md").rstrip("\n").splitlines()
+    assert note[-1].startswith("*Edit record (E-325 (2), (3) m-2): on wt/wt-fs1 at `fb654d6`")
+    assert "role names" in note[-1]
+    assert "**The known hits since that dated search, each a declared use** (E-325 (3) m-3)" in s12
+    for h in ("`94f4d40`", "`f905a50`", "`fb654d6`"):
+        assert h in s12, h
+    for h in ("94f4d40", "f905a50", "fb654d6"):
+        assert _git("cat-file", "-t", h, check=False).stdout.strip() == "commit", h
+    assert "**Unlike the R schedule's, this difference can favour the designs** (E-325 (3) m-4)" in s1
+    assert "**What bounds it is W42-R2's workload limit `accounts_max_p90`**" in s1
+    assert "accounts_max_p90" in {lim.name for lim in R2.LIMITS}
+    assert "the fills' fix round:" in s16 and "E-325 (2), (3) (2026-12-01)" in s16
