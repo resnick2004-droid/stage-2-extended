@@ -1,0 +1,112 @@
+# config/calendar_bea_gdp_releases.csv -- Q-234a (E-313; F-13 item 7): the release days of the Bureau of Economic Analysis's
+# (BEA) national "Gross Domestic Product" news releases (advance, second, third, and the combined or replacement
+# estimates) inside NQ's development window, 2020-01-02 to 2026-07-16 (nothing from 2026-07-17): 77 releases,
+# 2020-01-30 to 2026-06-25. Compiled 2026-12-01 from bea.gov pages fetched raw (curl) on 2026-12-01; not verified for
+# loading under a decision row yet, loaded by no runner. NAMED _releases so that extended/survey_parts.BEA_CALENDAR
+# (config/calendar_bea_gdp.csv, columns date,time_et and a 'dated A..B' header) does not find it before it is verified: the
+# lead renames or adapts it under its own row. Pinned by sha256 (LF) under a decision row and never edited:
+# a change is a new file under a new row.
+#
+# DATES. Each row's release_date is the Published date of the BEA news archive
+# (https://www.bea.gov/news/archive?...title=Gross%20Domestic%20Product, pages 0-6) AND the date printed on the release
+# page itself ("EMBARGOED UNTIL RELEASE AT 8:30 a.m. ET, <weekday>, <date>"); the two agree for all 71 rows of 2020-01-30
+# to 2026-01-22. The six rows of 2026-02-20 to 2026-06-25 are BEA's scheduled releases
+# (https://www.bea.gov/news/schedule/full lists each with a "View" page, https://apps.bea.gov/API/signup/release_dates.json
+# lists each at 8:30 ET); each release page was fetched and prints its own date and time. The archive page fetched
+# stopped at 2026-01-23, so these six are not archive-listed, they are page-confirmed.
+# TIME. 08:30 ET on every release page read ("8:30 A.M./a.m. EST or EDT"); time_ct is the same instant in Chicago, 07:30.
+# SCOPE. National GDP releases only. Not in the file: GDP by State, by County, by Industry alone, territories and Puerto
+# Rico releases (other titles), and 2025-10-30, which the 2025 schedule page lists as "3rd Quarter 2025 (Advance
+# Estimate)" without a release page and which BEA never issued (no archive entry, none in the JSON file): the Q3 2025
+# estimates are the 2025-12-23 "initial" and 2026-01-22 "updated" rows.
+#
+# COLUMNS.
+#   release_date     the day of the release (YYYY-MM-DD)
+#   time_et          release time, Eastern (HH:MM)
+#   time_ct          the same instant, Central (Chicago)
+#   reference        the quarter the release estimates (Q<n> <year>)
+#   estimate         advance | second | third | initial | updated (the release title's own word)
+#   update           the release title's "Annual Update" or "Comprehensive Update", or empty
+#   source_url       the BEA release page (https://www.bea.gov/news/<year>/<slug>)
+#   accessed         the day the pages were fetched
+#
+# Read with extended.calendar_bea_gdp.read_calendar (or release_days), or pandas.read_csv(path, comment="#",
+# dtype=str, keep_default_na=False).
+release_date,time_et,time_ct,reference,estimate,update,source_url,accessed
+2020-01-30,08:30,07:30,Q4 2019,advance,,https://www.bea.gov/news/2020/gross-domestic-product-fourth-quarter-and-year-2019-advance-estimate,2026-12-01
+2020-02-27,08:30,07:30,Q4 2019,second,,https://www.bea.gov/news/2020/gross-domestic-product-fourth-quarter-and-year-2019-second-estimate,2026-12-01
+2020-03-26,08:30,07:30,Q4 2019,third,,https://www.bea.gov/news/2020/gross-domestic-product-fourth-quarter-and-year-2019-third-estimate-corporate-profits,2026-12-01
+2020-04-29,08:30,07:30,Q1 2020,advance,,https://www.bea.gov/news/2020/gross-domestic-product-1st-quarter-2020-advance-estimate,2026-12-01
+2020-05-28,08:30,07:30,Q1 2020,second,,https://www.bea.gov/news/2020/gross-domestic-product-1st-quarter-2020-second-estimate-corporate-profits-1st-quarter,2026-12-01
+2020-06-25,08:30,07:30,Q1 2020,third,,https://www.bea.gov/news/2020/gross-domestic-product-1st-quarter-2020-third-estimate-corporate-profits-1st-quarter-2020,2026-12-01
+2020-07-30,08:30,07:30,Q2 2020,advance,annual update,https://www.bea.gov/news/2020/gross-domestic-product-2nd-quarter-2020-advance-estimate-and-annual-update,2026-12-01
+2020-08-27,08:30,07:30,Q2 2020,second,,https://www.bea.gov/news/2020/gross-domestic-product-2nd-quarter-2020-second-estimate-corporate-profits-2nd-quarter,2026-12-01
+2020-09-30,08:30,07:30,Q2 2020,third,,https://www.bea.gov/news/2020/gross-domestic-product-third-estimate-corporate-profits-revised-and-gdp-industry-annual,2026-12-01
+2020-10-29,08:30,07:30,Q3 2020,advance,,https://www.bea.gov/news/2020/gross-domestic-product-third-quarter-2020-advance-estimate,2026-12-01
+2020-11-25,08:30,07:30,Q3 2020,second,,https://www.bea.gov/news/2020/gross-domestic-product-3rd-quarter-2020-second-estimate-corporate-profits-3rd-quarter,2026-12-01
+2020-12-22,08:30,07:30,Q3 2020,third,,https://www.bea.gov/news/2020/gross-domestic-product-third-estimate-corporate-profits-revised-and-gdp-industry-third,2026-12-01
+2021-01-28,08:30,07:30,Q4 2020,advance,,https://www.bea.gov/news/2021/gross-domestic-product-4th-quarter-and-year-2020-advance-estimate,2026-12-01
+2021-02-25,08:30,07:30,Q4 2020,second,,https://www.bea.gov/news/2021/gross-domestic-product-fourth-quarter-and-year-2020-second-estimate,2026-12-01
+2021-03-25,08:30,07:30,Q4 2020,third,,https://www.bea.gov/news/2021/gross-domestic-product-third-estimate-gdp-industry-and-corporate-profits-4th-quarter-and,2026-12-01
+2021-04-29,08:30,07:30,Q1 2021,advance,,https://www.bea.gov/news/2021/gross-domestic-product-first-quarter-2021-advance-estimate,2026-12-01
+2021-05-27,08:30,07:30,Q1 2021,second,,https://www.bea.gov/news/2021/gross-domestic-product-1st-quarter-2021-second-estimate-corporate-profits-1st-quarter,2026-12-01
+2021-06-24,08:30,07:30,Q1 2021,third,,https://www.bea.gov/news/2021/gross-domestic-product-third-estimate-gdp-industry-and-corporate-profits-revised-1st,2026-12-01
+2021-07-29,08:30,07:30,Q2 2021,advance,annual update,https://www.bea.gov/news/2021/gross-domestic-product-second-quarter-2021-advance-estimate-and-annual-update,2026-12-01
+2021-08-26,08:30,07:30,Q2 2021,second,,https://www.bea.gov/news/2021/gross-domestic-product-2nd-quarter-2021-second-estimate-corporate-profits-2nd-quarter,2026-12-01
+2021-09-30,08:30,07:30,Q2 2021,third,,https://www.bea.gov/news/2021/gross-domestic-product-third-estimate-gdp-industry-and-corporate-profits-revised-2nd,2026-12-01
+2021-10-28,08:30,07:30,Q3 2021,advance,,https://www.bea.gov/news/2021/gross-domestic-product-3rd-quarter-2021-advance-estimate,2026-12-01
+2021-11-24,08:30,07:30,Q3 2021,second,,https://www.bea.gov/news/2021/gross-domestic-product-3rd-quarter-2021-second-estimate-corporate-profits-3rd-quarter,2026-12-01
+2021-12-22,08:30,07:30,Q3 2021,third,,https://www.bea.gov/news/2021/gross-domestic-product-third-estimate-gdp-industry-and-corporate-profits-revised-3rd,2026-12-01
+2022-01-27,08:30,07:30,Q4 2021,advance,,https://www.bea.gov/news/2022/gross-domestic-product-fourth-quarter-and-year-2021-advance-estimate,2026-12-01
+2022-02-24,08:30,07:30,Q4 2021,second,,https://www.bea.gov/news/2022/gross-domestic-product-fourth-quarter-and-year-2021-second-estimate,2026-12-01
+2022-03-30,08:30,07:30,Q4 2021,third,,https://www.bea.gov/news/2022/gross-domestic-product-third-estimate-corporate-profits-and-gdp-industry-fourth-quarter,2026-12-01
+2022-04-28,08:30,07:30,Q1 2022,advance,,https://www.bea.gov/news/2022/gross-domestic-product-first-quarter-2022-advance-estimate,2026-12-01
+2022-05-26,08:30,07:30,Q1 2022,second,,https://www.bea.gov/news/2022/gross-domestic-product-second-estimate-and-corporate-profits-preliminary-first-quarter,2026-12-01
+2022-06-29,08:30,07:30,Q1 2022,third,,https://www.bea.gov/news/2022/gross-domestic-product-third-estimate-gdp-industry-and-corporate-profits-revised-first,2026-12-01
+2022-07-28,08:30,07:30,Q2 2022,advance,,https://www.bea.gov/news/2022/gross-domestic-product-second-quarter-2022-advance-estimate,2026-12-01
+2022-08-25,08:30,07:30,Q2 2022,second,,https://www.bea.gov/news/2022/gross-domestic-product-second-estimate-and-corporate-profits-preliminary-second-quarter,2026-12-01
+2022-09-29,08:30,07:30,Q2 2022,third,annual update,https://www.bea.gov/news/2022/gross-domestic-product-third-estimate-gdp-industry-and-corporate-profits-revised-2nd,2026-12-01
+2022-10-27,08:30,07:30,Q3 2022,advance,,https://www.bea.gov/news/2022/gross-domestic-product-third-quarter-2022-advance-estimate,2026-12-01
+2022-11-30,08:30,07:30,Q3 2022,second,,https://www.bea.gov/news/2022/gross-domestic-product-second-estimate-and-corporate-profits-preliminary-third-quarter,2026-12-01
+2022-12-22,08:30,07:30,Q3 2022,third,,https://www.bea.gov/news/2022/gross-domestic-product-third-estimate-gdp-industry-and-corporate-profits-revised-third,2026-12-01
+2023-01-26,08:30,07:30,Q4 2022,advance,,https://www.bea.gov/news/2023/gross-domestic-product-fourth-quarter-and-year-2022-advance-estimate,2026-12-01
+2023-02-23,08:30,07:30,Q4 2022,second,,https://www.bea.gov/news/2023/gross-domestic-product-fourth-quarter-and-year-2022-second-estimate,2026-12-01
+2023-03-30,08:30,07:30,Q4 2022,third,,https://www.bea.gov/news/2023/gross-domestic-product-fourth-quarter-and-year-2022-third-estimate-gdp-industry-and,2026-12-01
+2023-04-27,08:30,07:30,Q1 2023,advance,,https://www.bea.gov/news/2023/gross-domestic-product-first-quarter-2023-advance-estimate,2026-12-01
+2023-05-25,08:30,07:30,Q1 2023,second,,https://www.bea.gov/news/2023/gross-domestic-product-second-estimate-corporate-profits-preliminary-estimate-first,2026-12-01
+2023-06-29,08:30,07:30,Q1 2023,third,,https://www.bea.gov/news/2023/gross-domestic-product-third-estimate-corporate-profits-revised-estimate-and-gdp-industry,2026-12-01
+2023-07-27,08:30,07:30,Q2 2023,advance,,https://www.bea.gov/news/2023/gross-domestic-product-second-quarter-2023-advance-estimate,2026-12-01
+2023-08-30,08:30,07:30,Q2 2023,second,,https://www.bea.gov/news/2023/gross-domestic-product-second-quarter-2023-second-estimate-and-corporate-profits,2026-12-01
+2023-09-28,08:30,07:30,Q2 2023,third,comprehensive update,https://www.bea.gov/news/2023/gross-domestic-product-third-estimate-corporate-profits-revised-estimate-second-quarter,2026-12-01
+2023-10-26,08:30,07:30,Q3 2023,advance,,https://www.bea.gov/news/2023/gross-domestic-product-third-quarter-2023-advance-estimate,2026-12-01
+2023-11-29,08:30,07:30,Q3 2023,second,,https://www.bea.gov/news/2023/gross-domestic-product-second-estimate-corporate-profits-preliminary-estimate-third,2026-12-01
+2023-12-21,08:30,07:30,Q3 2023,third,,https://www.bea.gov/news/2023/gross-domestic-product-third-estimate-corporate-profits-revised-estimate-and-gdp,2026-12-01
+2024-01-25,08:30,07:30,Q4 2023,advance,,https://www.bea.gov/news/2024/gross-domestic-product-fourth-quarter-and-year-2023-advance-estimate,2026-12-01
+2024-02-28,08:30,07:30,Q4 2023,second,,https://www.bea.gov/news/2024/gross-domestic-product-fourth-quarter-and-year-2023-second-estimate,2026-12-01
+2024-03-28,08:30,07:30,Q4 2023,third,,https://www.bea.gov/news/2024/gross-domestic-product-fourth-quarter-and-year-2023-third-estimate-gdp-industry-and,2026-12-01
+2024-04-25,08:30,07:30,Q1 2024,advance,,https://www.bea.gov/news/2024/gross-domestic-product-first-quarter-2024-advance-estimate,2026-12-01
+2024-05-30,08:30,07:30,Q1 2024,second,,https://www.bea.gov/news/2024/gross-domestic-product-first-quarter-2024-second-estimate-and-corporate-profits,2026-12-01
+2024-06-27,08:30,07:30,Q1 2024,third,,https://www.bea.gov/news/2024/gross-domestic-product-third-estimate-corporate-profits-revised-estimate-and-gdp-industry,2026-12-01
+2024-07-25,08:30,07:30,Q2 2024,advance,,https://www.bea.gov/news/2024/gross-domestic-product-second-quarter-2024-advance-estimate,2026-12-01
+2024-08-29,08:30,07:30,Q2 2024,second,,https://www.bea.gov/news/2024/gross-domestic-product-second-estimate-corporate-profits-preliminary-estimate-second,2026-12-01
+2024-09-26,08:30,07:30,Q2 2024,third,annual update,https://www.bea.gov/news/2024/gross-domestic-product-third-estimate-corporate-profits-revised-estimate-and-gdp-0,2026-12-01
+2024-10-30,08:30,07:30,Q3 2024,advance,,https://www.bea.gov/news/2024/gross-domestic-product-third-quarter-2024-advance-estimate,2026-12-01
+2024-11-27,08:30,07:30,Q3 2024,second,,https://www.bea.gov/news/2024/gross-domestic-product-third-quarter-2024-second-estimate-and-corporate-profits,2026-12-01
+2024-12-19,08:30,07:30,Q3 2024,third,,https://www.bea.gov/news/2024/gross-domestic-product-third-estimate-corporate-profits-revised-estimate-and-gdp-1,2026-12-01
+2025-01-30,08:30,07:30,Q4 2024,advance,,https://www.bea.gov/news/2025/gross-domestic-product-4th-quarter-and-year-2024-advance-estimate,2026-12-01
+2025-02-27,08:30,07:30,Q4 2024,second,,https://www.bea.gov/news/2025/gross-domestic-product-4th-quarter-and-year-2024-second-estimate,2026-12-01
+2025-03-27,08:30,07:30,Q4 2024,third,,https://www.bea.gov/news/2025/gross-domestic-product-4th-quarter-and-year-2024-third-estimate-gdp-industry-and,2026-12-01
+2025-04-30,08:30,07:30,Q1 2025,advance,,https://www.bea.gov/news/2025/gross-domestic-product-1st-quarter-2025-advance-estimate,2026-12-01
+2025-05-29,08:30,07:30,Q1 2025,second,,https://www.bea.gov/news/2025/gross-domestic-product-second-estimate-corporate-profits-preliminary-estimate-1st-quarter,2026-12-01
+2025-06-26,08:30,07:30,Q1 2025,third,,https://www.bea.gov/news/2025/gross-domestic-product-1st-quarter-2025-third-estimate-gdp-industry-and-corporate-profits,2026-12-01
+2025-07-30,08:30,07:30,Q2 2025,advance,,https://www.bea.gov/news/2025/gross-domestic-product-2nd-quarter-2025-advance-estimate,2026-12-01
+2025-08-28,08:30,07:30,Q2 2025,second,,https://www.bea.gov/news/2025/gross-domestic-product-2nd-quarter-2025-second-estimate-and-corporate-profits-preliminary,2026-12-01
+2025-09-25,08:30,07:30,Q2 2025,third,annual update,https://www.bea.gov/news/2025/gross-domestic-product-2nd-quarter-2025-third-estimate-gdp-industry-corporate-profits,2026-12-01
+2025-12-23,08:30,07:30,Q3 2025,initial,,https://www.bea.gov/news/2025/gross-domestic-product-3rd-quarter-2025-initial-estimate-and-corporate-profits,2026-12-01
+2026-01-22,08:30,07:30,Q3 2025,updated,,https://www.bea.gov/news/2026/gross-domestic-product-3rd-quarter-2025-updated-estimate-gdp-industry-and-corporate,2026-12-01
+2026-02-20,08:30,07:30,Q4 2025,advance,,https://www.bea.gov/news/2026/gdp-advance-estimate-4th-quarter-and-year-2025,2026-12-01
+2026-03-13,08:30,07:30,Q4 2025,second,,https://www.bea.gov/news/2026/gdp-second-estimate-4th-quarter-and-year-2025,2026-12-01
+2026-04-09,08:30,07:30,Q4 2025,third,,https://www.bea.gov/news/2026/gdp-third-estimate-industries-corporate-profits-state-gdp-and-state-personal-income-4th,2026-12-01
+2026-04-30,08:30,07:30,Q1 2026,advance,,https://www.bea.gov/news/2026/gdp-advance-estimate-1st-quarter-2026,2026-12-01
+2026-05-28,08:30,07:30,Q1 2026,second,,https://www.bea.gov/news/2026/gdp-second-estimate-and-corporate-profits-1st-quarter-2026,2026-12-01
+2026-06-25,08:30,07:30,Q1 2026,third,,https://www.bea.gov/news/2026/gdp-third-estimate-industries-corporate-profits-state-gdp-and-state-personal-income-1st,2026-12-01
