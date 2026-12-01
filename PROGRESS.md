@@ -267,3 +267,5 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 | 2026-12-01 | lead | E-326: the operator's reset recorded -- the 48-hour and two-block escalation rule, H3-D trimmed and run only after an F-13 finalist, coarse-to-fine search with Q-223 first, the hook's scope widened, red-team blocks confined to five classes, H4-B kept on TB as its pin fixes, sixty off-path queue rows archived. |
 | 2026-12-01 | lead | E-327: the Mac back on for H4-B (the operator); the PC keeps the coin's p3 and p4, the Mac's file lists the other ten, no part twice. |
 | 2026-12-01 | lead | E-328: Q-237's second read finds the fast path exact and its run-time audit defeatable by a caller; escalated to the operator; the last corrective cycle dispatched. |
+| 2026-12-01 | lead | E-329: H3-D's trimmed design escalated; Q-237's last cycle passed its fix check; Q-236 blocked and in its fix round; the clean-run guard's gap queued; Q-223 and the reading call reviewed. |
+| 2026-12-01 | lead | E-330: Q-237 admitted on the real jobs and merged; its real rate re-prices H3-D far beyond this machine, escalated. |

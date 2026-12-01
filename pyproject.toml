@@ -9,6 +9,14 @@ requires-python = ">=3.12"
 # (scripts/fasttier_xdist.py); installed from PyPI with `python -m pip install pytest-xdist==3.6.1` (it brings execnet).
 # Without it the fast tier runs serially, as before.
 test = ["pytest-xdist==3.6.1"]
+# The compiled walk kernel (E-320 (2), Q-237; extended/topstep_kernel.py, which refuses without it -- no silent
+# fallback). numba 0.68.1 declares numpy<2.6,>=1.22 (its wheel's METADATA; its import check refuses numpy above 2.5), so
+# the installed numpy 2.5.2 is unchanged. Installed from the two wheels alone, nothing else touched:
+#   python -m pip install --no-deps numba==0.68.1 llvmlite==0.50.0
+# win_amd64 cp312 wheel sha256 (equal to PyPI's published digests, read 2026-11-30):
+#   numba-0.68.1     6d115039768cc2eb3cc99b32355ca507e1bbc653eca5492c83ab6399f218df27
+#   llvmlite-0.50.0  c20595cc3a76e3c85140fdafbf9246c732ddf8e0e646ba2f4e4881f87567300d
+fast = ["numba==0.68.1", "llvmlite==0.50.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
