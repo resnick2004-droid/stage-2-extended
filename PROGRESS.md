@@ -269,3 +269,6 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 | 2026-12-01 | lead | E-328: Q-237's second read finds the fast path exact and its run-time audit defeatable by a caller; escalated to the operator; the last corrective cycle dispatched. |
 | 2026-12-01 | lead | E-329: H3-D's trimmed design escalated; Q-237's last cycle passed its fix check; Q-236 blocked and in its fix round; the clean-run guard's gap queued; Q-223 and the reading call reviewed. |
 | 2026-12-01 | lead | E-330: Q-237 admitted on the real jobs and merged; its real rate re-prices H3-D far beyond this machine, escalated. |
+- 2026-12-01: Q-237's merge with E-329 and E-330 committed at 94adeaf and pushed; Q-238 dispatched on wt-verify; F-13's draft update round running on wt-fs1.
+- 2026-12-01: F-13's draft brought to the merged screen and reading call (wt-fs1 31ea1d1, E-331); its one red-team fix check dispatched.
+- 2026-12-01: F-13's draft fix check PASS with five minors for the pin round; wt-fs1 merged (E-332).

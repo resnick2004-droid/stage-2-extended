@@ -160,6 +160,6 @@ def test_the_runner_and_playbook_parts_take_their_declared_parameters_only():
                 {"source_params": {"rl3": {"kind": "pd", "cutoff": W.slot(14, 0)}}}):
         with pytest.raises(RN.RunnerRefused):
             SP.make_runner(**{**good, **bad})
-    with pytest.raises(RN.RunnerRefused, match="not built"):
+    with pytest.raises(RN.RunnerRefused, match="Protocol"):           # Q-234: the reading call reads a protocol
         rn({}, None)
     assert SP.make_playbook() is PBW.write
