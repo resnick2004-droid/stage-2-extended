@@ -1,0 +1,548 @@
+"""Q-234 (E-313, E-315, E-317): F-13's design runner -- a survey design (the survey space's point, `survey_parts`) turned
+into the firm path's job and run through the route, the build before F-13's pin, items 2 (the runner), 3 (its calls to
+the route's boundary checks) and 5 (the stress arms) of the draft's head list (`prereg/DRAFT_F-13_topstep_survey.md`).
+
+    from extended import survey_runner as RN
+    base = RN.base_job(seed=..., bankroll=...)                      # the registered job's fixed parts
+    job = RN.design_job(design, rspace, base=base, side_rules=..., source_params=...)   # every searched lever mapped
+    prep = RN.prepare(job, hist, cal=..., day_kinds=..., news_windows=None, fee_for_stop=..., tick_value=...,
+                      market_entry_ticks=...)                         # the route's table, its facts and blocks
+    run = RN.run_unit(prep, start, seed_indices, horizon, arm="point", seed=..., part=..., history=...,
+                      dates=..., calendar=...)                        # the race, accounted; the taken-trade log
+
+**Every searched lever onto the job (E-317 (2)).** `RUNNER_MAP` names, for each design-wide lever of the survey space,
+where it goes; the slot levers are the route's (`survey_route.route`). **Inventory and pricing are the vendored path's
+own arguments**: A7 `max_concurrent_combines`, A8 `stop_buying_when_queued` (`on` False, `off` True: vendored
+`lockstep.py` 2100), A4 `subscription` and `activation` (each price path's, `levers_terms`), as the registered jobs pass
+them (`levers_path.levers_args`); **house money (A10) and Back2Funded (A12) through `survey_replay.levers_of`**, the
+lever path's options, never crossed with each other (the space refuses the cross, E-315 (6)). The rest: S2 the
+protocol's one R (both legs), S3 and S4 its dollar risks, A5 its payout path, A6 the funded seats (the path's
+`max_concurrent_accounts`), A11 the purchase budget (D-501's `(K, window)`, the window RD-05's month), A18 the funded
+account's class (RD-02's `payout_policy`: `elig` the vendored account, `lock` `PPLock`), A3 the session rule on the
+policy's leaves and the protocol's consistency cap. The held and fixed levers hold their declared cells. **A3, as
+E-321 (5) rules it**: the engine limits an account's trades a trading day (`Leaf.max_trades`; D-162, the engine's
+session is the trading day) and caps a day by the consistency allowance in the evaluation only (D-313,
+`CombineAccount.trade_day`), so `one` is one trade an account a trading day, `all` applies neither, and `cap` is the
+evaluation's cap, its funded part parked. A9 and A19 are read at their declared readings; a design carrying any other
+value refuses (m-3).
+
+**The sizing is the registered job's** (E-315 (3); E-313 (2)): every design's draw sizes by
+`score_fv3_grid.sizing_rule` on the registered configuration (`vendor/stage2/config/fv3_corrected_portfolio.yaml`,
+`vendor/stage2/scripts/score_fv3_grid.py` 1237-1257), so **`room_cap` and `stand_aside` are set in every design**
+(D-313's room on the evaluation, D-212's and D-272's stand-aside on both legs), with the allowance, the headroom (D-117)
+and the fee at the contracts held (D-324: S5 held at the mix). `check_sizing` refuses a job whose rule differs.
+
+**The out-of-room end, causal** (E-321 ruling 1; the red team's B-3). The path ends a room-capped evaluation at the
+session's start when its room buys no micro at the smallest stop it can be offered (D-318, `levers_path.py` 1031-1036);
+the vendored draw reads that smallest stop from its whole log, later days included. The runner passes instead the
+smallest risk a micro the design's own rule can ever issue (`causal_min_rpc`: S1's stop floor, `lever_space.stop_caps()`,
+times a micro's dollars a tick), fixed before the run, through `survey_replay.causal_offered`. An evaluation whose
+room still buys a micro at that floor but not at today's stops sits: under `able` routing its trades pass to the next
+account (D-318), until a rule ends it.
+
+**The boundary calls (item 3).** `run_unit` calls `survey_route.check_policy_reads` before it builds the job, refuses a
+flip leaf by name first (`refuse_flip`), reads facts only through `survey_route.facts`, reaches the engine only through
+`survey_route.route_simulate` (which runs `check_taken_rr` on every lane's log against `own_rr` and reconciles the
+accounting), reads each trade per R (the policy's leaves at the design's w), and hands no route table to a reader of
+`survey_route.PNL_READERS`: `run_unit` admits the race's outcome only (m-8), every other refused. **The stress arms (item 5)**: `ARMS`, H4's runner's
+`worse_1` and `missed_0.1` exactly (`scripts/h4_rebaseline.py` `ARM_SPECS`), beside the deciding `off`.
+"""
+from __future__ import annotations
+
+import dataclasses
+import math
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Sequence
+
+from extended import search_space as SS
+from extended import survey_parts as SP
+from extended import survey_replay as SRP
+from extended import survey_route as SR
+from extended import three_way_journey as J
+
+TASK = "Q-234"
+#: the registered configuration whose sizing every design takes (vendored, relative to `vendor/stage2`)
+REGISTERED_CONFIG = "config/fv3_corrected_portfolio.yaml"
+#: the arms (item 5; F-13 section 10 (c)): the deciding `off` and the stress arms `worse_1` and `missed_0.1`, H4's
+#: runner's exactly (`scripts/h4_rebaseline.py` `ARM_SPECS`, 83-88: the race's ArmSpec of each)
+ARMS: dict[str, J.ArmSpec] = {"off": J.ArmSpec(), "worse_1": J.ArmSpec(worse_ticks=1),
+                              "missed_0.1": J.ArmSpec(missed_q=0.10)}
+POINT = "off"
+RACE = "race"
+#: where each design-wide searched lever goes (E-317 (2)); the slot levers are the route's
+RUNNER_MAP: dict[str, str] = {
+    "S2": "protocol: combine_rr = funded_rr = w (the design's one R; every trading leaf asks for it)",
+    "S3": "protocol: combine_risk (dollars at the stop, evaluation)",
+    "S4": "protocol: funded_risk (dollars at the stop, funded)",
+    "A3": "policy: every leaf's max_trades (one: 1 a day; all, cap: the protocol's); protocol: consistency_cap_exits "
+          "(cap: the evaluation's D-313 cap) -- ruled (E-321 (5)): the engine's session is the trading day (D-162); "
+          "`cap`'s funded half is parked",
+    "A4": "path: subscription, activation (levers_terms' standard or naf prices) -- the vendored arguments",
+    "A5": "protocol: payout_path (standard, consistency)",
+    "A6": "path: max_concurrent_accounts (funded seats); protocol: max_concurrent_accounts",
+    "A7": "path: max_concurrent_combines -- the vendored argument; the joint cap lifted (JOINT_CAP)",
+    "A8": "path: stop_buying_when_queued (on: False, off: True) -- the vendored argument",
+    "A10": "levers: house (survey_replay.levers_of)",
+    "A11": "path: purchase_budget = (A11, RD-05's month in sessions)",
+    "A12": "levers: reactivations, their fee and window (survey_replay.levers_of)",
+    "A18": "path: funded_account_cls (elig: the vendored FundedAccount; lock: payout_policy.PPLock)",
+}
+#: the held and fixed levers the runner reads, at their declared cells (the survey space's `fixed`)
+HELD_CELLS: dict[str, Any] = {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed", "A15": "longest_waiting",
+                              "A16": "dealt", "A17": "none", "A20": "every_eligible_close", "A21": "aeropay"}
+#: what runs for the held levers whose cell names more than the engine's switch (the red team's B-1: A15)
+HELD_TEXT: dict[str, str] = {
+    "A15": ("held at 'longest_waiting' as the order; the routing that runs is D-318's `able` (the registered "
+            "fidelity.routing): each trade goes to the longest-waiting account that can take it, and one an account "
+            "cannot take passes to the next"),
+}
+#: the joint cap (the red team's m-1): every design runs with it lifted, RD-03 2.2's inventory lever; the baselines keep
+#: their registered cap (scripts/h4_rebaseline.py)
+JOINT_CAP = ("max_total_accounts None: the joint cap on evaluations, passes and funded accounts together lifted in "
+             "every design (RD-03 2.2's inventory lever, which A7's row cites); the baselines keep their registered cap")
+#: the refused levers' declared readings (A9's U-1 deciding reading; A19 held at the maximum request)
+DECLARED_READINGS: dict[str, str] = {"A9": "exp_none", "A19": "max"}
+#: the protocol's parameters every design carries (the registered fidelity: D-306's need-aware exits)
+PROTOCOL_PARAMS = {"need_aware_exits": True}
+A8_STOP_BUYING = {"on": False, "off": True}
+A3_RULES = ("one", "all", "cap")
+A18_RULES = ("elig", "lock")
+
+
+class RunnerRefused(ValueError):
+    """A design, a job or an input the runner cannot stand behind: a defect, never a refused cell (F-13 section 6)."""
+
+
+# ------------------------------------------------------------------------------------------------ the base job
+
+
+def registered_sizing(tick_value: float) -> Any:
+    """The registered job's sizing rule (`score_fv3_grid.sizing_rule` on `REGISTERED_CONFIG`): its room cap, its
+    stand-aside, its tier and headroom, its fee at the contracts held."""
+    from extended import VENDOR_STAGE2, use_vendored_stage2
+
+    use_vendored_stage2()
+    import score_fv3_grid as gf
+
+    return gf.sizing_rule(gf.config(VENDOR_STAGE2 / REGISTERED_CONFIG), float(tick_value))
+
+
+def micro_tick_value() -> float:
+    """A micro's dollars a tick (`orb_kit.params("NQ")`), the blocks' and the stand-aside floor's unit."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.data.orb_kit import params
+
+    q = params("NQ")
+    return float(q["micro_tick"]) * float(q["micro_point_value"])
+
+
+@dataclass(frozen=True)
+class BaseJob:
+    """The job's parts no lever moves: the ledger's rules, the bankroll, the payout lag, the conduct model at the verdict
+    (placement off, 0 % denial), the horizons, the draws' routing flags and the registered sizing."""
+
+    rules: Any
+    sizing: Any
+    initial_bankroll: float
+    payout_lag_days: int
+    seed: int
+    tick_value: float
+    conduct: Any = None
+    combine_max_days: int = 2000
+    funded_horizon_days: int = 100_000
+    draws: Mapping[str, Any] = field(default_factory=lambda: {"mode": "rotation", "flip": None, "route_able": True,
+                                                              "one_at_a_time": 5.0, "hold_to_own_exit": True})
+
+
+def base_job(*, seed: int, bankroll: float) -> BaseJob:
+    """The base job on the verified ledger (`rules_from_ledger`), Aeropay's lag (A21), the registered sizing."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.lockstep import ConductModel
+    from propedge.campaign.payout_method import payout_method_terms
+    from propedge.contract.adapter import rules_from_ledger
+    from propedge.contract.rules import load_rules
+
+    tv = micro_tick_value()
+    lag = int(payout_method_terms(HELD_CELLS["A21"], ledger=load_rules()).lag_days)
+    return BaseJob(rules=rules_from_ledger(), sizing=registered_sizing(tv), initial_bankroll=float(bankroll),
+                   payout_lag_days=lag, seed=int(seed), tick_value=tv,
+                   conduct=ConductModel(rtp=False, enforcement_p=0.0))
+
+
+def check_sizing(sizing: Any, tick_value: float) -> None:
+    """Refuse a draw sizing that is not the registered job's: its room cap and stand-aside set, every field equal."""
+    want = registered_sizing(tick_value)
+    if getattr(sizing, "room_cap", None) is None or getattr(sizing, "stand_aside", None) is None:
+        raise RunnerRefused("REFUSED (E-315 (3)): the design's draw sets no room cap or no stand-aside; the survey's job "
+                            "sets both as the registered job does (score_fv3_grid.py 1256-1257)")
+    if sizing != want:
+        raise RunnerRefused(f"REFUSED (E-315 (3)): the design's sizing {sizing!r} is not the registered job's {want!r}")
+
+
+# ------------------------------------------------------------------------------------------------ the mapping
+
+
+def _lever(design: Mapping[str, Any], key: str) -> Any:
+    if key not in design or design[key] is None:
+        raise RunnerRefused(f"REFUSED: the design carries no value for {key} ({RUNNER_MAP.get(key, 'a lever')})")
+    return design[key]
+
+
+def _whole(x: Any, key: str, lo: int) -> int:
+    if isinstance(x, bool) or float(x) != int(float(x)) or int(float(x)) < lo:
+        raise RunnerRefused(f"REFUSED: {key} is a whole number of at least {lo}, got {x!r}")
+    return int(float(x))
+
+
+def prices(a4: str) -> tuple[float, float]:
+    """A4's (subscription, activation): each price path's from `levers_terms` (the record and the ledger)."""
+    from extended import levers_terms as LT
+
+    if a4 == "standard":
+        return LT.standard_prices()
+    if a4 == "naf":
+        return LT.naf_prices()
+    raise RunnerRefused(f"REFUSED: A4 is one of ('standard', 'naf'), got {a4!r}")
+
+
+def month_sessions() -> int:
+    """RD-05's month in sessions (A11's window, `lever_space` A11's detail)."""
+    from extended import modes_terms as M
+
+    return int(M.declared("month"))
+
+
+def funded_class(a18: str) -> type | None:
+    """A18's funded-account class: `elig` the vendored account (None), `lock` RD-02's `PPLock`."""
+    if a18 == "elig":
+        return None
+    if a18 == "lock":
+        from extended import payout_policy as PP
+
+        return PP.cell_class("lock")
+    raise RunnerRefused(f"REFUSED: A18 is one of {A18_RULES}, got {a18!r}")
+
+
+def policy_for(protocol: Any, a3: str) -> Any:
+    """The design's risk policy: the protocol's two legs at its R (every leaf reads it, `with_rr`), each leaf's session
+    trade limit A3's (`one`: one trade an account an engine session, the trading day; `all` and `cap`: the protocol's
+    slots) -- A3 as E-321 (5) rules it (the module docstring)."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.risk_policy import Leaf, Phase, RiskPolicy
+
+    if a3 not in A3_RULES:
+        raise RunnerRefused(f"REFUSED: A3 is one of {A3_RULES}, got {a3!r}")
+    mt = 1 if a3 == "one" else None
+    p = RiskPolicy(id=f"survey:{protocol.name}:{a3}", description="the design's fixed legs at its R (F-13)",
+                   root=Phase(combine=Leaf("combine base", protocol.combine_risk, protocol.combine_rr, max_trades=mt),
+                              funded=Leaf("funded base", protocol.funded_risk, protocol.funded_rr, max_trades=mt)))
+    p.validate()
+    return p
+
+
+@dataclass(frozen=True)
+class DesignJob:
+    """One design's job: its route, its firm path arguments (`draws`, `path`, `seed`), its lever options and where
+    every lever went (`provenance`)."""
+
+    design: Mapping[str, Any]
+    route: Any
+    args: Mapping[str, Any]
+    levers: Any
+    provenance: Mapping[str, str]
+    min_rpc: float = 0.0                       # the causal out-of-room threshold (`causal_min_rpc`)
+
+
+def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, name: str = "survey"
+             ) -> tuple[dict[str, Any], Any, dict[str, str]]:
+    """(args, levers, provenance): the design's firm-path arguments on the base job (the module docstring)."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.protocols import Protocol
+
+    for lever, cell in DECLARED_READINGS.items():
+        got = design.get(lever, cell)
+        if got != cell:
+            raise RunnerRefused(f"REFUSED: {lever} is read at its declared {cell!r}; the design carries {got!r}, which "
+                                "no path maps")
+    for lever, cell in HELD_CELLS.items():
+        got = design.get(lever, cell)
+        got = got[0] if isinstance(got, (tuple, list)) and len(got) == 1 else got   # a fixed lever's one cell
+        if got != cell:
+            raise RunnerRefused(f"REFUSED: {lever} is held at {cell!r}, the design carries {design[lever]!r}")
+    w = float(_lever(design, "S2"))
+    r_e, r_f = float(_lever(design, "S3")), float(_lever(design, "S4"))
+    if not (math.isfinite(w) and w > 0 and math.isfinite(r_e) and r_e > 0 and math.isfinite(r_f) and r_f > 0):
+        raise RunnerRefused(f"REFUSED: S2, S3 and S4 are positive, got {w!r}, {r_e!r}, {r_f!r}")
+    a3 = str(_lever(design, "A3"))
+    a5 = str(_lever(design, "A5"))
+    seats = _whole(_lever(design, "A6"), "A6", 1)
+    combines = _whole(_lever(design, "A7"), "A7", 1)
+    a8 = str(_lever(design, "A8"))
+    if a8 not in A8_STOP_BUYING:
+        raise RunnerRefused(f"REFUSED: A8 is one of {sorted(A8_STOP_BUYING)}, got {a8!r}")
+    sub, act = prices(str(_lever(design, "A4")))
+    budget = _whole(_lever(design, "A11"), "A11", 1)
+    if a5 == "consistency" and str(_lever(design, "A18")) != "elig":
+        raise RunnerRefused("REFUSED (E-321 (3)): A18 is inactive on the Consistency path (one cell, the vendored "
+                            f"account); the design carries {design['A18']!r}")
+    cls = funded_class(str(_lever(design, "A18")))
+    tpd = _whole(trades_per_day, "trades_per_day", 1)
+    params = dict(PROTOCOL_PARAMS)
+    params["consistency_cap_exits"] = a3 == "cap"
+    try:
+        proto = Protocol(name=name, combine_rr=w, combine_risk=r_e, funded_rr=w, funded_risk=r_f, trades_per_day=tpd,
+                         payout_path=a5, max_concurrent_accounts=seats, params=params)
+    except Exception as e:                                       # a tier-1 refusal of the protocol is a defect
+        raise RunnerRefused(f"REFUSED: the design's protocol is refused: {e}") from e
+    rules = base.rules
+    path = dict(edge=0.0, rules=rules, initial_bankroll=float(base.initial_bankroll), max_concurrent_accounts=seats,
+                subscription=float(sub), billing_days=int(rules.billing_days), activation=float(act),
+                payout_lag_days=int(base.payout_lag_days), max_concurrent_combines=combines, max_total_accounts=None,
+                stop_buying_when_queued=A8_STOP_BUYING[a8], conduct=base.conduct,
+                combine_max_days=int(base.combine_max_days), funded_horizon_days=int(base.funded_horizon_days),
+                record_trades=True, risk_policy=policy_for(proto, a3), purchase_budget=(budget, month_sessions()))
+    if cls is not None:
+        path["funded_account_cls"] = cls
+    draws = {"protocol": proto, **dict(base.draws), "sizing": base.sizing}
+    check_sizing(draws["sizing"], base.tick_value)
+    try:
+        lv = SRP.levers_of(design, a9=DECLARED_READINGS["A9"])
+    except SRP.ReplayRefused as e:
+        raise RunnerRefused(str(e)) from e
+    prov = {k: RUNNER_MAP[k] for k in RUNNER_MAP}
+    prov.update({k: HELD_TEXT.get(k, f"held at {v!r}") for k, v in HELD_CELLS.items()})
+    prov["joint_cap"] = JOINT_CAP
+    prov.update({k: f"declared reading {v!r}" for k, v in DECLARED_READINGS.items()})
+    return {"seed": int(base.seed), "draws": draws, "path": path}, lv, prov
+
+
+def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, side_rules: Mapping[str, Any],
+               source_params: Mapping[str, Mapping[str, Any]], trades_per_day: int = 1) -> DesignJob:
+    """The survey design's route (`survey_parts.expand` onto the route's space, then `survey_route.route`) and its job
+    (`job_args`). `trades_per_day` is raised to the table's busiest day by `prepare`."""
+    rd = SP.expand(rspace, design)
+    rt = SR.route(rspace, rd, side_rules=side_rules, source_params=source_params)
+    unused = sorted(k for k in rt.firm_levers if k not in RUNNER_MAP and k not in HELD_CELLS
+                    and k not in DECLARED_READINGS)
+    if unused:
+        raise RunnerRefused(f"REFUSED: the route passed the firm path levers {unused}, which the runner does not map")
+    ws = sorted({float(sl.w) for sl in rt.slots})
+    if ws != [float(_lever(design, "S2"))]:
+        raise RunnerRefused(f"REFUSED: the route's components read the w {ws}, not the design's one S2")
+    args, lv, prov = job_args({**rt.firm_levers, "S2": design["S2"]}, base, trades_per_day=trades_per_day)
+    return DesignJob(dict(design), rt, args, lv, prov, causal_min_rpc(rt, base.tick_value))
+
+
+def causal_min_rpc(rt: Any, tick_value: float) -> float:
+    """The smallest risk a micro the design's own rule can ever issue (E-321 ruling 1): every component's stop is
+    S1's k x T(d), issued only at or above the stop caps' floor (`survey_route.stop_on`, `lever_space.stop_caps()`),
+    so the floor's ticks times a micro's dollars a tick -- fixed from the declaration, before any day is read."""
+    from extended import lever_space as LS
+
+    if not rt.slots or any(not (sl.k > 0) for sl in rt.slots):
+        raise RunnerRefused("REFUSED: a component without S1's range-scaled stop: no causal threshold is declared")
+    return int(LS.stop_caps()["floor_ticks"]) * float(tick_value)
+
+
+#: E-323 m2-3: each baseline arm's declared stop rule, the source its least stop is read from
+ARM_STOP_RULES = {"p14": "propedge.research.resolved_coin.RUNGS (FV3-C's rungs in MNQ ticks), agreeing with the least "
+                         "of vendor/stage2/config/fv3_corrected_portfolio.yaml ladder.stops_ticks"}
+
+
+def arm_min_rpc(arm: str, tick_value: float) -> float:
+    """E-323 m2-3: the causal threshold of a baseline arm -- the least stop its own declared rule can issue, read from
+    its declaration, times a micro's dollars a tick. P-14: the least of FV3-C's rungs (`resolved_coin.RUNGS`), which
+    must agree with the least rung of the registered ladder (`fv3_corrected_portfolio.yaml` `ladder.stops_ticks`). Any
+    other arm refuses until its declaration's source is named (the reading item)."""
+    if arm != "p14":
+        raise RunnerRefused(f"REFUSED: no declared stop rule is read for arm {arm!r} yet ({sorted(ARM_STOP_RULES)})")
+    from extended import VENDOR_STAGE2, use_vendored_stage2
+
+    use_vendored_stage2()
+    import score_fv3_grid as gf
+
+    from propedge.research import resolved_coin as rc
+
+    rungs = [int(x) for x in rc.RUNGS]
+    ladder = [int(x) for x in gf.config(VENDOR_STAGE2 / REGISTERED_CONFIG)["ladder"]["stops_ticks"].values()]
+    if not rungs or min(rungs) != min(ladder):
+        raise RunnerRefused(f"REFUSED: P-14's rungs {rungs} and the registered ladder {ladder} disagree on the least")
+    return min(rungs) * float(tick_value)
+
+
+# ------------------------------------------------------------------------------------------------ item 3: the calls
+
+
+def refuse_flip(policy: Any) -> None:
+    """Item 3: a flip leaf refused by name before the job is built (A1 and A2 held at steady; no flip stream wired)."""
+    for leaf, phases in SR._policy_leaves(policy):
+        if str(getattr(leaf, "source", "strategy")) == SR.FLIP_SOURCE:
+            raise RunnerRefused(f"REFUSED (item 3): leaf {leaf.name!r} ({sorted(phases)}) is a flip leaf: the survey's "
+                                "race reads no flip stream (A1 and A2 are held at steady)")
+
+
+@dataclass
+class Prepared:
+    """A design's job on one history: the route's table, its facts (`survey_route.facts`), the blocks, the dates."""
+
+    job: DesignJob
+    table: Any
+    facts: Mapping[tuple[int, int], Any]
+    blocks: Sequence[Any]
+    dates: tuple[str, ...]
+    args: Mapping[str, Any]
+    policy_report: Mapping[str, Any]
+
+
+def _gate_blocks(table: Any, dates: Sequence[str], tick_value: float) -> list:
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    import score_fv3_grid as gf
+    import zero_edge_decomposition as zd
+
+    keys = sorted({1.0, *[float(r) for r in table.rr_grid]})
+    blocks, used = gf.gate_blocks(zd.pad(table.trades, keys), list(dates), float(tick_value), keys,
+                                  require_sides=True, require_exits=True)
+    if int(used) != len(table.trades):
+        raise RunnerRefused("REFUSED: the blocks hold a different number of trades than the route's table")
+    return list(blocks)
+
+
+def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str], news_windows: Any,
+            fee_for_stop: Any, tick_value: float, market_entry_ticks: float) -> Prepared:
+    """The route's table (`survey_route.build`), the policy checked against it **before** the job is built (a flip
+    leaf refused by name first), the facts through `survey_route.facts` only, and the blocks; the protocol's slots
+    raised to the table's busiest day."""
+    if news_windows is None or not callable(news_windows):
+        raise RunnerRefused("REFUSED (E-323 m2-11): the route takes the declared news windows, a callable of the day "
+                            "(one returning none where none reaches the firm's accounts), never None by default")
+    checked = job.args["path"]["risk_policy"]
+    refuse_flip(checked)
+    table = SR.build(job.route, hist, cal=cal, day_kinds=day_kinds, news_windows=news_windows,
+                     fee_for_stop=fee_for_stop, tick_value=tick_value, market_entry_ticks=market_entry_ticks)
+    if not len(table.trades):
+        raise RunnerRefused("REFUSED: the design's route gives no trade on this history")
+    report = SR.check_policy_reads(checked, table)
+    dates = tuple(str(d) for d in hist.days)
+    facts = SR.facts(table, dates, tick_value=tick_value)
+    blocks = _gate_blocks(table, dates, tick_value)
+    busiest = int(table.trades["date"].astype(str).value_counts().max())
+    proto = job.args["draws"]["protocol"]
+    if int(proto.trades_per_day) < busiest:
+        proto = dataclasses.replace(proto, trades_per_day=busiest)
+    args = {**job.args, "draws": {**job.args["draws"], "protocol": proto}}
+    if args["path"]["risk_policy"] is not checked:       # E-323 m2-7: the object the run uses, by identity
+        raise RunnerRefused("REFUSED: the policy that runs is not the policy checked")
+    check_sizing(args["draws"]["sizing"], tick_value)
+    return Prepared(job, table, facts, blocks, dates, args, report)
+
+
+@dataclass
+class UnitRun:
+    """One start's lanes: the records, the route's accounting, and the taken-trade log (`taken_log`)."""
+
+    records: Any
+    accounting: Mapping[str, Any]
+    taken: list[dict[str, Any]]
+    arm: str
+
+
+#: the taken-trade log's fields, one row a booked trade, from the firm path's per-trade ledger (`record_trades`)
+TAKEN_KEYS = ("lane", "kind", "index", "day", "slot", "balance_before", "floor", "room", "contracts",
+              "risk_per_contract", "intended_risk", "cap_micros", "historical_day", "trade_index", "session_balance")
+
+
+def taken_log(paths: Sequence[Any]) -> list[dict[str, Any]]:
+    """Every booked trade of every lane's path (its per-trade ledger), with the account's balance at the session's
+    start (`session_balance`: the balance before its first trade that day, nothing traded between the session's start
+    and it)."""
+    out = []
+    for lane, p in enumerate(paths):
+        rows = list(getattr(p, "trades", None) or [])
+        first: dict[tuple[str, int, int], float] = {}
+        for r in rows:
+            k = (str(r["kind"]), int(r["index"]), int(r["day"]))
+            first.setdefault(k, float(r["balance_before"]))
+            out.append({"lane": lane, **{f: r.get(f) for f in TAKEN_KEYS if f not in ("lane", "session_balance")},
+                        "session_balance": first[k]})
+    return out
+
+
+def run_unit(prep: Prepared, start: int, seed_indices: Sequence[int], horizon: int, *, arm: str = POINT, seed: int,
+             part: int, history: int, calendar: Any = None, **kw: Any) -> UnitRun:
+    """One start's lanes through `survey_route.route_simulate` (the race, accounted, every lane's log checked), the
+    design's A10 and A12 on the lever path, at the arm `arm` (`ARMS`)."""
+    if arm not in ARMS:
+        raise RunnerRefused(f"REFUSED: the arm is one of {sorted(ARMS)}, got {arm!r}")
+    if kw.get("outcome", RACE) != RACE:                  # m-8: the route's declared outcome only
+        raise RunnerRefused(f"REFUSED: the runner reads the race only, got outcome {kw.get('outcome')!r}")
+    if "min_rpc" in kw:
+        raise RunnerRefused("REFUSED: the out-of-room threshold is the design's declared one (causal_min_rpc)")
+    check_sizing(prep.args["draws"]["sizing"], micro_tick_value())
+    rec, acct = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, int(start), list(seed_indices),
+                                  int(horizon), dates=list(prep.dates), levers=prep.job.levers, seed=int(seed),
+                                  part=int(part), history=int(history), block_sessions=len(prep.dates),
+                                  calendar=calendar, arm=ARMS[arm], keep_paths=True,
+                                  min_rpc=float(prep.job.min_rpc), **kw)
+    return UnitRun(rec, acct, taken_log(rec.paths), arm)
+
+
+# ------------------------------------------------------------------------------------------------ the survey part
+
+
+#: the runner part's declared parameters (F-13's survey-spec block, `parts.runner.params`)
+SIDE_RULES = {"p14": "with_breakout", "rl3": "fade"}
+RL3_KIND = "pd"
+
+
+class DesignRunner:
+    """The survey's runner part (`survey_parts.make_runner`): its declared parameters checked, each design's job built
+    from the schedule builder's output (`job`), its units run (`prepare`, `run_unit`). **Its survey call is not built**
+    (`__call__` refuses): the reading the survey takes from it (`survey.RunOutput`: the baselines' arms, W42-R2's
+    measures, the gate's keys, the real path, read through `extended.reader` on the search years) is a later item."""
+
+    def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]]):
+        from extended import survey_seeds as SVS
+        from extended import walker as W
+
+        if coin_role != SVS.COIN_ROLE:
+            raise RunnerRefused(f"REFUSED: the coin role is {SVS.COIN_ROLE!r}, got {coin_role!r}")
+        if dict(side_rules) != SIDE_RULES:
+            raise RunnerRefused(f"REFUSED: the side rules are F-13's {SIDE_RULES}, got {dict(side_rules)}")
+        want = {"rl3": {"kind": RL3_KIND, "cutoff": W.slot(14, 30)}}
+        if {k: dict(v) for k, v in source_params.items()} != want:
+            raise RunnerRefused(f"REFUSED: the source parameters are F-13's {want}, got {dict(source_params)}")
+        self.coin_role, self.side_rules, self.source_params = coin_role, dict(side_rules), want
+
+    def job(self, schedule: Mapping[str, Any], base: BaseJob) -> DesignJob:
+        """The design's job from the schedule builder's output (`survey_parts.make_schedule`), its route-space design
+        checked against `survey_parts.expand`'s."""
+        rspace = SP.route_space(schedule["slots"])
+        if SP.expand(rspace, schedule["design"]) != dict(schedule["route_design"]):
+            raise RunnerRefused("REFUSED: the schedule's route design is not survey_parts.expand's")
+        return design_job(schedule["design"], rspace, base=base, side_rules=self.side_rules,
+                          source_params=self.source_params)
+
+    prepare = staticmethod(prepare)
+    run_unit = staticmethod(run_unit)
+
+    def __call__(self, schedule: Mapping[str, Any], protocol: Any) -> Any:
+        raise RunnerRefused("REFUSED: the survey's reading of a design (survey.RunOutput) is not built in Q-234's runner: "
+                            "the job, its units and the stress arms are; the baselines' arms, W42-R2's measures, the "
+                            "gate's keys and the real path are a later item")
+
+
+__all__ = ["TASK", "REGISTERED_CONFIG", "ARMS", "POINT", "RUNNER_MAP", "HELD_CELLS", "DECLARED_READINGS",
+           "RunnerRefused", "registered_sizing", "micro_tick_value", "BaseJob", "base_job", "check_sizing", "prices",
+           "month_sessions", "funded_class", "policy_for", "DesignJob", "job_args", "design_job", "refuse_flip",
+           "ARM_STOP_RULES", "arm_min_rpc", "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
+           "DesignRunner"]
