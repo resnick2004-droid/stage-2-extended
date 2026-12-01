@@ -34,7 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 #: The hooks installed, each copied from `scripts/<name>` into the common git directory's `hooks/`.
-HOOKS = ("pre-commit", "commit-msg", "post-commit")
+HOOKS = ("pre-commit", "commit-msg", "post-commit", "pre-merge-commit")   # Q-236: a merge on master runs pre-commit
 
 
 def _git(*args: str) -> str | None:

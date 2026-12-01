@@ -26,6 +26,7 @@ setting -- `core.hooksPath`, `core.worktree`, `core.bare` -- in every nested git
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -38,6 +39,11 @@ if str(ROOT) not in sys.path:
 from extended import git_env as GIT_ENV  # noqa: E402  (E-306; the package import changes nothing else)
 
 GIT_ENV.scrub()                                       # E-306: before any test module is imported
+
+# Q-236: the records trace (extended/records_trace.py), only while the pre-commit hook's full tier names a trace folder
+# (S2X_RECORDS_TRACE); it observes which tests read a record and changes nothing a test sees. Otherwise never loaded.
+if os.environ.get("S2X_RECORDS_TRACE"):
+    pytest_plugins = ("extended.records_trace",)
 
 
 @pytest.hookimpl(tryfirst=True)

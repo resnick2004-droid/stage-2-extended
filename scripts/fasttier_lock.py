@@ -125,7 +125,10 @@ SLOT_RESERVE_SOURCE = (
 #: docs/measurements/q193_xdist). Slots and workers share one memory, so a slot's reserve grows with its workers and is
 #: never counted apart from them: slot_reserve_gb is the one accounting, used both by the slot admission below and by
 #: the runner's choice of n (fasttier_xdist.choose_workers), and a running slot records its n ("workers").
-PER_WORKER_GB = 1.2
+#: Q-236 (E-326, the operator's directive of 2026-12-01): 1.0 GB -- above every worker peak on record (Q-193's slices,
+#: largest 0.958 GB; Q-211's whole tier at n = 2, 0.933 GB), rounded up to 0.1 GB with no further margin (it was 1.2,
+#: Q-193's slice peak times 1.25). tests/test_fasttier_xdist.py traces it to both records.
+PER_WORKER_GB = 1.0
 EXIT_TIMEOUT = 75                # EX_TEMPFAIL: the wait ran out
 EXIT_LOST = 76                   # the lock was taken from this holder before pytest started
 

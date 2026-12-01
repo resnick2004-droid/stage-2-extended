@@ -68,11 +68,17 @@ MAX_WORKERS = 4
 #: its workers with it: n workers start only while available >= RESERVE_GB + (the reserves of the slots running beside)
 #: + n * PER_WORKER_GB
 PER_WORKER_GB = L.PER_WORKER_GB
-#: what is left to the rest of the machine: the fast-tier lock's own floor (fasttier_lock.MIN_FREE_GB)
+#: what is left to the rest of the machine while a heavy job holds `run.lock` (it is using memory the tier must not
+#: take): the fast-tier lock's own floor (fasttier_lock.MIN_FREE_GB)
 RESERVE_GB = 1.5
-#: the measurement records, committed beside the code (tests/test_fasttier_xdist.py checks PER_WORKER_GB against them)
+#: Q-236 (E-326): what is left to the rest of the machine when `run.lock` is free -- no heavy job beside the tier
+RESERVE_FREE_GB = 1.0
+#: the measurement records, committed beside the code (tests/test_fasttier_xdist.py checks PER_WORKER_GB against them):
+#: Q-193's slices and Q-211's whole tier
 MEASURE_DIR = "docs/measurements/q193_xdist"
-MARGIN = 1.25
+MEASURE_DIRS = ("docs/measurements/q193_xdist", "docs/measurements/q211_mem")
+#: Q-236 (E-326): PER_WORKER_GB is the largest recorded worker peak rounded up to 0.1 GB, no further margin (was 1.25)
+MARGIN = 1.0
 MEASURE_SOURCE = (
     "scripts/xdist_measure.py on two slices of the fast tier, 2026-11-20 (records in docs/measurements/q193_xdist, "
     "matrix in run_matrix.sh): slice A, 8 tooling files (hooks, locks, run_clean; 179 tests), and slice B, 10 engine "
@@ -81,7 +87,9 @@ MEASURE_SOURCE = (
     "of the run, aborted below 2 GB available or beside run.lock. PER_WORKER_GB is the largest worker subtree's peak "
     "working set over every completed run (each worker with the tests' own subprocesses under it) times MARGIN, "
     "rounded up to 0.1 GB; RESERVE_GB is the lock's floor. A slice is not the whole tier: the hook's own runs print "
-    "the whole tier's peaks (the `memory:` line) for the figure to be checked against."
+    "the whole tier's peaks (the `memory:` line) for the figure to be checked against. Q-236 (E-326): MARGIN 1.0 and "
+    "Q-211's whole-tier record (docs/measurements/q211_mem, n = 2, peak worker 0.933 GB) counted beside the slices; "
+    "RESERVE_FREE_GB while run.lock is free."
 )
 DIST = "loadfile"
 ENV_WORKERS = "S2X_FASTTIER_WORKERS"
@@ -122,6 +130,22 @@ def choose_workers(available: float | None, per_worker_gb: float = PER_WORKER_GB
     return max(1, min(n, top))
 
 
+def reserve_for(run_lock_held: bool) -> float:
+    """The memory left to the rest of the machine (Q-236, E-326): RESERVE_GB while a heavy job holds `run.lock`,
+    RESERVE_FREE_GB when it is free."""
+    return RESERVE_GB if run_lock_held else RESERVE_FREE_GB
+
+
+def run_lock_held() -> bool:
+    """Whether `run.lock` exists at the main repository's root (scripts/run_lock.py's LOCK). Any record counts --
+    a stale or unreadable one too -- and a lock that cannot be checked counts as held: the larger reserve."""
+    try:
+        import run_lock as RL
+        return RL.read() is not None
+    except Exception:                                   # noqa: BLE001 -- unknown: the larger reserve
+        return True
+
+
 def cap_from_env(env: dict | None = None) -> int | None:
     """`S2X_FASTTIER_WORKERS` as a cap: an integer, 0 or less read as 1 (parallel runs off); None when unset or
     unreadable (no cap but memory's)."""
@@ -139,9 +163,15 @@ def xdist_available() -> bool:
 
 # ------------------------------------------------------------------------------------------------ the commands
 
+#: Q-236 (reusing Q-209's `--select`, wt/wt-report a3a5b84): a scoped tier's test files, as pytest's `@<file>`; empty
+#: for the full tier. They narrow the serial command, the collection and the parallel run alike, so the parallel run
+#: must still hold exactly the serial collection's tests; the rerun names its failed tests and takes no file list.
+EXTRA: list[str] = []
+
+
 def serial_command(selection: str, python: str = sys.executable) -> list[str]:
-    """Today's fast tier, exactly."""
-    return [python, *BASE, "-m", selection]
+    """Today's fast tier, exactly (narrowed to a scoped tier's files when EXTRA holds one)."""
+    return [python, *BASE, "-m", selection, *EXTRA]
 
 
 def collect_command(selection: str, report: Path, python: str = sys.executable) -> list[str]:
@@ -154,7 +184,7 @@ def parallel_command(selection: str, n: int, report: Path, python: str = sys.exe
 
 
 def rerun_command(selection: str, args_file: Path, report: Path, python: str = sys.executable) -> list[str]:
-    return [*serial_command(selection, python), "-p", PLUGIN, REPORT_OPTION, str(report), f"@{args_file}"]
+    return [python, *BASE, "-m", selection, "-p", PLUGIN, REPORT_OPTION, str(report), f"@{args_file}"]
 
 
 # ------------------------------------------------------------------------------------------------ the rule
@@ -401,7 +431,7 @@ def record_own_workers(n: int, env: dict | None = None, lock: Path | None = None
 
 def run(selection: str, work: Path, available: float | None, cap: int | None, python: str = sys.executable,
         has_xdist: bool | None = None, force: int | None = None, beside: list[int] | None = None,
-        record=None) -> int:
+        record=None, reserve_gb: float = RESERVE_GB) -> int:
     """The fast tier at `selection`; its exit code. `force` (the `--workers` option: tests and diagnosis, never the
     hook) sets n outright, 1 to MAX_WORKERS. `beside`: the other slots running now, as their workers; their reserves
     (L.slot_reserve_gb) come off the memory before n is chosen. `record(n)` is called with the n chosen, before any
@@ -416,8 +446,8 @@ def run(selection: str, work: Path, available: float | None, cap: int | None, py
         n = max(1, min(int(force), MAX_WORKERS))
         why = f"set by --workers; {mem}"
     else:
-        n = choose_workers(available, cap=cap, beside_gb=beside_gb)
-        why = (f"{mem}; {RESERVE_GB} GB reserve + {PER_WORKER_GB} GB a worker, at most {MAX_WORKERS}"
+        n = choose_workers(available, reserve_gb=reserve_gb, cap=cap, beside_gb=beside_gb)
+        why = (f"{mem}; {reserve_gb} GB reserve + {PER_WORKER_GB} GB a worker, at most {MAX_WORKERS}"
                + (f"; {beside_gb:.1f} GB reserved for {len(beside)} slot(s) running beside ({beside} workers)"
                   if beside else "")
                + (f", capped at {cap} by {ENV_WORKERS}" if cap is not None else ""))
@@ -512,12 +542,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work", type=Path, default=None, help="the folder for each run's report and log")
     ap.add_argument("--workers", type=int, default=None,
                     help=f"n outright, 1 to {MAX_WORKERS} (tests and diagnosis; the hook never passes it)")
+    ap.add_argument("--select", type=Path, default=None,
+                    help="a scoped tier's test files, one per line (Q-236; scripts/commit_scope.py writes it)")
     a = ap.parse_args(argv)
+    if a.select is not None:
+        if not a.select.is_file() or not a.select.read_text(encoding="utf-8").strip():
+            _say(f"fast tier REFUSED: the selection file {a.select} is missing or empty")
+            return EXIT_REFUSED
+        EXTRA[:] = [f"@{a.select}"]
     if not join_kill_on_close_job():
         _say("no kill-on-close job (not Windows, or refused): a killed runner may leave its pytest running")
     work = a.work if a.work is not None else Path(tempfile.mkdtemp(prefix="s2x-fasttier-xdist-"))
     return run(a.selection, work, available_gb(), cap_from_env(), force=a.workers, beside=fast_tiers_beside(),
-               record=record_own_workers)
+               record=record_own_workers, reserve_gb=reserve_for(run_lock_held()))
 
 
 if __name__ == "__main__":

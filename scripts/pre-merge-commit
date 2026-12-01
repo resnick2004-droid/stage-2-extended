@@ -1,0 +1,31 @@
+#!/bin/sh
+# Stage 2 Extended's git pre-merge-commit hook (Q-236, E-326). Install with `python scripts/install_hooks.py`, which
+# copies it beside pre-commit into the hooks directory of `git rev-parse --git-common-dir`.
+#
+# Git runs this hook for a `git merge` that writes a merge commit (not a fast-forward, not --no-verify), after the merge
+# is computed and before the commit is written, with the index holding the merge result and MERGE_HEAD present.
+#
+# ON MASTER it runs the pre-commit hook beside it -- the very file, `exec`ed, so its signal traps, verdict and index
+# guard are the merge's -- and the selector there (scripts/fasttier_select.py) sees MERGE_HEAD on master: THE FULL FAST
+# TIER, traced, on the merged tree (E-326: the full tier runs once, at the commit on master). Its verdict is the merge
+# tree's; the records commits after it stand on that tree (their T0 base).
+#
+# ANYWHERE ELSE (a worker's `git merge master` on wt/*) it does nothing and exits 0, as before this hook existed: such a
+# merge stays free, and the worker's next commit is scoped against the nearest fully tested tree (master's).
+#
+# Bypass with `git merge --no-verify` only when you know why, and say so in the merge message.
+
+branch=$(git symbolic-ref -q --short HEAD 2>/dev/null) || branch=
+if [ "$branch" != "master" ]; then
+    exit 0
+fi
+hooks=$(dirname "$0")
+if [ ! -f "$hooks/pre-commit" ]; then
+    echo "pre-merge-commit: no pre-commit hook beside this one ($hooks); the merge on master is REFUSED." >&2
+    exit 1
+fi
+# git writes MERGE_HEAD only after this hook: the selector learns of the merge from this variable (it can only force
+# the full tier, never narrow it)
+S2X_MERGE_COMMIT=1
+export S2X_MERGE_COMMIT
+exec sh "$hooks/pre-commit"
