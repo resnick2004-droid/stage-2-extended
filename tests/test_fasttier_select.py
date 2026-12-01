@@ -1,17 +1,16 @@
-"""Q-236 (E-326): the commit's test scope -- scripts/fasttier_select.py's tiers, base and records set, on synthetic
-repositories, and end to end through the real pre-commit and pre-merge-commit hooks.
+"""Q-236 (E-326, E-329): the commit's test scope -- scripts/fasttier_select.py's tiers, base and records set, on
+synthetic repositories, and end to end through the real pre-commit, pre-merge-commit and reference-transaction hooks.
 
 The import graph is Q-209's (wt/wt-report a3a5b84), its tests carried over; what is new:
 
-* the tiers by branch: master is T2 unless records only (T0, from the base's traced records set); a wt/* commit is T1
-  (the graph and the always-on guards); anything else T2; a code path anywhere in a master commit forces T2;
-* the base: a tree with a full verdict (never a scoped one), on master passed in the same work tree;
-* the records set from a trace: the owners' files, the files reaching a module that read (a cached read), a GLOBAL
-  read making the set unusable;
-* the red team's F2 on Q-209: `git grep` and git_scan's scans are wide; only Markdown under docs/ and prereg/ is a record;
+* end to end (E-329): every master commit and merge runs the untraced full tier (T2), the selector not run there, a
+  records-only commit included (T0 off, m1); a wt/* commit is T1 with a scoped verdict; a selector that exits non-zero
+  gets the full tier (R3); a merge on a worker branch runs no hook;
 * the planted miss: a module loaded by a computed name is missed by T1 (the worker's commit passes) and caught by the
   full tier at the merge on master, which refuses the merge;
-* end to end: a traced full tier keeps a records set, a records commit then runs T0 and refuses a planted broken record.
+* the selector's own rules, by unit tests: T1 selection, fallbacks, the red team's F2 on Q-209 (`git grep` and
+  git_scan's scans are wide; only Markdown under docs/ and prereg/ is a record), the base (a full verdict, on master
+  the same work tree), and the study's records-set code (unreachable from the hook since E-329; kept as the study).
 """
 from __future__ import annotations
 
@@ -450,8 +449,8 @@ STUB_LOCK = textwrap.dedent('''\
 @pytest.fixture()
 def hooked(tmp_path):
     """A synthetic main repository (on master) and a linked worktree (wt/x), with this tree's real pre-commit,
-    commit-msg and pre-merge-commit hooks, the real selector and records trace, stub vendor and licence checks, and a
-    stand-in lock that runs the command it is given (the real pytest of the synthetic suite)."""
+    commit-msg, pre-merge-commit and reference-transaction hooks, the real selector and records trace, stub vendor and
+    licence checks, and a stand-in lock that runs the command it is given (the real pytest of the synthetic suite)."""
     main = build(tmp_path / "main")
     (main / "scripts" / "fasttier_select.py").write_bytes((SCRIPTS / "fasttier_select.py").read_bytes())
     sel = main / "scripts" / "fasttier_select.py"
@@ -464,13 +463,13 @@ def hooked(tmp_path):
     (main / "scripts" / "fasttier_lock.py").write_text(STUB_LOCK, encoding="utf-8")
     (main / "scripts" / "vendor_stage2.py").write_text(STUB_OK, encoding="utf-8")
     (main / "scripts" / "check_price_levels.py").write_text(STUB_OK, encoding="utf-8")
-    (main / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
+    (main / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n", encoding="utf-8")
     git(main, "init", "-q", "-b", "master")
     git(main, "config", "core.autocrlf", "false")
     git(main, "add", "-A")
     git(main, "commit", "-q", "--no-verify", "-m", "base")
     hooks = main / ".git" / "hooks"
-    for name in ("pre-commit", "commit-msg", "pre-merge-commit"):
+    for name in ("pre-commit", "commit-msg", "pre-merge-commit", "reference-transaction"):
         (hooks / name).write_bytes((SCRIPTS / name).read_bytes())
     wt = tmp_path / "wt-x"
     git(main, "worktree", "add", "-q", "-b", "wt/x", str(wt))
@@ -478,8 +477,8 @@ def hooked(tmp_path):
     return main, wt, env, tmp_path / "lock.log"
 
 
-def _commit(tree: Path, env: dict, msg: str) -> subprocess.CompletedProcess:
-    return git(tree, "commit", "-q", "-m", msg, check=False, env=env)
+def _commit(tree: Path, env: dict, msg: str, *args: str) -> subprocess.CompletedProcess:
+    return git(tree, "commit", "-q", "-m", msg, *args, check=False, env=env)
 
 
 def _verdict(main: Path, tree: str) -> list[str]:
@@ -511,52 +510,77 @@ def _master_full(main: Path, env: dict) -> str:
     return git(main, "rev-parse", "HEAD^{tree}").stdout.strip()
 
 
+def _last_run(lock_log: Path) -> str:
+    return lock_log.read_text(encoding="utf-8").splitlines()[-1]
+
+
 @needs_sh
-def test_end_to_end_master_traces_its_full_tier_then_a_records_commit_runs_t0_and_refuses_a_broken_record(hooked):
+def test_end_to_end_every_master_commit_is_the_untraced_full_tier_records_only_included(hooked):
+    """E-329 m1: on master the selector is not run, the tier is T2 and the command is today's (no trace, no selection),
+    even for a records-only commit whose base has a records set on disk."""
     main, _, env, lock_log = hooked
     base = _master_full(main, env)
-    rec = json.loads((main / ".git" / "records-sets" / f"{base}.json").read_text(encoding="utf-8"))
-    assert {"tests/test_identity_tokens.py", "tests/test_rows_a.py", "tests/test_rows_b.py"} <= set(rec["files"])
-    assert "tests/test_direct.py" not in rec["files"] and not rec["global"]
-    assert not _verdict(main, base)[3].startswith("tier=")                 # a full verdict
+    assert "fasttier-selection.txt" not in _last_run(lock_log)
+    assert not (main / ".git" / "records-sets").exists() and not (main / ".git" / "records-trace").exists()
+    assert not (main / ".git" / "fasttier-selector.log").exists()               # the selector never ran on master
+    sets = main / ".git" / "records-sets"                                       # a records set planted for the base
+    sets.mkdir()
+    (sets / f"{base}.json").write_text(json.dumps({"tree": base, "root": str(main), "files": [
+        "tests/test_identity_tokens.py"], "global": None}), encoding="utf-8")
     with open(main / "DECISIONS.md", "a", encoding="utf-8", newline="\n") as f:
         f.write("| E-002 | 2026-11-21 | identity: BROKEN | basis |\n")
     git(main, "add", "DECISIONS.md")
     head = git(main, "rev-parse", "HEAD").stdout.strip()
     p = _commit(main, env, "a broken record")
     out = p.stdout + p.stderr
-    assert p.returncode != 0 and "tier T0" in out and "test_the_log_has_no_broken_token" in out, out
+    assert p.returncode != 0 and "tier T2" in out and "T0 off" in out and "test_the_log_has_no_broken_token" in out, out
     assert git(main, "rev-parse", "HEAD").stdout.strip() == head
     _touch(main / "DECISIONS.md", FILES["DECISIONS.md"] + "| E-002 | 2026-11-21 | a clean row | basis |\n")
     git(main, "add", "DECISIONS.md")
     p = _commit(main, env, "a clean record")
-    assert p.returncode == 0, p.stdout + p.stderr
-    tree = git(main, "rev-parse", "HEAD^{tree}").stdout.strip()
-    assert _verdict(main, tree)[3].startswith(f"tier=T0 base={base} "), _verdict(main, tree)
-    last = lock_log.read_text(encoding="utf-8").splitlines()[-1]
-    assert "fasttier-selection.txt" in last                                # the selection ran, not the suite
-    _touch(main / "STATUS.md", "status\nmore\n")                           # a second records commit, the same base
-    git(main, "add", "STATUS.md")
-    p = _commit(main, env, "another record")
-    assert p.returncode == 0 and "tier T0" in p.stdout + p.stderr, p.stdout + p.stderr
-    tree = git(main, "rev-parse", "HEAD^{tree}").stdout.strip()
-    assert _verdict(main, tree)[3].startswith(f"tier=T0 base={base} ")
-    _touch(main / "STATUS.md", "status\nmore\nagain\n")                    # records beside a code path: the full tier
-    _touch(main / "extended" / "unrelated.py", "def u():\n    return 0  # again\n")
-    git(main, "add", "STATUS.md", "extended/unrelated.py")
-    p = _commit(main, env, "a record and code")
     assert p.returncode == 0 and "tier T2" in p.stdout + p.stderr, p.stdout + p.stderr
+    tree = git(main, "rev-parse", "HEAD^{tree}").stdout.strip()
+    v = _verdict(main, tree)
+    assert v and not v[3].startswith("tier="), v                                # a full verdict
+    last = _last_run(lock_log)
+    assert "@" not in last and "--select" not in last and last.rstrip().endswith('-m not slow and not heavy'), last
 
 
 @needs_sh
-def test_end_to_end_an_unstaged_code_change_beside_a_record_forces_the_full_tier(hooked):
-    main, _, env, _ = hooked
+def test_end_to_end_a_worker_commit_is_t1_and_its_verdict_scoped(hooked):
+    main, wt, env, lock_log = hooked
     _master_full(main, env)
-    _touch(main / "STATUS.md", "status\nx\n")
-    git(main, "add", "STATUS.md")
-    _touch(main / "extended" / "core.py", "def f():\n    return 1  # unstaged\n")       # the tests would see it
-    p = _commit(main, env, "a record, code unstaged")
-    assert p.returncode == 0 and "tier T2" in p.stdout + p.stderr, p.stdout + p.stderr
+    git(wt, "merge", "-q", "master", env=env)
+    _touch(wt / "extended" / "core.py", "def f():\n    return 1  # a worker's change\n")
+    git(wt, "add", "extended/core.py")
+    p = _commit(wt, env, "a worker's change")
+    assert p.returncode == 0 and "tier T1" in p.stdout + p.stderr, p.stdout + p.stderr
+    tree = git(wt, "rev-parse", "HEAD^{tree}").stdout.strip()
+    assert _verdict(main, tree)[3].startswith("tier=T1 base=")
+    assert "fasttier-selection.txt" in _last_run(lock_log)
+
+
+@needs_sh
+def test_end_to_end_r3_a_selector_that_exits_non_zero_runs_the_full_tier(hooked):
+    """The red team's R3: a selector printing T1 and writing a selection, then exiting 1, gets the full tier."""
+    main, wt, env, lock_log = hooked
+    _master_full(main, env)
+    git(wt, "merge", "-q", "master", env=env)
+    _touch(wt / "scripts" / "fasttier_select.py", textwrap.dedent('''\
+        import sys
+        out = sys.argv[sys.argv.index("--out") + 1]
+        open(out, "w", encoding="utf-8").write("tests/test_direct.py\\n")
+        print("T1\\na planted selector\\n-")
+        sys.exit(1)
+        '''))
+    p = _commit(wt, env, "commit with a failing selector", "--allow-empty")
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 and "tier T2" in out and "the selector exited 1" in out, out
+    last = _last_run(lock_log)
+    assert "fasttier-selection.txt" not in last and "@" not in last, last
+    tree = git(wt, "write-tree").stdout.strip()
+    v = _verdict(main, git(wt, "rev-parse", "HEAD^{tree}").stdout.strip())
+    assert v and not v[3].startswith("tier="), (v, tree)
 
 
 @needs_sh
@@ -580,7 +604,7 @@ def test_end_to_end_a_planted_miss_passes_the_workers_t1_and_is_refused_at_the_m
 
 
 @needs_sh
-def test_end_to_end_a_clean_merge_on_master_runs_the_full_tier_and_its_tree_is_the_next_base(hooked):
+def test_end_to_end_a_clean_merge_on_master_runs_the_full_tier_and_the_next_records_commit_too(hooked):
     main, wt, env, _ = hooked
     _master_full(main, env)
     git(wt, "merge", "-q", "master", env=env)
@@ -597,25 +621,65 @@ def test_end_to_end_a_clean_merge_on_master_runs_the_full_tier_and_its_tree_is_t
     _touch(main / "STATUS.md", "status\nafter the merge\n")
     git(main, "add", "STATUS.md")
     p = _commit(main, env, "records after the merge")
-    assert p.returncode == 0 and "tier T0" in p.stdout + p.stderr, p.stdout + p.stderr
-    tree = git(main, "rev-parse", "HEAD^{tree}").stdout.strip()
-    assert _verdict(main, tree)[3].startswith(f"tier=T0 base={merged} ")
+    assert p.returncode == 0 and "tier T2" in p.stdout + p.stderr, p.stdout + p.stderr
 
 
 @needs_sh
 def test_end_to_end_a_merge_on_a_worker_branch_runs_no_hook(hooked):
     main, wt, env, lock_log = hooked
+    _master_full(main, env)
     _touch(main / "STATUS.md", "status\nmaster moved\n")
     git(main, "add", "STATUS.md")
-    git(main, "commit", "-q", "--no-verify", "-m", "master moves", env=env)
+    assert _commit(main, env, "master moves").returncode == 0
+    git(wt, "merge", "-q", "--ff-only", "HEAD", env=env)
     _touch(wt / "extended" / "core.py", "def f():\n    return 1  # w\n")
     git(wt, "add", "extended/core.py")
-    git(wt, "commit", "-q", "--no-verify", "-m", "w", env=env)
-    before = lock_log.read_text(encoding="utf-8") if lock_log.exists() else ""
+    git(wt, "commit", "-q", "--no-verify", "-m", "w", env=env)               # a worker branch: no gate on its ref
+    before = lock_log.read_text(encoding="utf-8")
     p = git(wt, "merge", "--no-ff", "-m", "merge master", "master", check=False, env=env)
     assert p.returncode == 0, p.stdout + p.stderr
-    after = lock_log.read_text(encoding="utf-8") if lock_log.exists() else ""
-    assert after == before                                                   # no fast tier ran
+    assert lock_log.read_text(encoding="utf-8") == before                    # no fast tier ran
+
+
+@needs_sh
+def test_end_to_end_a_merge_on_master_of_records_alone_still_runs_the_full_tier(hooked):
+    """E-326: the full tier runs at every merge on master, even one that brings only records."""
+    main, wt, env, _ = hooked
+    _master_full(main, env)
+    git(wt, "merge", "-q", "master", env=env)
+    _touch(wt / "STATUS.md", "status\na worker's record\n")
+    git(wt, "add", "STATUS.md")
+    assert _commit(wt, env, "a worker's record").returncode == 0
+    p = git(main, "merge", "--no-ff", "-m", "merge wt/x", "wt/x", check=False, env=env)
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 and "tier T2" in out and "master: the full fast tier" in out, out
+
+
+@needs_sh
+def test_end_to_end_a_conflicted_merge_concluded_by_commit_on_master_runs_the_full_tier(hooked):
+    """A merge with conflicts runs no pre-merge-commit; its `git commit` on master is the full tier."""
+    main, wt, env, _ = hooked
+    _master_full(main, env)
+    git(wt, "merge", "-q", "master", env=env)
+    _touch(wt / "STATUS.md", "status\nthe worker's line\n")
+    git(wt, "add", "STATUS.md")
+    assert _commit(wt, env, "a worker's record").returncode == 0
+    _touch(main / "STATUS.md", "status\nmaster's line\n")
+    git(main, "add", "STATUS.md")
+    assert _commit(main, env, "master's record").returncode == 0
+    p = git(main, "merge", "--no-ff", "-m", "merge wt/x", "wt/x", check=False, env=env)
+    assert p.returncode != 0 and "CONFLICT" in p.stdout + p.stderr, p.stdout + p.stderr
+    _touch(main / "STATUS.md", "status\nboth lines\n")
+    git(main, "add", "STATUS.md")
+    p = _commit(main, env, "the merge, resolved")
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 and "tier T2" in out, out
+
+
+def test_the_selector_is_t2_for_a_merge_on_master_and_for_a_conflicted_merges_commit(repo):
+    """The selector's own rules (unreachable from the hook on master since E-329, kept as the study's code)."""
+    assert decide(repo, ["STATUS.md"], kind="master", merging=True, records_set=["tests/test_identity_tokens.py"]
+                  ).tier == "T2"
 
 
 # ------------------------------------------------------------------------------------------------ this repository
@@ -633,42 +697,18 @@ def test_on_this_repository_the_guards_exist_and_the_selector_is_t2_for_its_own_
     found = set(S._expand(ROOT, S.ALWAYS))
     for p in S.ALWAYS:
         assert any(Path(f).match(p.split("/")[-1]) for f in found), f"an always-on guard is missing: {p}"
-    d = S.decide(["scripts/fasttier_select.py"], kind="worker", root=ROOT)
-    assert d.tier == "T2" and d.reason.startswith("fallback")
-    d = S.decide(["extended/records_trace.py"], kind="worker", root=ROOT)
-    assert d.tier == "T2" and d.reason.startswith("fallback")
+    for own in ("scripts/fasttier_select.py", "extended/records_trace.py", "scripts/reference-transaction",
+                "scripts/check_verdicts.py"):
+        d = S.decide([own], kind="worker", root=ROOT)
+        assert d.tier == "T2" and d.reason.startswith("fallback"), (own, d)
 
 
-@needs_sh
-def test_end_to_end_a_merge_on_master_of_records_alone_still_runs_the_full_tier(hooked):
-    """E-326: the full tier runs at every merge on master, even one that brings only records (never T0 there)."""
-    main, wt, env, _ = hooked
-    _master_full(main, env)
-    git(wt, "merge", "-q", "master", env=env)
-    _touch(wt / "STATUS.md", "status\na worker's record\n")
-    git(wt, "add", "STATUS.md")
-    assert _commit(wt, env, "a worker's record").returncode == 0
-    p = git(main, "merge", "--no-ff", "-m", "merge wt/x", "wt/x", check=False, env=env)
-    out = p.stdout + p.stderr
-    assert p.returncode == 0 and "tier T2" in out and "a merge on master" in out, out
-
-
-@needs_sh
-def test_end_to_end_a_conflicted_merge_concluded_by_commit_on_master_runs_the_full_tier(hooked):
-    """A merge with conflicts runs no pre-merge-commit; its `git commit` (MERGE_HEAD present) is the full tier."""
-    main, wt, env, _ = hooked
-    _master_full(main, env)
-    git(wt, "merge", "-q", "master", env=env)
-    _touch(wt / "STATUS.md", "status\nthe worker's line\n")
-    git(wt, "add", "STATUS.md")
-    assert _commit(wt, env, "a worker's record").returncode == 0
-    _touch(main / "STATUS.md", "status\nmaster's line\n")
-    git(main, "add", "STATUS.md")
-    git(main, "commit", "-q", "--no-verify", "-m", "master's record", env=env)
-    p = git(main, "merge", "--no-ff", "-m", "merge wt/x", "wt/x", check=False, env=env)
-    assert p.returncode != 0 and "CONFLICT" in p.stdout + p.stderr, p.stdout + p.stderr
-    _touch(main / "STATUS.md", "status\nboth lines\n")
-    git(main, "add", "STATUS.md")
-    p = _commit(main, env, "the merge, resolved")
-    out = p.stdout + p.stderr
-    assert p.returncode == 0 and "tier T2" in out and "a merge on master" in out, out
+def test_the_hook_forces_t2_on_master_and_runs_neither_selector_nor_trace_there():
+    """E-329 m1, by the hook's text: the selector is skipped on master, the red team's override line follows the tier's
+    case, and nothing exports the trace or calls `collect`."""
+    text = (SCRIPTS / "pre-commit").read_text(encoding="utf-8")
+    assert 'if [ -f scripts/fasttier_select.py ] && [ "$BRANCH" != "master" ]; then' in text
+    line = 'if [ "$BRANCH" = master ]; then TIER=T2; TIER_WHY="master: the full fast tier (T0 off, E-326 adoption)"; fi'
+    assert line in text and text.index("esac\n" + line) > 0
+    code = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+    assert not any("S2X_RECORDS_TRACE" in ln or " collect " in ln for ln in code)

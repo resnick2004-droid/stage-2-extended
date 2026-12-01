@@ -1,0 +1,72 @@
+#!/bin/sh
+# Stage 2 Extended's git reference-transaction hook (Q-236 fix round, E-329 B2). Install with
+# `python scripts/install_hooks.py`, beside pre-commit in the hooks directory of `git rev-parse --git-common-dir`.
+#
+# THE RULE: `refs/heads/master` never moves to a commit whose tree lacks a FULL fast-tier verdict, and is never deleted.
+# A full verdict is a line `<tree>\t<time>\t<work tree>\t<pass line>` in <git-common-dir>/fasttier-verdicts.log whose
+# record holds no `\ttier=T0` or `\ttier=T1` (a scoped verdict's mark); NO VERDICT lines are not verdicts.
+#
+# Git runs this hook for every ref transaction, with the state as its argument (prepared, committed, aborted) and one
+# line `<old> <new> <ref>` per updated ref on stdin. Only `prepared` can refuse: a non-zero exit aborts the transaction
+# and no ref moves. Every other ref, every other state, and a master line whose value does not change (pack-refs) pass.
+#
+# WHY. Worker commits (wt/*) record scoped verdicts (T1); the full tier runs once, at the commit on master (E-326). A
+# commit or merge on master writes its full verdict in pre-commit (or in pre-merge-commit, which runs pre-commit) before
+# git updates the ref, so it passes here. Every route that moves master without that verdict is refused: a
+# fast-forward merge, `reset`, `update-ref`, `branch -f`, `push . x:master`, `cherry-pick`, `rebase`, `am`, and a
+# commit whose pre-commit was killed (it wrote no verdict; Q-161's 3451a10 case) -- whatever commit-msg concluded.
+#
+# NO BYPASS. There is no override variable. A legitimate emergency (a broken verdict log, a master that must move to a
+# tree the full tier cannot pass) is the operator's alone: the operator removes or renames this file in the common
+# hooks directory by hand, moves master, records why under a decision row, and reinstalls it
+# (`python scripts/install_hooks.py`). No agent removes it.
+#
+# Run under git's own sh. Pure sh, grep and sed: it runs on every ref update, so it reads nothing unless master moves.
+
+[ "$1" = "prepared" ] || { cat >/dev/null 2>&1; exit 0; }
+
+zero=0000000000000000000000000000000000000000
+zero256=0000000000000000000000000000000000000000000000000000000000000000
+tab=$(printf '\t')
+lines=$(grep ' refs/heads/master$' 2>/dev/null) || lines=
+[ -n "$lines" ] || exit 0
+
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+current=$(git rev-parse --verify --quiet refs/heads/master 2>/dev/null) || current=
+log="$common/fasttier-verdicts.log"
+
+refuse() {
+    echo "reference-transaction: REFUSED -- refs/heads/master $1" >&2
+    echo "reference-transaction: master moves only to a tree the full fast tier passed: commit or merge on master and" \
+        "let its hook finish. There is no bypass (the operator alone, by hand: see this hook's header)." >&2
+    exit 1
+}
+
+is_zero() {
+    [ -z "$1" ] || [ "$1" = "$zero" ] || [ "$1" = "$zero256" ]
+}
+
+printf '%s\n' "$lines" | while read -r old new ref; do
+    if is_zero "$new"; then
+        # A loose master pruned by pack-refs after it wrote packed-refs holds `<old> refs/heads/master` there: master
+        # keeps its value. Anything else that removes master is a deletion.
+        if ! is_zero "$old" && [ -n "$common" ] && grep -q "^$old refs/heads/master\$" "$common/packed-refs" 2>/dev/null; then
+            continue
+        fi
+        refuse "would be DELETED (was ${old:-?})"
+    fi
+    if [ -n "$current" ] && [ "$new" = "$current" ]; then
+        continue                                            # no move (pack-refs writing packed-refs, a same-value set)
+    fi
+    [ -n "$common" ] || refuse "would move to $new: the common git directory cannot be found"
+    tree=$(git rev-parse --verify --quiet "$new^{tree}" 2>/dev/null) || tree=
+    [ -n "$tree" ] || refuse "would move to $new, whose tree cannot be read"
+    [ -f "$log" ] || refuse "would move to $new: there is no verdict log ($log)"
+    if grep "^$tree$tab" "$log" 2>/dev/null | grep -v -e "${tab}tier=T0" -e "${tab}tier=T1" | grep -q .; then
+        continue                                            # a FULL verdict for the tree
+    fi
+    if grep -q "^$tree$tab" "$log" 2>/dev/null; then
+        refuse "would move to $new, whose tree $tree has only a SCOPED verdict (tier=T0 or T1), never the full fast tier"
+    fi
+    refuse "would move to $new, whose tree $tree has no fast-tier verdict"
+done

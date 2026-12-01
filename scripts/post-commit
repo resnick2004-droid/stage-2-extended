@@ -7,7 +7,9 @@
 # cherry-pick (new trees nobody tested), or a pre-commit killed in a way the commit-msg gate did not catch -- is
 # recorded as `NO VERDICT <branch> <sha>` in that log and in push.log, with a loud warning on stderr. A post-commit
 # hook cannot refuse (the commit exists); `python scripts/check_verdicts.py <range>` lists such commits for the merge
-# checklist. A merge commit is exempt here when every parent's tree has a verdict.
+# checklist. A merge commit off master is exempt here when every parent's tree has a verdict. On master only a FULL
+# verdict counts (a record holding no `<tab>tier=T0` / `<tab>tier=T1`, E-329 B1), merges included; there the
+# reference-transaction hook has already refused any commit without one, so this is the record, not the gate.
 #
 # (2) The push (E-004: "push after every commit"). Pushes the branch just committed to the private remote `origin`, in
 # the background, so every commit leaves this machine -- `master` from the lead, `wt/<name>` from a worker's worktree.
@@ -23,13 +25,20 @@ log="$common/push.log"
 verdicts="$common/fasttier-verdicts.log"
 tab=$(printf '\t')
 
+# E-329 B1: on master only a FULL verdict counts (a line whose record holds no `<tab>tier=T0` / `<tab>tier=T1`); off
+# master a scoped one does too (a worker's T1 commit is scoped by design).
+vbranch=$(git symbolic-ref -q --short HEAD 2>/dev/null) || vbranch="(detached)"
 has_verdict() {
-    [ -n "$1" ] && grep -q "^$1$tab" "$verdicts" 2>/dev/null
+    [ -n "$1" ] || return 1
+    if [ "$vbranch" = "master" ]; then
+        grep "^$1$tab" "$verdicts" 2>/dev/null | grep -v -e "${tab}tier=T0" -e "${tab}tier=T1" | grep -q .
+    else
+        grep -q "^$1$tab" "$verdicts" 2>/dev/null
+    fi
 }
 
 sha=$(git rev-parse HEAD 2>/dev/null) || sha=
 if [ -n "$sha" ]; then
-    vbranch=$(git symbolic-ref -q --short HEAD 2>/dev/null) || vbranch="(detached)"
     tree=$(git rev-parse "HEAD^{tree}" 2>/dev/null) || tree=
     covered=0
     if has_verdict "$tree"; then
@@ -42,8 +51,8 @@ if [ -n "$sha" ]; then
             nparents=$((nparents + 1))
             has_verdict "$(git rev-parse "$p^{tree}" 2>/dev/null)" || all=0
         done
-        if [ "$nparents" -ge 2 ] && [ "$all" -eq 1 ]; then
-            covered=1                                       # a merge of verified parents
+        if [ "$nparents" -ge 2 ] && [ "$all" -eq 1 ] && [ "$vbranch" != "master" ]; then
+            covered=1                                       # a merge of verified parents (off master only, E-329)
         fi
     fi
     if [ "$covered" -eq 0 ]; then
@@ -52,7 +61,7 @@ if [ -n "$sha" ]; then
         echo "$now NO VERDICT $vbranch $sha (no fast-tier verdict for tree $tree)" >>"$log" 2>/dev/null
         {
             echo "post-commit: ********************************************************************************"
-            echo "post-commit: NO VERDICT $vbranch $sha"
+            echo "post-commit: NO VERDICT $vbranch $sha (on master: no FULL verdict; a scoped tier=T0/T1 line does not count)"
             echo "post-commit: this commit's tree ($tree) has no fast-tier verdict: the pre-commit hook did not run"
             echo "post-commit: (--no-verify, a rebase or cherry-pick) or did not finish. Run the fast tier and say so"
             echo "post-commit: before this branch is merged (scripts/check_verdicts.py lists such commits)."

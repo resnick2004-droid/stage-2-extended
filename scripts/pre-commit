@@ -25,11 +25,11 @@
 # run; a pass lets the fast tier follow, unchanged: every test still runs. A tree without the script runs the fast tier
 # alone, as before.
 #
-# THE TIER (Q-236, E-326). After the preflight, scripts/fasttier_select.py chooses what the fast-tier stage runs: the
-# full fast tier (T2) for every commit on master that is not records only and every merge on master (through
-# scripts/pre-merge-commit), and for every fallback; the base tree's traced records set and the always-on guards for a
-# records-only commit (T0); the import graph's selection and the always-on guards for a wt/* worker's commit (T1).
-# Vendor integrity, the licence check and the preflight run unchanged on every commit. See the section below.
+# THE TIER (Q-236, E-326, E-329). ON MASTER every commit and every merge (through scripts/pre-merge-commit) runs the
+# full fast tier (T2), exactly the command it ran before Q-236, and its work tree must hold nothing a commit would not
+# record outside the records (THE WORK TREE, below). On a wt/* branch, after the preflight, scripts/fasttier_select.py
+# chooses T1 -- the import graph's selection and the always-on guards -- or T2 for every fallback. Vendor integrity,
+# the licence check and the preflight run unchanged on every commit. See the sections below.
 #
 # THE INDEX (E-306). The commit's index tree is written when the hook starts (the verdict's key) and again after the
 # preflight and after the fast tier; if it changed -- something staged into, or out of, the index the commit records
@@ -257,6 +257,34 @@ if [ ! -f scripts/check_price_levels.py ]; then
 fi
 run_child "$PYTHON" scripts/check_price_levels.py --index "$COMMIT_INDEX" || price_level_failed
 
+# THE WORK TREE (E-329 B3). The fast tier tests the work tree; the verdict is keyed by the index tree. On master they
+# must agree: a path the commit does not record -- an unstaged change (against the commit's index, so a pathspec
+# commit's temporary index too) or an untracked, not ignored, file -- refuses the commit before any test runs, unless
+# it is a record (one of the four record files, or Markdown under docs/ or prereg/), which no code imports.
+if [ "$BRANCH" = "master" ]; then
+    echo "--- the work tree against the index (master, E-329 B3) ---"
+    if [ -n "$COMMIT_INDEX" ]; then
+        UNSTAGED=$(GIT_INDEX_FILE="$COMMIT_INDEX" git diff --name-only --no-renames) ||
+            refuse "cannot compare the work tree with the commit's index; the commit is refused."
+    else
+        UNSTAGED=$(git diff --name-only --no-renames) ||
+            refuse "cannot compare the work tree with the index; the commit is refused."
+    fi
+    UNTRACKED=$(git ls-files --others --exclude-standard) ||
+        refuse "cannot list the work tree's untracked files; the commit is refused."
+    EXTRA=$(printf '%s\n%s\n' "$UNSTAGED" "$UNTRACKED" | tr -d '\r' | grep -v -e '^$' |
+        grep -v -E '^(DECISIONS|STATUS|TASK_QUEUE|PROGRESS)\.md$' | grep -v -E '^(docs|prereg)/.*\.md$' | sort -u) || EXTRA=
+    if [ -n "$EXTRA" ]; then
+        echo "pre-commit: REFUSED on master -- the work tree holds path(s) this commit does not record, outside the" \
+            "records; the full fast tier would test them while its verdict named a tree without them (E-329 B3):" >&2 || :
+        printf '%s\n' "$EXTRA" | head -n 20 | while IFS= read -r _p; do
+            echo "pre-commit:     $_p" >&2 || :
+        done
+        refuse "stage them (or remove or move them out of this tree) and commit again; no test ran, no verdict recorded."
+    fi
+    echo "pre-commit: the work tree matches the commit outside the records."
+fi
+
 echo "--- preflight: the guard and scan tests first, stopping at the first failure (scripts/hook_preflight.py) ---"
 # Q-231: through the same lock wrapper and selection as the fast tier, its output in this tree's own git directory. A
 # failure refuses here, naming the first failing test; the fast tier is not started. The index is checked after it.
@@ -303,21 +331,20 @@ export S2X_FASTTIER_TEE
 # isolation defect). The selection is the same either way. A tree without the script runs the serial command, as
 # before (not checked by less: it is the command that tree always ran).
 #
-# THE TIER (Q-236, E-326; the import graph from Q-209). scripts/fasttier_select.py reads the change from the last fully
-# tested tree (its BASE) to this commit's index tree, and the branch: T2, the full fast tier, for every commit on master
-# that is not records only (a merge on master too: scripts/pre-merge-commit runs this hook), every fallback, any other
-# branch; T0, records and documents only, for the test files a traced full tier of the base saw reading a record (its
-# records set) and the always-on guards; T1, a wt/* worker's commit, for the test files the change reaches by the
-# import graph and the always-on guards. A tree without the selector, a selector that fails, prints no tier or an
-# empty selection: T2, never less. A scoped verdict's pass line begins "tier=T0 base=<tree>" (or T1); a full one is
-# unchanged. The full tier is TRACED where the tree has the trace (extended/records_trace.py, loaded by conftest.py
-# under S2X_RECORDS_TRACE), and after a pass its records set is kept for its tree (`fasttier_select.py collect`).
+# THE TIER (Q-236, E-326, E-329; the import graph from Q-209). On master the selector is not run and the tier is T2:
+# the full fast tier, the very command master ran before Q-236 (no trace; T0, the records tier, is off -- E-329 m1).
+# Elsewhere scripts/fasttier_select.py reads the change from the nearest fully tested tree (its BASE) to this commit's
+# index tree: T1 on a wt/* branch -- the test files the change reaches by the import graph and the always-on guards --
+# or T2 for every fallback and any other branch. A tree without the selector, a selector that exits non-zero, prints
+# no tier or writes an empty selection: T2, never less. A scoped verdict's pass line begins "tier=T1 base=<tree>"; a
+# full one is unchanged, and only a full one counts on master (commit-msg, post-commit, check_verdicts.py, and the
+# reference-transaction hook that guards every move of master).
 TIER=T2
 TIER_WHY="the full fast tier (no selector in this tree)"
 BASE=-
 SEL="$GITDIR/fasttier-selection.txt"
 rm -f "$SEL"
-if [ -f scripts/fasttier_select.py ]; then
+if [ -f scripts/fasttier_select.py ] && [ "$BRANCH" != "master" ]; then
     STAGE="the selector"
     SEL_OUT="$GITDIR/fasttier-selector.log"
     set +e
@@ -337,30 +364,23 @@ case "$TIER" in
     T2) ;;
     *) TIER=T2; TIER_WHY="the selector printed no tier: the full fast tier" ;;
 esac
+if [ "$BRANCH" = master ]; then TIER=T2; TIER_WHY="master: the full fast tier (T0 off, E-326 adoption)"; fi
 [ -n "$BASE" ] || BASE=-
 echo "pre-commit: tier $TIER -- $TIER_WHY"
-TRACE_DIR="$GITDIR/records-trace"
-rm -rf "$TRACE_DIR"
 STAGE="the fast tier"
 set +e
 if [ "$TIER" != "T2" ] && [ -f scripts/fasttier_xdist.py ]; then
     run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-xdist" --select "$SEL" -m "$FAST_TIER"
 elif [ "$TIER" != "T2" ]; then
     run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" -m pytest -o addopts= -q -m "$FAST_TIER" "@$SEL"
+elif [ -f scripts/fasttier_xdist.py ]; then
+    run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-xdist" -m "$FAST_TIER"
 else
-    if [ -f extended/records_trace.py ]; then
-        S2X_RECORDS_TRACE=$TRACE_DIR
-        export S2X_RECORDS_TRACE
-    fi
-    if [ -f scripts/fasttier_xdist.py ]; then
-        run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-xdist" -m "$FAST_TIER"
-    else
-        run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" -m pytest -o addopts= -q -m "$FAST_TIER"
-    fi
+    run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" -m pytest -o addopts= -q -m "$FAST_TIER"
 fi
 FT_RC=$?
 set -e
-unset S2X_FASTTIER_TEE S2X_RECORDS_TRACE
+unset S2X_FASTTIER_TEE
 STAGE="the verdict"
 check_index "the fast tier (exit $FT_RC)"
 if [ "$FT_RC" -ne 0 ]; then
@@ -374,9 +394,6 @@ SUMMARY=$(grep -E '[0-9]+ passed' "$FT_OUT" 2>/dev/null | tail -n 1 | tr -d '\r'
 [ -n "$SUMMARY" ] || SUMMARY="-"
 if [ "$TIER" != "T2" ]; then
     SUMMARY="tier=$TIER base=$BASE $SUMMARY"
-elif [ -d "$TRACE_DIR" ] && [ -f scripts/fasttier_select.py ]; then
-    # the records set of this fully tested tree, for later records commits; never a refusal (without it they run T2)
-    "$PYTHON" scripts/fasttier_select.py collect --trace "$TRACE_DIR" --tree "$TREE" || :
 fi
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf '%s\t%s\t%s\t%s\n' "$TREE" "$NOW" "$REPO_ROOT" "$SUMMARY" >> "$COMMON/fasttier-verdicts.log" ||

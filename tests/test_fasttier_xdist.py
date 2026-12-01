@@ -643,7 +643,7 @@ def test_the_hook_runs_the_parallel_runner_inside_the_lock_after_the_checks():
               '"$GITDIR/fasttier-xdist" --select "$SEL" -m "$FAST_TIER"')
     code = [ln.strip() for ln in text.splitlines() if "fasttier_xdist.py" in ln and not ln.lstrip().startswith("#")]
     assert code == ['if [ "$TIER" != "T2" ] && [ -f scripts/fasttier_xdist.py ]; then', scoped,
-                    "if [ -f scripts/fasttier_xdist.py ]; then", par.strip()], code
+                    "elif [ -f scripts/fasttier_xdist.py ]; then", par.strip()], code
     assert "| tr -d '\\r' | tr '\\t' ' ')" in text                              # no tab can split the verdict record
     assert b"\r\n" not in (SCRIPTS / "pre-commit").read_bytes()
 

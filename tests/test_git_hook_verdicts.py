@@ -48,7 +48,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
-HOOK_NAMES = ("pre-commit", "commit-msg", "post-commit", "pre-merge-commit")
+HOOK_NAMES = ("pre-commit", "commit-msg", "post-commit", "pre-merge-commit", "reference-transaction")
 LIMIT = 120                                     # every subprocess here is time-limited
 
 

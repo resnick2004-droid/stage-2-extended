@@ -3,17 +3,25 @@
 # copies it beside pre-commit into the hooks directory of `git rev-parse --git-common-dir`.
 #
 # Git runs this hook for a `git merge` that writes a merge commit (not a fast-forward, not --no-verify), after the merge
-# is computed and before the commit is written, with the index holding the merge result and MERGE_HEAD present.
+# is computed and before the commit is written, with the index holding the merge result. git writes MERGE_HEAD only
+# after this hook, so it tells pre-commit by S2X_MERGE_COMMIT.
 #
 # ON MASTER it runs the pre-commit hook beside it -- the very file, `exec`ed, so its signal traps, verdict and index
-# guard are the merge's -- and the selector there (scripts/fasttier_select.py) sees MERGE_HEAD on master: THE FULL FAST
-# TIER, traced, on the merged tree (E-326: the full tier runs once, at the commit on master). Its verdict is the merge
-# tree's; the records commits after it stand on that tree (their T0 base).
+# guard are the merge's: THE FULL FAST TIER on the merged tree (E-326: the full tier runs once, at the commit on
+# master), after the work-tree check (E-329 B3). Its verdict is the merge tree's.
+#
+# WHAT IT DOES NOT SEE, AND WHAT DOES (E-329 B2). A fast-forward writes no merge commit and runs no hook, nor do
+# `reset`, `update-ref`, `branch -f`, `push . x:master`, `cherry-pick`, `rebase` or `am`. So the installer sets
+# `merge.ff false` (a plain `git merge` on master then writes a merge commit and comes here), and the
+# reference-transaction hook refuses every move of master to a tree without a FULL verdict -- every route above, and a
+# merge whose pre-commit was killed before it recorded one. The full tier at master catches a worker's T1 miss on every
+# route that moves master; the routes without a hook are refused, not tested.
 #
 # ANYWHERE ELSE (a worker's `git merge master` on wt/*) it does nothing and exits 0, as before this hook existed: such a
 # merge stays free, and the worker's next commit is scoped against the nearest fully tested tree (master's).
 #
-# Bypass with `git merge --no-verify` only when you know why, and say so in the merge message.
+# No bypass on master: `git merge --no-verify` skips this hook, but the reference-transaction hook then refuses the move
+# (no full verdict). An emergency is the operator's alone (the reference-transaction hook's header).
 
 branch=$(git symbolic-ref -q --short HEAD 2>/dev/null) || branch=
 if [ "$branch" != "master" ]; then

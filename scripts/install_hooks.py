@@ -34,7 +34,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 #: The hooks installed, each copied from `scripts/<name>` into the common git directory's `hooks/`.
-HOOKS = ("pre-commit", "commit-msg", "post-commit", "pre-merge-commit")   # Q-236: a merge on master runs pre-commit
+#: Q-236: a merge on master runs pre-commit (pre-merge-commit); E-329 B2: no move of master without a full verdict
+#: (reference-transaction)
+HOOKS = ("pre-commit", "commit-msg", "post-commit", "pre-merge-commit", "reference-transaction")
+#: E-329 B2: the repository configuration the installer sets (a plain `git merge` writes a merge commit, which runs
+#: pre-merge-commit, instead of fast-forwarding past every hook)
+CONFIG = (("merge.ff", "false"),)
 
 
 def _git(*args: str) -> str | None:
@@ -147,6 +152,18 @@ def install_all(hooks: Path, root: Path = ROOT) -> int:
     return 0
 
 
+def configure(repo: Path) -> bool:
+    """Set CONFIG in the repository at `repo` (its local configuration, which every worktree shares); False if any
+    setting could not be written."""
+    ok = True
+    for key, value in CONFIG:
+        p = subprocess.run(["git", "-C", str(repo), "config", key, value], capture_output=True, text=True, timeout=15)
+        if p.returncode != 0:
+            print(f"could not set {key} = {value}: {p.stderr.strip()}", file=sys.stderr)
+            ok = False
+    return ok
+
+
 def main() -> int:
     gd = common_dir()
     if gd is None:
@@ -160,6 +177,11 @@ def main() -> int:
 
     if install_all(gd / "hooks") != 0:
         return 1
+    if not configure(ROOT):
+        return 1
+    print("  set merge.ff = false: a plain `git merge` writes a merge commit (pre-merge-commit), never a fast-forward")
+    print("  reference-transaction: refs/heads/master moves only to a tree with a FULL fast-tier verdict, never deleted;"
+          " no bypass (the operator alone, by hand)")
 
     print("  before every commit (main tree or worktree): `scripts/vendor_stage2.py --verify` and the fast tier "
           '(-m "not slow and not heavy"), one tree at a time under the machine-wide fast-tier lock '

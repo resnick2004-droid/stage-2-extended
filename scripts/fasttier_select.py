@@ -4,6 +4,15 @@
     python scripts/fasttier_select.py --explain                                             # what a commit would run
     python scripts/fasttier_select.py collect --trace <dir> --tree <tree>                   # a full tier's records set
 
+**E-329 (the adoption): the hook never runs this selector on master** -- every master commit and merge runs the full
+fast tier (T2), exactly as before Q-236, and no full tier is traced (T0, the records tier, is off: Q-236's run 1 found
+the measured records set held 98.8 % of the tier's test time). What follows describes T0 as built and measured; it is
+kept as the study's code, UNREACHABLE from the hook: master's T0 branch of `decide`, master's `pick_base` and the
+same-root rule of `load_set` (the hook does not call the selector on master), and -- since no records set is written
+any more -- the worker's T0, T1's records-set addition, `collect`, `read_trace`, `records_set`, `SETS_DIR`,
+`extended/records_trace.py` with its site folder, and conftest.py's plugin line (inert without S2X_RECORDS_TRACE).
+`scripts/records_scope.py` (the static scan) is a study tool too. Live: T1 on wt/* and every fallback to T2.
+
 Every tier runs the same `-m "not slow and not heavy"` selection; only the test files differ. The hook's vendor
 integrity, licence check and preflight (scripts/hook_preflight.py) run unchanged before any of them, on every commit.
 
@@ -41,7 +50,8 @@ pattern. A walk it cannot bound (`rglob("*")` of an unknown folder, `git ls-file
 A changed file's direct readers (names, listings) are reached first; behaviour then spreads to importers and to the
 runners of a reached Python file. **What it does not see**: a module loaded by a name built only from variables, a path
 built only from variables with no constant part, a dependency through a non-Python subprocess other than git. A T1
-commit can therefore pass with such a test broken; the full tier at master's merge catches it
+commit can therefore pass with such a test broken; the full tier at the merge on master catches it, and every
+route that would move master without that full tier is refused by the reference-transaction hook (E-329 B2)
 (tests/test_fasttier_select.py plants one).
 
 **FALLBACK to T2**: a changed conftest.py, pyproject.toml, .gitattributes, pytest config, a git hook or the installer,
@@ -77,7 +87,8 @@ ALWAYS = ("tests/test_vendor_integrity.py", "tests/test_declarations_fixed.py", 
 #: a changed path matching any of these runs the full fast tier
 FALLBACK_GLOBS = ("conftest.py", "*/conftest.py", "pyproject.toml", ".gitattributes", "pytest.ini", "tox.ini",
                   "setup.cfg", "scripts/pre-commit", "scripts/commit-msg", "scripts/post-commit",
-                  "scripts/pre-merge-commit", "scripts/install_hooks.py", "scripts/hooks/*", "*fasttier_*",
+                  "scripts/pre-merge-commit", "scripts/reference-transaction", "scripts/install_hooks.py",
+                  "scripts/check_verdicts.py", "scripts/hooks/*", "*fasttier_*",
                   "scripts/hook_preflight.py", "extended/records_trace*", "vendor/*", ".claude/settings*.json")
 #: a changed file under one of these that no source names, imports or lists runs the full fast tier
 NAMED_OR_FULL = ("config/", "prereg/", "identity/", "results/", "data/")

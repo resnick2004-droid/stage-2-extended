@@ -339,8 +339,8 @@ def test_the_pre_commit_hook_runs_the_fast_tier_under_the_lock():
     assert wrapped in text, "the fast tier must run inside the lock's wrapper"
     # Q-236: the scoped tiers add a second pytest command (a selection's files); every one runs inside the wrapper
     runs = [ln.strip() for ln in text.splitlines() if "-m pytest" in ln and not ln.lstrip().startswith("#")]
-    assert len(runs) == 2 and all(ln.startswith('run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" -m '
-                                                'pytest -o addopts= -q -m "$FAST_TIER"') for ln in runs),         "no unlocked pytest"
+    wrapped_run = 'run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" -m pytest -o addopts= -q -m "$FAST_TIER"'
+    assert len(runs) == 2 and all(ln.startswith(wrapped_run) for ln in runs), "no unlocked pytest"
     assert sum('"@$SEL"' in ln for ln in runs) == 1                     # the second one: a scoped tier's selection
     assert "[ ! -f scripts/fasttier_lock.py ]" in text, "a tree without the lock is refused, not run unlocked"
     # vendor integrity and the licence check are unchanged and come first

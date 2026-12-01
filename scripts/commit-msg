@@ -9,9 +9,15 @@
 # <git-common-dir>/fasttier-verdicts.log only after the fast tier returned 0. So a pending marker naming this commit's
 # tree, with no verdict for that tree, means the pre-commit was killed: the commit is refused.
 #
-# Narrow on purpose: a commit whose pre-commit did not run for this tree (a merge, which runs pre-merge-commit instead;
-# a marker left by another tree's attempt) is not judged here -- the post-commit hook and scripts/check_verdicts.py
-# report a commit without a verdict. Skipped, like the pre-commit, by --no-verify.
+# WHICH VERDICT (E-329 B1). A verdict line whose record holds `<tab>tier=T0` or `<tab>tier=T1` is SCOPED (a worker's
+# selected tests, scripts/fasttier_select.py); any other is FULL. On master only a full verdict passes this gate; off
+# master either does (a worker's T1 commit is scoped by design; master's full tier backstops it).
+#
+# Narrow on purpose: a commit whose pre-commit did not run for this tree (a marker left by another tree's attempt) is
+# not judged here -- the post-commit hook and scripts/check_verdicts.py report it, and on master the
+# reference-transaction hook refuses any move of master to a tree without a full verdict. A merge on master runs
+# pre-commit through pre-merge-commit, so it is judged here too. Skipped, like the pre-commit, by --no-verify (the
+# reference-transaction hook is not).
 
 trap '' PIPE
 trap 'exit 129' HUP
@@ -31,11 +37,21 @@ fi
 
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=$gitdir
 tab=$(printf '\t')
-if [ -n "$tree" ] && grep -q "^$tree$tab" "$common/fasttier-verdicts.log" 2>/dev/null; then
-    exit 0                                                  # the tree has a verdict
+log="$common/fasttier-verdicts.log"
+branch=$(git symbolic-ref -q --short HEAD 2>/dev/null) || branch=
+if [ "$branch" = "master" ]; then
+    # E-329 B1: on master only a FULL verdict counts -- a scoped one (tier=T0 / tier=T1, a worker's) is not the full
+    # fast tier, and a merge on master commits exactly a worker's T1-verdict tree.
+    if [ -n "$tree" ] && grep "^$tree$tab" "$log" 2>/dev/null | grep -v -e "${tab}tier=T0" -e "${tab}tier=T1" |
+        grep -q .; then
+        exit 0                                              # the tree has a full verdict
+    fi
+elif [ -n "$tree" ] && grep -q "^$tree$tab" "$log" 2>/dev/null; then
+    exit 0                                                  # the tree has a verdict (full or, off master, scoped)
 fi
 
-echo "commit-msg: REFUSED -- the pre-commit hook started for tree ${tree:-$pend} and recorded no verdict: it was" \
+echo "commit-msg: REFUSED -- the pre-commit hook started for tree ${tree:-$pend} and recorded no verdict" \
+    "(on master: no FULL verdict; a scoped tier=T0/T1 line does not count): it was" \
     "killed before the fast tier returned (git reads a killed hook on Windows as a pass). No verdict, no commit." >&2 || :
 echo "commit-msg: commit again and let the hook finish ($pending is removed by the next pre-commit)." >&2 || :
 exit 1
