@@ -276,3 +276,5 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-01: BEA's GDP calendar (E-334) and the Mac's self-reporting agent (E-335) merged with E-333.
 - 2026-12-01: Q-238 merged (E-336); the Mac's coin p5 diagnosed by its own agent (sleep, then a memory kill) and acknowledged; p5 runs on the PC.
 - 2026-12-02: coin p5 done on the PC; the stop-column pre-flight failed at launch (S1 not supplied) and relaunched; P-16 parts 4-7 moved to the PC; Q-241 merged, R2 with the operator (E-337).
+- 2026-12-02: the lead rotated; the stop-column pre-flight's second launch failed on a CR in the chain's plan, fixed and relaunched as q234-stop-columns-3; the Mac's coin p6 acknowledged (held on the Mac for Q-243); Q-214's pin prep, Q-239/Q-244 and Q-243 dispatched (E-338).
+- 2026-12-02: the operator's directive on an external audit (E-339): master's hooks reinstalled (the installed set was wt/wt-hook's); Q-243 and Q-245 dispatched; F-13's pass-line and runtime fixes (Q-246, Q-247) queued on wt-fs1; H3-D right-sized (Q-248); the held-out test's form (Q-249) owed before F-HT.
