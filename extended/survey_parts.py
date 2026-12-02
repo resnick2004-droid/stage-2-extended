@@ -32,7 +32,9 @@ parameters) returns the builder: `expand` on the route's space of the design's o
 `route(...)` is called with the runner's declared side rules and source parameters (`route_point`).
 
 **The gate (item 2; section 6's gates, the survey-spec block's `gate` part).** `make_gate(pair_cap=)` refuses a design
-on its declared keys only, each an array over the reading's units (start by seed) the runner reports: `supply` (the
+on its declared keys only (Q-223: its table keys first, `TABLE_KEYS`, then `realised_risk`, and `gate.table` the
+table keys alone, read by the exact-bound screen before the campaign, `extended/survey_screen.py`), each an array over
+the reading's units (start by seed) the runner reports: `supply` (the
 fewest scheduled trades in any search year: none in some year refuses), `unresolved_share` (the largest of the overall
 and every search year's share of trades reaching the 15:10 CT flatten: above D-212's line as D-308 raised it, read by
 `t7_forecast.admission_line` from Stage 2's vendored config, refuses), `realised_risk` (the share of trades whose
@@ -318,8 +320,18 @@ def cells(space: SS.Space, levers: Sequence[str]) -> int:
 # ------------------------------------------------------------------------------------------------ item 2: the gate
 
 
+#: Q-223: the gate's keys read on the schedule (the design's trade table, before any campaign: one value a design,
+#: every unit's), checked first and in this order, then the path's (`survey_screen.TABLE_KEYS`, `PATH_KEYS`)
+TABLE_KEYS = ("supply", "unresolved_share", "stop_band", "pair_share")
+PATH_KEYS = ("realised_risk",)
+
+
 def make_gate(*, pair_cap: float) -> Any:
-    """The gate on the declared keys (the module docstring): None when the design passes, else the first reason."""
+    """The gate on the declared keys (the module docstring): None when the design passes, else the first reason.
+    **Q-223:** the table keys are checked first (`TABLE_KEYS`, then `PATH_KEYS`), and `gate.table` is the same
+    checks on the table keys alone -- the survey's exact-bound screen reads it on the design's trade table before
+    the campaign (`survey_screen`): a table refusal is the full gate's first reason on every unit, since every unit
+    carries the table's value of a table key (its proof, `survey_screen`'s docstring)."""
     from extended import t7_forecast as T7
 
     cap = float(pair_cap)
@@ -327,10 +339,10 @@ def make_gate(*, pair_cap: float) -> Any:
         raise PartsRefused(f"REFUSED: the pair cap is a share, got {pair_cap!r}")
     line, _ = T7.admission_line()
 
-    def gate(view: Mapping[str, Any]) -> str | None:
-        if set(view) != set(GATE_KEYS):
-            raise PartsRefused(f"REFUSED: the gate reads exactly {list(GATE_KEYS)}, got {sorted(view)}")
-        x = {k: np.asarray(view[k], float) for k in GATE_KEYS}
+    def _first(view: Mapping[str, Any], keys: Sequence[str]) -> str | None:
+        if set(view) != set(keys):
+            raise PartsRefused(f"REFUSED: the gate reads exactly {list(keys)}, got {sorted(view)}")
+        x = {k: np.asarray(view[k], float) for k in keys}
         for k, v in x.items():
             if v.size == 0 or not np.isfinite(v).all():
                 raise PartsRefused(f"REFUSED: the gate key {k!r} is empty or not finite")
@@ -338,16 +350,25 @@ def make_gate(*, pair_cap: float) -> Any:
             return "supply: a search year with no scheduled trade"
         if (x["unresolved_share"] > line).any():
             return f"unresolved_share above D-212's line {line} (overall or in a search year)"
-        if (x["realised_risk"] < REALISED_SHARE).any():
-            return f"realised_risk: fewer than {REALISED_SHARE} of trades within {REALISED_TOL} of the intention"
         if (x["stop_band"] > 0).any():
             return "stop_band: a scheduled trade outside the stop band"
         if (x["pair_share"] > cap).any():
             return f"pair_share above the pair cap {cap}"
+        if "realised_risk" in x:                            # a path key: the full gate's only (Q-223)
+            if (x["realised_risk"] < REALISED_SHARE).any():
+                return f"realised_risk: fewer than {REALISED_SHARE} of trades within {REALISED_TOL} of the intention"
         return None
+
+    def gate(view: Mapping[str, Any]) -> str | None:
+        return _first(view, GATE_KEYS)
+
+    def table(view: Mapping[str, Any]) -> str | None:
+        return _first(view, TABLE_KEYS)
 
     gate.keys = GATE_KEYS                                   # type: ignore[attr-defined]
     gate.line = line                                        # type: ignore[attr-defined]
+    gate.table = table                                      # type: ignore[attr-defined]
+    gate.table_keys = TABLE_KEYS                            # type: ignore[attr-defined]
     return gate
 
 

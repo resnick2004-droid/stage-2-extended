@@ -654,6 +654,7 @@ class Audit(metaclass=_Sealed):
             raise AuditRefused("REFUSED (E-328 B2-1): this audit failed inside its block; no further run")
         if not st.is_open:
             raise AuditRefused("REFUSED (B-1): Audit.run outside its `with` block (an audit not entered, or closed)")
+        _check_reference(levers is not None)             # Q-238 (m-2): the TB side is the reference itself
         try:
             st.calls += 1
             ids = [int(c) for c in seed_indices]
@@ -741,10 +742,65 @@ def _fail(st: _State) -> None:
 
 #: Q-238 (the fix check's m3-1): the module functions `Audit` and the guard call, as defined -- `_check_class` refuses
 #: when any is no longer the very object (a store through `Audit.run.__globals__` or into the module)
+#: Q-238 (the red team's m-2): the reference the audit's TB side runs, by module and name -- TB's baseline mode, and
+#: for a lever job F-13's replay and RD-03's lever path; each held at every run to its own module's definition
+REFERENCE: dict[str, tuple[str, ...]] = {
+    "extended.three_way_baseline": ("simulate", "replay", "RaceOver"),
+    "extended.survey_replay": ("simulate", "replay", "levers_of", "policy_rrs", "causal_offered", "check_offered",
+                               "check_shared", "cache_source_problems"),
+    "extended.levers_path": ("simulate_lockstep_path", "LeverState", "Levers", "check_levers", "take_published"),
+}
+_REF_SEEN: dict = {}
+
+
+def _own_definition(obj: Any, mod: Any, name: str) -> bool:
+    """`obj` is `mod`'s own `name` as written: its module and qualified name, and for a function its code's name and
+    file (a wrapper made with `functools.wraps` copies the first two, never the code); a class's methods likewise."""
+    import inspect
+
+    fname = getattr(mod, "__file__", None)
+
+    def fn_ok(f: Any, qual: str) -> bool:
+        code = getattr(f, "__code__", None)
+        return (getattr(f, "__module__", None) == mod.__name__ and getattr(f, "__qualname__", None) == qual
+                and code is not None and code.co_name == qual.rsplit(".", 1)[-1]
+                and fname is not None and Path(code.co_filename).resolve() == Path(fname).resolve())
+
+    if isinstance(obj, type):
+        if obj.__module__ != mod.__name__ or obj.__qualname__ != name:
+            return False
+        # a dataclass's generated dunders are compiled from text (no file): their qualified names only
+        return all((fn_ok(v, f"{name}.{k}") if not k.startswith("__") else
+                    getattr(v, "__qualname__", None) == f"{name}.{k}")
+                   for k, v in vars(obj).items() if inspect.isfunction(v))
+    return fn_ok(obj, name)
+
+
+def _check_reference(levers_on: bool) -> None:
+    """Q-238 (m-2): refused unless the reference the TB side will run is its modules' own -- each named function and
+    class (and the class's methods) its definition, the same object as at this process's first audit, and F-13's
+    replay holding TB's own replay (`survey_replay.REPLAY`)."""
+    import importlib
+
+    mods = ["extended.three_way_baseline"] + (["extended.survey_replay", "extended.levers_path"] if levers_on else [])
+    for mn in mods:
+        m = importlib.import_module(mn)
+        for name in REFERENCE[mn]:
+            obj = getattr(m, name, None)
+            first = _REF_SEEN.setdefault((mn, name), obj)
+            if obj is None or first is not obj or not _own_definition(obj, m, name):
+                raise GuardRefused(f"REFUSED (Q-238, the red team's m-2): {mn}.{name} is not its module's own definition "
+                                   "(replaced or wrapped): the audit would compare against an altered reference")
+    if levers_on:
+        tb, srp = importlib.import_module("extended.three_way_baseline"), importlib.import_module("extended.survey_replay")
+        if getattr(srp, "REPLAY", None) is not tb.replay or getattr(srp, "TB", None) is not tb:
+            raise GuardRefused("REFUSED (Q-238, m-2): survey_replay does not hold TB's own replay")
+
+
 _MODULE_NAMES = ("compare_lanes", "first_difference", "tb_lane", "sample_uniform", "_state_of", "_fail",
                  "_check_class", "_classified", "_eq", "_admit_audit_call", "_fail_open_run", "_body_live",
                  "admit_fast", "require_body", "admit_kernel", "exemption", "exemption_of", "bench_admits",
-                 "_main_file")
+                 "_main_file", "_check_reference", "_own_definition")
 _MODULE_OWN: tuple = tuple((k, globals()[k]) for k in _MODULE_NAMES)
 
 

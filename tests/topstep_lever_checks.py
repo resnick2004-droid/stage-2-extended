@@ -132,7 +132,7 @@ MUTANT_FIXTURES: dict[str, tuple[str, ...]] = {
     "reactivation_limit_ignored": ("react_one",),
     "reactivation_fee_free": ("react_one",),
     "reactivation_paid_eligible": ("react_one", "react_two"),
-    "reactivation_seat_not_kept": ("react_seat",),
+    "reactivation_seat_not_kept": ("react_seat", "react_no_seat"),
     "causal_threshold_log": ("f13_off",),
 }
 
@@ -251,11 +251,25 @@ def refusals() -> dict:
     out["levers not a Levers"] = _try(go(levers={"house": "stop"}), "must be an extended.levers_path.Levers")
     lock = {**args, "path": {**args["path"], "funded_account_cls": PP.cell_class("lock")}}
     out["A18 lock (path.funded_account_cls)"] = _try(go(args_over=lock), "path.funded_account_cls")
-    # the room cap's coin-role gate (E-323 m-5): an issued role outside ROOM_CAP_ROLES -- F-13's own coin role -- runs
-    # under the declared causal threshold and is refused under D-318's log minimum
-    coin = SVS.issue("survey_topstep_tests")
-    out["room cap, another role, causal"] = _try(go(seed=coin), None)
-    out["room cap, another role, log minimum"] = _try(go(seed=coin, min_rpc=SRP.VENDORED_D318), "E-323 m-5")
+    # the room cap's coin-role gate (E-323 m-5; the red team's m-6, m-7): F-13's own coin role -- and the survey's
+    # tests role beside it -- runs under a causal threshold from a declared rule (`survey_runner.CausalThreshold`),
+    # and is refused under D-318's log minimum and under a bare number, one computed from the window's log included
+    from extended import survey_runner as RN
+
+    declared = RN.arm_min_rpc("p14", FX.TICK)
+    log_min = min(float(np.min(np.asarray(b.risk_per_contract, float))) for b in blocks if len(np.asarray(b.pnl)))
+    out["declared threshold's type"] = type(declared).__name__
+    for tag, role in (("", SVS.COIN_ROLE), (" (tests role)", "survey_topstep_tests")):
+        coin = SVS.issue(role)
+        out[f"room cap, another role, causal{tag}"] = _try(go(seed=coin, min_rpc=declared), None)
+        out[f"room cap, another role, log minimum{tag}"] = _try(go(seed=coin, min_rpc=SRP.VENDORED_D318), "E-323 m-5")
+        out[f"room cap, another role, a bare number{tag}"] = _try(go(seed=coin, min_rpc=12.5), "E-323 m-5")
+        out[f"room cap, another role, the log's least stop{tag}"] = _try(go(seed=coin, min_rpc=log_min), "E-323 m-5")
+    try:
+        RN.CausalThreshold(12.5, "typed by hand")
+        out["a CausalThreshold made by hand"] = "admitted"
+    except RN.RunnerRefused:
+        out["a CausalThreshold made by hand"] = "refused"
     out["counters off ran"] = _try(go(levers=LP.Levers()), None)
     out["coverage"] = coverage()
     out["evaluator"] = evaluator_switch()
@@ -265,6 +279,7 @@ def refusals() -> dict:
 def coverage() -> dict:
     """Every `Levers` field a row of the coverage table; the refused lever rows; the causal-threshold reading."""
     from extended import levers_path as LP
+    from extended import survey_runner as RN
     from extended import topstep_coverage as COV
 
     names = [f.name for f in dataclasses.fields(LP.Levers)]
@@ -272,19 +287,22 @@ def coverage() -> dict:
             "tb_rows": {"tb.levers", "tb.min_rpc"} <= set(COV.COVERAGE),
             "levers_refused_rows": sorted(k for k, v in COV.COVERAGE.items()
                                           if k.startswith("levers.") and v[0] == COV.REFUSED),
-            "causal_threshold": [COV.causal_threshold({"levers": LP.Levers(), "min_rpc": 12.5}),
+            "causal_threshold": [COV.causal_threshold({"levers": LP.Levers(),
+                                                        "min_rpc": RN.arm_min_rpc("p14", FX.TICK)}),
+                                 COV.causal_threshold({"levers": LP.Levers(), "min_rpc": 12.5}),
                                  COV.causal_threshold({"levers": LP.Levers(), "min_rpc": SRP.VENDORED_D318}),
                                  COV.causal_threshold({"levers": None, "min_rpc": 12.5}),
                                  COV.causal_threshold({"levers": LP.Levers(), "min_rpc": True})]}
 
 
 def evaluator_switch() -> dict:
-    """The evaluator switch's refusals before anything runs (`survey_runner.run_units`)."""
+    """The evaluator switch's refusals before anything runs (`survey_fast.run_units`)."""
+    from extended import survey_fast as SF
     from extended import survey_runner as RN
 
     def t(**kw) -> str:
         try:
-            RN.run_units(None, [], seed=0, part=0, history=0, **kw)
+            SF.run_units(None, [], seed=0, part=0, history=0, **kw)
         except RN.RunnerRefused:
             return "refused"
         except Exception as e:                               # noqa: BLE001
@@ -334,11 +352,14 @@ def runner() -> dict:
     import survey_runner_child as RC
     from datetime import date
 
+    from extended import survey_fast as SF
     from extended import survey_parts as SP
     from extended import survey_runner as RN
     from extended import survey_seeds as SVS
 
-    out: dict = {"default": RN.DEFAULT_EVALUATOR, "evaluators": list(RN.EVALUATORS)}
+    out: dict = {"runner_imports_no_fast_path": not any(
+        n in (Path(RN.__file__).read_text(encoding="utf-8")) for n in ("import topstep_", "import survey_fast")),
+        "default": RN.DEFAULT_EVALUATOR, "evaluators": list(RN.EVALUATORS)}
     sp, rsp = RC.toy_space()
     rn = SP.make_runner(coin_role=SVS.COIN_ROLE, side_rules=RC.RW.SIDE_RULES, source_params={"rl3": RC.RW.RL3_PARAMS})
     out["make_runner default"] = rn.evaluator
@@ -357,25 +378,33 @@ def runner() -> dict:
         cal = frozenset(date.fromisoformat(x) for x in prep.dates)
         units = [(start, seeds, horizon), (start + 5, seeds[:3], horizon - 5)]
         common = dict(seed=RC.coin_seed(), part=SVS.PARTS["SV-T"], history=0, calendar=cal)
-        rep = RN.run_units(prep, units, **common)
-        fast = RN.run_units(prep, units, evaluator="fast", audit_spec="tests", kernel="numpy", **common)
-        ref = [[TA.tb_lane(p, lg) for p, lg in zip(u.records.paths, u.records.logs)] for u in rep]
-        diffs = sum(1 for m_, t_ in zip(fast.lanes, ref) for d in TA.compare_lanes(list(m_), t_) if d is not None)
-        trades = sum(len(ln["trades"]) for u in fast.lanes for ln in u)
+        rep = SF.run_units(prep, units, **common)
+        # the fast evaluator under the tests' share-one spec: every lane compared with F-13's replay by the audit
+        # itself (its lanes never leave it, m-5); any difference refuses the run
         try:
-            _ = fast.records
-            rec = "admitted"
-        except RN.RunnerRefused:
-            rec = "refused"
+            fast = SF.run_units(prep, units, evaluator="fast", audit_spec="tests_all", kernel="numpy", **common)
+        except TA.AuditRefused as e:
+            out[label] = {"refused": str(e)[:300]}
+            continue
+        ref = [TA.tb_lane(p, lg) for u in rep for p, lg in zip(u.records.paths, u.records.logs)]
+        sealed = {}
+        for what in ("records", "lanes"):
+            try:
+                getattr(fast, what)
+                sealed[f"{what}_sealed"] = "admitted"
+            except RN.RunnerRefused:
+                sealed[f"{what}_sealed"] = "refused"
         # a reactivated account carries its lost account's Combine: funded records past the distinct Combines
-        react = sum(len(ln["funded"]) - len({f["combine_index"] for f in ln["funded"]}) for u in fast.lanes for ln in u)
-        out[label] = {"diff_lanes": diffs, "lanes": sum(len(u) for u in fast.lanes), "trades": trades,
-                      "taken_checked": fast.taken_checked, "audited": fast.audit["audited"], "records": rec,
-                      "funded": sum(len(ln["funded"]) for u in fast.lanes for ln in u), "reactivated": int(react)}
+        react = sum(len(ln["funded"]) - len({f["combine_index"] for f in ln["funded"]}) for ln in ref)
+        out[label] = {"lanes": fast.n_lanes, "audited": fast.audit["audited"], "trades": fast.n_trades,
+                      "replay_trades": sum(len(ln["trades"]) for ln in ref), "taken_checked": fast.taken_checked,
+                      **sealed, "reactivated_replay": int(react),
+                      "reactivated_fast": int(fast.branches.get("reactivation", 0)),
+                      "house_triggered_fast": int(fast.branches.get("house money triggered", 0))}
     prep = RC.prepared(sp, rsp, b=RC.base(bankroll=6000.0), A5="standard", A18="lock")
     start, horizon = RC.window(prep)
     try:
-        RN.run_units(prep, [(start, seeds, horizon)], evaluator="fast", audit_spec="tests", kernel="numpy",
+        SF.run_units(prep, [(start, seeds, horizon)], evaluator="fast", audit_spec="tests_all", kernel="numpy",
                      seed=RC.coin_seed(), part=SVS.PARTS["SV-T"], history=0,
                      calendar=frozenset(date.fromisoformat(x) for x in prep.dates))
         out["A18 lock on the fast evaluator"] = "ran"

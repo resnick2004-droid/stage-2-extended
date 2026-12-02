@@ -75,7 +75,7 @@ PIECES = ("topstep_", "PYTEST_", "_pytest", "_q237_")
 PRIVATE_NAMES = ("_q237_state",)
 #: Q-238 (m3-1): the audit's dependencies, never stored into (their reads are free)
 DEPS = ("extended.three_way_keys", "extended.three_way_fastkeys", "extended.three_way_redraw",
-        "extended.three_way_baseline")
+        "extended.three_way_baseline", "extended.survey_replay", "extended.levers_path")    # Q-238 m-2: the lever TB side
 #: Q-238 (m3-1): attributes that reach a function's or an instance's internals past their names
 DUNDERS = ("__globals__", "__slots__")
 #: Q-238 (m3-1): calls that reach objects past their names, or walk the package's modules
@@ -609,6 +609,14 @@ PLANTED_3 = {
     "module_chr": "import importlib\nimportlib.import_module('extended.topstep' + chr(95) + 'fast')\n",
     "module_replace": "import importlib\nimportlib.import_module('extended.topstep fast'.replace(' ', '_'))\n",
     "pkgutil_walk": "import pkgutil\nimport extended\nfor m in pkgutil.iter_modules(extended.__path__):\n    pass\n",
+    # Q-238 fix round (the red team's m-2): the audit's lever TB side
+    "srp_simulate": "from extended import survey_replay as SRP\nSRP.simulate = lambda *a, **k: None\n",
+    "srp_replay": "from extended import survey_replay as SRP\nSRP.replay = None\n",
+    "srp_replay_captured": "from extended import survey_replay as SRP\nSRP.REPLAY = None\n",
+    "lp_path": "from extended import levers_path as LP\nLP.simulate_lockstep_path = None\n",
+    "lp_setattr": "from extended import levers_path as LP\nsetattr(LP, 'LeverState', None)\n",
+    "lp_method": "from extended import levers_path as LP\nLP.LeverState.reactivate = lambda *a: None\n",
+    "srp_chained_tb": "from extended import survey_replay as SRP\nSRP.TB.replay = None\n",
 }
 
 
@@ -623,6 +631,10 @@ def test_every_form_of_the_fix_checks_m3_1_is_caught():
     assert "built:name" in findings(PLANTED_3["env_chr"], "scripts/p.py")
     assert "string:PYTEST_CURRENT_TEST (spelled)" in findings(PLANTED_3["env_reversed"], "scripts/p.py")
     assert "import:pytest" in findings(PLANTED_3["import_pytest_plain"], "scripts/p.py")
+    for k in ("srp_simulate", "srp_replay", "srp_replay_captured", "srp_chained_tb"):
+        assert "extended.survey_replay (a store under it)" in findings(PLANTED_3[k], "scripts/p.py"), k
+    for k in ("lp_path", "lp_setattr", "lp_method"):
+        assert "extended.levers_path (a store under it)" in findings(PLANTED_3[k], "scripts/p.py"), k
 
 
 def test_the_m3_1_rules_leave_ordinary_code_alone():

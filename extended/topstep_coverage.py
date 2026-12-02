@@ -86,8 +86,10 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "tb.log": (INERT, _REC),
     # ---- Q-238: F-13's replay (`survey_replay.simulate`'s keywords beside TB's)
     "tb.levers": (IMPLEMENTED, "RD-03's lever path (survey_replay): A10 house money and A12 Back2Funded (levers.* rows)"),
-    "tb.min_rpc": (IMPLEMENTED, "the out-of-room threshold: a declared causal one (E-321 ruling 1) at the policy's R "
-                                "values, or survey_replay.VENDORED_D318 (the log's minimum, E-323 m-5's roles)"),
+    "tb.min_rpc": (IMPLEMENTED, "the out-of-room threshold: a causal one (E-321 ruling 1) at the policy's R values, or "
+                                "survey_replay.VENDORED_D318 (the log's minimum); the room cap's role gate opens only "
+                                "for a survey_runner.CausalThreshold from a declared rule (m-7), every other value "
+                                "keeping E-323 m-5's roles"),
     # ---- the job's top level
     "args.draws": (IMPLEMENTED, "SharedDayDraws' keywords (draws.* rows)"),
     "args.path": (IMPLEMENTED, "simulate_lockstep_path's keywords (path.* rows)"),
@@ -453,10 +455,15 @@ def check_levers(levers: Any) -> None:
 
 
 def causal_threshold(tb_kw: Mapping[str, Any]) -> bool:
-    """Q-238: the job runs F-13's replay under a declared causal out-of-room threshold (a number, E-321 ruling 1), so
-    D-318's end reads no later session."""
+    """Q-238: the job runs F-13's replay under a causal out-of-room threshold **from a declared rule** (E-321 ruling 1;
+    the red team's m-7): a `survey_runner.CausalThreshold` its declared rules made (`causal_min_rpc`, `arm_min_rpc`),
+    so D-318's end reads no later session. A bare number -- one computed from the window's log, say -- is not one."""
     v = tb_kw.get("min_rpc")
-    return tb_kw.get("levers") is not None and isinstance(v, (int, float)) and not isinstance(v, bool)
+    if tb_kw.get("levers") is None or v is None or isinstance(v, (str, bool)):
+        return False
+    from extended import survey_runner as RN
+
+    return RN.is_declared_threshold(v)
 
 
 def check_job(args: Mapping[str, Any], tb_kw: Mapping[str, Any], arm: Any, seed: Any) -> None:

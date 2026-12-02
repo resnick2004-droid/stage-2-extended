@@ -1790,6 +1790,7 @@ def _simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tup
             if budget_on:
                 bought[a, day] += 1
             fire("purchase", a.size)
+            fire("purchase while a pass waits", q_len[a] > 0)          # A8 `on` acting (a count only)
         if budget_on:
             fire("purchase refused: the budget alone", spent_() & others_() & ~withholds_purchase(cash))
         if h_on:                                          # Q-238: `LeverState.purchase_step`'s day withheld

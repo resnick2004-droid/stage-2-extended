@@ -11,15 +11,22 @@ S2 at their ranges' midpoints, the other design-wide levers at `BASE`), and its 
 A10's `house_stop` and `house_zero`; A12 at one and two; A3 `cap`; A8 `on`; A5 `consistency`), each through F-13's
 runner as the survey builds it (`survey_runner.design_job`, `prepare`: the route's table on the bars, its facts and
 blocks, the registered sizing with the room cap and stand-aside, `able` routing, the causal threshold). Each is run by
-F-13's stage-1 fast evaluator (`survey_runner.run_units(evaluator="fast")`) through the standing audit at the declared
+F-13's stage-1 fast evaluator (`survey_fast.run_units(evaluator="fast")`) through the standing audit at the declared
 spec `q238_levers_identity` -- its share one, so **every lane run on the fast path is re-run on F-13's replay and
 compared field for field, trade for trade** (`topstep_audit.compare_lanes`): an identity, not a sample. The arms:
 `off` for every variant, and H4's stress arms `worse_1` and `missed_0.1` (`survey_runner.ARMS`) on `off` and `A12_1`.
 
 **The units**: the first session of each search year, the window to the year's end (`journey_measures.YEAR`
-sessions, or the history's end), `IDENTITY_SEEDS` seed indices of F-13's coin role (`survey_seeds.COIN_ROLE`, part
-SV-C) at history 0 -- **indices outside every range the survey reads** (`survey_seeds.INDEX_RANGES`: deciding,
-reread and screen), so the identity draws no lane any reading of the survey draws.
+sessions, or the history's end), `IDENTITY_SEEDS` seed indices at history 0 of **the real-bar identities' own role**
+(`survey_seeds.identity_coin()`: `survey_topstep_identity`, part SV-I, never a survey reading; the red team's m-4) --
+and the indices outside every range the survey reads besides (`survey_seeds.INDEX_RANGES`, and the screen's
+`screen_range` at its widest count), checked before anything runs.
+
+**The levers act** (the red team's m-3): each variant's line prints the fast path's branch counts (counts only, from
+the audited runs), and HOLDS requires each variant's own lever to have acted (`REQUIRED`): the room cap binding in
+every variant; A10 house money triggered and withholding; A12 an eligible loss and a reactivation; A3 `cap` the
+evaluation's consistency allowance stopping a day; A8 `on` a purchase while a pass waits; A5 `consistency` a payout on
+the Consistency path. A variant whose lever never acted is reported VACUOUS and the verdict is not HOLDS.
 
 **Reads nothing**: no journey measure, no rate figure for a document; it prints, per variant and arm, the lanes
 compared and the lanes differing (counts only, no value: the audit's message names where), then one verdict line:
@@ -78,13 +85,48 @@ def no_news(i: int) -> tuple:
     return ()
 
 
-def check_seeds() -> None:
+#: m-3: each variant's lever, required to have acted (the fast path's branch counts, summed over its audited runs):
+#: a variant passes when, for every group, at least one of its branches counted more than zero
+REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
+    "off": (("combine room capped",),),
+    "A10_stop": (("combine room capped",), ("house money triggered",),
+                 ("house money withholds a purchase day", "house money withholds a rebill",
+                  "house money withholds an activation")),
+    "A10_zero": (("combine room capped",), ("house money triggered",),
+                 ("house money withholds a purchase day", "house money withholds a rebill",
+                  "house money withholds an activation")),
+    "A12_1": (("combine room capped",), ("reactivation: an eligible loss",), ("reactivation",)),
+    "A12_2": (("combine room capped",), ("reactivation: an eligible loss",), ("reactivation",)),
+    "A3_cap": (("combine room capped",), ("combine consistency allowance used (stop)",
+                                          "combine consistency allowance used (no trade)")),
+    "A8_on": (("combine room capped",), ("purchase while a pass waits",)),
+    "A5_consistency": (("combine room capped",), ("funded payout",)),
+}
+
+
+def coin() -> tuple[Any, int]:
+    """(seed, part) of the real-bar identities' own role (m-4)."""
     from extended import survey_seeds as SVS
 
-    for name, (lo, hi) in SVS.INDEX_RANGES.items():
+    return SVS.identity_coin()
+
+
+def check_seeds() -> None:
+    """The identity's indices outside every range the survey reads: the fixed sizes and the screen's at its widest."""
+    from extended import survey_seeds as SVS
+
+    ranges = dict(SVS.INDEX_RANGES)
+    scr = tuple(SVS.screen_range(int(SVS.SCREEN_SEED_COUNT[1])))
+    ranges["screen"] = (min(scr), max(scr))
+    for name, (lo, hi) in ranges.items():
         bad = [c for c in IDENTITY_SEEDS if lo <= c <= hi]
         if bad:
             raise SystemExit(f"REFUSED: the identity's seed indices {bad} lie in the survey's {name} range")
+
+
+def acted(name: str, branches: Mapping[str, int]) -> list[str]:
+    """The required groups of `name` none of whose branches counted (m-3); empty when the variant's levers acted."""
+    return [" or ".join(g) for g in REQUIRED[name] if not any(int(branches.get(b, 0)) > 0 for b in g)]
 
 
 def design_point(sp: Any) -> dict[str, Any]:
@@ -128,13 +170,14 @@ def variant(sp: Any, base: Mapping[str, Any], over: Mapping[str, Any]) -> dict[s
 def run_variant(name: str, d: Mapping[str, Any], rsp: Any, hist: Any, kinds: Mapping[str, str], cal: Any,
                 fee: Any, tv: float, entry_ticks: float) -> list[dict[str, Any]]:
     from extended import journey_measures as JM
+    from extended import survey_fast as SF
     from extended import survey_runner as RN
-    from extended import survey_seeds as SVS
     from extended import topstep_audit as TA
     from extended import walker as W
 
     out = []
-    base = RN.base_job(seed=int(SVS.issue(SVS.COIN_ROLE)), bankroll=BANKROLL)
+    seed, part = coin()
+    base = RN.base_job(seed=int(seed), bankroll=BANKROLL)
     job = RN.design_job(d, rsp, base=base, side_rules=RN.SIDE_RULES,
                         source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}})
     prep = RN.prepare(job, hist, cal=cal, day_kinds=kinds, news_windows=no_news, fee_for_stop=fee, tick_value=tv,
@@ -152,12 +195,14 @@ def run_variant(name: str, d: Mapping[str, Any], rsp: Any, hist: Any, kinds: Map
         rec: dict[str, Any] = {"variant": name, "arm": arm, "units": len(units), "lanes_a_unit": len(IDENTITY_SEEDS),
                                "tolerance": 0}
         try:
-            fu = RN.run_units(prep, units, evaluator="fast", audit_spec=AUDIT_SPEC, kernel="numba", arm=arm,
-                              seed=int(SVS.issue(SVS.COIN_ROLE)), part=SVS.PARTS["SV-C"], history=0,
-                              calendar=calendar)
-            lanes = sum(len(u) for u in fu.lanes)
+            fu = SF.run_units(prep, units, evaluator="fast", audit_spec=AUDIT_SPEC, kernel="numba", arm=arm,
+                              seed=int(seed), part=int(part), history=0, calendar=calendar)
+            lanes = int(fu.n_lanes)
+            idle = acted(name, fu.branches)
+            want = sorted({b for g in REQUIRED[name] for b in g})
             rec.update(compared_lanes=int(fu.audit["audited"]), lanes=lanes, differing_lanes=0,
-                       taken_checked=int(fu.taken_checked), holds=int(fu.audit["audited"]) == lanes and lanes > 0,
+                       taken_checked=int(fu.taken_checked), lever_counts={b: int(fu.branches.get(b, 0)) for b in want},
+                       vacuous=idle, holds=int(fu.audit["audited"]) == lanes and lanes > 0 and not idle,
                        fast_s=fu.audit["fast_seconds"], tb_s=fu.audit["tb_seconds"])
         except TA.AuditRefused as e:
             msg = str(e)
@@ -237,7 +282,10 @@ def main(argv: list[str] | None = None) -> int:
             continue
         results.extend(run_variant(name, d, rsp, hist, kinds, cal, fee, tv, float(cfg["slip_ticks"])))
     holds = bool(results) and all(r.get("holds") for r in results)
-    print(json.dumps({"identity": "Q-238 widened fast path", "holds": holds, "verdict": "HOLDS" if holds else "DIFFERS",
+    vac = sorted({r["variant"] for r in results if r.get("vacuous")})
+    verdict = "HOLDS" if holds else ("VACUOUS" if vac and not any(r.get("differing_lanes") or r.get("refused")
+                                                                   for r in results) else "DIFFERS")
+    print(json.dumps({"identity": "Q-238 widened fast path", "holds": holds, "verdict": verdict, "vacuous": vac,
                       "jobs": len(results), "compared_lanes": sum(int(r.get("compared_lanes", 0)) for r in results),
                       "seconds": round(time.perf_counter() - t0, 1)}, sort_keys=True), flush=True)
     return 0 if holds else 1

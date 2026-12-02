@@ -91,6 +91,14 @@ LEVER_FIXTURES: dict[str, dict[str, Any]] = {
                                   params=dict(seat_frees="same_evening")),
                        cells={"A12": 1}, min_rpc=CAUSAL, horizon=252,
                        fire=("reactivations", "eligible_losses")),
+    # Q-238 fix round (the red team's m-1): a waiting reactivation refused for want of a seat -- one seat freed the same
+    # evening, a pass filling it while the cash cannot pay the reactivation, then a later evening with no seat
+    "react_no_seat": dict(job=_shape(rules=dict(xfa_mll_start=-700.0),
+                                     path=dict(max_concurrent_accounts=1, stop_buying_when_queued=False,
+                                               initial_bankroll=900.0, activation=20.0),
+                                     params=dict(seat_frees="same_evening")),
+                          cells={"A12": 1}, min_rpc=CAUSAL, horizon=299, lanes=24,
+                          fire=("reactivations", "reactivations_refused_seat", "reactivations_refused_cash")),
     "queue_grows": dict(job=_shape(path=dict(max_concurrent_accounts=1, stop_buying_when_queued=False,
                                              max_concurrent_combines=8, purchase_budget=None),
                                    rules=dict(profit_target=800.0, xfa_mll_start=-3000.0),

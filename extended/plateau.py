@@ -73,7 +73,17 @@ The verdict reports three kinds of neighbour that are not read:
 Every neighbour proposed is a cell of the role ``plateau:<finalist id>``, whose rule sha256 the ledger records (the red
 team's m-2), and **a second check of one finalist in one ledger is refused**, under any rule.
 
-**The verdict.** The finalist is **accepted** when all three hold:
+**A lever unsteppable for this candidate** (E-325 (3), remedy (a) of the red team's B-1 on F-13's draft): a lever with
+at least one neighbour generated, of which none is both admitted by the space and live -- **every step from it is
+outside the range or refused by the space, or every neighbour it reaches is inert** (the caller's `inert`) -- is
+unsteppable for this candidate. It is recorded beside the verdict (`unsteppable`, with its reason in
+`unsteppable_why`), asks no reads and is never counted toward `min_per_lever`: a rejection by construction carries no
+information about luck. Every other lever keeps its full test. (`lever_reads` does the counting. In a drawn box a lever
+that no draw moved is not unsteppable: it reads zero and is thin, as before.)
+
+**The verdict.** The finalist is **accepted** when all four hold:
+- at least one steppable lever has `min_per_lever` read neighbours (otherwise it is **unreadable**: refused, never
+  carried);
 - at least `min_neighbours` neighbours were read;
 - every steppable lever has at least `min_per_lever` read neighbours;
 - the share holding is at least `min_share`.
@@ -106,6 +116,11 @@ SIDES = ("worse", "two_sided")
 NEIGHBOURHOODS = ("axes", "box")
 CELLS = "cells"
 FORM = "reread-paired-se"
+#: E-325 (3): the reasons a lever is unsteppable (`PlateauVerdict.unsteppable_why`)
+NO_STEP = "no step generated: one cell, or every step outside the range"
+ALL_REFUSED = "every step outside the range or refused by the space"
+ALL_INERT = "every neighbour reached is inert"
+UNREADABLE = "unreadable"
 #: the correlation between two neighbours' differences from one shared re-read, equal variances (exactly one half)
 RHO = 0.5
 _GH = np.polynomial.hermite_e.hermegauss(96)
@@ -311,6 +326,9 @@ class PlateauVerdict:
     #: E-323 m2-4: the neighbours read and found inert (the caller's `inert`: its journey equal to the finalist's on
     #: every replay), recorded beside the verdict and never counted toward the minimum neighbours, the share or a lever
     inert: list[dict[str, Any]] = field(default_factory=list)
+    #: E-325 (3): why each lever in `unsteppable` is so -- no step generated (`NO_STEP`), or, for this candidate, every
+    #: step outside or refused (`ALL_REFUSED`), or every neighbour reached inert (`ALL_INERT`)
+    unsteppable_why: dict[str, str] = field(default_factory=dict)
 
 
 def _moved(space: SS.Space, design: Mapping[str, Any], name: str, k: int, step: Any) -> dict[str, Any] | None:
@@ -395,6 +413,30 @@ def neighbours(space: SS.Space, design: Mapping[str, Any], rule: PlateauRule, *,
     return out, outside, unsteppable
 
 
+def lever_reads(stepped: list[str], structural: list[str], generated: list[tuple[str, ...]],
+                rows: list[dict[str, Any]]) -> tuple[dict[str, int], dict[str, str]]:
+    """E-325 (3), remedy (a): ({steppable lever: live neighbours read}, {lever unsteppable for this candidate: why}).
+
+    `stepped` are the levers active in the candidate, `structural` those with no step generated (`neighbours`),
+    `generated` the levers each generated neighbour moved (refused ones included), `rows` every neighbour read with its
+    `inert` flag (inert ones included). A lever with a neighbour generated but none read live -- every step outside or
+    refused (`ALL_REFUSED`), or every neighbour reached inert (`ALL_INERT`) -- is unsteppable for this candidate and
+    asks no reads; every other lever not structural counts its live reads."""
+    per_lever: dict[str, int] = {}
+    why: dict[str, str] = {}
+    for name in stepped:
+        if name in structural:
+            continue
+        gen = sum(name in lv for lv in generated)
+        reached = [r for r in rows if name in r["levers"]]
+        live = sum(not r["inert"] for r in reached)
+        if gen and not live:
+            why[name] = ALL_INERT if reached else ALL_REFUSED
+            continue
+        per_lever[name] = live
+    return per_lever, why
+
+
 def holds(z: float, rule: PlateauRule) -> bool:
     """`z` is (d - margin) / se for 'worse', (|d| - margin) / se for 'two_sided' (`zscore`)."""
     return z <= rule.tolerance_se
@@ -437,7 +479,9 @@ def check(finalist: Any, space: SS.Space, rule: PlateauRule, evaluate: Callable[
     and the re-read seeds are the ledger's (declared by the survey), never the caller's. `inert(neighbour, finalist)`
     (E-323 m2-4), read after both are evaluated: True marks a neighbour whose journey equals the finalist's on every
     replay -- recorded beside (`PlateauVerdict.inert`), never counted toward `min_neighbours`, `min_per_lever` or the
-    share."""
+    share; a lever whose every neighbour is inert, or whose every step is refused, is unsteppable for this candidate
+    (E-325 (3), `lever_reads`), and a candidate left with no steppable lever holding `min_per_lever` reads is refused
+    as unreadable."""
     f = SS.admit_one(finalist, ledger=ledger, roles=SS.searched)
     reread = ledger.reread
     why = space.check(f.design)
@@ -483,10 +527,15 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
         rows.append({"id": got.id, "moved": moved, "levers": list(levers), "value": float(got.value), "delta": d,
                      "se": se, "z": z, "holds": holds(z, rule),
                      "inert": bool(inert(nb, dict(f.design))) if inert is not None else False})
+    read_all = list(rows)
     dead = [r for r in rows if r["inert"]]
     rows = [r for r in rows if not r["inert"]]                # E-323 m2-4: an inert neighbour counts for nothing
-    per_lever = {name: sum(name in r["levers"] for r in rows) for name in _stepped(space, rule, f.design)
-                 if name not in unsteppable}
+    # E-325 (3): a lever whose every step is refused or whose every neighbour is inert is unsteppable for this
+    # candidate -- recorded beside, asking no reads
+    per_lever, why = lever_reads(_stepped(space, rule, f.design), list(unsteppable), [lv for _, _, lv in nbs],
+                                 read_all)
+    why_all = {**{name: NO_STEP for name in unsteppable}, **why}
+    unsteppable = list(unsteppable) + [name for name in why if name not in unsteppable]
     n = len(rows)
     held = sum(r["holds"] for r in rows)
     share = held / n if n else 0.0
@@ -508,7 +557,12 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
                size_label=label,
                evaluated=n, held=held, share=share,
                neighbours=rows, refused=refused, outside=outside, per_lever=per_lever, unsteppable=unsteppable,
-               inert=dead)
+               inert=dead, unsteppable_why=why_all)
+    if not any(v >= int(rule.min_per_lever) for v in per_lever.values()):
+        reason = (f"refused: {UNREADABLE} -- no steppable lever holds {rule.min_per_lever} read neighbour(s) "
+                  f"({n} read in all); unsteppable for this candidate: {sorted(why)}; {len(outside)} outside the "
+                  f"bounds, {len(refused)} refused by the space, {len(dead)} inert")
+        return PlateauVerdict(False, reason, **out)
     thin = {k: v for k, v in per_lever.items() if v < int(rule.min_per_lever)}
     if n < int(rule.min_neighbours) or thin:
         reason = (f"refused: {n} neighbour(s) read (the rule's minimum {rule.min_neighbours}); levers with fewer than "
@@ -528,4 +582,5 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
 
 __all__ = ["TASK", "SIDES", "NEIGHBOURHOODS", "CELLS", "FORM", "RHO", "PlateauRefused", "p_all_hold",
            "critical_value", "critical_z", "size_bound",
-           "PlateauRule", "PlateauVerdict", "neighbours", "holds", "zscore", "echoes", "paired", "check"]
+           "PlateauRule", "PlateauVerdict", "neighbours", "lever_reads", "holds", "zscore", "echoes", "paired", "check",
+           "NO_STEP", "ALL_REFUSED", "ALL_INERT", "UNREADABLE"]

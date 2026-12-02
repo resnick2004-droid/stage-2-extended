@@ -100,7 +100,51 @@ def main() -> None:
     out["clean run through an audit"] = _try(clean)
     out.update(b2_1())
     out.update(m3())
+    out.update(m2_reference())
     print(json.dumps(out, default=str))
+
+
+def m2_reference() -> dict:
+    """Q-238 fix round (the red team's m-2), under no exemption: a lever job's audit runs clean, and each store into
+    its TB side -- F-13's replay, RD-03's lever path, TB's replay reached through it, a LeverState method -- refuses the
+    audit, a `functools.wraps` wrapper (which copies the name and the module) included."""
+    import topstep_lever_fixture as LX
+    from extended import levers_path as LP
+    from extended import survey_replay as SRP
+
+    out: dict = {}
+    blocks, args, facts, spec = LX.lever_job("react_one")
+    kw = dict(seed=FX.SEED, part=FX.PART, history=1, kernel="numpy", levers=spec["levers"], min_rpc=spec["min_rpc"],
+              block_sessions=len(blocks), dates=spec["dates"], calendar=spec["calendar"])
+
+    def go():
+        with TA.Audit("q237_identity_rate") as au:
+            au.run(blocks, args, facts, 0, range(32), 63, **kw)
+        out["m-2 the clean lever audit's result"] = au.result
+
+    out["m-2 a lever job's audit, clean"] = _refused_b2(go)
+
+    def wrapped(f):
+        @functools.wraps(f)
+        def w(*a, **k):
+            return f(*a, **k)
+        return w
+
+    cases = {"m-2 survey_replay.simulate wrapped": (SRP, "simulate", wrapped),
+             "m-2 survey_replay.replay replaced": (SRP, "replay", lambda f: (lambda *a, **k: f(*a, **k))),
+             "m-2 levers_path.simulate_lockstep_path wrapped": (LP, "simulate_lockstep_path", wrapped),
+             "m-2 TB's replay replaced through survey_replay": (SRP.TB, "replay", wrapped),
+             "m-2 a LeverState method replaced": (LP.LeverState, "reactivate", wrapped)}
+    for label, (obj, name, mk) in cases.items():
+        orig = vars(obj)[name] if isinstance(obj, type) else getattr(obj, name)
+        setattr(obj, name, mk(orig))
+        try:
+            out[label] = _refused_b2(go)
+        finally:
+            setattr(obj, name, orig)
+    out["m-2 restored, clean again"] = _refused_b2(go)
+    out["m-2 TB's replay restored"] = SRP.TB.replay is SRP.REPLAY
+    return out
 
 
 def m3() -> dict:
