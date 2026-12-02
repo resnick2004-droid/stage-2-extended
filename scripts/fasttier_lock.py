@@ -109,8 +109,8 @@ ENV_TEE = "S2X_FASTTIER_TEE"     # Q-161: a file the command's output is copied 
 ENV_SLOTS = "S2X_FASTTIER_SLOTS"  # Q-174: how many fast tiers may run at once (default DEFAULT_SLOTS, at least 1)
 DEFAULT_SLOTS = 2
 #: Q-174 / Q-211: a running fast tier's peak memory, and the reserve declared from it. A further slot opens only while
-#: available memory >= MIN_FREE_GB + SLOT_RESERVE_GB for every slot already running (2.7 GB beside a serial slot; 3.9 GB
-#: beside an n = 2 slot via slot_reserve_gb(2) = 2.4 GB).
+#: available memory >= MIN_FREE_GB + SLOT_RESERVE_GB for every slot already running (2.7 GB beside a serial slot; 3.7 GB
+#: beside an n = 2 slot via slot_reserve_gb(2) = 2.2 GB at PER_WORKER_GB 1.0).
 MEASURED_PEAK_GB = 1.00
 SLOT_RESERVE_GB = 1.2
 SLOT_RESERVE_SOURCE = (
@@ -125,7 +125,11 @@ SLOT_RESERVE_SOURCE = (
 #: docs/measurements/q193_xdist). Slots and workers share one memory, so a slot's reserve grows with its workers and is
 #: never counted apart from them: slot_reserve_gb is the one accounting, used both by the slot admission below and by
 #: the runner's choice of n (fasttier_xdist.choose_workers), and a running slot records its n ("workers").
-PER_WORKER_GB = 1.2
+#: Q-245 (E-326 (4), the operator's directive of 2026-12-01; ported from wt/wt-hook b174f3c without Q-236's blocked
+#: parts): 1.0 GB -- above every worker peak on record (Q-193's slices, largest 0.958 GB; Q-211's whole tier at n = 2,
+#: 0.933 GB, SLOT_RESERVE_SOURCE), rounded up to 0.1 GB with no further margin (it was 1.2, Q-193's slice peak times
+#: 1.25). tests/test_fasttier_xdist.py traces it to both records.
+PER_WORKER_GB = 1.0
 EXIT_TIMEOUT = 75                # EX_TEMPFAIL: the wait ran out
 EXIT_LOST = 76                   # the lock was taken from this holder before pytest started
 

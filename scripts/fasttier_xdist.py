@@ -7,8 +7,9 @@ moment the hook holds its slot and the lock's own memory wait has passed. **What
 before** -- `python -m pytest -o addopts= -q -m "<the hook's selection>"`, nothing added that selects or deselects --
 only spread over n processes.
 
-1. **n from memory** (`choose_workers`, a pure function): available physical memory at this moment, less RESERVE_GB,
-   divided by PER_WORKER_GB (a worker's measured peak with a margin; MEASURE_SOURCE), floored, between 1 and
+1. **n from memory** (`choose_workers`, a pure function): available physical memory at this moment, less the reserve
+   (Q-245, E-326 (4): RESERVE_GB while a heavy job holds `run.lock`, RESERVE_FREE_GB when it is free; `reserve_for`),
+   divided by PER_WORKER_GB (the largest measured worker peak, rounded up; MEASURE_SOURCE), floored, between 1 and
    MAX_WORKERS. `S2X_FASTTIER_WORKERS` caps it (1, or 0, turns parallel runs off). Without pytest-xdist, or with
    memory unknown, n = 1. **Slots and workers share one memory** (Q-174's slots): the reserve of every other slot
    running now, at its own workers (`fasttier_lock.slot_reserve_gb`: the serial tier's SLOT_RESERVE_GB plus
@@ -68,11 +69,17 @@ MAX_WORKERS = 4
 #: its workers with it: n workers start only while available >= RESERVE_GB + (the reserves of the slots running beside)
 #: + n * PER_WORKER_GB
 PER_WORKER_GB = L.PER_WORKER_GB
-#: what is left to the rest of the machine: the fast-tier lock's own floor (fasttier_lock.MIN_FREE_GB)
+#: what is left to the rest of the machine while a heavy job holds `run.lock` (it is using memory the tier must not
+#: take): the fast-tier lock's own floor (fasttier_lock.MIN_FREE_GB)
 RESERVE_GB = 1.5
-#: the measurement records, committed beside the code (tests/test_fasttier_xdist.py checks PER_WORKER_GB against them)
+#: Q-245 (E-326 (4)): what is left to the rest of the machine when `run.lock` is free -- no heavy job beside the tier
+RESERVE_FREE_GB = 1.0
+#: the measurement records, committed beside the code (tests/test_fasttier_xdist.py checks PER_WORKER_GB against them):
+#: Q-193's slices and Q-211's whole tier
 MEASURE_DIR = "docs/measurements/q193_xdist"
-MARGIN = 1.25
+MEASURE_DIRS = ("docs/measurements/q193_xdist", "docs/measurements/q211_mem")
+#: Q-245 (E-326 (4)): PER_WORKER_GB is the largest recorded worker peak rounded up to 0.1 GB, no further margin (was 1.25)
+MARGIN = 1.0
 MEASURE_SOURCE = (
     "scripts/xdist_measure.py on two slices of the fast tier, 2026-11-20 (records in docs/measurements/q193_xdist, "
     "matrix in run_matrix.sh): slice A, 8 tooling files (hooks, locks, run_clean; 179 tests), and slice B, 10 engine "
@@ -81,7 +88,9 @@ MEASURE_SOURCE = (
     "of the run, aborted below 2 GB available or beside run.lock. PER_WORKER_GB is the largest worker subtree's peak "
     "working set over every completed run (each worker with the tests' own subprocesses under it) times MARGIN, "
     "rounded up to 0.1 GB; RESERVE_GB is the lock's floor. A slice is not the whole tier: the hook's own runs print "
-    "the whole tier's peaks (the `memory:` line) for the figure to be checked against."
+    "the whole tier's peaks (the `memory:` line) for the figure to be checked against. Q-245 (E-326 (4)): MARGIN 1.0 and "
+    "Q-211's whole-tier record (docs/measurements/q211_mem, n = 2, peak worker 0.933 GB) counted beside the slices; "
+    "RESERVE_FREE_GB while run.lock is free."
 )
 DIST = "loadfile"
 ENV_WORKERS = "S2X_FASTTIER_WORKERS"
@@ -120,6 +129,22 @@ def choose_workers(available: float | None, per_worker_gb: float = PER_WORKER_GB
     if cap is not None:
         top = min(top, max(1, int(cap)))
     return max(1, min(n, top))
+
+
+def reserve_for(run_lock_held: bool) -> float:
+    """The memory left to the rest of the machine (Q-245, E-326 (4)): RESERVE_GB while a heavy job holds `run.lock`,
+    RESERVE_FREE_GB when it is free."""
+    return RESERVE_GB if run_lock_held else RESERVE_FREE_GB
+
+
+def run_lock_held() -> bool:
+    """Whether `run.lock` exists at the main repository's root (scripts/run_lock.py's LOCK). Any record counts -- a
+    stale or unreadable one too -- and a lock that cannot be checked counts as held: the larger reserve."""
+    try:
+        import run_lock as RL
+        return RL.read() is not None
+    except Exception:                                   # noqa: BLE001 -- unknown: the larger reserve
+        return True
 
 
 def cap_from_env(env: dict | None = None) -> int | None:
@@ -401,7 +426,7 @@ def record_own_workers(n: int, env: dict | None = None, lock: Path | None = None
 
 def run(selection: str, work: Path, available: float | None, cap: int | None, python: str = sys.executable,
         has_xdist: bool | None = None, force: int | None = None, beside: list[int] | None = None,
-        record=None) -> int:
+        record=None, reserve_gb: float = RESERVE_GB) -> int:
     """The fast tier at `selection`; its exit code. `force` (the `--workers` option: tests and diagnosis, never the
     hook) sets n outright, 1 to MAX_WORKERS. `beside`: the other slots running now, as their workers; their reserves
     (L.slot_reserve_gb) come off the memory before n is chosen. `record(n)` is called with the n chosen, before any
@@ -416,8 +441,8 @@ def run(selection: str, work: Path, available: float | None, cap: int | None, py
         n = max(1, min(int(force), MAX_WORKERS))
         why = f"set by --workers; {mem}"
     else:
-        n = choose_workers(available, cap=cap, beside_gb=beside_gb)
-        why = (f"{mem}; {RESERVE_GB} GB reserve + {PER_WORKER_GB} GB a worker, at most {MAX_WORKERS}"
+        n = choose_workers(available, reserve_gb=reserve_gb, cap=cap, beside_gb=beside_gb)
+        why = (f"{mem}; {reserve_gb} GB reserve + {PER_WORKER_GB} GB a worker, at most {MAX_WORKERS}"
                + (f"; {beside_gb:.1f} GB reserved for {len(beside)} slot(s) running beside ({beside} workers)"
                   if beside else "")
                + (f", capped at {cap} by {ENV_WORKERS}" if cap is not None else ""))
@@ -517,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
         _say("no kill-on-close job (not Windows, or refused): a killed runner may leave its pytest running")
     work = a.work if a.work is not None else Path(tempfile.mkdtemp(prefix="s2x-fasttier-xdist-"))
     return run(a.selection, work, available_gb(), cap_from_env(), force=a.workers, beside=fast_tiers_beside(),
-               record=record_own_workers)
+               record=record_own_workers, reserve_gb=reserve_for(run_lock_held()))
 
 
 if __name__ == "__main__":
