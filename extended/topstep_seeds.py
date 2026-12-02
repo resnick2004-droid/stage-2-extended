@@ -16,7 +16,9 @@ found nowhere. This file is its one written use (`tests/test_topstep_seeds.py`).
 **The specs** (`AUDIT_SPECS`):
 - `q237_identity_rate` -- the real-job identity script's rate pass at H4-B's width (`scripts/topstep_fast_identity.py`,
   m-3): its lanes audited at the identity sample's share, at least one lane a baseline;
-- `tests`, `tests_min1`, `tests_tiny` -- the unit tests' synthetic audits under the tests' role
+- `q238_levers_identity` -- Q-238's real-bar identity of the path widened to F-13's options
+  (`identity/topstep_fast_levers_identity.py`): share one, every lane compared, the role's draws choosing nothing;
+- `tests`, `tests_all`, `tests_min1`, `tests_tiny` -- the unit tests' synthetic audits under the tests' role
   (`three_way_seeds.issue("tests")`, part `tests`): admitted **only under pytest** (`tests_only`). `tests_tiny` audits
   almost nothing, so its least count refuses (the positive control of the lane count).
 
@@ -118,7 +120,14 @@ AUDIT_SPECS = MappingProxyType({
         "q237_identity_rate", "q237_audit", AUDIT_PART, 0.125, 1, False,
         "the real-job identity script's rate pass at H4-B's width (m-3): every lane it runs on the fast path audited "
         "at the identity sample's share, at least one lane a baseline; its mix read from the audited lanes' TB side"),
+    "q238_levers_identity": AuditSpec(
+        "q238_levers_identity", "q237_audit", AUDIT_PART, 1.0, 1, False,
+        "Q-238's real-bar identity of the path widened to F-13's options (its levers identity under identity/): "
+        "share one, so every lane it runs on the fast path is re-run on F-13's replay and compared -- the sample's "
+        "draws choose nothing"),
     "tests": AuditSpec("tests", "tests", _tests_part(), 0.5, 2, True, "the unit tests' clean audit"),
+    "tests_all": AuditSpec("tests_all", "tests", _tests_part(), 1.0, 1, True,
+                           "Q-238: the unit tests' full comparison through the audit (share one: every lane)"),
     "tests_min1": AuditSpec("tests_min1", "tests", _tests_part(), 0.5, 1, True,
                             "the unit tests' planted defects (each refused by the audit)"),
     "tests_tiny": AuditSpec("tests_tiny", "tests", _tests_part(), 1e-9, 1, True,

@@ -31,6 +31,18 @@ so a new untracked module is read too; the exempt files are named one by one, `E
   ...`, `setattr(m, "__file__", ...)`), or to `sys.argv` or its first item;
 - **pytest loaded outside the tests** (`import pytest`, `import _pytest...`; E-328 m2-1: the pytest exemption needs
   pytest loaded as well as its variable).
+- **Q-238 (the fix check's m3-1), the plain forms that name no private member**: any `__globals__` or `__slots__`
+  (`Audit.run.__globals__["compare_lanes"] = ...`, `object.__getattribute__(au, type(au).__slots__[0])`); `gc`'s
+  `get_referents` / `get_referrers`; a store rooted at a `sys.modules[...]` subscript or at an
+  `importlib.import_module(...)` / `__import__(...)` result (directly or through a name bound to one), and a store into
+  `sys.modules`; a store under the audit's dependencies (`extended.three_way_keys`, `three_way_fastkeys`,
+  `three_way_redraw`, `three_way_baseline`); the string `_pytest` anywhere, and `pytest` as an import's name; a name
+  built with `chr(...)`, or a string whose reverse, case or spacing (`.replace(" ", "_")`) spells a named string; a
+  `pkgutil` walk (`iter_modules`, `walk_packages`).
+
+**What the scan is not**: it catches the plain and the spelled forms a runner could write by habit or to cheapen its
+audit, not code written to defeat it on purpose -- no static scan is complete; the red team's read of the runner that
+carries the fast path is the line against deliberate evasion (the fix check's m3-1).
 
 **The allow-list** holds (file, finding) pairs, each with its reason; an entry that no longer matches a finding fails
 the test, so the list cannot go stale.
@@ -61,7 +73,16 @@ PROTECTED = (AUDIT_MODULE, SEEDS_MODULE)
 PIECES = ("topstep_", "PYTEST_", "_pytest", "_q237_")
 #: the audit's private state, by name (E-328 B2-1)
 PRIVATE_NAMES = ("_q237_state",)
-HELPERS = ("topstep_admission_checks", "topstep_fast_checks", "topstep_identity_smoke")
+#: Q-238 (m3-1): the audit's dependencies, never stored into (their reads are free)
+DEPS = ("extended.three_way_keys", "extended.three_way_fastkeys", "extended.three_way_redraw",
+        "extended.three_way_baseline", "extended.survey_replay", "extended.levers_path")    # Q-238 m-2: the lever TB side
+#: Q-238 (m3-1): attributes that reach a function's or an instance's internals past their names
+DUNDERS = ("__globals__", "__slots__")
+#: Q-238 (m3-1): calls that reach objects past their names, or walk the package's modules
+WALKERS = ("get_referents", "get_referrers", "iter_modules", "walk_packages")
+#: Q-238 (m3-1): the calls whose result is a module (a store under it is a store into that module)
+IMPORTERS = ("import_module", "__import__")
+HELPERS = ("topstep_admission_checks", "topstep_fast_checks", "topstep_identity_smoke", "topstep_lever_checks")
 NAMED_STRINGS = ("topstep_fast", "topstep_kernel", *HELPERS, "PYTEST_CURRENT_TEST")
 MUTANT_KEYWORDS = ("logic_mutant", "kernel_mutant")
 #: the path's own modules, by name (never by a prefix)
@@ -90,6 +111,26 @@ ALLOW = {
     ("scripts/run_clean.py", "string:PYTEST_CURRENT_TEST"):
         "run_clean names pytest's variable to refuse a run carrying it and to strip it from the command's environment "
         "(E-328 m2-1); it never sets it",
+    # ---- Q-238 (m3-1): the widened rules' findings that stand
+    ("extended/survey_replay.py", "extended.three_way_baseline (a store under it)"):
+        "F-13's replay swaps three_way_baseline.replay for the lever path's under its lock, refused on entry unless the "
+        "original is in place and restored whatever happens (Q-234); the audit's TB side for a lever job is this replay",
+    ("extended/survey_route.py", "extended.three_way_baseline (a store under it)"):
+        "the route's accounting swaps three_way_baseline.RaceOver under its lock, refused on entry unless the original "
+        "is in place and restored whatever happens (Q-234); no fast-path call runs under it",
+    ("extended/wave42_r2.py", "dunder:__globals__"):
+        "reads a function's globals to check which module defines it (an identity of its sources); stores nothing",
+    ("identity/search_cut_identity.py", "dunder:__slots__"):
+        "reads a value's slots to form its canonical record; stores nothing",
+    ("scripts/h3a_a2_diag.py", "extended.three_way_redraw (a store under it)"):
+        "Q-187's failure-protocol diagnostic wraps H3-A's walk law in its own process; it reaches nothing of the fast "
+        "path, its kernel or the audit",
+    ("scripts/q233_h3a_twin_check.py", "extended.three_way_fastkeys (a store under it)"):
+        "Q-233's exploratory twin check wraps the coin reader to count its calls in its own process; it reaches "
+        "nothing of the fast path, its kernel or the audit",
+    ("scripts/run_clean.py", "string:_pytest"):
+        "run_clean reads whether pytest is loaded, to refuse a run carrying pytest's variable outside pytest (E-328 "
+        "m2-1); it loads nothing",
     ("docs/reviews/scripts/redteam/rt_cal2.py", "spoof:sys.argv"):
         "a red-team scratch script that sets its own argv before importing a calibration script it drives; it reaches "
         "nothing of the fast path, its kernel or the audit (its only finding)",
@@ -157,17 +198,57 @@ def _pieces(node: ast.AST) -> list[str | None]:
     if isinstance(node, ast.BinOp):
         return _pieces(node.left) + _pieces(node.right)
     if isinstance(node, ast.JoinedStr):
-        return [x for v in node.values for x in (_pieces(v) if isinstance(v, ast.Constant) else [None])]
+        return [x for v in node.values for x in (_pieces(v) if isinstance(v, ast.Constant) else
+                                                 _pieces(v.value) if isinstance(v, ast.FormattedValue) else [None])]
     if isinstance(node, (ast.List, ast.Tuple)):
         return [x for v in node.elts for x in _pieces(v)]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "chr":
+        a = node.args[0] if len(node.args) == 1 else None          # Q-238 (m3-1): a character built by chr(...)
+        if isinstance(a, ast.Constant) and isinstance(a.value, int) and 0 <= a.value < 0x110000:
+            return [chr(a.value)]
+        return ["_"]
     return [None]
 
 
+def _spells(text: str) -> list[str]:
+    """Q-238 (m3-1): the named strings a text spells, read as written, reversed, in any case, and with its spaces and
+    hyphens read as underscores."""
+    raw = [text.lower(), text[::-1].lower()]
+    spaced = [re.sub(r"[\s\-]+", "_", v) for v in raw]
+    out = {n for n in NAMED_STRINGS + PRIVATE_NAMES if any(n.lower() in v for v in raw + spaced)}
+    if any("_pytest" in v for v in raw):            # pytest's own package, as written or reversed (not re-spaced:
+        out.add("_pytest")                          # `-m pytest` is an ordinary command line)
+    return sorted(out)
+
+
 def _built(parts: list[str | None]) -> bool:
-    """A built name to flag: its literal parts, in order, spell a named string, or a part ends in a piece."""
+    """A built name to flag: its literal parts, in order, spell a named string (or `pytest` whole), or a part ends in a
+    piece."""
     lit = [x for x in parts if x is not None]
     joined = "".join(lit)
-    return any(n in joined for n in NAMED_STRINGS + PRIVATE_NAMES) or any(x.endswith(PIECES) for x in lit)
+    return bool(_spells(joined)) or joined.strip() == "pytest" or any(x.endswith(PIECES) for x in lit)
+
+
+def _callname(node: ast.AST) -> str:
+    """A call's function's last name (`importlib.import_module(...)` -> `import_module`), or ''."""
+    if not isinstance(node, ast.Call):
+        return ""
+    f = node.func
+    return f.attr if isinstance(f, ast.Attribute) else (f.id if isinstance(f, ast.Name) else "")
+
+
+def _store_base(node: ast.AST, imported: set[str]) -> str | None:
+    """Q-238 (m3-1): what a store's target is rooted at, when it is a module object reached past its name -- a
+    `sys.modules[...]` subscript, an importer's result, or a name bound to either; else None."""
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        node = node.value
+        if isinstance(node, ast.Subscript) and _dotted(node.value) == "sys.modules":
+            return "sys.modules"
+        if _callname(node) in IMPORTERS:
+            return "an importer's result"
+    if isinstance(node, ast.Name) and node.id in imported:
+        return "a module bound by name"
+    return None
 
 
 def findings(text: str, rel: str = "scripts/x.py") -> list[str]:
@@ -178,7 +259,23 @@ def findings(text: str, rel: str = "scripts/x.py") -> list[str]:
     out: list[str] = []
     alias: dict[str, str] = {}                    # a dotted local name -> the guarded (or protected) module it names
     fromnames: dict[str, str] = {}                # a public name from-imported of a protected module -> it
+    deps: dict[str, str] = {}                     # Q-238 (m3-1): a dotted local name -> the dependency it names
+    imported: set[str] = set()                    # Q-238 (m3-1): names bound to a module reached past its name
     for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and (_callname(node.value) in IMPORTERS or (
+                isinstance(node.value, ast.Subscript) and _dotted(node.value.value) == "sys.modules")):
+            imported.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name in DEPS or (a.name.split(".")[-1] in {d.split(".")[-1] for d in DEPS}
+                                      and a.name.startswith("extended")):
+                    deps[a.asname or a.name] = a.name
+        elif isinstance(node, ast.ImportFrom):
+            m_ = _resolve(rel, node.module, node.level) or ""
+            for a in node.names:
+                full = f"{m_}.{a.name}" if m_ else a.name
+                if full in DEPS:
+                    deps[a.asname or a.name] = full
         if isinstance(node, ast.Import):
             for a in node.names:
                 if a.name.split(".")[-1] in HELPERS:
@@ -253,6 +350,31 @@ def findings(text: str, rel: str = "scripts/x.py") -> list[str]:
             for s in NAMED_STRINGS + PRIVATE_NAMES:
                 if s in node.value:
                     out.append(f"string:{s}")
+            for s in _spells(node.value):                # Q-238 (m3-1): reversed, re-cased, re-spaced; `_pytest`
+                out.append(f"string:{s}" if s in node.value else f"string:{s} (spelled)")
+        # ---- Q-238 (the fix check's m3-1): the plain forms that name no private member
+        if isinstance(node, ast.Attribute) and node.attr in DUNDERS:
+            out.append(f"dunder:{node.attr}")
+        if isinstance(node, ast.Call) and _callname(node) in WALKERS:
+            out.append(f"walk:{_callname(node)}")
+        if isinstance(node, ast.Call) and _callname(node) in IMPORTERS and node.args \
+                and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) \
+                and node.args[0].value.split(".")[0] in ("pytest", "_pytest"):
+            out.append("import:pytest")
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and not isinstance(node.ctx, ast.Load):
+            where = _store_base(node, imported)
+            if where is not None:
+                out.append(f"store:a module object ({where})")
+            root = _root_alias(node.value, deps)
+            if root is not None:
+                out.append(f"{root} (a store under it)")
+        if isinstance(node, ast.Call) and _callname(node) in ("setattr", "delattr", "__setattr__", "__delattr__") \
+                and node.args:
+            tgt = node.args[0]
+            if _root_alias(tgt, deps) is not None:
+                out.append(f"{_root_alias(tgt, deps)} (a store under it)")
+            if _store_base(ast.Attribute(value=tgt, attr="x", ctx=ast.Store()), imported) is not None:
+                out.append("store:a module object (setattr)")
         if isinstance(node, ast.Attribute):
             if node.attr in PRIVATE_NAMES:
                 out.append(f"private:{node.attr}")
@@ -461,19 +583,87 @@ def test_a_planted_module_that_bypasses_the_audit_is_caught(tmp_path):
     assert any(k not in ALLOW for k in found)
 
 
+#: Q-238: the fix check's m3-1 forms (its `scan_probe3.py` table), each one form, each must be caught now
+PLANTED_3 = {
+    "slots_index": "def f(au):\n    return object.__getattribute__(au, type(au).__slots__[0])\n",
+    "gc_referents": "import gc\ndef f(au):\n    return gc.get_referents(au)\n",
+    "gc_referrers": "import gc\ndef f(x):\n    return gc.get_referrers(x)\n",
+    "member_descriptor": "def f(au):\n    t = type(au)\n    return vars(t)[t.__slots__[0]].__get__(au)\n",
+    "sys_modules_store": "import sys\nsys.modules['extended.topstep_audit'].compare_lanes = lambda *a: []\n",
+    "sys_modules_store_imported": "import sys\nimport extended.topstep_audit\n"
+                                  "sys.modules['extended.topstep_audit'].compare_lanes = None\n",
+    "import_module_bound": "import importlib\nm = importlib.import_module('extended.topstep_audit')\nm.compare_lanes = None\n",
+    "import_module_direct": "import importlib\nimportlib.import_module('extended.topstep_audit').tb_lane = None\n",
+    "dunder_import_bound": "m = __import__('extended.topstep_audit', fromlist=['x'])\nm.first_difference = None\n",
+    "globals_store": "from extended.topstep_audit import Audit\nAudit.run.__globals__['compare_lanes'] = None\n",
+    "globals_update": "from extended import topstep_audit as TA\nTA.Audit.run.__globals__.update(compare_lanes=None)\n",
+    "dep_keys_store": "from extended import three_way_keys\nthree_way_keys.uniforms = None\n",
+    "dep_baseline_store": "from extended import three_way_baseline as TB\nTB.simulate = None\n",
+    "dep_setattr": "import extended.three_way_fastkeys as F\nsetattr(F, 'coin_uniforms', None)\n",
+    "sys_modules_pytest": "import sys\nsys.modules['_pytest'] = sys\n",
+    "import_pytest_built": "import importlib\nimportlib.import_module('py' + 'test')\n",
+    "import_pytest_plain": "import importlib\nimportlib.import_module('pytest')\n",
+    "env_chr": "import os\nos.environ['PYTEST_CURRENT' + chr(95) + 'TEST'] = 'x'\n",
+    "env_reversed": "import os\nos.environ['TSET_TNERRUC_TSETYP'[::-1]] = 'x'\n",
+    "env_upper": "import os\nos.environ['pytest_current_test'.upper()] = 'x'\n",
+    "module_chr": "import importlib\nimportlib.import_module('extended.topstep' + chr(95) + 'fast')\n",
+    "module_replace": "import importlib\nimportlib.import_module('extended.topstep fast'.replace(' ', '_'))\n",
+    "pkgutil_walk": "import pkgutil\nimport extended\nfor m in pkgutil.iter_modules(extended.__path__):\n    pass\n",
+    # Q-238 fix round (the red team's m-2): the audit's lever TB side
+    "srp_simulate": "from extended import survey_replay as SRP\nSRP.simulate = lambda *a, **k: None\n",
+    "srp_replay": "from extended import survey_replay as SRP\nSRP.replay = None\n",
+    "srp_replay_captured": "from extended import survey_replay as SRP\nSRP.REPLAY = None\n",
+    "lp_path": "from extended import levers_path as LP\nLP.simulate_lockstep_path = None\n",
+    "lp_setattr": "from extended import levers_path as LP\nsetattr(LP, 'LeverState', None)\n",
+    "lp_method": "from extended import levers_path as LP\nLP.LeverState.reactivate = lambda *a: None\n",
+    "srp_chained_tb": "from extended import survey_replay as SRP\nSRP.TB.replay = None\n",
+}
+
+
+def test_every_form_of_the_fix_checks_m3_1_is_caught():
+    """Q-238 (the fix check's m3-1): each plain form that names no private member, planted alone, is caught."""
+    for name, text in PLANTED_3.items():
+        assert findings(text, "scripts/probe.py"), (name, text)
+    assert "dunder:__globals__" in findings(PLANTED_3["globals_store"], "scripts/p.py")
+    assert "store:a module object (sys.modules)" in findings(PLANTED_3["sys_modules_store"], "scripts/p.py")
+    assert "store:a module object (a module bound by name)" in findings(PLANTED_3["import_module_bound"], "scripts/p.py")
+    assert "extended.three_way_keys (a store under it)" in findings(PLANTED_3["dep_keys_store"], "scripts/p.py")
+    assert "built:name" in findings(PLANTED_3["env_chr"], "scripts/p.py")
+    assert "string:PYTEST_CURRENT_TEST (spelled)" in findings(PLANTED_3["env_reversed"], "scripts/p.py")
+    assert "import:pytest" in findings(PLANTED_3["import_pytest_plain"], "scripts/p.py")
+    for k in ("srp_simulate", "srp_replay", "srp_replay_captured", "srp_chained_tb"):
+        assert "extended.survey_replay (a store under it)" in findings(PLANTED_3[k], "scripts/p.py"), k
+    for k in ("lp_path", "lp_setattr", "lp_method"):
+        assert "extended.levers_path (a store under it)" in findings(PLANTED_3[k], "scripts/p.py"), k
+
+
+def test_the_m3_1_rules_leave_ordinary_code_alone():
+    """The m3-1 rules' negative controls: a module loaded by path and registered, an ordinary attribute store, a
+    command line running pytest, reads of the dependencies, an ordinary chr -- none is a finding."""
+    for text in ("import importlib.util, sys\nspec = importlib.util.spec_from_file_location('x', 'x.py')\n"
+                 "m = importlib.util.module_from_spec(spec)\nsys.modules[spec.name] = m\n",
+                 "class C:\n    pass\nc = C()\nc.value = 1\n",
+                 "import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'pytest', '-q'])\n",
+                 "from extended import three_way_keys as K\nfrom extended import three_way_baseline as TB\n"
+                 "x = K.uniforms\ny = TB.simulate\n",
+                 "s = 'a' + chr(10) + 'b'\n",
+                 "cmd = f'python -m pytest {1}'\n"):
+        assert findings(text, "scripts/ok.py") == [], (text, findings(text, "scripts/ok.py"))
+
+
 # ------------------------------------------------------------------------------------------------ m-4: distinct streams
 
-_STREAM = re.compile(r"default_rng\(\[int\(SEED\), (?:237|FIXTURE_WORD), (\d+)\]\)")
+_STREAM = re.compile(r"default_rng\(\[int\((?:FX\.)?SEED\), (?:237|(?:FX\.)?FIXTURE_WORD), (\d+)\]\)")
 
 
 def test_every_q237_test_stream_has_its_own_key():
-    """Each in-file stream of Q-237's tests reads its own third word, none a fixture variant's (0 .. 4) or a variant's
-    sides stream (5 .. 9)."""
+    """Each in-file stream of Q-237's tests (and Q-238's: its cents check) reads its own third word, none a fixture
+    variant's (0 .. 4) or a variant's sides stream (5 .. 9)."""
     seen: dict[int, str] = {}
-    for f in ("tests/test_topstep_fast.py", "tests/test_topstep_kernel.py"):
+    for f in ("tests/test_topstep_fast.py", "tests/test_topstep_kernel.py", "tests/topstep_lever_checks.py"):
         for k in _STREAM.findall((ROOT / f).read_text(encoding="utf-8")):
             k = int(k)
             assert k not in seen, (k, f, seen[k])
             assert k >= 10, (k, f)
             seen[k] = f
-    assert len(seen) == 5, seen
+    assert len(seen) == 6, seen

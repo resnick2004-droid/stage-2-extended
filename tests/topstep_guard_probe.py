@@ -99,7 +99,107 @@ def main() -> None:
         out["clean audit results"] = [len(r.lanes) for r in au.results]
     out["clean run through an audit"] = _try(clean)
     out.update(b2_1())
+    out.update(m3())
+    out.update(m2_reference())
     print(json.dumps(out, default=str))
+
+
+def m2_reference() -> dict:
+    """Q-238 fix round (the red team's m-2), under no exemption: a lever job's audit runs clean, and each store into
+    its TB side -- F-13's replay, RD-03's lever path, TB's replay reached through it, a LeverState method -- refuses the
+    audit, a `functools.wraps` wrapper (which copies the name and the module) included."""
+    import topstep_lever_fixture as LX
+    from extended import levers_path as LP
+    from extended import survey_replay as SRP
+
+    out: dict = {}
+    blocks, args, facts, spec = LX.lever_job("react_one")
+    kw = dict(seed=FX.SEED, part=FX.PART, history=1, kernel="numpy", levers=spec["levers"], min_rpc=spec["min_rpc"],
+              block_sessions=len(blocks), dates=spec["dates"], calendar=spec["calendar"])
+
+    def go():
+        with TA.Audit("q237_identity_rate") as au:
+            au.run(blocks, args, facts, 0, range(32), 63, **kw)
+        out["m-2 the clean lever audit's result"] = au.result
+
+    out["m-2 a lever job's audit, clean"] = _refused_b2(go)
+
+    def wrapped(f):
+        @functools.wraps(f)
+        def w(*a, **k):
+            return f(*a, **k)
+        return w
+
+    cases = {"m-2 survey_replay.simulate wrapped": (SRP, "simulate", wrapped),
+             "m-2 survey_replay.replay replaced": (SRP, "replay", lambda f: (lambda *a, **k: f(*a, **k))),
+             "m-2 levers_path.simulate_lockstep_path wrapped": (LP, "simulate_lockstep_path", wrapped),
+             "m-2 TB's replay replaced through survey_replay": (SRP.TB, "replay", wrapped),
+             "m-2 a LeverState method replaced": (LP.LeverState, "reactivate", wrapped)}
+    for label, (obj, name, mk) in cases.items():
+        orig = vars(obj)[name] if isinstance(obj, type) else getattr(obj, name)
+        setattr(obj, name, mk(orig))
+        try:
+            out[label] = _refused_b2(go)
+        finally:
+            setattr(obj, name, orig)
+    out["m-2 restored, clean again"] = _refused_b2(go)
+    out["m-2 TB's replay restored"] = SRP.TB.replay is SRP.REPLAY
+    return out
+
+
+def m3() -> dict:
+    """Q-238, the fix check's m3-1 to m3-3 at run time, under no exemption: a function the audit calls replaced
+    through `Audit.run.__globals__` refuses the audit; a context copied inside an admitted call admits nothing once
+    the call returned (the body, the kernel); a refused re-entrant call caught inside the audit's run fails the audit."""
+    import contextvars
+
+    out: dict = {}
+
+    def go(au, args=None, lanes=32):
+        au.run(BLOCKS, ARGS if args is None else args, FACTS, 0, range(lanes), 63, **KW, kernel="numpy")
+
+    def globals_replaced():
+        g = TA.Audit.run.__globals__
+        orig = g["compare_lanes"]
+        g["compare_lanes"] = lambda a, b, v=True: [None] * len(a)
+        try:
+            with TA.Audit("q237_identity_rate") as au:
+                go(au)
+        finally:
+            g["compare_lanes"] = orig
+    out["m3-1 a function the audit calls replaced through its globals"] = _refused_b2(globals_replaced)
+
+    captured: dict = {}
+
+    class Spy(dict):
+        def __getitem__(self, k):
+            captured.setdefault("ctx", contextvars.copy_context())
+            if captured.get("reenter"):
+                try:
+                    _sim()
+                except TA.GuardRefused:
+                    captured["refused"] = captured.get("refused", 0) + 1
+            return dict.__getitem__(self, k)
+
+    def capture():
+        with TA.Audit("q237_identity_rate") as au:
+            go(au, args=Spy(ARGS))
+        captured["clean"] = au.result is not None
+    out["m3-2 the capturing run itself"] = _refused_b2(capture)
+    ctx = captured.get("ctx")
+    keys = np.zeros((2, 2), np.uint64)
+    out["m3-2 the private body from a copied context"] = _try(
+        lambda: ctx.run(TF2._simulate, BLOCKS, ARGS, FACTS, 0, range(2), 5, **KW))
+    out["m3-2 the kernel from a copied context"] = _try(lambda: ctx.run(KN.uniforms, keys, 0, 4, False))
+    captured.clear()
+    captured["reenter"] = True
+
+    def reentrant_caught():
+        with TA.Audit("q237_identity_rate") as au:
+            go(au, args=Spy(ARGS))
+    out["m3-3 a refused re-entrant call caught inside the run"] = _refused_b2(reentrant_caught)
+    out["m3-3 re-entrant calls refused"] = int(captured.get("refused", 0))
+    return out
 
 
 def _refused_b2(fn) -> str:

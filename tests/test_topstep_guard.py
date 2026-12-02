@@ -66,6 +66,39 @@ B2_1 = ("B2-1 share reassigned", "B2-1 least count reassigned", "B2-1 counter re
         "B2-1 an open audit's run variable without its ticket", "B2-1 exception swallowed: results",
         "B2-1 refusal caught inside the block", "B2-1 results read inside the block",
         "B2-1 closed by hand inside the block", "B2-1 reinitialised inside the block")
+#: Q-238: the fix check's m3-1 to m3-3 at run time, each planted under no exemption
+M3 = ("m3-1 a function the audit calls replaced through its globals", "m3-2 the private body from a copied context",
+      "m3-2 the kernel from a copied context", "m3-3 a refused re-entrant call caught inside the run")
+
+
+@pytest.mark.parametrize("case", M3)
+def test_the_fix_checks_minors_refuse_at_run_time(probe, case):
+    assert probe[case] == "refused", (case, probe[case])
+
+
+#: Q-238 fix round (the red team's m-2): each store into a lever job's TB side, under no exemption
+M2 = ("m-2 survey_replay.simulate wrapped", "m-2 survey_replay.replay replaced",
+      "m-2 levers_path.simulate_lockstep_path wrapped", "m-2 TB's replay replaced through survey_replay",
+      "m-2 a LeverState method replaced")
+
+
+@pytest.mark.parametrize("case", M2)
+def test_a_store_into_the_lever_tb_side_refuses_the_audit(probe, case):
+    assert probe[case] == "refused", (case, probe[case])
+
+
+def test_a_lever_jobs_audit_runs_clean_before_and_after(probe):
+    assert probe["m-2 a lever job's audit, clean"] == "ran", probe["m-2 a lever job's audit, clean"]
+    assert probe["m-2 restored, clean again"] == "ran", probe["m-2 restored, clean again"]
+    assert probe["m-2 the clean lever audit's result"]["audited"] >= 1
+    assert probe["m-2 TB's replay restored"] is True
+
+
+def test_the_m3_controls_are_not_vacuous(probe):
+    """The capturing run itself is clean (its copy taken inside an admitted call), and the re-entrant call was made and
+    refused before the audit failed."""
+    assert probe["m3-2 the capturing run itself"] == "ran", probe["m3-2 the capturing run itself"]
+    assert probe["m3-3 re-entrant calls refused"] >= 1, probe["m3-3 re-entrant calls refused"]
 
 
 @pytest.mark.parametrize("case", B2_1)

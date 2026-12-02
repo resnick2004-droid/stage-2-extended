@@ -375,12 +375,15 @@ def make_gate(*, pair_cap: float) -> Any:
 # ------------------------------------------------------------------------------------------------ item 2: runner, playbook
 
 
-def make_runner(*, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]]) -> Any:
+def make_runner(*, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]],
+                evaluator: str = "replay", audit_spec: str | None = None) -> Any:
     """The runner part (F-13's survey-spec block, `parts.runner`): `survey_runner.DesignRunner` at its declared
-    parameters (the coin role, the playbook side rules, RL3's kind and cutoff)."""
+    parameters (the coin role, the playbook side rules, RL3's kind and cutoff; Q-238: the stage-1 screen's evaluator,
+    `replay` unless the declaration names `fast` with its audit spec)."""
     from extended import survey_runner as RN
 
-    return RN.DesignRunner(coin_role=coin_role, side_rules=side_rules, source_params=source_params)
+    return RN.DesignRunner(coin_role=coin_role, side_rules=side_rules, source_params=source_params,
+                           evaluator=evaluator, audit_spec=audit_spec)
 
 
 def make_playbook() -> Any:

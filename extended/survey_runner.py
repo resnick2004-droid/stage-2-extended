@@ -56,6 +56,14 @@ baseline's trades to the same stops (`extended/stop_columns.py`).
 `design_run` and `baseline_arms` (`extended/survey_reading.py`): the design through `run_unit` only, the baselines
 through the baseline mode at their causal thresholds, the real path at the route's other outcomes (beside, the
 no-harm floor's), on the protocol's own seeds and starts (E-326 (3)).
+
+**The stage-1 screen's evaluator (Q-238; E-326 (3), E-330).** `DesignRunner` carries the evaluator the declaration
+names (`EVALUATORS`; `survey_parts.make_runner`'s `evaluator` and `audit_spec`): `replay` -- `run_unit`, the route's
+replay above, **the default** -- or `fast`, which runs in `extended/survey_fast.py` (`run_units`: Q-237's vectorised
+Topstep path widened to F-13's options, only through the standing TB audit under the declared spec, its TB side F-13's
+replay; counts and the audit's summary only, no journey input, E-328 (4)(b)). **This module never imports the fast
+path** (the fix round's import closure): a declaration that adopts the fast evaluator names `survey_fast` and its
+closure among its deciding files. The replay stays the default until the widened path's real-bar identity holds.
 """
 from __future__ import annotations
 
@@ -113,6 +121,10 @@ JOINT_CAP = ("max_total_accounts None: the joint cap on evaluations, passes and 
              "every design (RD-03 2.2's inventory lever, which A7's row cites); the baselines keep their registered cap")
 #: the refused levers' declared readings (A9's U-1 deciding reading; A19 held at the maximum request)
 DECLARED_READINGS: dict[str, str] = {"A9": "exp_none", "A19": "max"}
+#: Q-238 (E-326 (3)): the stage-1 screen's evaluators (`run_units`); the replay the default until the widened fast
+#: path's real-bar identity holds
+EVALUATORS = ("replay", "fast")
+DEFAULT_EVALUATOR = "replay"
 #: the protocol's parameters every design carries (the registered fidelity: D-306's need-aware exits)
 PROTOCOL_PARAMS = {"need_aware_exits": True}
 A8_STOP_BUYING = {"on": False, "off": True}
@@ -352,6 +364,36 @@ def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, si
     return DesignJob(dict(design), rt, args, lv, prov, causal_min_rpc(rt, base.tick_value))
 
 
+class CausalThreshold(float):
+    """Q-238 (the red team's m-7): an out-of-room threshold **from a declared causal rule** -- a float (every reader
+    takes it as its value) carrying its rule (`source`), made only by this module's `causal_min_rpc` (a design's S1
+    floor) and `arm_min_rpc` (a baseline's declared stops). The fast path's room-cap role gate
+    (`topstep_coverage.causal_threshold`) admits only this type: a bare number -- one computed from a window's log, say
+    -- never relaxes it."""
+
+    source: str
+
+    def __new__(cls, value: float, source: str, _token: object = None):
+        if _token is not _THRESHOLD_ISSUER:
+            raise RunnerRefused("REFUSED (m-7): a CausalThreshold is made only by survey_runner's declared rules "
+                                "(causal_min_rpc, arm_min_rpc)")
+        obj = super().__new__(cls, float(value))
+        obj.source = str(source)
+        obj._q238_issuer = _THRESHOLD_ISSUER
+        return obj
+
+    def __repr__(self) -> str:
+        return f"CausalThreshold({float(self)!r}, {self.source!r})"
+
+
+_THRESHOLD_ISSUER = object()
+
+
+def is_declared_threshold(v: Any) -> bool:
+    """`v` is a CausalThreshold this module's declared rules made (m-7)."""
+    return type(v) is CausalThreshold and getattr(v, "_q238_issuer", None) is _THRESHOLD_ISSUER
+
+
 def causal_min_rpc(rt: Any, tick_value: float) -> float:
     """The smallest risk a micro the design's own rule can ever issue (E-321 ruling 1): every component's stop is
     S1's k x T(d), issued only at or above the stop caps' floor (`survey_route.stop_on`, `lever_space.stop_caps()`),
@@ -360,7 +402,8 @@ def causal_min_rpc(rt: Any, tick_value: float) -> float:
 
     if not rt.slots or any(not (sl.k > 0) for sl in rt.slots):
         raise RunnerRefused("REFUSED: a component without S1's range-scaled stop: no causal threshold is declared")
-    return int(LS.stop_caps()["floor_ticks"]) * float(tick_value)
+    return CausalThreshold(int(LS.stop_caps()["floor_ticks"]) * float(tick_value),
+                           "the design's S1 floor (lever_space.stop_caps floor_ticks)", _THRESHOLD_ISSUER)
 
 
 #: E-323 m2-3 (E-325 (2)): each baseline arm's declared stop rule, the source its stops are read from, each agreeing
@@ -438,7 +481,8 @@ def arm_min_rpc(arm: str, tick_value: float) -> float:
     """E-323 m2-3: the causal threshold of a baseline arm -- the least stop its own declared rule can issue
     (`arm_stops`), read from its declaration, times a micro's dollars a tick. Every arm of `ARM_STOP_RULES` has one
     (E-325 (2): P-15, P-16 and the naive coin read as P-14 is); any other refuses."""
-    return min(arm_stops(arm)) * float(tick_value)
+    return CausalThreshold(min(arm_stops(arm)) * float(tick_value), f"arm {arm}'s declared stops (arm_stops)",
+                           _THRESHOLD_ISSUER)
 
 
 # ------------------------------------------------------------------------------------------------ item 3: the calls
@@ -582,7 +626,7 @@ class DesignRunner:
     synthetic world reads the tests' role only."""
 
     def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]],
-                 world: Any = None):
+                 world: Any = None, evaluator: str = DEFAULT_EVALUATOR, audit_spec: str | None = None):
         from extended import survey_seeds as SVS
         from extended import walker as W
 
@@ -594,6 +638,12 @@ class DesignRunner:
         if {k: dict(v) for k, v in source_params.items()} != want:
             raise RunnerRefused(f"REFUSED: the source parameters are F-13's {want}, got {dict(source_params)}")
         self.coin_role, self.side_rules, self.source_params = coin_role, dict(side_rules), want
+        if evaluator not in EVALUATORS:                  # Q-238: the stage-1 screen's evaluator, the declaration's
+            raise RunnerRefused(f"REFUSED: the evaluator is one of {EVALUATORS}, got {evaluator!r}")
+        if (evaluator == "fast") != (audit_spec is not None):
+            raise RunnerRefused("REFUSED: the fast evaluator names its declared audit spec, and only it does")
+        self.evaluator, self.audit_spec = evaluator, audit_spec
+
         self._world = None
         self._prepared = None
         if world is not None:
@@ -658,4 +708,5 @@ __all__ = ["TASK", "REGISTERED_CONFIG", "ARMS", "POINT", "RUNNER_MAP", "HELD_CEL
            "RunnerRefused", "registered_sizing", "micro_tick_value", "BaseJob", "base_job", "check_sizing", "prices",
            "month_sessions", "funded_class", "policy_for", "DesignJob", "job_args", "design_job", "refuse_flip",
            "ARM_STOP_RULES", "arm_stops", "arm_min_rpc", "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
-           "DesignRunner"]
+           "DesignRunner", "EVALUATORS", "DEFAULT_EVALUATOR", "CausalThreshold",
+           "is_declared_threshold"]

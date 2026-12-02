@@ -274,3 +274,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-01: F-13's draft fix check PASS with five minors for the pin round; wt-fs1 merged (E-332).
 - 2026-12-01: E-333, the operator's compute-first design gate added to CLAUDE.md and DIRECTIVE.md; H3-D's redesign (Q-241) running; Q-236 folded into Q-240 after F-13 starts; H4-B coin p5 running on the PC after the Mac's p5 died.
 - 2026-12-01: BEA's GDP calendar (E-334) and the Mac's self-reporting agent (E-335) merged with E-333.
+- 2026-12-01: Q-238 merged (E-336); the Mac's coin p5 diagnosed by its own agent (sleep, then a memory kill) and acknowledged; p5 runs on the PC.

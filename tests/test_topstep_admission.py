@@ -76,14 +76,33 @@ def _fixture_names() -> list[str]:
     raise AssertionError("BRANCH_FIXTURES not found")
 
 
-def _mutant_names() -> list[str]:
+def _dict_keys(rel: str, name: str) -> list[str]:
     import ast
 
-    src = (ROOT / "extended" / "topstep_fast.py").read_text(encoding="utf-8")
+    src = (ROOT / rel).read_text(encoding="utf-8")
     for node in ast.parse(src).body:
-        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "LOGIC_MUTANTS":
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == name:
             return [k.value for k in node.value.keys]
-    raise AssertionError("LOGIC_MUTANTS not found")
+    raise AssertionError(f"{name} not found in {rel}")
+
+
+def _q238_mutants() -> set[str]:
+    """Q-238's logic mutants: killed on its lever fixtures (`tests/topstep_lever_checks.py`'s `MUTANT_FIXTURES`,
+    `tests/test_topstep_levers.py`), not on Q-237's."""
+    return set(_dict_keys("tests/topstep_lever_checks.py", "MUTANT_FIXTURES"))
+
+
+def _mutant_names() -> list[str]:
+    return [m for m in _dict_keys("extended/topstep_fast.py", "LOGIC_MUTANTS") if m not in _q238_mutants()]
+
+
+def test_every_logic_mutant_has_one_suite():
+    """Every logic mutant is held by exactly one suite's fixtures: Q-237's here, or Q-238's lever fixtures."""
+    q237 = set(_dict_keys("tests/topstep_admission_checks.py", "MUTANT_FIXTURES"))
+    q238 = _q238_mutants()
+    every = set(_dict_keys("extended/topstep_fast.py", "LOGIC_MUTANTS"))
+    assert not (q237 & q238), sorted(q237 & q238)
+    assert q237 | q238 == every, sorted(every ^ (q237 | q238))
 
 
 # ------------------------------------------------------------------------------------------------ coverage
@@ -113,7 +132,9 @@ def test_the_preflight_refuses_by_name_under_the_old_table(cov):
 
 
 def test_every_refused_option_refuses_by_name(cov):
-    refused_rows = {k for k, v in cov["rows"].items() if v[0] == "refused"}
+    # Q-238: the lever rows (`levers.*`) are tried by name by `tests/test_topstep_levers.py` (its REFUSALS, which holds
+    # every refused lever row), on a job that carries levers
+    refused_rows = {k for k, v in cov["rows"].items() if v[0] == "refused" and not k.startswith("levers.")}
     tried = set(cov["refused"])
     assert refused_rows <= tried, sorted(refused_rows - tried)          # every refused row has its trial
     bad = {k: v for k, v in cov["refused"].items() if v != "refused-by-name"}

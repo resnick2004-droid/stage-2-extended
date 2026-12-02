@@ -20,9 +20,16 @@ fast path and its kernel outside it.
   synthetic fixtures**: the coin field the tests' issued role in the tests' part, and no module that builds a job from
   bars imported in the process, `BAR_BUILDERS`; any other job refused).
 The admitted call is the one an open `Audit`'s own `run` issued (a ticket a call, `type(au) is Audit`, its spec
-declared). The kernel is admitted inside an admitted fast-path call, or under pytest. A planted defect (`logic_mutant`,
-`kernel_mutant`, a mutant ledger `rules`) is refused outside pytest, an `Audit` included. `tests/test_topstep_audit_scan.py`'s
-static scan is the second line.
+declared). The kernel is admitted inside an admitted fast-path call still running (Q-238, the fix check's m3-2: a live
+token, so a context copied inside the call admits nothing after it returned), or under pytest. A planted defect
+(`logic_mutant`, `kernel_mutant`, a mutant ledger `rules`) is refused outside pytest, an `Audit` included. A refused
+re-entrant call from inside an audit's `run` fails that audit (m3-3), and the module functions the audit calls are
+held to the objects defined at import (m3-1: a store through `Audit.run.__globals__` refuses).
+`tests/test_topstep_audit_scan.py`'s static scan is the second line.
+
+**Q-238: F-13's replay as the TB side.** `Audit.run` takes `levers` and `min_rpc` (the fast path's F-13 options); its
+TB side is then `extended/survey_replay.simulate` -- TB with RD-03's lever path and the declared out-of-room
+threshold -- with the same keywords, so an F-13 job's audit compares against F-13's own replay.
 
 **The audit** (`Audit.run`): the fast path runs every lane; a share of the lanes, chosen by a uniform of the spec's role
 (`three_way_keys.seed_key(seed, "plant", part, history, plant = start, replicate = seed index)`, the form of H4's
@@ -83,7 +90,10 @@ BAR_BUILDERS = ("h4_rebaseline", "customer_slices", "customer_journey", "user_jo
                 "score_fv3_grid", "zero_edge_decomposition", "extended.search_cut", "propedge.research.atlas_walk")
 
 _RUN: ContextVar = ContextVar("q237_audit_run", default=None)      # the open Audit whose `run` is calling the path
-_FAST: ContextVar = ContextVar("q237_fast_body", default=False)    # inside an admitted fast-path call
+_FAST: ContextVar = ContextVar("q237_fast_body", default=None)     # the live token of an admitted fast-path call
+#: Q-238 (the fix check's m3-2): the tokens of the admitted fast-path calls still running; a context copied inside one
+#: (`contextvars.copy_context()`) holds a token that is no longer live once the call returns, so it admits nothing
+_LIVE: set = set()
 
 
 def _main_file() -> str | None:
@@ -151,7 +161,11 @@ def admit_fast(*, seed: Any, part: Any, logic_mutant: Any = None, kernel_mutant:
                            "only under pytest, the identity's positive controls")
     cur = _RUN.get()
     if cur is not None:
-        return _admit_audit_call(cur)
+        try:
+            return _admit_audit_call(cur)
+        except GuardRefused:
+            _fail_open_run(cur)            # Q-238 (m3-3): a refused re-entrant call fails the open audit it came from
+            raise
     if ex in ("pytest", "identity"):
         return ex
     if ex == "bench":
@@ -180,28 +194,47 @@ def _admit_audit_call(cur: Any) -> str:
     return "audit"
 
 
+def _fail_open_run(cur: Any) -> None:
+    """The audit an open run belongs to, failed (m3-3); nothing when `cur` is not an Audit's run (a forged value)."""
+    try:
+        au, _ = cur
+        st = _state_of(au)
+    except (TypeError, ValueError, GuardRefused):
+        return
+    _fail(st)
+
+
 @contextlib.contextmanager
 def _fast_body():
     """Marks an admitted fast-path call, so its body (`topstep_fast._simulate`) and its kernel calls are admitted. Used
     by `topstep_fast.simulate` only, after `admit_fast` (the scan refuses this private name anywhere else)."""
-    tok = _FAST.set(True)
+    live = object()
+    _LIVE.add(live)
+    tok = _FAST.set(live)
     try:
         yield
     finally:
+        _LIVE.discard(live)
         _FAST.reset(tok)
+
+
+def _body_live() -> bool:
+    """Inside an admitted fast-path call still running (m3-2: its token live, not one copied out of it)."""
+    tok = _FAST.get()
+    return tok is not None and tok in _LIVE
 
 
 def require_body() -> None:
     """`topstep_fast._simulate`'s first line: refused unless `simulate` admitted the call (B-1: the private body is no
     way around the admission)."""
-    if not _FAST.get():
+    if not _body_live():
         raise GuardRefused("REFUSED (E-323 B-1): topstep_fast._simulate runs only inside topstep_fast.simulate's "
                            "admitted call")
 
 
 def admit_kernel(what: str) -> None:
     """The kernel's entry points: admitted inside an admitted fast-path call, or under pytest."""
-    if _FAST.get() or exemption() == "pytest":
+    if _body_live() or exemption() == "pytest":
         return
     raise GuardRefused(f"REFUSED (E-323 B-1): the compiled kernel's {what} runs only inside an admitted fast-path call "
                        "(an open Audit's run, or a named exemption), or under pytest")
@@ -444,9 +477,10 @@ class Audit(metaclass=_Sealed):
     its private state, written only by its own methods); `Audit` takes no subclass and its methods are not reassigned;
     the fast path admits only the call an open `Audit`'s own `run` issued, `type(au) is Audit` (`_admit_audit_call`).
     `run` returns nothing: **the fast path's results are handed out only by `results`, after the `with` block closed
-    clean with the declared lane count met.** An exception that leaves the block, or any refusal inside it (a
-    difference, a refused run -- even one the caller caught there), fails the audit: its exit refuses, and `results`
-    refuses and `result` is None for good."""
+    clean with the declared lane count met.** An exception that leaves the block, any refusal of its `run` (a
+    difference, a refused job), or a refused re-entrant fast-path call made from inside its `run` -- even one the
+    caller caught there -- fails the audit: its exit refuses, and `results` refuses and `result` is None for good
+    (Q-238, the fix check's m3-3: a refused direct call elsewhere in the block produced nothing and is not counted)."""
 
     __slots__ = ("_q237_state",)
 
@@ -606,9 +640,12 @@ class Audit(metaclass=_Sealed):
     def run(self, blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tuple[int, int], Any], start: int,
             seed_indices: Sequence[int], horizon: int, *, seed: Any, part: int, history: int,
             arm: J.ArmSpec = J.ArmSpec(), block_sessions: int | None = None, dates: Any = None,
-            calendar: frozenset | None = None, kernel: str = "numba", logic_mutant: str | None = None) -> None:
+            calendar: frozenset | None = None, kernel: str = "numba", logic_mutant: str | None = None,
+            levers: Any = None, min_rpc: Any = None) -> None:
         """The fast path on every lane, then TB on the audited ones, compared; refused on any difference. Returns
-        nothing: the fast results are kept, and handed out by `results` once the block closed clean (E-328 B2-1)."""
+        nothing: the fast results are kept, and handed out by `results` once the block closed clean (E-328 B2-1).
+        `levers` and `min_rpc` (Q-238): F-13's replay -- TB's side is then `survey_replay.simulate` (TB with RD-03's
+        lever path and the declared out-of-room threshold), the same keywords on both sides."""
         from extended import three_way_baseline as TB
         from extended import topstep_fast as TF2
 
@@ -617,6 +654,7 @@ class Audit(metaclass=_Sealed):
             raise AuditRefused("REFUSED (E-328 B2-1): this audit failed inside its block; no further run")
         if not st.is_open:
             raise AuditRefused("REFUSED (B-1): Audit.run outside its `with` block (an audit not entered, or closed)")
+        _check_reference(levers is not None)             # Q-238 (m-2): the TB side is the reference itself
         try:
             st.calls += 1
             ids = [int(c) for c in seed_indices]
@@ -627,7 +665,7 @@ class Audit(metaclass=_Sealed):
             try:
                 fast = TF2.simulate(blocks, args, facts, start, ids, horizon, seed=seed, part=part, history=history,
                                     arm=arm, log=True, kernel=kernel, block_sessions=block_sessions, dates=dates,
-                                    calendar=calendar, logic_mutant=logic_mutant)
+                                    calendar=calendar, logic_mutant=logic_mutant, levers=levers, min_rpc=min_rpc)
             finally:
                 _RUN.reset(tok)
                 st.ticket = None
@@ -635,10 +673,16 @@ class Audit(metaclass=_Sealed):
             pick = self.pick(start, ids, history)
             if pick:
                 t0 = time.perf_counter()
-                rec = TB.simulate(blocks, args, facts, start, [ids[k] for k in pick], horizon, seed=seed, part=part,
-                                  history=history,
-                                  block_sessions=len(blocks) if block_sessions is None else block_sessions,
-                                  dates=dates, arm=arm, outcome="race", keep_paths=True, log=True, calendar=calendar)
+                tb_kw = dict(seed=seed, part=part, history=history,
+                             block_sessions=len(blocks) if block_sessions is None else block_sessions, dates=dates,
+                             arm=arm, outcome="race", keep_paths=True, log=True, calendar=calendar)
+                if levers is None:
+                    rec = TB.simulate(blocks, args, facts, start, [ids[k] for k in pick], horizon, **tb_kw)
+                else:                              # Q-238: F-13's replay, A10 / A12 and the declared threshold
+                    from extended import survey_replay as SRP
+
+                    rec = SRP.simulate(blocks, args, facts, start, [ids[k] for k in pick], horizon, levers=levers,
+                                       min_rpc=min_rpc, **tb_kw)
                 st.tb_seconds += time.perf_counter() - t0
                 theirs = [tb_lane(p, lg) for p, lg in zip(rec.paths, rec.logs)]
                 mine = [fast.lanes[k] for k in pick]
@@ -670,6 +714,10 @@ def _check_class() -> None:
     if type(Audit) is not _Sealed or any(vars(Audit).get(k) is not v for k, v in _AUDIT_OWN) \
             or Audit.__mro__ != (Audit, object):
         raise GuardRefused("REFUSED (E-328 B2-1): Audit's members were replaced")
+    g = globals()
+    if any(g.get(k) is not v for k, v in _MODULE_OWN):
+        raise GuardRefused("REFUSED (Q-238, the fix check's m3-1): a function the audit calls was replaced in its "
+                           "module (a store through `Audit.run.__globals__` or into the module)")
 
 
 def _state_of(au: Any) -> _State:
@@ -690,6 +738,70 @@ def _state_of(au: Any) -> _State:
 def _fail(st: _State) -> None:
     st.failed, st.clean, st.is_open, st.ticket, st.result = True, False, False, None, None
     st.kept.clear()
+
+
+#: Q-238 (the fix check's m3-1): the module functions `Audit` and the guard call, as defined -- `_check_class` refuses
+#: when any is no longer the very object (a store through `Audit.run.__globals__` or into the module)
+#: Q-238 (the red team's m-2): the reference the audit's TB side runs, by module and name -- TB's baseline mode, and
+#: for a lever job F-13's replay and RD-03's lever path; each held at every run to its own module's definition
+REFERENCE: dict[str, tuple[str, ...]] = {
+    "extended.three_way_baseline": ("simulate", "replay", "RaceOver"),
+    "extended.survey_replay": ("simulate", "replay", "levers_of", "policy_rrs", "causal_offered", "check_offered",
+                               "check_shared", "cache_source_problems"),
+    "extended.levers_path": ("simulate_lockstep_path", "LeverState", "Levers", "check_levers", "take_published"),
+}
+_REF_SEEN: dict = {}
+
+
+def _own_definition(obj: Any, mod: Any, name: str) -> bool:
+    """`obj` is `mod`'s own `name` as written: its module and qualified name, and for a function its code's name and
+    file (a wrapper made with `functools.wraps` copies the first two, never the code); a class's methods likewise."""
+    import inspect
+
+    fname = getattr(mod, "__file__", None)
+
+    def fn_ok(f: Any, qual: str) -> bool:
+        code = getattr(f, "__code__", None)
+        return (getattr(f, "__module__", None) == mod.__name__ and getattr(f, "__qualname__", None) == qual
+                and code is not None and code.co_name == qual.rsplit(".", 1)[-1]
+                and fname is not None and Path(code.co_filename).resolve() == Path(fname).resolve())
+
+    if isinstance(obj, type):
+        if obj.__module__ != mod.__name__ or obj.__qualname__ != name:
+            return False
+        # a dataclass's generated dunders are compiled from text (no file): their qualified names only
+        return all((fn_ok(v, f"{name}.{k}") if not k.startswith("__") else
+                    getattr(v, "__qualname__", None) == f"{name}.{k}")
+                   for k, v in vars(obj).items() if inspect.isfunction(v))
+    return fn_ok(obj, name)
+
+
+def _check_reference(levers_on: bool) -> None:
+    """Q-238 (m-2): refused unless the reference the TB side will run is its modules' own -- each named function and
+    class (and the class's methods) its definition, the same object as at this process's first audit, and F-13's
+    replay holding TB's own replay (`survey_replay.REPLAY`)."""
+    import importlib
+
+    mods = ["extended.three_way_baseline"] + (["extended.survey_replay", "extended.levers_path"] if levers_on else [])
+    for mn in mods:
+        m = importlib.import_module(mn)
+        for name in REFERENCE[mn]:
+            obj = getattr(m, name, None)
+            first = _REF_SEEN.setdefault((mn, name), obj)
+            if obj is None or first is not obj or not _own_definition(obj, m, name):
+                raise GuardRefused(f"REFUSED (Q-238, the red team's m-2): {mn}.{name} is not its module's own definition "
+                                   "(replaced or wrapped): the audit would compare against an altered reference")
+    if levers_on:
+        tb, srp = importlib.import_module("extended.three_way_baseline"), importlib.import_module("extended.survey_replay")
+        if getattr(srp, "REPLAY", None) is not tb.replay or getattr(srp, "TB", None) is not tb:
+            raise GuardRefused("REFUSED (Q-238, m-2): survey_replay does not hold TB's own replay")
+
+
+_MODULE_NAMES = ("compare_lanes", "first_difference", "tb_lane", "sample_uniform", "_state_of", "_fail",
+                 "_check_class", "_classified", "_eq", "_admit_audit_call", "_fail_open_run", "_body_live",
+                 "admit_fast", "require_body", "admit_kernel", "exemption", "exemption_of", "bench_admits",
+                 "_main_file", "_check_reference", "_own_definition")
+_MODULE_OWN: tuple = tuple((k, globals()[k]) for k in _MODULE_NAMES)
 
 
 __all__ = ["TASK", "AuditRefused", "GuardRefused", "EXEMPTIONS", "IDENTITY_SCRIPT", "BENCH_SCRIPT", "BAR_BUILDERS",
