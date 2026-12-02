@@ -2,6 +2,13 @@
 screen (`extended/survey_screen.py`) on the search years' bars, S-I1 and S-I3's real-bar part.
 
     python scripts/run_clean.py --name q223-screen-identity --hours 6 --mem-gb 3 --task Q-223 -- python identity/screen_identity.py
+    python identity/screen_identity.py --preflight     # the refusals that need no bars, then exit (light)
+
+**The pre-flight first** (Q-245 (d), E-325 (5)): `preflight` runs every refusal that needs no bars before the bars are
+read -- S1 supplied, the survey's space, the declared designs drawn and each one's job built by F-13's runner
+(`survey_runner.design_job`: its route, its firm levers mapped), the gate at the declared pair cap, the stop band read,
+and the inputs on disk (`INPUTS`). A refusal prints one JSON line and exits 1 within seconds; `--preflight` stops
+there either way.
 
 **The designs** (declared here, before any run): `SAMPLE` points of F-13's declared space (`survey_parts.make_space`
 at the draft's space parameters, `SPACE_PARAMS`) drawn by `search_space.Sampler` (Sobol) at the real-bar identities'
@@ -71,6 +78,10 @@ STRIDE = int(_SVS.SCREEN_STRIDE[1])
 SEED_INDICES = _SVS.screen_range(_SVS.SCREEN_SEED_COUNT[0])
 #: each start's longest horizon, the reading call's (`survey_reading.YEAR`, H4-B's min(252, sessions left))
 YEAR = 252
+#: the inputs the run reads, checked present by the pre-flight (no bar is opened; the licensed data's junctions are
+#: run_clean's to link)
+INPUTS = ("results/h2_overnight_flags.csv", "config/calendar_early_closes.csv", "results/search_calendar.csv",
+          "vendor/stage2/results/stop_band.csv")
 
 
 def stop_band(root: Path) -> tuple[float, float]:
@@ -199,9 +210,72 @@ def verdict(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {"holds": not why, "why": why}
 
 
-def main(argv: list[str] | None = None) -> int:
-    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args(argv)
+def declared_designs(space: Any, seed: int) -> dict[str, dict[str, Any]]:
+    """The declared designs (the module docstring): `SAMPLE` Sobol points at `seed` and the two built to fire."""
+    designs = {f"sample_{i}": d for i, d in enumerate(sample_designs(space, SAMPLE, int(seed)))}
+    designs.update(fired_variants(space, designs["sample_0"]))
+    return designs
+
+
+def preflight(root: Path = ROOT, side_rules: Mapping[str, Any] = SIDE_RULES) -> dict[str, Any]:
+    """Every refusal that needs no bars (the module docstring), in order; `{"preflight": "Q-223", "holds": bool,
+    "why": [...], ...}`."""
+    from extended import lever_space as LS
+    from extended import survey_parts as SP
+    from extended import survey_runner as RN
+    from extended import survey_seeds as SVS
+    from extended import walker as W
+
     t0 = time.perf_counter()
+    out: dict[str, Any] = {"preflight": "Q-223", "holds": False, "why": []}
+
+    def done() -> dict[str, Any]:
+        out.update(holds=not out["why"], seconds=round(time.perf_counter() - t0, 1))
+        return out
+
+    try:
+        LS.bounds("S1")
+    except LS.LeverRefused as e:
+        out["why"].append(f"REFUSED: S1 does not load in this checkout ({type(e).__name__}: {e}); results/s1_range.csv "
+                          "is git-ignored (E-245): run_clean.py --supply puts S1's reading in place")
+        return done()
+    try:
+        space = SP.make_space(**SPACE_PARAMS)
+        seed, _ = SVS.identity_coin()
+        designs = declared_designs(space, int(seed))
+        base = RN.base_job(seed=int(seed), bankroll=1e6)
+        SP.make_gate(pair_cap=PAIR_CAP)
+    except Exception as e:                                   # noqa: BLE001 -- a refusal is reported, never passed
+        out["why"].append(f"REFUSED: the space, the designs, the base job or the gate: {type(e).__name__}: {e}")
+        return done()
+    params = {"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}}
+    for name, d in designs.items():
+        try:
+            RN.design_job(dict(d), SP.route_space(SP.slots_of(d)), base=base, side_rules=side_rules,
+                          source_params=params)
+        except Exception as e:                               # noqa: BLE001
+            out["why"].append(f"REFUSED: design {name}: {type(e).__name__}: {e}"[:400])
+    missing = [rel for rel in INPUTS if not (Path(root) / rel).is_file()]
+    if missing:
+        out["why"].append(f"REFUSED: inputs missing in this checkout: {missing}")
+    else:
+        try:
+            stop_band(Path(root))
+        except Exception as e:                               # noqa: BLE001
+            out["why"].append(f"REFUSED: the stop band: {type(e).__name__}: {e}")
+    out["designs"] = len(designs)
+    return done()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--preflight", action="store_true", help="the refusals that need no bars, then exit (light)")
+    a = ap.parse_args(argv)
+    t0 = time.perf_counter()
+    pf = preflight()                                         # Q-245 (d): before the bars, every run
+    print(json.dumps(pf, sort_keys=True, default=str), flush=True)
+    if a.preflight or not pf["holds"]:
+        return 0 if pf["holds"] else 1
     from extended import VENDOR_STAGE2, use_vendored_stage2
     from extended import day_calendar as DC
     from extended import design_trades as DT
@@ -242,8 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     del arrays
     space = SP.make_space(**SPACE_PARAMS)
     seed, part = SVS.identity_coin()                       # m-5: the real-bar identities' role, part SV-I
-    designs = {f"sample_{i}": d for i, d in enumerate(sample_designs(space, SAMPLE, int(seed)))}
-    designs.update(fired_variants(space, designs["sample_0"]))
+    designs = declared_designs(space, int(seed))           # the pre-flight's own designs, drawn the same way
     fees: dict[int, float] = {}
 
     def fee(s: int) -> float:

@@ -4,6 +4,13 @@ widened to F-13's design options, on F-13's own design jobs built from the searc
 lane at tolerance zero.
 
     python scripts/run_clean.py --name q238-levers-identity --hours 3 --mem-gb 3 --task Q-238 -- python identity/topstep_fast_levers_identity.py
+    python identity/topstep_fast_levers_identity.py --preflight     # the refusals that need no bars, then exit (light)
+
+**The pre-flight first** (Q-245 (d), E-325 (5)): `preflight` runs every refusal that needs no bars before the bars are
+read -- the seed indices outside the survey's ranges (`check_seeds`), the audit spec declared at share one, S1
+supplied, the survey's space, the base point and every variant built and admitted by the space, each variant's job
+built by F-13's runner (`survey_runner.design_job` on the base job: its route, its firm levers mapped), and the inputs
+on disk (`INPUTS`). A refusal prints one JSON line and exits 1 within seconds; `--preflight` stops there either way.
 
 **What runs.** One F-13 design point on the real lever space (`survey_parts.make_space`, S1 required: `ny_am.0` on,
 `rl3` at the runner's declared kind, cutoff and side rule, its window the offsets of 09:00 to 30 minutes after, S1 and
@@ -78,6 +85,9 @@ VARIANTS: dict[str, dict[str, Any]] = {
 STRESS = ("off", "A12_1")
 #: the bankroll of the base job (the identity's choice: small enough that rebills, house money and reactivations bind)
 BANKROLL = 3000.0
+#: the inputs the run reads, checked present by the pre-flight (no bar is opened; the licensed data's junctions are
+#: run_clean's to link)
+INPUTS = ("results/h2_overnight_flags.csv", "config/calendar_early_closes.csv", "results/search_calendar.csv")
 
 
 def no_news(i: int) -> tuple:
@@ -215,9 +225,68 @@ def run_variant(name: str, d: Mapping[str, Any], rsp: Any, hist: Any, kinds: Map
     return out
 
 
-def main(argv: list[str] | None = None) -> int:
-    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args(argv)
+def preflight(root: Path = ROOT) -> dict[str, Any]:
+    """Every refusal that needs no bars (the module docstring), in order; `{"preflight": TASK, "holds": bool, "why":
+    [...], ...}`. Stops at the first refusal that leaves nothing to build."""
+    from extended import lever_space as LS
+    from extended import survey_parts as SP
+    from extended import survey_runner as RN
+    from extended import topstep_seeds as TS
+    from extended import walker as W
+
     t0 = time.perf_counter()
+    out: dict[str, Any] = {"preflight": TASK, "holds": False, "why": []}
+
+    def done() -> dict[str, Any]:
+        out.update(holds=not out["why"], seconds=round(time.perf_counter() - t0, 1))
+        return out
+
+    try:
+        check_seeds()
+        sp = TS.declared(TS.spec(AUDIT_SPEC))
+        if sp.share != 1.0 or sp.tests_only:
+            out["why"].append(f"REFUSED: the audit spec {AUDIT_SPEC} is not share one for runs ({sp})")
+    except (SystemExit, Exception) as e:                     # noqa: BLE001 -- a refusal is reported, never passed
+        out["why"].append(f"REFUSED: {type(e).__name__}: {e}")
+        return done()
+    try:
+        LS.bounds("S1")
+    except LS.LeverRefused as e:
+        out["why"].append(f"REFUSED: S1 does not load in this checkout ({type(e).__name__}: {e}); results/s1_range.csv "
+                          "is git-ignored (E-245): run_clean.py --supply puts S1's reading in place")
+        return done()
+    try:
+        space = SP.make_space(slots=SLOTS, sources=SOURCES, held=SP.HELD, design_wide=SP.DESIGN_WIDE)
+        rsp = SP.route_space(SLOTS)
+        base_point = design_point(space)
+        seed, _ = coin()
+        base = RN.base_job(seed=int(seed), bankroll=BANKROLL)
+    except Exception as e:                                   # noqa: BLE001
+        out["why"].append(f"REFUSED: the space, the base point or the base job: {type(e).__name__}: {e}")
+        return done()
+    for name, over in VARIANTS.items():
+        try:
+            d = variant(space, base_point, over)
+            RN.design_job(d, rsp, base=base, side_rules=RN.SIDE_RULES,
+                          source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}})
+        except Exception as e:                               # noqa: BLE001
+            out["why"].append(f"REFUSED: variant {name}: {type(e).__name__}: {e}"[:400])
+    missing = [rel for rel in INPUTS if not (Path(root) / rel).is_file()]
+    if missing:
+        out["why"].append(f"REFUSED: inputs missing in this checkout: {missing}")
+    out["variants"] = len(VARIANTS)
+    return done()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--preflight", action="store_true", help="the refusals that need no bars, then exit (light)")
+    a = ap.parse_args(argv)
+    t0 = time.perf_counter()
+    pf = preflight()                                         # Q-245 (d): before the bars, every run
+    print(json.dumps(pf, sort_keys=True, default=str), flush=True)
+    if a.preflight or not pf["holds"]:
+        return 0 if pf["holds"] else 1
     check_seeds()
     from extended import VENDOR_STAGE2, use_vendored_stage2
     from extended import day_calendar as DC
