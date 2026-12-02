@@ -17,6 +17,13 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
    `S2X_CLEAN_RUN=<name>` -- the only condition under which `extended.results.write_result` writes into `results/`
    and `extended.reader` lets a family read the judged block -- and the run id `S2X_RUN_ID=<name>@<UTC time>`, new
    for every run (a reused checkout included), by which the reader's once-rule tells runs apart (Q-32).
+   **The stamp** (Q-239, E-329 (4)): just before the command starts, after the clean check, run_clean writes its
+   stamp into the checkout's private git directory (`<common>/worktrees/<name>/s2x-clean-run.json`, never inside the
+   work tree): the run's name, the checkout's path, that git directory, HEAD's commit and the run id.
+   `extended.clean_stamp.problem` accepts only a tree carrying this run's stamp, at that commit, clean but for its own
+   `results/` outputs -- a hand-made clone given the marker is refused. (`extended.results.clean_run_problem` itself is
+   frozen by W42-R1's and W42-R2's pins, `tests/test_w42_freeze_on_disk.py`, and still reads the marker and the path
+   only; wiring the stamp into it is the lead's decision, Q-245's hand-back.)
    Under the lock it also sets `S2X_LOCK_HOLDER=<name>` (the lock's job), by which the root `conftest.py` lets this
    command, and no other process, run tests marked `heavy` while the lock is held (Q-118).
    **Never under pytest's variable** (E-328 m2-1): a run is refused, before the lock and the checkout, when
@@ -94,6 +101,7 @@ import run_lock as RL  # noqa: E402
 import worktrees as W  # noqa: E402  (this tree's root is W.ROOT; its stores are W.STORES)
 
 from extended import CLEAN_RUN_ENV, RUN_ID_ENV, RUNS_DIR  # noqa: E402
+from extended import clean_stamp as CS  # noqa: E402  (Q-239: the clean-run stamp; no engine)
 from extended.lock_guard import LOCK_HOLDER_ENV  # noqa: E402  (the heavy-test guard's holder mark, Q-118)
 from extended.reader import LEDGER_REL, LedgerError, missing_lines, read_ledger  # noqa: E402  (no engine, no path)
 
@@ -430,6 +438,9 @@ def run(wt: Path, cmd: list[str], lock_job: str | None = None, extra_env: dict[s
     env.pop(PYTEST_ENV, None)                         # E-328 m2-1: the command never inherits pytest's variable
     if lock_job is not None:
         env[LOCK_HOLDER_ENV] = lock_job               # the lock's holder: its heavy tests may run (Q-118)
+    # Q-239 (E-329 (4)): this run's stamp in the checkout's private git directory, after the clean check and just
+    # before the command -- the only stamp `extended.clean_stamp.problem` accepts (this name, path, commit, run id)
+    CS.write_stamp(wt, name=wt.name, run_id=run_id)
     log = wt.parent / f"{wt.name}.log"
     print(f"running in {wt}: {' '.join(cmd)}  (log: {log}; run id {run_id})", flush=True)
     with log.open("w", encoding="utf-8") as f:

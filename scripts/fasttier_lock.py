@@ -409,7 +409,9 @@ def is_main_worktree(tree) -> bool:
     """Q-207: whether `tree` lies in its repository's main worktree -- the top-level worktree, whose `.git` is a
     directory (the lead's tree on `master`), not a linked worktree (a worker's, a clean checkout's), whose `.git` is a
     file. Read from the tree's own git with git's variables removed: `--git-common-dir`'s parent is `--show-toplevel`,
-    and that top level's `.git` is a directory and is the common dir. Anything else -- not a directory, not a
+    and that top level's `.git` is a directory and is the common dir -- and (Q-239) the top level lies outside the clean
+    runs' and the workers' folders (`not_main_dirs`), where a top-level repository is a clone placed by hand. Anything
+    else -- not a directory, not a
     repository, a bare or submodule git directory, git missing or failing -- is False: a worker's ticket."""
     try:
         p = Path(tree)
@@ -425,9 +427,31 @@ def is_main_worktree(tree) -> bool:
     try:
         common, top = Path(lines[0]).resolve(), Path(lines[1]).resolve()
         dot_git = top / ".git"
-        return _same_path(common.parent, top) and dot_git.is_dir() and _same_path(dot_git.resolve(), common)
+        if not (_same_path(common.parent, top) and dot_git.is_dir() and _same_path(dot_git.resolve(), common)):
+            return False
+        # Q-239 (E-329 (4)): a top-level repository inside the clean runs' folder or the workers' folder is a clone
+        # (or a copy) placed there by hand, never the lead's tree
+        return not any(_inside(top, d) for d in not_main_dirs())
     except OSError:
         return False
+
+
+def not_main_dirs() -> tuple[Path, ...]:
+    """Q-239: the folders no main worktree lives in -- `%LOCALAPPDATA%\\stage2-extended-runs` (scripts/run_clean.py's
+    clean checkouts, `extended.RUNS_DIR`) and `%LOCALAPPDATA%\\stage2-extended-wt` (the workers' worktrees,
+    `scripts/worktrees.py`'s WT), read from the environment at the call."""
+    base = Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
+    return base / "stage2-extended-runs", base / "stage2-extended-wt"
+
+
+def _inside(p: Path, d: Path) -> bool:
+    """`p` is `d` or lies under it (case and separators normalised, both resolved)."""
+    try:
+        a = os.path.normcase(os.path.normpath(str(Path(p).resolve())))
+        b = os.path.normcase(os.path.normpath(str(Path(d).resolve())))
+    except OSError:
+        return False
+    return a == b or a.startswith(b.rstrip("\\/") + os.sep)
 
 
 def _beat_age_s(t: Path) -> float | None:

@@ -520,3 +520,40 @@ def test_run_clean_launched_with_pytests_variable_refuses_before_anything():
                           "--commit", "0" * 40, "--", sys.executable, "-c", "pass"], capture_output=True, text=True,
                          timeout=300, cwd=str(ROOT), env=env)
     assert out.returncode != 0 and "REFUSED (E-328 m2-1)" in (out.stdout + out.stderr), out.stdout + out.stderr
+
+
+# ------------------------------------------------------------------------------- Q-239: the clean-run guard's stamp
+
+#: inside the command: the stricter clean-run check (`extended.clean_stamp.problem`; `extended.results` itself is frozen
+#: by W42-R1's and W42-R2's pins) read on the checkout it runs in, against this test's runs folder (argv[1]);
+#: with argv[2] == "dirty", a tracked file is changed first
+GUARD = ("import os, sys; from pathlib import Path; sys.path.insert(0, " + repr(str(ROOT)) + "); "
+         "from extended import clean_stamp as CS; "
+         "len(sys.argv) > 2 and Path('code.txt').write_text('changed' + chr(10)); "
+         "print('GUARD', CS.problem(Path.cwd(), Path(sys.argv[1])))")
+
+
+def test_the_checkout_run_clean_made_passes_the_clean_run_guard(repo):
+    """The positive control (Q-239): inside a real run_clean checkout, the guard accepts the run; the stamp lies in the
+    worktree's private git directory, names the run, the checkout, HEAD and the run id, and never dirties the tree."""
+    sys.path.insert(0, str(ROOT))
+    from extended import clean_stamp as CS
+
+    assert RC.main(["--name", "g1", "--", sys.executable, "-c", GUARD, str(RC.RUNS)]) == 0
+    text = (RC.RUNS / "g1.log").read_text(encoding="utf-8")
+    assert "GUARD None" in text, text
+    wt = RC.RUNS / "g1"
+    rec = CS.read_stamp(wt)
+    assert rec["name"] == "g1" and rec["commit"] == git(repo, "rev-parse", "HEAD") and rec["run_id"].startswith("g1@")
+    assert git(wt, "status", "--porcelain", "--untracked-files=all") == ""
+    # a second run in the reused checkout is stamped anew, with its own run id
+    assert RC.main(["--name", "g1", "--", sys.executable, "-c", GUARD, str(RC.RUNS)]) == 0
+    assert "GUARD None" in (RC.RUNS / "g1.log").read_text(encoding="utf-8")
+    assert CS.read_stamp(wt)["run_id"] != rec["run_id"]
+
+
+def test_a_run_clean_checkout_whose_code_changed_fails_the_guard(repo):
+    """The same checkout, its tracked file changed by the command before it asks: refused (the tree is not clean)."""
+    assert RC.main(["--name", "g2", "--", sys.executable, "-c", GUARD, str(RC.RUNS), "dirty"]) == 0
+    text = (RC.RUNS / "g2.log").read_text(encoding="utf-8")
+    assert "GUARD the clean checkout is not clean" in text and "code.txt" in text, text
