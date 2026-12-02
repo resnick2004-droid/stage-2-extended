@@ -165,3 +165,9 @@ order, never touches `master`, never re-runs a failed part. In Terminal, on the 
    **To remove the timer**, only while `--status` shows the lock FREE:
    `launchctl bootout gui/$(id -u)/com.stage2x.mac-agent` then `rm ~/Library/LaunchAgents/com.stage2x.mac-agent.plist`.
    Removing it during a run stops the run and leaves the lock held: tell the lead.
+5. **Update to the self-reporting agent (E-335), once.** The lead gives a paste-ready message for a Claude chat on the
+   Mac; it does the steps below and explains them, then the chat is closed. In the repository, with the venv active:
+   `git checkout master && git pull --ff-only`, then
+   `launchctl bootout gui/$(id -u)/com.stage2x.mac-agent; python scripts/mac_agent.py --plist > ~/Library/LaunchAgents/com.stage2x.mac-agent.plist && plutil -lint ~/Library/LaunchAgents/com.stage2x.mac-agent.plist && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.stage2x.mac-agent.plist`.
+   From then on the agent updates itself, reports its state to the lead by itself (`mac/status`), and diagnoses a run
+   that died; nothing on the Mac needs watching.

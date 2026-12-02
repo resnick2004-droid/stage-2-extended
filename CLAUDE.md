@@ -24,6 +24,14 @@ vendored read-only. The charter is [`CHARTER.md`](CHARTER.md); the decision log 
 > (the strict and the fast option, the wall-clock cost of each, what changes statistically). A declaration or build
 > that reaches **2 red-team BLOCK cycles** goes to the operator at once, with a plain summary: a real integrity or math
 > bug, or scope growth. A major compute or workflow bottleneck is reported unasked (E-207).
+>
+> **The compute-first design gate, step 0 (E-333):** before drafting any plan, declaration or build, do the multiplier
+> arithmetic (histories x arms x seeds x starts x sessions x measured cost a unit). If the brute-force version exceeds
+> **48 wall-clock hours**, do not draft it and do not escalate "buy compute or shelve it": redesign the statistical or
+> computational method first (pilot-and-scale, striding, analytical bounds, exactness arguments, batching) until it fits
+> the machine; escalate only once the valid mathematical and engineering shortcuts are exhausted and a real trade-off
+> remains. The same holds for infrastructure bottlenecks: a slow gate is a design bug to find (which shared helper or
+> fixture couples the code tests to the records), not a fact to accept.
 
 ## The objective (CHARTER section 2)
 

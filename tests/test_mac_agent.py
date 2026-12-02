@@ -82,10 +82,12 @@ def pushed(tmp_path, monkeypatch):
     _cleanup(w)
 
 
-def agent(w: MW.World, run_clean=None) -> tuple[AG.Agent, list[str]]:
+def agent(w: MW.World, run_clean=None, **kw) -> tuple[AG.Agent, list[str]]:
     said: list[str] = []
     rc = run_clean or MW.in_process_run_clean(RC)
-    return AG.Agent(repo=w.mac, runs=w.runs, state=w.state, run_clean=rc, say=said.append), said
+    kw.setdefault("report_dirs", (w.tmp / "no-reports",))
+    kw.setdefault("sh", lambda argv, timeout: (None, f"(not available: {argv[0]} is not on this machine)"))
+    return AG.Agent(repo=w.mac, runs=w.runs, state=w.state, run_clean=rc, say=said.append, **kw), said
 
 
 def sha256(b: bytes) -> str:
@@ -267,8 +269,9 @@ def test_a_run_is_pushed_to_its_mac_branch_only(world):
     assert a.trace == ["guard", "push"]                              # the guard, then the push
     after = world.remote_refs()
     new = {r for r in after if r not in before}
-    assert new == {"refs/heads/mac/t-run"}                           # one ref added, nothing else moved
+    assert new == {"refs/heads/mac/t-run", AG.STATUS_REF}            # the run's ref and the heartbeat's, no other
     assert all(after[r] == before[r] for r in before)
+    assert world.status_files() == [AG.STATUS_FILE] and world.status()["state"] == "idle"
     files = MW.git(world.origin, "ls-tree", "-r", "--name-only", "refs/heads/mac/t-run").splitlines()
     assert sorted(files) == sorted(["results/t_units.csv", "results/t_units.csv.manifest.json", "results/t_trades.csv",
                                     "results/t_trades.csv.manifest.json", "run.log", "run.json"])
@@ -296,7 +299,11 @@ def test_the_assignment_is_read_from_origin_master_not_a_local_edit(world):
                    encoding="utf-8")
     MW.git(world.mac, "add", "-A")
     MW.git(world.mac, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "local")
-    a, said = agent(world)
+    # the self-update refuses this diverged tree first (the Mac self-report): nothing read, nothing run, the status blocked
+    a0, said0 = agent(world)
+    assert a0.wake() == AG.BAD and not a0.run_clean.calls and world.status()["state"] == "blocked"
+    # without it (the read alone under test): the local edit is not read either
+    a, said = agent(world, update=False)
     assert a.wake() == AG.OK and not a.run_clean.calls and world.mac_refs_on_origin() == []
 
 
@@ -465,7 +472,9 @@ def test_the_guard_reads_origin_masters_allow_list(world):
     entries cover every rule, so only the list's source decides)."""
     world.assign([world.entry(mode="price")])
     (world.mac / "tests" / "price_level_allowlist.csv").write_text(ALLOW_ALL, encoding="utf-8")
-    a, said = agent(world)
+    a0, _ = agent(world)                                 # a tracked file edited: the self-update refuses (the Mac self-report)
+    assert a0.wake() == AG.BAD and not a0.run_clean.calls
+    a, said = agent(world, update=False)
     assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == []
 
 
@@ -497,7 +506,8 @@ def test_a_failed_push_is_retried_with_the_guard_first(world, monkeypatch):
 
 @pytest.mark.parametrize("ref", ["refs/heads/master", "refs/heads/wt/wt-mac", "mac/t-run", "refs/heads/mac/T",
                                  "refs/heads/mac/t-run:refs/heads/master", "refs/heads/mac/../master",
-                                 "refs/tags/mac/t-run", "+refs/heads/mac/t-run", "refs/heads/mac/a/b"])
+                                 "refs/tags/mac/t-run", "+refs/heads/mac/t-run", "refs/heads/mac/a/b",
+                                 "refs/heads/mac/status"])
 def test_a_push_to_any_other_ref_is_refused(world, ref):
     a, _ = agent(world)
     before = world.remote_refs()
@@ -523,6 +533,10 @@ def test_the_plist_is_a_launchd_timer_for_this_tree(tmp_path):
                                      str(Path("/Users/op/stage2x/stage-2-extended") / "scripts" / "mac_agent.py")]
     assert p["EnvironmentVariables"]["OMP_NUM_THREADS"] == "1"
     assert p["StandardOutPath"].endswith("agent.log")
+    # the Mac self-report: the run outlives a killed agent (the agent waits on it, so a normal end leaves nothing); no throttling
+    assert p["AbandonProcessGroup"] is True and p["ProcessType"] == "Interactive"
+    assert set(p) == {"Label", "AbandonProcessGroup", "ProcessType", "ProgramArguments", "WorkingDirectory",
+                      "StartInterval", "RunAtLoad", "StandardOutPath", "StandardErrorPath", "EnvironmentVariables"}
 
 
 def test_status_changes_nothing(world, capsys):
@@ -718,3 +732,434 @@ def test_the_agents_git_never_prompts(world, monkeypatch):
     monkeypatch.setattr(AG.subprocess, "run", spy)
     a.git("rev-parse", "HEAD")
     assert seen == ["0"]
+
+
+# ======================================================================== the Mac self-report: the agent reports its own state
+#
+# The incident (the operator, 2026-12-01): a run's whole process tree died with no EXIT and no marker, the lock stayed
+# held, every later wake said "HELD ... STALE" and no one on the PC knew. Each test below is that incident's piece.
+
+import getpass  # noqa: E402
+import socket  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+HOST = socket.gethostname()
+
+
+def _iso(dt: datetime) -> str:
+    return dt.replace(microsecond=0).isoformat()
+
+
+def dead_pid() -> int:
+    p = subprocess.Popen([sys.executable, "-c", "0"])
+    p.wait()
+    assert not AG.pid_alive(p.pid)
+    return p.pid
+
+
+def _age(path: Path, seconds: float) -> None:
+    t = time.time() - seconds
+    os.utime(path, (t, t))
+
+
+def held_lock(world, *, holder=None, pid=None, log_age_s=1200.0, job="t-run", log=True) -> dict:
+    """The incident's lock: this host's agent's run, started hours ago, its log `log_age_s` seconds old."""
+    now = datetime.now(timezone.utc)
+    lg = world.runs / f"{job}.log"
+    if log:
+        world.runs.mkdir(parents=True, exist_ok=True)
+        lg.write_text("host: a-mac (darwin)\n" + "".join(f"start {i} of 150 done\n" for i in range(80)),
+                      encoding="utf-8")
+        _age(lg, log_age_s)
+    lock = {"job": job, "task": "Q-229", "holder": holder or f"mac_agent ({HOST})", "start": _iso(now - timedelta(hours=3)),
+            "expected_end": _iso(now - timedelta(hours=1)), "mem_gb_needed": 1.0, "mem_gb_available_at_start": 8.0,
+            "cmd": "python scripts/fake_run.py --mode ok", "pid": pid, "log": str(lg)}
+    RL.LOCK.write_text(json.dumps(lock, indent=2), encoding="utf-8")
+    return lock
+
+
+USER = getpass.getuser()
+#: long numbers made here, never typed: the scrub's planted figures (one repeated digit, no seed's form)
+LONG8, LONG5 = "8" * 8, "7" * 5
+
+
+class FakeTools:
+    """The diagnostic commands as a Mac would answer them (one missing), every call recorded."""
+
+    def __init__(self):
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv, timeout):
+        self.calls.append(list(argv))
+        assert timeout > 0
+        tool = argv[0]
+        if tool == "log":
+            return 0, "".join(f"kernel: memorystatus: line {i}\n" for i in range(500)) + \
+                "kernel: memorystatus: killing_specific_process pid 4242 [python3.12] (per-process-limit)\n"
+        if tool == "pmset":
+            return 0, "".join(f"2026-12-01 0{i % 10}:00:00 +0000 Sleep  Entering Sleep state\n"
+                              f"2026-12-01 0{i % 10}:30:00 +0000 Assertions  PID 1 noise\n" for i in range(200))
+        if tool == "last":
+            return 0, f"{USER}  console  Mon Dec  1 01:00   still logged in\nreboot  ~  Mon Dec  1 00:59\n"
+        if tool == "sysctl":
+            return 0, "hw.memsize: 17179869184\n"
+        return None, f"(not available: {tool} is not on this machine)"
+
+
+def reports(world) -> Path:
+    d = world.tmp / "reports"
+    d.mkdir(exist_ok=True)
+    (d / "JetsamEvent-2026-12-01-010203.ips").write_text("".join(f'{{"line": {i}}}\n' for i in range(300)),
+                                                         encoding="utf-8")
+    (d / "old.crash").write_text("old\n", encoding="utf-8")
+    _age(d / "old.crash", 3 * 86400)
+    return d
+
+
+def sections(diag: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    cur = None
+    for line in diag.splitlines():
+        if line.startswith("== "):
+            cur = line
+            out[cur] = []
+        elif cur is not None:
+            out[cur].append(line)
+    return out
+
+
+# ------------------------------------------------------------------------------------------- (1) the heartbeat
+
+def test_every_wake_pushes_one_status_file_to_mac_status_only(world):
+    world.assign([])
+    a, said = agent(world)
+    assert a.wake() == AG.OK
+    st = world.status()
+    assert st["state"] == "idle" and st["host"] == HOST and st["wake_exit"] == AG.OK
+    for k in ("time_utc", "reason", "run", "log", "memory", "lock", "agent_head"):
+        assert k in st
+    assert st["memory"]["free_gb"] == 8.0
+    assert world.status_files() == [AG.STATUS_FILE]
+    assert set(world.remote_refs()) == {"refs/heads/master", AG.STATUS_REF}       # nothing else on origin
+    first = world.remote_refs()[AG.STATUS_REF]
+    a2, _ = agent(world)
+    assert a2.wake() == AG.OK
+    # replaced, not stacked: one parentless commit, a new one each wake
+    assert world.remote_refs()[AG.STATUS_REF] != first
+    assert MW.git(world.origin, "rev-list", "--count", AG.STATUS_REF) == "1"
+    assert json.loads((world.state / AG.STATUS_FILE).read_text(encoding="utf-8"))["state"] == "idle"
+
+
+def test_the_status_is_force_pushed_on_mac_status_alone(world, monkeypatch):
+    """Every push the agent makes in a wake that runs and publishes: the forced ones name only mac/status; the run's
+    branch is never forced."""
+    world.assign([world.entry()])
+    a, said = agent(world)
+    pushes = []
+    real = a.git
+
+    def spy(*args, **kw):
+        if args and args[0] == "push":
+            pushes.append(list(args))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(a, "git", spy)
+    assert a.wake() == AG.OK, said
+    forced = [p for p in pushes if any(x.startswith("--force") or x.startswith("+") for x in p)]
+    assert forced and all(p[-1].endswith(":" + AG.STATUS_REF) for p in forced)
+    assert all(x.startswith(f"--force-with-lease={AG.STATUS_REF}:") for p in forced for x in p if x.startswith("--f"))
+    runs = [p for p in pushes if p not in forced]
+    assert runs == [["push", "--porcelain", "origin", "refs/heads/mac/t-run:refs/heads/mac/t-run"]]
+    assert [d["state"] for d in a.pushed_status] == ["running", "idle"]
+    assert world.status()["run"] == "t-run" and world.status()["log"]["tail"][-1] == "EXIT 0"
+
+
+def test_the_status_push_refuses_another_remote(world):
+    a, _ = agent(world)
+    a.remote = "elsewhere"
+    with pytest.raises(AG.AgentRefused):
+        a.push_status({"state": "idle"})
+
+
+def test_a_failed_status_push_never_stops_the_wake(world, monkeypatch):
+    world.assign([world.entry()])
+    a, said = agent(world)
+    monkeypatch.setattr(a, "push_status", lambda doc: (_ for _ in ()).throw(RuntimeError("offline")))
+    assert a.wake() == AG.OK and world.mac_refs_on_origin() == ["refs/heads/mac/t-run"] and a.pushed_status == []
+
+
+@pytest.mark.parametrize("case,state", [("stop", "blocked"), ("memory", "blocked"), ("refused", "blocked"),
+                                        ("failed", "failed")])
+def test_the_status_names_the_wakes_state(world, monkeypatch, case, state):
+    world.assign([world.entry(mode="fail" if case == "failed" else "ok",
+                              **({"commit": "abc"} if case == "refused" else {}))])
+    if case == "stop":
+        world.state.mkdir(parents=True)
+        (world.state / "STOP").write_text("")
+    if case == "memory":
+        monkeypatch.setattr(RL, "available_gb", lambda: 0.5)
+    a, said = agent(world)
+    a.wake()
+    st = world.status()
+    assert st["state"] == state, (st, said)
+    if case == "failed":
+        assert "t-run" in st["reason"] and st["failed_markers"] == ["t-run"]
+        a2, _ = agent(world)
+        assert a2.wake() == AG.BLOCKED and world.status()["state"] == "blocked"
+        assert "unacknowledged" in world.status()["reason"]
+
+
+def test_the_status_holds_no_personal_detail_and_no_long_number(world):
+    home = str(Path.home())
+    world.assign([])
+    world.runs.mkdir(parents=True, exist_ok=True)
+    log = world.runs / "t-run.log"
+    log.write_text(f"running in {home}/stage2-extended-runs/t-run\nwritten by someone@example.com\n"
+                   f"user {USER} at /Users/someone/x and C:\\Users\\someone\\y\nseed {LONG8} rows 1234 pid {LONG5}\n",
+                   encoding="utf-8")
+    a, _ = agent(world)
+    a._run_name = "t-run"
+    doc = a.write_status("idle", f"look at {home}/x")
+    text = json.dumps(world.status())
+    assert doc is not None and world.status()["log"]["tail"]
+    for bad in (home, home.replace("\\", "/"), "someone@example.com", "someone", LONG8, LONG5):
+        assert bad not in text, bad
+    if len(USER) >= 3:
+        assert USER not in text
+    assert "rows 1234" in text and "<email>" in text and "<n>" in text and "/Users/<user>/x" in text
+
+
+def test_scrub_unit():
+    assert AG.scrub(f"seed {LONG8} and 3.14159 and 2026-12-01 and abc{LONG5}") == \
+        f"seed <n> and 3.14159 and 2026-12-01 and abc{LONG5}"
+    assert AG.scrub("x@y.org /home/bob/z") == "<email> /home/<user>/z"
+    assert AG.scrub_obj({"a": ["/Users/bob/q"], "n": 7}) == {"a": ["/Users/<user>/q"], "n": 7}
+
+
+# ------------------------------------------------------------------------------- (3) the run's memory, sampled
+
+def test_tree_rss_sums_the_runs_tree_only():
+    table = [(10, 1, 100), (11, 10, 200), (12, 11, 300), (13, 10, 400), (20, 1, 9999), (21, 20, 5), (1, 0, 7)]
+    assert AG.tree_rss_kb(table, 10) == 1000
+    assert AG.tree_rss_kb(table, 11) == 500
+    assert AG.tree_rss_kb(table, 99) is None and AG.tree_rss_kb(None, 10) is None
+    assert AG.tree_rss_kb([(5, 6, 1), (6, 5, 2)], 5) == 3                 # a cycle ends
+
+
+def test_the_heartbeat_and_the_memory_during_a_run(world, monkeypatch):
+    world.assign([world.entry()])
+    low = {"on": False}
+    monkeypatch.setattr(RL, "available_gb", lambda: 2.5 if low["on"] else 8.0)
+    gb = 2**20
+
+    def table():
+        return [(4242, 1, 1 * gb), (4243, 4242, 2 * gb), (77, 1, 9 * gb)]
+
+    holder = {}
+
+    def slow(args):
+        a = holder["a"]
+        a._child_pid = 4242
+        low["on"] = True
+        time.sleep(0.8)
+        low["on"] = False
+        return 1, ["planted: the run's tail"]
+
+    a, said = agent(world, run_clean=slow, table=table, sample_s=0.02, heartbeat_s=0.15)
+    holder["a"] = a
+    assert a.wake() == AG.FAILED
+    running = [d for d in a.pushed_status if d["state"] == "running"]
+    assert len(running) >= 2, [d["reason"] for d in a.pushed_status]       # the start, then the thread's beats
+    beat = running[-1]
+    assert beat["memory"]["run"]["peak_rss_gb"] == 3.0 and beat["memory"]["run_tree_rss_gb"] == 3.0
+    rec = json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))
+    assert rec["memory"]["peak_rss_gb"] == 3.0 and rec["memory"]["free_low_gb"] == 2.5
+    assert rec["memory"]["samples"] >= 3
+    assert world.status()["state"] == "failed" and world.status()["memory"]["run"]["peak_rss_gb"] == 3.0
+    assert not [t for t in threading.enumerate() if t.name == "mac-agent-status"]   # the thread ended with the run
+
+
+def test_a_done_marker_records_the_memory(world):
+    world.assign([world.entry()])
+    a, said = agent(world)
+    assert a.wake() == AG.OK
+    rec = json.loads((world.state / "t-run.done").read_text(encoding="utf-8"))
+    assert rec["memory"]["free_low_gb"] == 8.0 and rec["memory"]["samples"] >= 2
+
+
+# ------------------------------------------------------------------------- (2) its own dead run, diagnosed
+
+def test_pid_alive():
+    assert AG.pid_alive(os.getpid()) and not AG.pid_alive(dead_pid())
+    assert not AG.pid_alive(None) and not AG.pid_alive(0) and not AG.pid_alive(True)
+
+
+def test_its_own_dead_run_is_diagnosed_marked_released_and_reported(world):
+    """The incident, replayed: the lock held by this host's agent, the pid dead, the log unchanged twenty minutes."""
+    world.assign([world.entry(), world.entry(name="t-next")])
+    held_lock(world, pid=dead_pid())
+    tools = FakeTools()
+    a, said = agent(world, sh=tools, report_dirs=(reports(world), world.tmp / "absent"))
+    assert a.wake() == AG.FAILED
+    assert not a.run_clean.calls                                        # nothing run, nothing re-run
+    assert not RL.LOCK.exists()                                         # released, in this case only
+    rel = [json.loads(x) for x in (world.state / "lock-releases.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(rel) == 1 and rel[0]["job"] == "t-run" and "died without EXIT" in rel[0]["reason"]
+    rec = json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))
+    assert rec["reason"].startswith("died without EXIT") and rec["diagnosis"] and rec["commit"] == world.commit
+    diag = (world.state / "t-run.diag.txt").read_text(encoding="utf-8")
+    assert diag == rec["diagnosis"]
+    sec = sections(diag)
+    assert [t[0] for t in tools.calls] == ["log", "pmset", "last", "sysctl", "memory_pressure"]
+    heads = list(sec)
+    for want in ("== the log t-run.log", "== log show", "== the newest DiagnosticReports", "== pmset -g log",
+                 "== last -10", "== sysctl hw.memsize", "== memory_pressure"):
+        assert any(h.startswith(want) for h in heads), (want, heads)
+    for h, lines in sec.items():
+        if h != "== the lock":
+            assert len(lines) <= AG.DIAG_LINES + 2, (h, len(lines))
+    log_sec = next(v for h, v in sec.items() if h.startswith("== the log"))
+    assert len(log_sec) == AG.STATUS_TAIL
+    assert "killing_specific_process" in diag                           # the last of the log show lines kept
+    assert "not available: memory_pressure" in diag                     # a missing tool noted, not fatal
+    assert "JetsamEvent-2026-12-01-010203.ips" in diag and "absent: not read" in diag
+    pm = next(v for h, v in sec.items() if h.startswith("== pmset"))
+    assert pm and all("Sleep" in x for x in pm)                          # sleep and wake lines only
+    assert "17179869184" not in diag and "(= 16.0 GB)" in diag
+    if len(USER) >= 3:
+        assert USER not in diag
+    st = world.status()
+    assert st["state"] == "failed" and st["run"] == "t-run" and st["diagnostics"] == diag
+    assert "died without EXIT" in st["reason"]
+    # never re-run until the lead acknowledges it; then the queue moves on, without it
+    a2, _ = agent(world)
+    assert a2.wake() == AG.BLOCKED and not a2.run_clean.calls and world.status()["state"] == "blocked"
+    world.assign([world.entry(), world.entry(name="t-next")], acks=("t-run",))
+    a3, said3 = agent(world)
+    assert a3.wake() == AG.OK, said3
+    assert [c[1] for c in a3.run_clean.calls] == ["t-next"]
+
+
+def test_a_dead_run_without_a_recorded_pid_is_diagnosed(world):
+    world.assign([world.entry()])
+    held_lock(world, pid=None, log=False)
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and not RL.LOCK.exists()
+    assert "pid is not recorded" in json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))["reason"]
+
+
+@pytest.mark.parametrize("case", ["another host", "another holder", "a live pid", "a growing log"])
+def test_a_lock_that_is_not_its_own_dead_run_is_never_touched(world, case):
+    world.assign([world.entry()])
+    kw = {"another host": dict(holder="mac_agent (another-mac)", pid=dead_pid()),
+          "another holder": dict(holder="run_clean (stage-2-extended)", pid=dead_pid()),
+          "a live pid": dict(pid=os.getpid()),
+          "a growing log": dict(pid=dead_pid(), log_age_s=5.0)}[case]
+    held_lock(world, **kw)
+    before = RL.LOCK.read_bytes()
+    a, said = agent(world, sh=FakeTools())
+    assert a.wake() == AG.HELD and not a.run_clean.calls
+    assert RL.LOCK.read_bytes() == before                                # not released, not rewritten
+    assert not (world.state / "t-run.failed").exists() and not (world.state / "t-run.diag.txt").exists()
+    assert not (world.state / "lock-releases.jsonl").exists() and not a.sh.calls
+    st = world.status()
+    assert st["state"] == ("running" if case in ("a live pid", "a growing log") else "blocked")
+    assert st["lock"]["job"] == "t-run"
+
+
+def test_a_young_lock_without_a_pid_is_not_touched(world):
+    world.assign([world.entry()])
+    lock = held_lock(world, pid=None, log=False)
+    lock["start"] = _iso(datetime.now(timezone.utc) - timedelta(minutes=2))
+    RL.LOCK.write_text(json.dumps(lock), encoding="utf-8")
+    a, _ = agent(world)
+    assert a.wake() == AG.HELD and RL.LOCK.exists() and not (world.state / "t-run.failed").exists()
+
+
+# ------------------------------------------------------------------------------ (4) the run outlives the agent
+
+def test_the_agent_waits_on_its_run(tmp_path):
+    """`AbandonProcessGroup` is set because the agent waits on its child: `_run_clean_child` returns only when the
+    child has ended (a stand-in run_clean that sleeps, then writes a file)."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    done = tmp_path / "child-done"
+    (repo / "scripts" / "run_clean.py").write_text(
+        "import sys, time\nfrom pathlib import Path\ntime.sleep(1.0)\nprint('child out', flush=True)\n"
+        f"Path({str(done)!r}).write_text('x')\nsys.exit(3)\n", encoding="utf-8")
+    a = AG.Agent(repo=repo, runs=tmp_path / "runs", state=tmp_path / "state", say=lambda s: None)
+    rc, tail = a._run_clean_child([])
+    assert rc == 3 and done.is_file() and tail == ["child out"] and not AG.pid_alive(a._child_pid)
+
+
+def test_a_run_that_outlived_its_agent_is_a_failure_named_so(world):
+    world.assign([world.entry()])
+    world.runs.mkdir(parents=True)
+    (world.runs / "t-run.log").write_text("host: a-mac (darwin)\nEXIT 0\n", encoding="utf-8")
+    a, _ = agent(world)
+    assert a.wake() == AG.FAILED and not a.run_clean.calls
+    assert "outlived the agent" in json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))["reason"]
+
+
+# ------------------------------------------------------------------------------------------ (5) the self-update
+
+def _code_change(world, name="scripts/new_tool.py") -> str:
+    (world.lead / name).write_text("X = 1\n", encoding="utf-8")
+    MW.git(world.lead, "add", "-A")
+    MW.git(world.lead, "commit", "-q", "-m", "code")
+    MW.git(world.lead, "push", "-q", "origin", "master")
+    return MW.git(world.lead, "rev-parse", "HEAD")
+
+
+def test_the_self_update_pulls_and_waits_a_wake_when_the_code_changed(world):
+    world.assign([world.entry()])
+    new = _code_change(world)
+    a, said = agent(world)
+    assert a.wake() == AG.OK and not a.run_clean.calls
+    assert MW.git(world.mac, "rev-parse", "HEAD") == new
+    assert world.status()["state"] == "idle" and "next wake" in world.status()["reason"]
+    a2, said2 = agent(world)
+    assert a2.wake() == AG.OK and [c[1] for c in a2.run_clean.calls] == ["t-run"]
+
+
+def test_the_self_update_goes_on_when_only_the_assignments_changed(world):
+    world.assign([world.entry()])
+    a, said = agent(world)
+    assert a.wake() == AG.OK and [c[1] for c in a.run_clean.calls] == ["t-run"]
+    assert MW.git(world.mac, "rev-parse", "HEAD") == MW.git(world.lead, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("case", ["dirty", "branch", "diverged"])
+def test_the_self_update_refuses(world, case):
+    world.assign([world.entry()])
+    before = MW.git(world.mac, "rev-parse", "HEAD")
+    if case == "dirty":
+        (world.mac / "scripts" / "fake_run.py").write_text("# changed\n", encoding="utf-8")
+    elif case == "branch":
+        MW.git(world.mac, "checkout", "-q", "-b", "elsewhere")
+    else:
+        (world.mac / "local.txt").write_text("x\n", encoding="utf-8")
+        MW.git(world.mac, "add", "-A")
+        MW.git(world.mac, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "local")
+        before = MW.git(world.mac, "rev-parse", "HEAD")
+    a, said = agent(world)
+    assert a.wake() == AG.BAD and not a.run_clean.calls and world.mac_refs_on_origin() == []
+    assert MW.git(world.mac, "rev-parse", "HEAD") == before
+    st = world.status()
+    assert st["state"] == "blocked" and "REFUSED self-update" in st["reason"]
+
+
+def test_the_self_update_never_runs_during_a_run(world):
+    world.assign([world.entry()])
+    _code_change(world)
+    before = MW.git(world.mac, "rev-parse", "HEAD")
+    held_lock(world, pid=os.getpid())
+    a, said = agent(world)
+    assert a.wake() == AG.HELD and MW.git(world.mac, "rev-parse", "HEAD") == before
+    assert world.status()["state"] == "running"
+
+
+def test_a_run_named_status_is_refused():
+    assert "reserved" in problems(name="status")

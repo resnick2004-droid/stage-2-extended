@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 MA_ = "extended/mac_assignments.py"
 AG_ = "scripts/mac_agent.py"
 CO_ = "scripts/mac_collect.py"
+WA_ = "scripts/mac_watch.py"
+WT = "tests/test_mac_watch.py"
 RL_ = "scripts/run_lock.py"
 RC_ = "scripts/run_clean.py"
 
@@ -37,7 +39,7 @@ PUSH_THEN_GUARD = ('''        self.git("update-ref", ref, commit, "")           
             return self.fail(run, "the price-level guard refused the run's files: " + "; ".join(bad))
         return rc''')
 
-#: (id, file, [(old, new), ...], -k selection)
+#: (id, file, [(old, new), ...], -k selection[, test file (default tests/test_mac_agent.py)])
 MUTANTS = [
     # the schema
     ("S1 a missing field accepted", MA_, [('        if k not in r:\n            bad.append(f"{who}: the field {k!r} is missing")',
@@ -65,7 +67,7 @@ MUTANTS = [
     ("A5 the push before the guard", AG_, [GUARD_PUBLISH, PUSH_THEN_GUARD], "guard"),
     ("A6 the guard skipped", AG_, [GUARD_PUBLISH], "guard"),
     ("A7 the guard's refusals ignored", AG_, [('        bad = [f"REFUSED {f}" for f in rep.refused]', "        bad = []")], "guard"),
-    ("A8 any ref pushed", AG_, [("        if not MAC_REF.fullmatch(ref) or self.remote != REMOTE:", "        if False:")], "push_to"),
+    ("A8 any ref pushed", AG_, [("        if not MAC_REF.fullmatch(ref) or ref == STATUS_REF or self.remote != REMOTE:", "        if False:")], "push_to"),
     ("A9 the mac ref pattern loosened", AG_, [('MAC_REF = re.compile(r"refs/heads/mac/" + MA.NAME.pattern)', 'MAC_REF = re.compile(r"refs/heads/mac/.+")')], "push_to"),
     ("A10 a non-zero exit read as success", AG_, [("        if rc != 0 or m is None or int(m.group(1)) != 0:", "        if m is None:")], "non_zero"),
     ("A11 a failed run re-run", AG_, [('            if self.marker(r.name, "done").exists() or self.marker(r.name, "failed").exists():\n                continue',
@@ -100,6 +102,33 @@ MUTANTS = [
     ("C14 a run not assigned collected", CO_, [("    if run is None:\n        raise CollectRefused", "    if False:\n        raise CollectRefused")], "not_assigned"),
     ("C16 a record without a host accepted", CO_, [('    if not isinstance(host, str) or not host:', "    if False:")], "without_a_host"),
     ("A23 git may prompt", AG_, [('        env = {**(env if env is not None else os.environ), "GIT_TERMINAL_PROMPT": "0"}', "        env = env")], "never_prompts"),
+    # the Mac self-report: the agent reports its own state
+    ("A24 the dead-run check ignores the holder", AG_, [('        if lock.get("holder") != self.own_holder:\n            return None', "        if False:\n            return None")], "not_its_own_dead_run"),
+    ("A25 a live pid ignored", AG_, [("        if pid is not None and pid_alive(pid):\n            return None", "        if False:\n            return None")], "not_its_own_dead_run"),
+    ("A26 a growing log ignored", AG_, [("        if age is not None and age < DEAD_LOG_S:\n            return None", "        if False:\n            return None")], "not_its_own_dead_run"),
+    ("A27 a dead run not marked failed", AG_, [('        if self.marker(job, "failed").exists():', "        if True:")], "own_dead_run_is_diagnosed"),
+    ("A28 any held lock buried", AG_, [("            if why is not None:\n                return self.bury(held, why)", '            if True:\n                return self.bury(held, why or "planted")')], "not_its_own_dead_run"),
+    ("A29 the status pushed to master", AG_, [('STATUS_REF = "refs/heads/mac/status"', 'STATUS_REF = "refs/heads/master"')], "status"),
+    ("A30 a run pushed to mac/status", AG_, [("        if not MAC_REF.fullmatch(ref) or ref == STATUS_REF or self.remote != REMOTE:", "        if not MAC_REF.fullmatch(ref) or self.remote != REMOTE:")], "push_to"),
+    ("A31 a self-update on a dirty tree", AG_, [("        if dirty:", "        if False:")], "self_update_refuses"),
+    ("A32 a self-update during a run", AG_, [("        if held is None:                    # never while a run holds the lock", "        if True:")], "never_runs_during_a_run"),
+    ("A33 new agent code run at once", AG_, [("        if changed:", "        if False:")], "code_changed"),
+    ("A34 long numbers kept", AG_, [('    return _LONG_INT.sub("<n>", text)', "    return text")], "personal_detail or scrub"),
+    ("A35 user folders kept", AG_, [('    text = _POSIX_HOME.sub(lambda m: f"/{m.group(1)}/<user>", text)', "    pass")], "personal_detail or scrub"),
+    ("A36 the run dies with its agent", AG_, [('        "AbandonProcessGroup": True,\n', "")], "plist"),
+    ("A37 no heartbeat during a run", AG_, [("                    if time.monotonic() - last >= self.heartbeat_s:", "                    if False:")], "heartbeat"),
+    ("A38 the peak RSS not recorded", AG_, [('            m["peak_rss_gb"] = g if m["peak_rss_gb"] is None else max(m["peak_rss_gb"], g)', "            pass")], "heartbeat"),
+    ("A39 a failed status push stops the wake", AG_, [("        except Exception as exc:                               # noqa: BLE001 -- the heartbeat never stops a wake", "        except AgentRefused as exc:")], "never_stops_the_wake"),
+    ("A40 the free-memory low not recorded", AG_, [('            m["free_low_gb"] = f if m["free_low_gb"] is None else min(m["free_low_gb"], f)', "            pass")], "heartbeat or done_marker"),
+    ("S14 a run named status accepted", MA_, [("    if isinstance(name, str) and name in RESERVED_NAMES:", "    if False:")], "named_status"),
+    # the Mac self-report: the lead's watch
+    ("W1 a failure fires every check", WA_, [('        if new:\n            events.append((f"failure|{new[0]}"', '        if names:\n            events.append((f"failure|{names[0]}"')], "fires_once", WT),
+    ("W2 a stale heartbeat fires every check", WA_, [('    elif (remaining is None or remaining) and not memo.get("stale_reported"):', "    elif (remaining is None or remaining):")], "stale", WT),
+    ("W3 staleness with nothing remaining", WA_, [('    elif (remaining is None or remaining) and not memo.get("stale_reported"):', '    elif not memo.get("stale_reported"):')], "nothing_remains", WT),
+    ("W4 the heartbeat read as a result branch", WA_, [("if r.startswith(prefix) and r[len(prefix):] != STATUS and", "if r.startswith(prefix) and")], "result_branch", WT),
+    ("W5 the loop talks on quiet checks", WA_, [("        n += 1\n", "        out(line)\n        n += 1\n")], "loop_is_silent", WT),
+    ("W6 a blocking's numbers make new events", WA_, [("""        key = f"state|{state}|{run}|{re.sub(r'[0-9.]+', '#', reason)}\"""", """        key = f"state|{state}|{run}|{reason}\"""")], "blocking_fires_once", WT),
+    ("W7 a blocking never cleared", WA_, [('        reported = {k for k in reported if not k.startswith("state|")}', "        pass")], "blocking_fires_once", WT),
 ]
 
 
@@ -112,7 +141,8 @@ def main() -> int:
     originals = {f: sha(ROOT / f) for f in {m[1] for m in MUTANTS}}
     killed, survived = [], []
     only = sys.argv[1:]
-    for mid, f, edits, sel in MUTANTS:
+    for mid, f, edits, sel, *rest in MUTANTS:
+        test_file = rest[0] if rest else "tests/test_mac_agent.py"
         if only and mid.split()[0] not in only:
             continue
         path = ROOT / f
@@ -129,7 +159,7 @@ def main() -> int:
         try:
             path.write_bytes((s.replace("\n", "\r\n") if crlf else s).encode("utf-8"))
             out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-o", "addopts=", "-p", "no:cacheprovider",
-                                  "tests/test_mac_agent.py", "-k", sel], cwd=ROOT, env=env, capture_output=True,
+                                  test_file, "-k", sel], cwd=ROOT, env=env, capture_output=True,
                                  text=True, timeout=900)
         finally:
             path.write_bytes(raw)

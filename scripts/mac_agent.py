@@ -33,18 +33,47 @@ launchd timer `--plist` prints. Each wake:
     re-run by the agent.
 (g) One run per wake, then exit.
 
+**Reporting its own state (the operator, 2026-12-01: a run died silently and no one knew for hours).** Plain
+Python under launchd: no model session is used on the Mac.
+
+(h) **The heartbeat.** At every wake, and every `HEARTBEAT_S` seconds from a thread during a run, a small status JSON
+    (`status_doc`: host, UTC time, state idle / running / failed / blocked, the run's name, its log's last
+    `STATUS_TAIL` lines and size, free memory and the run's process-tree RSS, the lock's content) is written to
+    `<state>/status.json` and pushed as the one file of a parentless commit to `refs/heads/mac/status`
+    (`push_status`: force-with-lease on that ref alone -- it carries no result; every other push is `push`'s, never
+    forced). Its text is scrubbed first (`scrub`: the home folder, a user name, an e-mail, every integer of five or
+    more digits); a push that fails is said and never stops the wake.
+(i) **Its own dead run.** At a wake, before anything else, a run lock held by this host's agent whose recorded pid is not
+    alive and whose log has not grown for `DEAD_LOG_S` seconds (`dead_own_run`) is a run that died: read-only
+    diagnostics (`diagnose`: the log's tail, `log show` for the run's window, the newest DiagnosticReports, `pmset -g
+    log`'s sleep and wake lines, `last -10`, `sysctl hw.memsize`, `memory_pressure`; each with a time limit, a missing
+    tool noted) go to `<state>/<run>.diag.txt`; the failure marker is written (reason "died without EXIT"), so the run
+    is never re-run until the lead acknowledges it; the lock is released through `run_lock` with the reason recorded
+    in `<state>/lock-releases.jsonl`; the status is pushed `failed` with the diagnostics. A lock held by another
+    holder, by a live pid, or with a growing log is never touched.
+(j) **Run memory.** During a run the status thread samples, every `SAMPLE_S` seconds, the run's process-tree RSS
+    (`ps`, `tree_rss_kb`) and the free memory; the peak and the low go into the status and the done or failed marker.
+(k) **Self-update.** At a wake with the lock free and the agent's tree on `master` and clean (tracked files): `git pull
+    --ff-only origin master` before the assignments are read; a dirty tree, another branch or a pull that is not a
+    fast-forward is refused (status `blocked`, nothing started). When the pull changes `scripts/` or `extended/`, the
+    new code runs from the next wake. Never while the lock is held.
+
+The lead's side of (h) to (j) is `scripts/mac_watch.py`.
+
 It writes no record and no result into the tree it runs from (its markers live in `<RUNS_DIR>/mac-agent/`), reads no
 data but what the run reads, and calls no broker or firm. `STOP` in its state folder makes every wake exit at once.
 
 Exit codes: 0 done or nothing to do; 2 the file refused, git failed, a commit not on origin, a push failed (retried
 next wake); 3 the lock held (or another agent running); 4 memory short or unreadable; 5 a failure marked now;
-6 blocked by an unacknowledged failure.
+6 blocked by an unacknowledged failure. A refused self-update is 2.
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
+import getpass
 import hashlib
+import io
 import json
 import os
 import plistlib
@@ -52,8 +81,10 @@ import re
 import socket
 import subprocess
 import sys
+import threading
+import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -82,6 +113,18 @@ IDENT = {"GIT_AUTHOR_NAME": "stage2x mac agent", "GIT_AUTHOR_EMAIL": "mac-agent@
          "GIT_COMMITTER_NAME": "stage2x mac agent", "GIT_COMMITTER_EMAIL": "mac-agent@localhost.invalid"}
 LOCK_REFUSED = "REFUSED: the run lock was not taken"
 
+#: the heartbeat (the Mac self-report): its branch and file, its cadence, its size
+STATUS_REF = "refs/heads/mac/status"
+STATUS_FILE = "status.json"
+HEARTBEAT_S = 1200          # a status push every 20 minutes during a run
+SAMPLE_S = 30               # a memory sample every 30 seconds during a run
+STATUS_TAIL = 40            # the log lines a status or a diagnosis carries
+DIAG_LINES = 60             # each diagnostic command's output, at most
+DEAD_LOG_S = 600            # a log unchanged this long, its pid dead: the run died
+STATES = ("idle", "running", "failed", "blocked")
+#: a pull that changes these paths changes the agent itself: its new code runs from the next wake
+AGENT_CODE = ("scripts/", "extended/")
+
 
 class AgentRefused(RuntimeError):
     """Something the agent must never do (a push to a ref that is not `mac/<run>`)."""
@@ -89,6 +132,153 @@ class AgentRefused(RuntimeError):
 
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+# ------------------------------------------------------------------------------------- the heartbeat's helpers
+def pid_alive(pid) -> bool:
+    """True when the process `pid` exists. POSIX: signal 0. Windows (the tests): OpenProcess and its exit code --
+    never `os.kill`, which terminates the process there."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return k32.GetLastError() == 5                    # access denied: it exists
+        try:
+            code = ctypes.c_ulong()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return True
+            return code.value == 259                          # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def process_table() -> list[tuple[int, int, int]] | None:
+    """Every process's (pid, parent pid, RSS in KB) from `ps`, or None (Windows, or `ps` unreadable)."""
+    if os.name == "nt":
+        return None
+    try:
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,rss="], capture_output=True, text=True, timeout=30,
+                             check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    rows = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and all(x.isdigit() for x in parts):
+            rows.append((int(parts[0]), int(parts[1]), int(parts[2])))
+    return rows
+
+
+def tree_rss_kb(table: list[tuple[int, int, int]] | None, root: int | None) -> int | None:
+    """The RSS of `root` and all its descendants in `table`, in KB; None when `root` is not in it."""
+    if not table or root is None:
+        return None
+    rss = {pid: kb for pid, _, kb in table}
+    if root not in rss:
+        return None
+    kids: dict[int, list[int]] = {}
+    for pid, ppid, _ in table:
+        if pid != ppid:
+            kids.setdefault(ppid, []).append(pid)
+    total, todo, seen = 0, [root], set()
+    while todo:
+        pid = todo.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        total += rss.get(pid, 0)
+        todo.extend(kids.get(pid, []))
+    return total
+
+
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_LONG_INT = re.compile(r"(?<![\w.])\d{5,}(?![\w.])")
+_POSIX_HOME = re.compile(r"/(Users|home)/[^/\s:'\"]+")
+_WIN_HOME = re.compile(r"([A-Za-z]:[\\/]Users[\\/])[^\\/\s:'\"]+")
+
+
+def _user() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:                                          # noqa: BLE001 -- no user known: nothing to remove
+        return ""
+
+
+def scrub(text: str) -> str:
+    """`text` with no personal detail and no long number: the home folder as `~`, any other user folder's name as
+    `<user>`, the user name, any e-mail, and every integer of five or more digits as `<n>` (a seed is never quoted)."""
+    home = str(Path.home())
+    for form in sorted({home, home.replace("\\", "/")}, key=len, reverse=True):
+        if len(form) > 3:
+            text = text.replace(form, "~")
+    text = _POSIX_HOME.sub(lambda m: f"/{m.group(1)}/<user>", text)
+    text = _WIN_HOME.sub(lambda m: m.group(1) + "<user>", text)
+    text = _EMAIL.sub("<email>", text)
+    user = _user()
+    if len(user) >= 3:
+        text = re.sub(r"(?<!\w)" + re.escape(user) + r"(?!\w)", "<user>", text, flags=re.IGNORECASE)
+    return _LONG_INT.sub("<n>", text)
+
+
+def scrub_obj(o):
+    """`scrub` on every string inside `o` (dicts, lists); numbers and the rest unchanged."""
+    if isinstance(o, str):
+        return scrub(o)
+    if isinstance(o, dict):
+        return {scrub_obj(k): scrub_obj(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [scrub_obj(v) for v in o]
+    return o
+
+
+def tail_lines(path: Path, n: int) -> list[str]:
+    """The last `n` lines of `path` (from its last 256 KB), or [] when it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - (1 << 18)))
+            data = f.read()
+    except OSError:
+        return []
+    return data.decode("utf-8", "replace").splitlines()[-n:]
+
+
+def run_command(argv: list[str], timeout: float) -> tuple[int | None, str]:
+    """A read-only diagnostic command: (exit, output); a missing tool or a timeout is said, never raised."""
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=timeout)
+    except FileNotFoundError:
+        return None, f"(not available: {argv[0]} is not on this machine)"
+    except subprocess.TimeoutExpired:
+        return None, f"(timed out after {timeout:.0f} s)"
+    except OSError as exc:
+        return None, f"(could not run: {exc})"
+    return out.returncode, out.stdout + (out.stderr if out.returncode else "")
+
+
+def _gb(kb: int | None) -> float | None:
+    return None if kb is None else round(kb / 2**20, 3)
+
+
+def _age_s(p: Path) -> float | None:
+    try:
+        return time.time() - p.stat().st_mtime
+    except OSError:
+        return None
 
 
 def _sha256(p: Path) -> str:
@@ -127,7 +317,11 @@ class Agent:
     def __init__(self, repo: Path = ROOT, runs: Path = RUNS_DIR, state: Path | None = None, *,
                  python: str = sys.executable,
                  run_clean: Callable[[list[str]], tuple[int, list[str]]] | None = None,
-                 say: Callable[[str], None] | None = None):
+                 say: Callable[[str], None] | None = None, update: bool = True,
+                 sh: Callable[[list[str], float], tuple[int | None, str]] = run_command,
+                 table: Callable[[], list[tuple[int, int, int]] | None] = process_table,
+                 report_dirs: tuple[Path, ...] | None = None,
+                 sample_s: float = SAMPLE_S, heartbeat_s: float = HEARTBEAT_S):
         self.repo, self.runs = Path(repo), Path(runs)
         self.state = Path(state) if state is not None else self.runs / STATE_NAME
         self.tmp = self.state / "tmp"
@@ -137,10 +331,29 @@ class Agent:
         self.remote = REMOTE
         self.trace: list[str] = []          # the order of the guard and the push, for the tests
         self.host = socket.gethostname()
+        self.update, self.sh, self.table = update, sh, table
+        self.report_dirs = report_dirs if report_dirs is not None else (
+            Path("/Library/Logs/DiagnosticReports"), Path.home() / "Library" / "Logs" / "DiagnosticReports")
+        self.sample_s, self.heartbeat_s = sample_s, heartbeat_s
+        self._status_lock = threading.Lock()
+        self._child_pid: int | None = None      # run_clean's process during a run: the root of the run's tree
+        self._last_said: str | None = None
+        self._reason: str | None = None         # a failure's own words, for the status
+        self._run_name: str | None = None       # the run this wake started or diagnosed
+        self._diagnostics: str | None = None
+        self.mem: dict | None = None            # the run's memory, sampled
+        self.pushed_status: list[dict] = []     # every status this agent pushed, for the tests
 
     # ---------------------------------------------------------------------------------------------------- plumbing
     def say(self, s: str) -> None:
+        if not s.startswith(("=", "  |")):
+            self._last_said = s
         self._say(f"mac_agent: {s}")
+
+    @property
+    def own_holder(self) -> str:
+        """The lock's holder this agent writes (`start`'s `--holder`): this host's agent."""
+        return f"mac_agent ({self.host})"
 
     def git(self, *args: str, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:
         # never a prompt: under the timer no one can answer it (a credential that does not work fails the wake)
@@ -169,12 +382,13 @@ class Agent:
         p = subprocess.Popen([self.python, str(self.repo / "scripts" / "run_clean.py"), *args], cwd=self.repo,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                              errors="replace")
+        self._child_pid = p.pid
         assert p.stdout is not None
         for line in p.stdout:
             line = line.rstrip("\n")
             print(line, flush=True)
             tail.append(line)
-        return p.wait(), list(tail)
+        return p.wait(), list(tail)          # the agent waits on its run: it never ends before it (see `plist`)
 
     # ------------------------------------------------------------------------------------------------------ state
     def marker(self, run: str, kind: str) -> Path:
@@ -182,16 +396,21 @@ class Agent:
 
     def fail(self, run: MA.Run, reason: str, tail: list[str] | None = None) -> int:
         """Mark `run` failed (never re-run by the agent), loudly; nothing is pushed."""
+        return self._failed(run.name, run.commit, run.task, reason, tail)
+
+    def _failed(self, name: str, commit: str | None, task: str | None, reason: str, tail: list[str] | None = None,
+                extra: dict | None = None) -> int:
         self.state.mkdir(parents=True, exist_ok=True)
-        rec = {"run": run.name, "commit": run.commit, "task": run.task, "host": self.host, "when": _now(),
-               "reason": reason, "log_tail": list(tail or [])[-TAIL:]}
-        self.marker(run.name, "failed").write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
+        rec = {"run": name, "commit": commit, "task": task, "host": self.host, "when": _now(),
+               "reason": reason, "log_tail": list(tail or [])[-TAIL:], "memory": self.mem, **(extra or {})}
+        self.marker(name, "failed").write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
+        self._run_name, self._reason = name, f"{name}: {reason}"
         bar = "=" * 100
         self.say(bar)
-        self.say(f"FAILED: {run.name} ({run.task}) -- {reason}")
+        self.say(f"FAILED: {name} ({task}) -- {reason}")
         for line in rec["log_tail"][-20:]:
             self.say(f"  | {line}")
-        self.say(f"Nothing was pushed. The marker is {self.marker(run.name, 'failed')}. The agent never re-runs this "
+        self.say(f"Nothing was pushed. The marker is {self.marker(name, 'failed')}. The agent never re-runs this "
                  "assignment by itself: tell the lead (the failure protocol).")
         self.say(bar)
         return FAILED
@@ -199,7 +418,8 @@ class Agent:
     def done(self, run: MA.Run, commit: str) -> None:
         self.state.mkdir(parents=True, exist_ok=True)
         self.marker(run.name, "done").write_text(json.dumps(
-            {"run": run.name, "branch": f"mac/{run.name}", "commit": commit, "when": _now()}, indent=2) + "\n",
+            {"run": run.name, "branch": f"mac/{run.name}", "commit": commit, "when": _now(), "memory": self.mem},
+            indent=2) + "\n",
             encoding="utf-8")
 
     # ------------------------------------------------------------------------------------------------ assignments
@@ -225,19 +445,35 @@ class Agent:
     def wake(self) -> int:
         if (self.state / "STOP").exists():
             self.say(f"STOP is present in {self.state}: nothing started")
+            self.write_status("blocked", "STOP is present in the agent's state folder: nothing starts", exit_code=OK)
             return OK
         with single_instance(self.state / "agent.instance") as alone:
-            if not alone:
+            if not alone:                   # the wake that is running owns the status: this one pushes none
                 self.say("another wake of the agent is running: nothing started")
                 return HELD
-            return self._wake()
+            try:
+                rc = self._wake()
+            except BaseException as exc:
+                self.write_status("blocked", f"the wake raised {type(exc).__name__}: {exc}", exit_code=None)
+                raise
+            self.end_status(rc)
+            return rc
 
     def _wake(self) -> int:
+        held = RL.read()
+        if held is not None:
+            why = self.dead_own_run(held)
+            if why is not None:
+                return self.bury(held, why)
         try:
             self.git("fetch", "--quiet", self.remote)
         except RuntimeError as exc:
             self.say(f"git fetch failed, nothing started: {exc}")
             return BAD
+        if held is None:                    # never while a run holds the lock
+            stop = self.self_update()
+            if stop is not None:
+                return stop
         try:
             book = self.assignments()
         except MA.AssignmentError as exc:
@@ -287,13 +523,19 @@ class Agent:
             return MEMORY
         wt, log = self.runs / run.name, self.runs / f"{run.name}.log"
         if wt.exists() or log.exists():
+            last = (tail_lines(log, 1) or [""])[0] if log.exists() else ""
+            ended = f"; its log ends {last!r} (the run outlived the agent that started it)" if \
+                re.fullmatch(r"EXIT -?\d+", last) else ""
             return self.fail(run, f"a checkout or log of this run is left from an earlier wake ({wt}, {log}) with no "
-                                  "marker -- an interrupted run; it is not re-run by itself")
+                                  "marker -- an interrupted run; it is not re-run by itself" + ended)
         argv = [self.python, *run.argv()[1:]]
         args = ["--name", run.name, "--commit", run.commit, "--hours", repr(run.hours), "--mem-gb", repr(run.mem_gb),
-                "--task", run.task, "--holder", f"mac_agent ({self.host})", "--", *argv]
+                "--task", run.task, "--holder", self.own_holder, "--", *argv]
         self.say(f"RUN {run.name} ({run.task}) at {run.commit[:12]}: {run.command}")
-        rc, tail = self.run_clean(args)
+        self._run_name = run.name
+        self.write_status("running", f"started {run.name} ({run.task})", run=run.name)
+        with self.monitor(run.name):
+            rc, tail = self.run_clean(args)
         if not log.exists():
             if rc in (HELD, MEMORY) and any(line.startswith(LOCK_REFUSED) for line in tail):
                 self.say(f"run_clean did not take the lock (exit {rc}); nothing started")
@@ -373,7 +615,7 @@ class Agent:
 
     def push(self, ref: str) -> None:
         """Push the one branch `ref` (`refs/heads/mac/<run>`) to origin under its own name; any other ref refused."""
-        if not MAC_REF.fullmatch(ref) or self.remote != REMOTE:
+        if not MAC_REF.fullmatch(ref) or ref == STATUS_REF or self.remote != REMOTE:
             raise AgentRefused(f"REFUSED: the agent pushes only refs/heads/mac/<run> to {REMOTE}, not {ref!r}")
         self.trace.append("push")
         self.git("push", "--porcelain", self.remote, f"{ref}:{ref}")
@@ -435,12 +677,336 @@ class Agent:
                  "log and the record. Tell the lead it is there.")
         return OK
 
+    # ------------------------------------------------------------------------------------- (h) the heartbeat
+    def _log_path(self, lock: dict | None, run: str | None) -> Path | None:
+        if lock and isinstance(lock.get("log"), str) and lock["log"]:
+            return Path(lock["log"])
+        return self.runs / f"{run}.log" if run else None
+
+    def lock_alive(self, lock: dict) -> bool:
+        """A held lock whose run shows life: its pid alive, or its log grown within `DEAD_LOG_S`."""
+        if pid_alive(lock.get("pid")):
+            return True
+        log = self._log_path(lock, lock.get("job") if isinstance(lock.get("job"), str) else None)
+        age = _age_s(log) if log is not None else None
+        return age is not None and age < DEAD_LOG_S
+
+    def status_doc(self, state: str, reason: str, run: str | None = None, exit_code: int | None = None,
+                   diagnostics: str | None = None) -> dict:
+        """The status as pushed (before `scrub_obj`): small, numbers and names only."""
+        if state not in STATES:
+            raise ValueError(f"the state {state!r} is not one of {STATES}")
+        lock = RL.read()
+        run = run or self._run_name or (lock or {}).get("job")
+        log = self._log_path(lock if lock and lock.get("job") == run else None, run)
+        logd: dict = {"name": None, "size_kb": None, "changed_utc": None, "tail": []}
+        if log is not None and log.is_file():
+            st = log.stat()
+            logd = {"name": log.name, "size_kb": round(st.st_size / 1024, 1),
+                    "changed_utc": datetime.fromtimestamp(st.st_mtime, timezone.utc).replace(microsecond=0).isoformat(),
+                    "tail": tail_lines(log, STATUS_TAIL)}
+        root = self._child_pid or ((lock or {}).get("pid") if (lock or {}).get("job") == run else None)
+        free = RL.available_gb()
+        failed = sorted(p.name[:-len(".failed")] for p in self.state.glob("*.failed")) if self.state.is_dir() else []
+        return {"schema": 1, "host": self.host, "time_utc": _now(), "state": state, "reason": reason, "run": run,
+                "wake_exit": exit_code, "agent_head": self._has("HEAD"), "log": logd,
+                "memory": {"free_gb": None if free is None else round(free, 3),
+                           "run_tree_rss_gb": _gb(tree_rss_kb(self.table(), root)) if isinstance(root, int) else None,
+                           "run": self.mem},
+                "lock": lock, "failed_markers": failed, "diagnostics": diagnostics}
+
+    def push_status(self, doc: dict) -> str:
+        """Push `doc` as `status.json`, the one file of a parentless commit, to `refs/heads/mac/status` -- forced
+        with a lease on that ref alone (it carries no result). The commit's sha."""
+        if self.remote != REMOTE:
+            raise AgentRefused(f"REFUSED: the status goes only to {REMOTE}")
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        idx, body = self.tmp / f"status.{os.getpid()}.index", self.tmp / f"status.{os.getpid()}.json"
+        if idx.exists():
+            idx.unlink()
+        body.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+        env = self._index_env(idx)
+        sha = self.text("hash-object", "-w", "--no-filters", "--", str(body))
+        self.git("update-index", "--add", "--cacheinfo", f"100644,{sha},{STATUS_FILE}", env=env)
+        tree = self.text("write-tree", env=env)
+        msg = f"mac/status: {doc.get('state')} at {doc.get('time_utc')} (scripts/mac_agent.py, the heartbeat)"
+        commit = self.text("commit-tree", tree, "-m", msg, env=self._index_env(idx, IDENT))
+        tracking = f"refs/remotes/{self.remote}/mac/status"
+        err = ""
+        for attempt in (1, 2):
+            expect = self._has(tracking) or ""
+            out = self.git("push", "--porcelain", f"--force-with-lease={STATUS_REF}:{expect}", self.remote,
+                           f"{commit}:{STATUS_REF}", check=False)
+            if out.returncode == 0:
+                self.git("update-ref", tracking, commit, check=False)
+                return commit
+            err = out.stderr.decode("utf-8", "replace").strip()
+            if attempt == 1:                # the lease was stale: read the remote's ref and try once more
+                got = self.git("fetch", "--quiet", self.remote, f"+{STATUS_REF}:{tracking}", check=False)
+                if got.returncode:
+                    self.git("update-ref", "-d", tracking, check=False)
+        raise RuntimeError(f"git push of {STATUS_REF}: {err}")
+
+    def write_status(self, state: str, reason: str, run: str | None = None, exit_code: int | None = None,
+                     diagnostics: str | None = None) -> dict | None:
+        """Write the status to `<state>/status.json` and push it; a failure is said and never stops the wake."""
+        try:
+            with self._status_lock:
+                doc = scrub_obj(self.status_doc(state, reason, run, exit_code, diagnostics))
+                self.state.mkdir(parents=True, exist_ok=True)
+                (self.state / STATUS_FILE).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n",
+                                                      encoding="utf-8")
+                self.push_status(doc)
+                self.pushed_status.append(doc)
+                return doc
+        except AgentRefused:
+            raise
+        except Exception as exc:                               # noqa: BLE001 -- the heartbeat never stops a wake
+            self._say(f"mac_agent: the status was not pushed (the wake goes on): {exc}")
+            return None
+
+    def end_status(self, rc: int) -> dict | None:
+        """The status at the end of a wake, from its exit and what it said."""
+        lock = RL.read()
+        run = self._run_name
+        if rc == FAILED:
+            state = "failed"
+        elif rc == OK:
+            state = "idle"
+        elif rc == HELD and lock is not None and self.lock_alive(lock):
+            state, run = "running", lock.get("job")
+        else:
+            state = "blocked"
+        reason = (self._reason if state == "failed" else None) or self._last_said or ""
+        return self.write_status(state, reason, run=run, exit_code=rc, diagnostics=self._diagnostics)
+
+    # ----------------------------------------------------------------------------------- (j) the run's memory
+    def sample(self) -> dict:
+        """One sample of the run's memory: its process-tree RSS (from run_clean's process) and the free memory."""
+        free = RL.available_gb()
+        kb = tree_rss_kb(self.table(), self._child_pid) if self._child_pid is not None else None
+        m = dict(self.mem or {"peak_rss_gb": None, "free_low_gb": None, "samples": 0, "sample_s": self.sample_s})
+        m["samples"] += 1
+        if kb is not None:
+            g = _gb(kb)
+            m["peak_rss_gb"] = g if m["peak_rss_gb"] is None else max(m["peak_rss_gb"], g)
+        if free is not None:
+            f = round(free, 3)
+            m["free_low_gb"] = f if m["free_low_gb"] is None else min(m["free_low_gb"], f)
+        self.mem = m
+        return m
+
+    @contextlib.contextmanager
+    def monitor(self, run: str) -> Iterator[None]:
+        """During a run: a memory sample every `sample_s` seconds and a status push every `heartbeat_s`."""
+        self.mem = None
+        stop = threading.Event()
+
+        def loop() -> None:
+            last = time.monotonic()
+            while not stop.wait(self.sample_s):
+                try:
+                    self.sample()
+                    if time.monotonic() - last >= self.heartbeat_s:
+                        last = time.monotonic()
+                        self.write_status("running", f"{run} is running", run=run)
+                except Exception as exc:                       # noqa: BLE001 -- the thread never stops the run
+                    self._say(f"mac_agent: the status thread: {exc}")
+
+        self.sample()
+        t = threading.Thread(target=loop, name="mac-agent-status", daemon=True)
+        t.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            t.join(timeout=120)
+            self.sample()
+            self._child_pid = None
+
+    # ------------------------------------------------------------------------------- (i) its own dead run
+    def dead_own_run(self, lock: dict) -> str | None:
+        """Why `lock` is this host's agent's own run that died (its pid not alive, its log unchanged `DEAD_LOG_S`
+        seconds), or None -- never for another holder, a live pid, or a log that grows."""
+        if lock.get("holder") != self.own_holder:
+            return None
+        job = lock.get("job")
+        if not isinstance(job, str) or not MA.NAME.fullmatch(job):
+            return None
+        pid = lock.get("pid")
+        if pid is not None and pid_alive(pid):
+            return None
+        if pid is None:                     # run_clean died before it recorded the command's pid
+            try:
+                started = datetime.fromisoformat(lock["start"])
+            except (KeyError, TypeError, ValueError):
+                return None
+            if (datetime.now(timezone.utc) - started).total_seconds() < DEAD_LOG_S:
+                return None
+        log = self._log_path(lock, job)
+        age = _age_s(log) if log is not None else None
+        if age is not None and age < DEAD_LOG_S:
+            return None
+        last = (tail_lines(log, 1) or [""])[0] if log is not None else ""
+        grew = "no log" if age is None else f"its log unchanged for {age / 60:.0f} minutes"
+        if re.fullmatch(r"EXIT -?\d+", last):
+            return (f"died without releasing the lock: its log ends {last!r} but run_clean never released the lock "
+                    f"held by this host's agent ({grew})")
+        return (f"died without EXIT: the run lock is held by this host's agent, the run's pid is "
+                f"{'not recorded' if pid is None else 'not alive'}, {grew}")
+
+    def diagnose(self, lock: dict, why: str) -> str:
+        """Read-only diagnostics of a dead run, each command with a time limit (a missing tool noted, never fatal);
+        each section at most `DIAG_LINES` lines; scrubbed."""
+        job = lock.get("job")
+        log = self._log_path(lock, job)
+        now = datetime.now(timezone.utc)
+        try:
+            start = datetime.fromisoformat(lock["start"])
+        except (KeyError, TypeError, ValueError):
+            start = now - timedelta(hours=24)
+        age = _age_s(log) if log is not None else None
+        end = min(now, now - timedelta(seconds=age or 0) + timedelta(minutes=5))
+        loc = "%Y-%m-%d %H:%M:%S"
+        s_loc, e_loc = start.astimezone().strftime(loc), end.astimezone().strftime(loc)
+        out = [f"== diagnostics of {job} by scripts/mac_agent.py at {_now()} on {self.host}", f"== why: {why}",
+               "== the lock", json.dumps(lock, indent=1, sort_keys=True)]
+        if log is not None and log.is_file():
+            out += [f"== the log {log.name}: {log.stat().st_size / 1024:.1f} KB; its last {STATUS_TAIL} lines",
+                    *tail_lines(log, STATUS_TAIL)]
+        else:
+            out += [f"== the log: not found ({log})"]
+        pid = lock.get("pid")
+        pred = ('eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "memorystatus" OR '
+                f'eventMessage CONTAINS "{LABEL}"' + (f' OR eventMessage CONTAINS "{pid}"' if isinstance(pid, int)
+                                                      else ""))
+        out += self._section(f"log show (jetsam, memorystatus, the agent's label, the pid) from {s_loc} to {e_loc}",
+                             ["log", "show", "--style", "compact", "--start", s_loc, "--end", e_loc, "--predicate",
+                              pred], 180, last=True)
+        out += self._reports(start)
+        out += self._section("pmset -g log: sleep and wake", ["pmset", "-g", "log"], 120, last=True,
+                             keep=re.compile(r"\b(Sleep|Wake|DarkWake)\b"))
+        out += self._section("last -10", ["last", "-10"], 30)
+        out += self._section("sysctl hw.memsize", ["sysctl", "hw.memsize"], 30, gb=True)
+        out += self._section("memory_pressure", ["memory_pressure"], 60)
+        return scrub("\n".join(line[:300] for line in out)) + "\n"
+
+    def _section(self, title: str, argv: list[str], timeout: float, *, last: bool = False,
+                 keep: re.Pattern | None = None, gb: bool = False) -> list[str]:
+        rc, text = self.sh(argv, timeout)
+        lines = text.splitlines()
+        if keep is not None and rc is not None:
+            lines = [x for x in lines if keep.search(x)]
+        if gb:                              # the size in GB: the raw byte count is a long number, scrubbed
+            m = re.search(r"(\d{6,})", text)
+            if m:
+                lines.append(f"(= {int(m.group(1)) / 2**30:.1f} GB)")
+        lines = lines[-DIAG_LINES:] if last else lines[:DIAG_LINES]
+        return [f"== {title} (exit {rc})", *(lines or ["(no output)"])]
+
+    def _reports(self, start: datetime) -> list[str]:
+        out = ["== the newest DiagnosticReports entries"]
+        entries: list[tuple[float, Path]] = []
+        for d in self.report_dirs:
+            try:
+                entries += [(p.stat().st_mtime, p) for p in d.iterdir() if p.is_file()]
+            except OSError as exc:
+                out.append(f"({d}: not read: {type(exc).__name__})")
+        entries.sort(key=lambda e: e[0], reverse=True)
+        for mt, p in entries[:10]:
+            when = datetime.fromtimestamp(mt, timezone.utc).replace(microsecond=0).isoformat()
+            out.append(f"{when}  {p.name}  {p.stat().st_size / 1024:.1f} KB")
+        jet = [p for mt, p in entries if "jetsam" in p.name.lower() and mt >= start.timestamp() - 60]
+        if jet:
+            out.append(f"== the newest JetsamEvent since the run started: {jet[0].name}, its first {DIAG_LINES} lines")
+            try:
+                with open(jet[0], "rb") as f:
+                    out += f.read(1 << 16).decode("utf-8", "replace").splitlines()[:DIAG_LINES]
+            except OSError as exc:
+                out.append(f"(not read: {type(exc).__name__})")
+        else:
+            out.append("(no JetsamEvent since the run started)")
+        return out
+
+    def bury(self, lock: dict, why: str) -> int:
+        """This host's agent's own run died: diagnose it, mark it failed (never re-run until the lead acknowledges
+        it), release the lock through run_lock with the reason recorded, and report `failed`."""
+        job = lock["job"]
+        self._run_name = job
+        self.say(f"DEAD RUN {job}: {why}; diagnosing (read-only)")
+        diag = self.diagnose(lock, why)
+        self.state.mkdir(parents=True, exist_ok=True)
+        diag_path = self.state / f"{job}.diag.txt"
+        diag_path.write_text(diag, encoding="utf-8")
+        self._diagnostics = diag
+        self.git("fetch", "--quiet", self.remote, check=False)       # the run's commit: offline, as last fetched
+        try:
+            run = self.assignments().by_name(job)
+        except (MA.AssignmentError, RuntimeError, OSError, subprocess.SubprocessError):
+            run = None
+        log = self._log_path(lock, job)
+        tail = [scrub(x) for x in tail_lines(log, TAIL)] if log is not None else []
+        reason = f"{why}; diagnostics in {diag_path}"
+        if self.marker(job, "failed").exists():
+            self._reason = f"{job}: {reason} (its failure marker was already written)"
+        else:
+            self._failed(job, run.commit if run else None, lock.get("task"), reason, tail,
+                         extra={"diagnosis_file": str(diag_path), "diagnosis": diag, "lock": lock})
+        if RL.read() != lock:
+            self.say("the run lock changed while the run was diagnosed: it is not touched")
+            return FAILED
+        with open(self.state / "lock-releases.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"when": _now(), "job": job, "holder": lock.get("holder"), "reason": reason,
+                                "lock": lock}, sort_keys=True) + "\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = RL.main(["release", "--job", job])
+        self.say(f"run_lock release --job {job}: exit {rc}, {buf.getvalue().strip()} (reason: {why})")
+        return FAILED
+
+    # ----------------------------------------------------------------------------------- (k) the self-update
+    def self_update(self) -> int | None:
+        """`git pull --ff-only origin master` on a clean tree on master; None to go on, or the wake's exit."""
+        if not self.update:
+            return None
+        branch = self.git("symbolic-ref", "--quiet", "--short", "HEAD", check=False).stdout.decode().strip()
+        if branch != "master":
+            self.say(f"REFUSED self-update: the agent's tree is on {branch or 'a detached HEAD'}, not master; nothing "
+                     "started (the operator puts it back on master)")
+            return BAD
+        dirty = self.text("status", "--porcelain", "--untracked-files=no")
+        if dirty:
+            self.say(f"REFUSED self-update: the agent's tree has changed tracked files ({dirty.splitlines()[:5]}); "
+                     "nothing started (the operator restores them)")
+            return BAD
+        old = self._has("HEAD")
+        out = self.git("pull", "--ff-only", "--quiet", self.remote, "master", check=False)
+        if out.returncode:
+            self.say("REFUSED self-update: git pull --ff-only failed (not a fast-forward?): "
+                     f"{out.stderr.decode('utf-8', 'replace').strip()[:300]}; nothing started")
+            return BAD
+        new = self._has("HEAD")
+        if new == old or old is None or new is None:
+            return None
+        changed = self.text("diff", "--name-only", old, new, "--", *AGENT_CODE).splitlines()
+        if changed:
+            self.say(f"UPDATED the agent's tree {old[:12]} -> {new[:12]}; its code changed ({len(changed)} file(s) "
+                     "under scripts/ or extended/): nothing starts now, the new code runs from the next wake")
+            return OK
+        self.say(f"updated the agent's tree {old[:12]} -> {new[:12]} (no code changed)")
+        return None
+
     # ------------------------------------------------------------------------------------------------------ status
     def status(self) -> int:
         RL.status(None)
         self.say(f"state folder {self.state}{' (STOP present)' if (self.state / 'STOP').exists() else ''}")
         for p in sorted(self.state.glob("*.done")) + sorted(self.state.glob("*.failed")):
             self.say(f"  {p.name}")
+        try:
+            last = json.loads((self.state / STATUS_FILE).read_text(encoding="utf-8"))
+            self.say(f"the last status written: {last.get('state')} at {last.get('time_utc')} -- {last.get('reason')}")
+        except (OSError, ValueError):
+            self.say("no status written yet")
         try:
             book = self.assignments()
         except (MA.AssignmentError, RuntimeError) as exc:
@@ -454,10 +1020,22 @@ class Agent:
 
 def plist(repo: Path = ROOT, runs: Path = RUNS_DIR, python: str = sys.executable) -> bytes:
     """The launchd timer: every `INTERVAL_S` seconds (and at load), under `caffeinate -i` so the Mac does not idle-sleep
-    during a run; its output appended to `<RUNS_DIR>/mac-agent/agent.log`."""
+    during a run; its output appended to `<RUNS_DIR>/mac-agent/agent.log`.
+
+    Two keys (the Mac self-report), from launchd.plist(5):
+    - `AbandonProcessGroup` true: "When a job dies, launchd kills any remaining processes with the same process group
+      ID as the job. Setting this key to true disables that behavior." The agent waits on its run (`_run_clean_child`
+      returns only after `wait()`), so at a normal end nothing of the run is left; if the agent itself is killed, the
+      run is no longer killed with it -- it finishes under run_clean, which writes `EXIT` and releases the lock, and
+      the next wake reports it (a run that outlived its agent is a failure marker, never published by itself).
+    - `ProcessType` `Interactive`: unset (= `Standard`) "the system will apply light resource limits to the job,
+      throttling its CPU usage and I/O bandwidth"; "Interactive jobs run with the same resource limitations as apps,
+      that is to say, none." No key that disables a system protection (memory limits and jetsam still apply)."""
     state = Path(runs) / STATE_NAME
     return plistlib.dumps({
         "Label": LABEL,
+        "AbandonProcessGroup": True,
+        "ProcessType": "Interactive",
         "ProgramArguments": ["/usr/bin/caffeinate", "-i", str(python), str(Path(repo) / "scripts" / "mac_agent.py")],
         "WorkingDirectory": str(repo),
         "StartInterval": INTERVAL_S,
