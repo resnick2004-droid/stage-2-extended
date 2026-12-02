@@ -1,4 +1,5 @@
-"""Mutation probes of the Mac run agent (Q-229 part 2) against `tests/test_mac_agent.py`. Not collected by pytest; run
+"""Mutation probes of the Mac run agent (Q-229 part 2; its guard recheck and the guard's declared schema, Q-243) against
+`tests/test_mac_agent.py` (and `tests/test_price_level_schema.py` for the P mutants). Not collected by pytest; run
 by hand when the agent, its schema, its collect step or their tests change:
 
     python tests/mac_agent_mutants.py            # prints KILLED / SURVIVED per mutant and the count
@@ -27,17 +28,20 @@ RC_ = "scripts/run_clean.py"
 
 GUARD_PUBLISH = ('''        bad = self.guard(run, idx)
         if bad:
-            return self.fail(run, "the price-level guard refused the run's files: " + "; ".join(bad))
-        tree = self.text("write-tree", env=self._index_env(idx))''',
-                 '''        tree = self.text("write-tree", env=self._index_env(idx))''')
-PUSH_THEN_GUARD = ('''        self.git("update-ref", ref, commit, "")                       # made only if it does not exist
-        return self._push_and_mark(run, ref, commit)''',
-                   '''        self.git("update-ref", ref, commit, "")                       # made only if it does not exist
-        rc = self._push_and_mark(run, ref, commit)
+            return self.fail(run, GUARD_REFUSED + "; ".join(bad),
+                             extra={"files": record["files"], "log_sha256": record["log_sha256"]})
+        return self.commit_and_push(run, idx)
+''',
+                 '''        return self.commit_and_push(run, idx)
+''')
+PUSH_THEN_GUARD = (GUARD_PUBLISH[0], '''        rc = self.commit_and_push(run, idx)
         bad = self.guard(run, idx)
         if bad:
-            return self.fail(run, "the price-level guard refused the run's files: " + "; ".join(bad))
-        return rc''')
+            return self.fail(run, GUARD_REFUSED + "; ".join(bad))
+        return rc
+''')
+PS_ = "extended/price_levels.py"
+PST = "tests/test_price_level_schema.py"
 
 #: (id, file, [(old, new), ...], -k selection[, test file (default tests/test_mac_agent.py)])
 MUTANTS = [
@@ -64,7 +68,7 @@ MUTANTS = [
     ("A2 unreadable memory not looked at", AG_, [('        if gb is None:\n            self.say("this machine', '        if False:\n            self.say("this machine')], "unreadable_memory_starts"),
     ("A3 short memory not looked at", AG_, [("        if gb < run.mem_gb:", "        if False:")], "short_memory"),
     ("A4 a refused take read as a failure", AG_, [("            if rc in (HELD, MEMORY) and any(line.startswith(LOCK_REFUSED) for line in tail):", "            if False:")], "at_run_cleans_take"),
-    ("A5 the push before the guard", AG_, [GUARD_PUBLISH, PUSH_THEN_GUARD], "guard"),
+    ("A5 the push before the guard", AG_, [PUSH_THEN_GUARD], "guard"),
     ("A6 the guard skipped", AG_, [GUARD_PUBLISH], "guard"),
     ("A7 the guard's refusals ignored", AG_, [('        bad = [f"REFUSED {f}" for f in rep.refused]', "        bad = []")], "guard"),
     ("A8 any ref pushed", AG_, [("        if not MAC_REF.fullmatch(ref) or ref == STATUS_REF or self.remote != REMOTE:", "        if False:")], "push_to"),
@@ -128,6 +132,34 @@ MUTANTS = [
     ("W4 the heartbeat read as a result branch", WA_, [("if r.startswith(prefix) and r[len(prefix):] != STATUS and", "if r.startswith(prefix) and")], "result_branch", WT),
     ("W5 the loop talks on quiet checks", WA_, [("        n += 1\n", "        out(line)\n        n += 1\n")], "loop_is_silent", WT),
     ("W6 a blocking's numbers make new events", WA_, [("""        key = f"state|{state}|{run}|{re.sub(r'[0-9.]+', '#', reason)}\"""", """        key = f"state|{state}|{run}|{reason}\"""")], "blocking_fires_once", WT),
+    # Q-243: a guard refusal re-checked (l)
+    ("A41 a recheck without the lead's entry", AG_, [("        for name in book.guard_recheck:", "        for name in [r.name for r in book.runs]:")], "recheck"),
+    ("A42 the recheck skips the guard", AG_, [("""        bad = self.guard(run, idx)
+        if bad:
+            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))""", """        bad = []
+        if bad:
+            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))""")], "recheck"),
+    ("A43 any failure re-checked", AG_, [('        if not str(failed.get("reason", "")).startswith(GUARD_REFUSED):', "        if False:")], "recheck"),
+    ("A44 the refused files' sha256 unchecked", AG_, [("            if now != refused_files:", "            if False:")], "recheck"),
+    ("A45 a refused recheck retried every wake", AG_, [('                    if json.loads(tried.read_text(encoding="utf-8")).get("origin_master") == at:', "                    if False:")], "recheck"),
+    ("A46 the recheck's log exit unchecked", AG_, [('        if not lines or lines[-1].strip() != "EXIT 0":', "        if not lines:")], "recheck"),
+    ("A47 the recheck's files unchecked", AG_, [("""        bad = self.file_problems(run, wt)
+        if bad:
+            return refuse(""", """        bad = []
+        if bad:
+            return refuse(""")], "recheck"),
+    ("A48 the recheck's commit unchecked", AG_, [('        if failed.get("commit") != run.commit:', "        if False:")], "recheck"),
+    ("A49 the recheck's log sha256 unchecked", AG_, [('        if failed.get("log_sha256") is not None and failed["log_sha256"] != _sha256(log):', "        if False:")], "recheck"),
+    ("S15 a recheck without an acknowledgment", MA_, [("            elif a not in acks:", "            elif False:")], "recheck"),
+    # Q-243: the guard's declared schema (extended/price_levels.py, its declared column classes)
+    ("P1 level classed on any class", PS_, [("            if decl[f.column] in LEVEL_OK and good(f.column):", "            if good(f.column):")], "planted", PST),
+    ("P2 undeclared columns ignored", PS_, [("    undeclared = [h for h in head if h not in decl]", "    undeclared = []")], "planted", PST),
+    ("P3 the classes unchecked", PS_, [('    if cls == "text":\n        return True', '    if True:\n        return True')], "planted or class", PST),
+    ("P4 points over a share classed", PS_, [('    if b_cls == "share":\n        return None', '    if False:\n        return None')], "planted or pair_table", PST),
+    ("P5 a sum over a count classed", PS_, [("    if m == 100.0:", "    if True:")], "planted or pair_table", PST),
+    ("P6 the file pattern unanchored", PS_, [("        m = s.pattern.fullmatch(file)", "        m = s.pattern.search(file)")], "planted or name_form", PST),
+    ("P7 the identifying columns not required", PS_, [("    missing = [c for c in schema.required[kind] if c not in head]", "    missing = []")], "planted", PST),
+    ("P8 a repeated column accepted", PS_, [("    dupes = sorted({h for h in head if head.count(h) > 1})", "    dupes = []")], "planted", PST),
     ("W7 a blocking never cleared", WA_, [('        reported = {k for k in reported if not k.startswith("state|")}', "        pass")], "blocking_fires_once", WT),
 ]
 

@@ -8,7 +8,8 @@ The file is `config/mac_assignments.json`, committed, **edited by the lead only*
 (`scripts/mac_agent.py`) reads it from `origin/master`, never from a local copy, and the lead's collect step
 (`scripts/mac_collect.py`) reads it from there too. Its form:
 
-    {"version": 1, "about": "...", "runs": [<run>, ...], "failures_acknowledged": ["<run name>", ...]}
+    {"version": 1, "about": "...", "runs": [<run>, ...], "failures_acknowledged": ["<run name>", ...],
+     "guard_recheck": ["<run name>", ...]}
 
 Each run has exactly the fields `FIELDS` (and an optional `note`):
 
@@ -27,6 +28,11 @@ Each run has exactly the fields `FIELDS` (and an optional `note`):
 
 `failures_acknowledged` lists run names whose failure the lead has seen: the agent never re-runs a failed assignment,
 and while a failure is not acknowledged it starts nothing new.
+
+`guard_recheck` (optional, Q-243) lists run names whose computed files the lead asks the agent to put through the
+price-level guard again and push, **without recomputing them** -- only a run that computed with exit 0 and was refused
+by the guard alone (`scripts/mac_agent.py`, (l)). Each name must be a run of `runs` and listed in
+`failures_acknowledged`: a recheck is the lead's explicit act after reading the failure, never the agent's own.
 
 **The held-out and confirmation-window markers** (`window_markers`): every text field (name, command, task, outputs,
 note) is refused when it holds a date (`2024-01-02`, `2024/01/02`, `20240102`, `2024_01_02`) on or after the seal's
@@ -53,7 +59,7 @@ CONFIG_REL = "config/mac_assignments.json"
 VERSION = 1
 FIELDS = ("name", "commit", "command", "hours", "mem_gb", "task", "outputs")
 OPTIONAL = ("note",)
-TOP = ("version", "about", "runs", "failures_acknowledged")
+TOP = ("version", "about", "runs", "failures_acknowledged", "guard_recheck")
 MANIFEST_SUFFIX = ".manifest.json"          # the vendored writer's (propedge.reporting.results.MANIFEST_SUFFIX)
 
 NAME = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
@@ -116,6 +122,8 @@ class Run:
 class Book:
     runs: tuple[Run, ...]
     failures_acknowledged: frozenset[str] = field(default_factory=frozenset)
+    #: runs whose computed files the agent re-checks with the guard and pushes, never recomputed (Q-243)
+    guard_recheck: tuple[str, ...] = ()
 
     def by_name(self, name: str) -> Run | None:
         return next((r for r in self.runs if r.name == name), None)
@@ -240,6 +248,19 @@ def check(doc: Any) -> list[str]:
     acks = doc.get("failures_acknowledged", [])
     if not isinstance(acks, list) or not all(isinstance(a, str) and NAME.fullmatch(a) for a in acks):
         bad.append("failures_acknowledged must be a list of run names")
+        acks = []
+    rechecks = doc.get("guard_recheck", [])
+    if not isinstance(rechecks, list) or not all(isinstance(a, str) and NAME.fullmatch(a) for a in rechecks):
+        bad.append("guard_recheck must be a list of run names")
+    else:
+        if len(set(rechecks)) != len(rechecks):
+            bad.append("guard_recheck lists a run twice")
+        for a in rechecks:
+            if a not in names:
+                bad.append(f"guard_recheck names {a!r}, not a run of the file")
+            elif a not in acks:
+                bad.append(f"guard_recheck names {a!r}, whose failure is not in failures_acknowledged (the lead "
+                           "acknowledges a failure before asking for its recheck)")
     return bad
 
 
@@ -268,7 +289,8 @@ def parse(text: str) -> Book:
     runs = tuple(Run(name=r["name"], commit=r["commit"], command=r["command"], hours=float(r["hours"]),
                      mem_gb=float(r["mem_gb"]), task=r["task"], outputs=tuple(r["outputs"]), note=r.get("note", ""))
                  for r in doc["runs"])
-    return Book(runs=runs, failures_acknowledged=frozenset(doc.get("failures_acknowledged", [])))
+    return Book(runs=runs, failures_acknowledged=frozenset(doc.get("failures_acknowledged", [])),
+                guard_recheck=tuple(doc.get("guard_recheck", [])))
 
 
 def expected_files(run: Run) -> set[str]:

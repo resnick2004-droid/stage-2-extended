@@ -1163,3 +1163,160 @@ def test_the_self_update_never_runs_during_a_run(world):
 
 def test_a_run_named_status_is_refused():
     assert "reserved" in problems(name="status")
+
+
+# ------------------------------------------------------------------- (l) a guard refusal re-checked (Q-243)
+
+def _recheck_doc(runs, acks=(), recheck=()):
+    return json.dumps({"version": 1, "about": "x", "runs": list(runs), "failures_acknowledged": list(acks),
+                       "guard_recheck": list(recheck)})
+
+
+def test_the_schema_reads_guard_recheck():
+    other = dict(GOOD, name="h4b-naive-p2")
+    book = MA.parse(_recheck_doc([GOOD, other], acks=("h4b-naive-p1",), recheck=("h4b-naive-p1",)))
+    assert book.guard_recheck == ("h4b-naive-p1",)
+    assert MA.parse(doc(GOOD)).guard_recheck == ()
+
+
+@pytest.mark.parametrize("acks,recheck,match", [
+    ((), ("h4b-naive-p1",), "not in failures_acknowledged"),          # the lead acknowledges before a recheck
+    (("h4b-naive-p9",), ("h4b-naive-p9",), "not a run of the file"),
+    (("h4b-naive-p1",), ("h4b-naive-p1", "h4b-naive-p1"), "twice"),
+    (("h4b-naive-p1",), ("H4B P1",), "list of run names"),
+])
+def test_the_schema_refuses_a_recheck_not_acknowledged_or_not_a_run(acks, recheck, match):
+    with pytest.raises(MA.AssignmentError) as ei:
+        MA.parse(_recheck_doc([GOOD], acks=acks, recheck=recheck))
+    assert any(match in p for p in ei.value.problems)
+    with pytest.raises(MA.AssignmentError):
+        MA.parse(json.dumps({"version": 1, "runs": [GOOD], "failures_acknowledged": [], "guard_recheck": "x"}))
+
+
+def _guard_refused(world) -> None:
+    """The run computes (exit 0) and the guard refuses its files: the failure (e), with the files' sha256 recorded."""
+    world.assign([world.entry(mode="price")])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and a.trace == ["guard"] and world.mac_refs_on_origin() == []
+    rec = json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))
+    assert rec["reason"].startswith(AG.GUARD_REFUSED)
+    assert set(rec["files"]) == {"results/t_units.csv", "results/t_units.csv.manifest.json", "results/t_trades.csv",
+                                 "results/t_trades.csv.manifest.json"}
+
+
+def _fix_guard_on_master(world) -> None:
+    """A stand-in for the guard fixed on master: the allow-list classing the fake run's columns, committed."""
+    (world.lead / "tests" / "price_level_allowlist.csv").write_text(ALLOW_ALL, encoding="utf-8")
+    MW.git(world.lead, "add", "-A")
+    MW.git(world.lead, "commit", "-q", "-m", "the guard fixed")
+    MW.git(world.lead, "push", "-q", "origin", "master")
+
+
+def test_a_guard_refusal_is_rechecked_and_pushed_without_recomputing(world):
+    _guard_refused(world)
+    failed_before = (world.state / "t-run.failed").read_bytes()
+    computed = {p: (world.runs / "t-run" / p).read_bytes() for p in ("results/t_units.csv", "results/t_trades.csv")}
+    _fix_guard_on_master(world)
+    world.assign([world.entry(mode="price")], acks=("t-run",), recheck=("t-run",))
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    assert a.run_clean.calls == []                                    # nothing recomputed, no run command
+    assert a.trace == ["recheck", "guard", "push"]
+    assert world.mac_refs_on_origin() == ["refs/heads/mac/t-run"]
+    for p, body in computed.items():                                  # the computed files, byte for byte
+        assert subprocess.run(["git", "show", f"refs/heads/mac/t-run:{p}"], cwd=world.origin,
+                              capture_output=True).stdout == body
+    record = json.loads(MW.git(world.origin, "show", "refs/heads/mac/t-run:run.json"))
+    assert record["guard_recheck"]["files_matched_marker"] is True
+    assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "pushed"
+    assert (world.state / "t-run.failed").read_bytes() == failed_before   # the first refusal stays on record
+    assert "guard_recheck" in json.loads((world.state / "t-run.done").read_text(encoding="utf-8"))
+    dest = collect(world)                                             # the lead's collect accepts it as any run
+    assert (dest / "t_units.csv").read_bytes() == computed["results/t_units.csv"]
+    a2, _ = agent(world)
+    assert a2.wake() == AG.OK and "recheck" not in a2.trace           # done: never again
+
+
+def test_no_recheck_without_the_leads_entry(world):
+    _guard_refused(world)
+    _fix_guard_on_master(world)
+    world.assign([world.entry(mode="price")], acks=("t-run",))        # acknowledged, not listed
+    a, said = agent(world)
+    assert a.wake() == AG.OK and a.trace == [] and a.run_clean.calls == []
+    assert world.mac_refs_on_origin() == [] and not (world.state / "t-run.recheck").exists()
+
+
+def test_a_recheck_refused_again_is_tried_once_per_master(world):
+    """The guard runs again on the recheck (the mutant that skips it pushes here); refused, nothing is pushed and it
+    is not tried again until origin/master moves."""
+    _guard_refused(world)
+    world.assign([world.entry(mode="price")], acks=("t-run",), recheck=("t-run",))   # the guard not fixed
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and a.trace == ["recheck", "guard"] and world.mac_refs_on_origin() == []
+    rec = json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))
+    assert rec["outcome"] == "refused" and "refused the run's files again" in rec["reason"]
+    assert any(s.startswith("mac_agent: RECHECK REFUSED: t-run") for s in said)
+    a2, _ = agent(world)
+    assert a2.wake() == AG.OK and "recheck" not in a2.trace and a2.run_clean.calls == []
+    _fix_guard_on_master(world)
+    a3, said3 = agent(world)
+    assert a3.wake() == AG.OK, said3
+    assert a3.trace == ["recheck", "guard", "push"] and world.mac_refs_on_origin() == ["refs/heads/mac/t-run"]
+
+
+def test_a_recheck_never_touches_a_failure_that_was_not_the_guards(world):
+    world.assign([world.entry(mode="fail")])
+    a0, _ = agent(world)
+    assert a0.wake() == AG.FAILED
+    _fix_guard_on_master(world)
+    world.assign([world.entry(mode="fail")], acks=("t-run",), recheck=("t-run",))
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and a.trace == ["recheck"] and a.run_clean.calls == []
+    assert "not the price-level guard's refusal" in json.loads(
+        (world.state / "t-run.recheck").read_text(encoding="utf-8"))["reason"]
+    assert world.mac_refs_on_origin() == []
+
+
+def _reforge(world, rel: str, body: bytes) -> None:
+    """Change a computed CSV and make its manifest agree (so only the failure marker's sha256 can tell)."""
+    p = world.runs / "t-run" / rel
+    p.write_bytes(body)
+    mp = Path(str(p) + MA.MANIFEST_SUFFIX)
+    m = json.loads(mp.read_text(encoding="utf-8"))
+    m["sha256"] = sha256(body)
+    mp.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("defect,match", [
+    ("changed", "differ from those the guard refused"),
+    ("gone", "checkout or log is gone"),
+    ("no_exit", "does not end 'EXIT 0'"),
+    ("log_changed", "log differs from the one beside"),
+    ("badsha", "the run's files are not the assignment's"),
+    ("commit", "not the assignment's"),
+])
+def test_a_recheck_refuses_files_that_are_not_the_computed_ones(world, defect, match):
+    _guard_refused(world)
+    _fix_guard_on_master(world)
+    world.assign([world.entry(mode="price")], acks=("t-run",), recheck=("t-run",))
+    if defect == "changed":
+        _reforge(world, "results/t_units.csv", b"unit,value\n0,1\n")
+    elif defect == "gone":
+        (world.runs / "t-run.log").unlink()
+    elif defect == "no_exit":
+        log = world.runs / "t-run.log"
+        log.write_text(log.read_text(encoding="utf-8") + "appended\n", encoding="utf-8")
+    elif defect == "log_changed":                                     # still ending EXIT 0
+        log = world.runs / "t-run.log"
+        lines = log.read_text(encoding="utf-8").splitlines(True)
+        log.write_text("".join(lines[:-1]) + "an inserted line\n" + lines[-1], encoding="utf-8")
+    elif defect == "badsha":
+        (world.runs / "t-run" / "results" / "t_trades.csv").write_bytes(b"unit,value\n")
+    else:
+        rec = json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))
+        rec["commit"] = "0" * 40
+        (world.state / "t-run.failed").write_text(json.dumps(rec), encoding="utf-8")
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and "push" not in a.trace and a.run_clean.calls == []
+    assert world.mac_refs_on_origin() == []
+    assert match in json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["reason"]

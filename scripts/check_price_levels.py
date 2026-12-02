@@ -35,11 +35,13 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"check_price_levels: could not run the check: {exc}", file=sys.stderr)
         return 2
-    allowed = len(rep.findings) - len(rep.refused)
+    allowed = len(rep.findings) - len(rep.refused) - len(rep.classed)
     print(f"check_price_levels: {len(rep.files)} files, {len(rep.refused)} refused, {allowed} allow-listed, "
-          f"{len(rep.stale)} stale entries, {rep.seconds:.2f} s")
+          f"{len(rep.classed)} classed by a declared schema, {len(rep.stale)} stale entries, {rep.seconds:.2f} s")
     for f in rep.refused:
         print(f"  REFUSED {f}")
+    for n in rep.notes:
+        print(f"  note: {n}")
     for a in rep.stale:
         print(f"  stale allow-list entry (matches nothing): {a.file},{a.rule},{a.column}")
     if rep.refused or rep.stale:
