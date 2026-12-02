@@ -237,7 +237,7 @@ def report(rates: tuple[float, ...] = RATE_GRID, workers: tuple[int, ...] = (2, 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rate-log", type=Path, help="Q-237's identity log (scripts/topstep_fast_identity.py)")
+    ap.add_argument("--rate-log", type=Path, help="Q-237's identity log (the identity script's output, read by key)")
     ap.add_argument("--free-gb", type=float, help="free memory at the run's start (E-320 (4))")
     ap.add_argument("--cores", type=int, default=12, help="physical cores (E-320 (4); this machine's 12)")
     a = ap.parse_args(argv)
