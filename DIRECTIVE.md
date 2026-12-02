@@ -60,7 +60,7 @@ cannot grow is visible.
 `STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`, merges branches and pushes. Workers propose decision rows as one finished
 line with `D-NNN`; the lead numbers and commits them.
 
-**Worktrees always in use** (the operator wants several working at all times):
+**Worktrees in use as memory allows** (E-340, G-6: agent workers follow E-320 (4)'s memory rule, within E-326's cap of two suite-running workers):
 - `wt-verify` -- the research-structure track: the identities, the audit's fixes, stress checks, the engine.
 - `wt-levels` -- signal sources and the mix: the trigger library by session, the naive coin, the component
   scheduler, the mix router and its no-opposing-positions guard (E-208).

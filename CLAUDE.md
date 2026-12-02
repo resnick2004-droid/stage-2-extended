@@ -6,7 +6,7 @@ vendored read-only. The charter is [`CHARTER.md`](CHARTER.md); the decision log 
 [`STATUS.md`](STATUS.md); the log [`PROGRESS.md`](PROGRESS.md); the lead's standing orders
 [`DIRECTIVE.md`](DIRECTIVE.md). The brief this repository was started from is
 `vendor/stage2/docs/HANDOFF_NEW_REPO_2026-11-15.md`, and the orchestration's is `docs/BOOTSTRAP_NEW_REPO_ORCHESTRATOR.md`
--- read both once in full.
+-- read on need. A new lead reads [`LEAD_ORIENTATION.md`](LEAD_ORIENTATION.md) first (E-340, G-9).
 
 > **The operator's authority (Stage 2 D-452, carried):** anything that improves the research -- subagents, worktrees,
 > tools, workflows -- is done without asking, **except a payment**: never authorise a purchase, subscription, billing
