@@ -18,6 +18,7 @@ copied byte-exact from Stage 2 commit a5708aa; sha256 in E-005). They are not ed
 | Part 1 and Part 6.2: "at least 5 minutes" | **amended in place (E-203):** at least L minutes, L = 5 the reference, 3 and 2 counted variants (E-202 (2)(c)) |
 | Part 3, Part 5's worktree list and report, Part 6.2's test, 6.3 A, B and C, the power paragraph, "A candidate" | **amended in place (E-210):** judged on the journey under zero edge, not on a coin-twin lift; RL3 recast and F-02 and family B parked (E-208); each firm its own baselines; the data question asked before the first search pin |
 | Part 5's steps 2, 3 and "Silence" | **amended in place (E-326, the operator's directive of 2026-12-01):** the escalation rule (above 48 wall-clock hours, 2 red-team BLOCK cycles, a major bottleneck: to the operator at once, with a short decision brief); the red team's BLOCK confined to five material classes, one review and one fix check |
+| Part 5's "Briefs to workers" and "Silence" | **amended in place (E-333, the operator's directive of 2026-12-01):** the compute-first design gate (step 0): the multiplier arithmetic before any plan, declaration or build; above 48 wall-clock hours brute force, redesign the method (pilot-and-scale, striding, analytical bounds, batching) before drafting or escalating; escalate only a real trade-off left after the shortcuts are exhausted; infrastructure bottlenecks likewise |
 | Part 3, 6.3 C, "A candidate" and the Part 3 row above | **amended in place (E-221, the lead's rulings by the operator's delegation):** inside each limit at its point estimate, which governs, the one-sided check beside it (the lead's O-5 ruling); the held-out years spent once by one joint fixed-sequence test of every firm's finalists (O-1); the limits, bankroll budgets, weights and size that matters the lead's, from H4's search-year results by a rule declared before H4 is read (O-3, Wave 4.2) |
 
 ---
@@ -86,6 +87,14 @@ Create more as the queue needs; remove ones that finish.
    at most one heavy run holds the run lock (`run.lock` at the repository root: the holder, the job, the start time,
    the expected end; a stale lock older than its expected end plus an hour is investigated, not stolen); light work
    runs in parallel. Put a watch on every heavy job (a stall, a failure line, the exit).
+
+**Step 0, the compute-first design gate (E-333).** Before any plan, declaration or build is drafted or briefed, the
+lead does the multiplier arithmetic (histories x arms x seeds x starts x sessions x the measured cost a unit). If the
+brute-force version exceeds 48 wall-clock hours, it is not drafted and not escalated as "buy compute or shelve it": the
+statistical or computational method is redesigned first (pilot-and-scale with a validated subset, start striding by the
+effective sample size, analytical or exactness bounds, larger batches, a second machine) until it fits; only a real
+trade-off left after the valid shortcuts are exhausted goes to the operator (E-326's brief). An infrastructure
+bottleneck is treated the same way: a slow gate is a design bug to locate, not a fact to accept.
 
 **Briefs to workers** are complete and self-contained: the goal, the decision row to read, the files to start from,
 what is out of scope, the limits of Part 1, the hand-back format (commits, files, the identities and what they
