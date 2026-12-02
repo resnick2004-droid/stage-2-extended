@@ -79,59 +79,9 @@
         "results/h4_trades_p16_p3.csv",
         "results/h4_readings_p16_p3.csv"
       ]
-    },
-    {
-      "name": "h4-b-p16-p4",
-      "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
-      "command": "python scripts/h4_rebaseline.py --part H4-B --baseline p16 --start-lo 450 --start-hi 600 --part-tag p4 --workers 2",
-      "hours": 6,
-      "mem_gb": 3,
-      "task": "Q-188b",
-      "outputs": [
-        "results/h4_units_p16_p4.csv",
-        "results/h4_trades_p16_p4.csv",
-        "results/h4_readings_p16_p4.csv"
-      ]
-    },
-    {
-      "name": "h4-b-p16-p5",
-      "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
-      "command": "python scripts/h4_rebaseline.py --part H4-B --baseline p16 --start-lo 600 --start-hi 750 --part-tag p5 --workers 2",
-      "hours": 6,
-      "mem_gb": 3,
-      "task": "Q-188b",
-      "outputs": [
-        "results/h4_units_p16_p5.csv",
-        "results/h4_trades_p16_p5.csv",
-        "results/h4_readings_p16_p5.csv"
-      ]
-    },
-    {
-      "name": "h4-b-p16-p6",
-      "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
-      "command": "python scripts/h4_rebaseline.py --part H4-B --baseline p16 --start-lo 750 --start-hi 900 --part-tag p6 --workers 2",
-      "hours": 6,
-      "mem_gb": 3,
-      "task": "Q-188b",
-      "outputs": [
-        "results/h4_units_p16_p6.csv",
-        "results/h4_trades_p16_p6.csv",
-        "results/h4_readings_p16_p6.csv"
-      ]
-    },
-    {
-      "name": "h4-b-p16-p7",
-      "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
-      "command": "python scripts/h4_rebaseline.py --part H4-B --baseline p16 --start-lo 900 --start-hi 1034 --part-tag p7 --workers 2",
-      "hours": 6,
-      "mem_gb": 3,
-      "task": "Q-188b",
-      "outputs": [
-        "results/h4_units_p16_p7.csv",
-        "results/h4_trades_p16_p7.csv",
-        "results/h4_readings_p16_p7.csv"
-      ]
     }
   ],
-  "failures_acknowledged": ["h4-b-coin-p5"]
+  "failures_acknowledged": [
+    "h4-b-coin-p5"
+  ]
 }
