@@ -58,6 +58,7 @@ if mode == "extra":
 '''
 
 ALLOWLIST = "file,rule,column,reason\n"
+STATUS_REF = "refs/heads/mac/status"
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -104,7 +105,16 @@ class World:
         return dict(line.split(" ", 1) for line in out.splitlines() if line) if out else {}
 
     def mac_refs_on_origin(self) -> list[str]:
-        return [r for r in self.remote_refs() if r.startswith("refs/heads/mac/")]
+        """The result branches `mac/<run>` on origin (the heartbeat's `mac/status` is not one, the Mac self-report)."""
+        return [r for r in self.remote_refs() if r.startswith("refs/heads/mac/") and r != STATUS_REF]
+
+    def status(self) -> dict | None:
+        """The status the agent last pushed to origin's `mac/status` (its one file), or None."""
+        out = subprocess.run(["git", "show", f"{STATUS_REF}:status.json"], cwd=self.origin, capture_output=True)
+        return json.loads(out.stdout) if out.returncode == 0 else None
+
+    def status_files(self) -> list[str]:
+        return git(self.origin, "ls-tree", "-r", "--name-only", STATUS_REF).splitlines()
 
 
 def make_world(tmp: Path) -> World:
