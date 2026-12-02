@@ -63,7 +63,7 @@ MARK = "**Declaration kind: design search.**"
 AWAIT = "awaiting W42-R2's application, Q-189"
 #: decision rows the draft cites that the lead's records commit adds to master (E-296, E-297): the plain lint may
 #: report them missing only while master lacks them -- the allowance expires by itself once the rows land
-PENDING_ROWS = ("E-296", "E-297", "E-308", "E-325", "E-329")
+PENDING_ROWS = ("E-296", "E-297", "E-308", "E-325", "E-329", "E-340")
 #: section 7's inputs that come from W42-R1's applied output, each with the output key the head list names
 W42_ROWS = {
     "**the limits**": "`limits`",
@@ -775,7 +775,8 @@ def test_k_max_is_the_loaded_spaces(text: str) -> None:
     assert "**k_max = 75**" in s7 and "4 x 75 = 300" in _flat(_section(text, 13))
     assert "22 + 4 x 10 + 11 = 73 at most" in s7 and "**75 is kept as the declared bound** (`survey_parts.K_MAX_DECLARED`)" in s7
     assert "the built space's count is `survey_parts.k_max`" in s7 and "23 + 4 x 10 + 11 = 74 at most;" not in s7
-    assert "plateau.critical_value(0.05, 75, 64)" in s7 and "plateau.critical_value(0.05, 75, 64)" in _spec(text)[
+    # Q-246: the tolerance's k is the tested neighbourhood's (`test_q246_the_plateau_steps_continuous_and_integer_levers_only`)
+    assert "plateau.critical_value(0.05, 44, 64)" in s7 and "plateau.critical_value(0.05, 44, 64)" in _spec(text)[
         "plateau"]["rule"]["tolerance_se"]
     assert "768 + 4 + 300 = 1072" in _flat(_section(text, 13))
     assert _spec(text)["parts"]["space"]["params"].get("design_wide") == ["S2"]
@@ -1367,3 +1368,194 @@ def test_e329_the_scripts_the_reading_call_loads_by_path_are_on_the_line(text: s
     assert '"h2_overnight_flags.csv"' in inspect.getsource(RD.load_world)
     assert problems(files - {"scripts/h4_rebaseline.py"}), "the check finds a missing script"
     assert problems(files - {"extended/procmem.py"}), "the check finds a missing module of the script's closure"
+
+
+def test_q246_the_plateau_steps_continuous_and_integer_levers_only(text: str) -> None:
+    """Q-246 (E-339 (2)): section 7's plateau rule reads the categoricals beside, its exact law at the tested k
+    (`survey_parts.k_stepped` on the loaded space, the same narrowed space as `test_k_max_is_the_loaded_spaces`), the
+    block's rule names the mode, and section 6 keeps the beside readings out of the ranking and the order rule."""
+    from extended import lever_space as LS, plateau as PL, search_space as SS, survey_parts as SP
+
+    s6, s7, spec = _flat(_section(text, 6)), _flat(_section(text, 7)), _spec(text)
+    rule = spec["plateau"]["rule"]
+    assert rule["categoricals"] == PL.BESIDE and "plateau.critical_value(0.05, 44, 64)" in rule["tolerance_se"]
+    assert "(read beside)" in rule["steps"]
+    PL.PlateauRule(steps={"x": 1.0}, radius=1, tolerance_se=1.0, margin=0.0, side="worse", min_share=1.0,
+                   min_neighbours=1, min_per_lever=1, categoricals=rule["categoricals"])   # the code takes the word
+    for x in ("**it steps continuous and integer levers only**", "`plateau.critical_value(0.05, 44, 64)`",
+              "**k = 44**", "14 + 5 x 6 = 44", "`survey_parts.K_STEPPED_DECLARED` (44, met exactly)",
+              "**a categorical or on/off lever is read and reported beside, never a refusal**",
+              "**after the verdict is fixed**", "`PlateauVerdict.beside`", "**never counted**",
+              "**never a refusal of the candidate**", "**kept out of the finalist order rule**",
+              "**what it costs:** a history peak lying wholly along a categorical direction is no longer tested",
+              "accepted when every tested neighbour read holds",
+              "no neighbour that could be read is excused", "the held-out test, not the plateau, bounds the verdict"):
+        assert x in s7, x
+    assert "no safeguard is weakened" not in s7 and "every active lever stepped" not in s7          # m-1
+    assert "plateau.critical_value(0.05, 75, 64)" not in s7
+    assert "**and never on a plateau reading**" in s6
+    assert "The plateau's categorical cells read beside (section 7, Q-246) are never in it" in s6
+    # the tested k on the loaded space (S1's slot dimensions added where this tree lacks its git-ignored file)
+    sources = {"evening": ("p14",), "asia": ("p14",), "london": ("p14",), "ny_am": ("p14", "rl3"), "ny_pm": ("p14",)}
+    sp = SS.from_lever_space(slots={k: 1 for k in sources})
+    has_s1 = {d.name.split(".")[0] for d in sp.dims if d.name.endswith(".S1")}
+    built = SP._narrow(sp, {k: list(v) for k, v in sources.items()}, SP.HELD, ["S2"])
+    assert "S1" in LS.LEVERS
+    assert SP.k_stepped(built) + 2 * len(set(sources) - has_s1) == SP.K_STEPPED_DECLARED == 44
+
+
+def test_q246_the_realised_risk_gate_by_the_share_of_units(text: str) -> None:
+    from extended import survey_parts as SP
+
+    s4, s6 = _flat(_section(text, 4)), _flat(_section(text, 6))
+    assert "**the share of its units below 90 % exceeds the calibrated line** `survey_parts.REALISED_UNIT_LINE`" in s4
+    assert f"exceeds `survey_parts.REALISED_UNIT_LINE` ({SP.REALISED_UNIT_LINE})" in s6
+    for x in ("**refused by the share of units**", "**the line calibrated before any reading from a declared model of "
+              "a legitimate design**", "`survey_parts.REALISED_UNITS_MIN`", "`scripts/f13_realised_line.py`",
+              "`tests/test_realised_gate.py`", "the model's independence of units is an assumption"):
+        assert x in s6, x
+    assert SP.REALISED_UNIT_LINE == SP.realised_line() and SP.REALISED_ALPHA == 0.05
+    assert (ROOT / "scripts" / "f13_realised_line.py").is_file()
+
+
+def test_q246_p2_8_and_the_fix_checks_minors(text: str) -> None:
+    """P2-8 (wording); the fix check's m-1 (above), m-2, m-4 and m-5; the section 16 row."""
+    s6, s12, s14, s16 = (_flat(_section(text, n)) for n in (6, 12, 14, 16))
+    assert "**It is a local search, not a map of the space** (P2-8 of the external audit, E-340 (2))" in s6
+    assert "a region no design reached is unknown, not judged poor" in s6
+    assert "(E-331 (1): screen 16 indices, stride 8, inside E-326 (3)'s band, the lead's;" in s6                 # m-4
+    assert "Q-234's brief under E-329 (6)" not in s6
+    assert "**A heavy check's verdict counts only while its cover is unchanged** (E-104's positional token rule" in s12
+    assert "`identity_tokens.held`" in s12 and "`identity_cover.BASE`" in s12                                   # m-2
+    assert "each held by its token over its cover from the token's commit to the go row's runner commit" in s14
+    items = _head_items(text)
+    assert "**the finalists' search-year stress reading owed**" in items[5] and "**status: done**" in items[5]  # m-5
+    assert "the scoring fixes and the pin round's prepared items" in s16
+
+
+def test_q246_beas_calendar_prepared_and_landing_with_the_pin(text: str) -> None:
+    from extended import survey_parts as SP
+
+    items = _head_items(text)
+    for x in ("**BEA's calendar owed** (Q-234a)", "`scripts/bea_gdp_derive.py`", "`tests/test_bea_gdp_derive.py`",
+              "**the derived file lands with the pin's row**", "`BEA_LANDED`", "**and the count's call is owed**"):
+        assert x in items[7], x
+    assert SP.BEA_CALENDAR == "config/calendar_bea_gdp.csv"
+    src = (ROOT / "tests" / "test_survey_news.py").read_text(encoding="utf-8")
+    assert re.search(r"^BEA_LANDED = (True|False)$", src, re.M)
+    landed = (ROOT / SP.BEA_CALENDAR).is_file()
+    from extended import reader as R
+    assert (SP.BEA_CALENDAR in set(R._deciding_files(text))) == landed
+
+
+def test_q246_the_fast_evaluators_option_is_stated_not_adopted(text: str) -> None:
+    """The option's module list is `survey_fast`'s closure beyond the line, exactly; none of it is on the line; the
+    runner part names no evaluator (the replay runs); the screen's audit spec is the one E-336 (1) proposed."""
+    from extended import reader as R, survey as SV, topstep_seeds as TS
+
+    s1, spec = _flat(_section(text, 1)), _spec(text)
+    files = set(R._deciding_files(text))
+    clo = {Path(p).resolve().relative_to(ROOT.resolve()).as_posix()
+           for p in SV.closure_files("extended.survey_fast").values()}
+    beyond = sorted(clo - files)
+    i = s1.index("**An option, not adopted (Q-246; E-336 (1)): the fast evaluator.**")
+    j = s1.index("**This text does not adopt it:**", i)
+    named = sorted(set(re.findall(r"`(extended/\w+\.py)`", s1[i:j])))
+    assert named == beyond and not set(named) & files, (named, beyond)
+    assert "evaluator" not in spec["parts"]["runner"]["params"] and "audit_spec" not in spec["parts"]["runner"]["params"]
+    sp = TS.AUDIT_SPECS["f13_screen"]
+    assert (sp.role, sp.part, sp.share, sp.min_lanes, sp.tests_only) == ("q237_audit", TS.AUDIT_PART, 0.125, 1, False)
+    assert '`"evaluator": "fast", "audit_spec": "f13_screen"`' in s1 and "role `q237_audit`" in s1
+
+
+# ------------------------------------------------------------------------------------------------ Q-246: the pin round
+
+
+#: m-3 of the fix check: a literal `results/...` or `config/...` path (a string, or `"results" / "<x>"` joined) in a
+#: listed module or script
+_DATA_PATH = re.compile(r'''(?x)
+    ["'](?P<lit>(?:results|config)/[^"'\s{}]+)["']
+  | ["'](?P<head>results|config)["']\s*/\s*["'](?P<tail>[^"'{}]+)["']
+  | \b(?:RESULTS_DIR|CONFIG_DIR)\s*/\s*["'](?P<cfg>[^"'{}]+)["']''')
+#: a path expression building on the vendored tree (`VENDOR_STAGE2`, propedge's `CONFIG_DIR`, or `"vendor" / "stage2"`)
+_VENDOR_BASE = re.compile(r'''VENDOR_STAGE2|\bCONFIG_DIR\b|["']vendor["']\s*/\s*["']stage2["']''')
+#: by-path reads that are neither inputs on the line nor a part's data, each with why it binds nothing a reading uses
+DATA_BESIDE = {
+    "results/read_ledger.jsonl": "the read ledger: an append-only record the reader checks, never a reading's input",
+    "results/variants.jsonl": "the variant log: written by the clean run, never a reading's input",
+    "config/w42_r1_pin.json": "W42-R1's pin record, held by its sha256 in `wave42_r2.PARENT_SHA256`",
+    "config/w42_r2_pin.json": "W42-R2's pin record, read at HEAD and held to the pinning commit (`survey.W42_PIN_FILE`)",
+    "config/calendar_bea_gdp.csv": "BEA's derived calendar: lands with the pin's row, which adds it to the line "
+                                   "(the head's item 7; `tests/test_survey_news.py`'s `BEA_LANDED`)",
+}
+
+
+def _part_data_paths(text: str) -> set[str]:
+    out: set[str] = set()
+    for part in _spec(text)["parts"].values():
+        if isinstance(part, dict) and "data" in part:
+            out |= set(re.findall(r"(?:vendor/stage2/)?(?:results|config)/[\w./-]+\w", json.dumps(part["data"])))
+    return out
+
+
+def _vendored() -> set[str]:
+    return {ln.split(None, 1)[1].strip() for ln in (ROOT / "vendor" / "MANIFEST_stage2.sha256").read_text(
+        encoding="utf-8").splitlines() if ln.strip()}
+
+
+def data_path_problems(files: set[str], bound: set[str], sources: dict[str, str] | None = None) -> list[str]:
+    """Every by-path `results/` or `config/` read in a listed module or script (`sources`: {name: text}, default the
+    line's own files) is on the line, in a part's `data` (`bound`), a vendored file under the vendor manifest, or in
+    `DATA_BESIDE`. The base: a line building on the vendored tree is the vendored file; else the file that exists, at
+    the root or the vendored tree -- both bound when both exist."""
+    vend = _vendored()
+    if sources is None:
+        sources = {f: (ROOT / f).read_text(encoding="utf-8") for f in sorted(files)
+                   if f.endswith(".py") and (ROOT / f).is_file()}
+    out = []
+    for name, body in sources.items():
+        for i, ln in enumerate(body.splitlines(), 1):
+            for m in _DATA_PATH.finditer(ln):
+                rel = m.group("lit") or (f"{m.group('head')}/{m.group('tail')}" if m.group("head") else
+                                         f"config/{m.group('cfg')}")
+                rel = rel.rstrip("/")
+
+                def ok(p: str) -> bool:
+                    if p in files or p in bound or p in DATA_BESIDE:
+                        return True
+                    if p.startswith("vendor/stage2/"):
+                        q = p[len("vendor/stage2/"):]
+                        return q in vend or any(v.startswith(q + "/") for v in vend)
+                    return False
+
+                vend_p = f"vendor/stage2/{rel}"
+                seg = re.split(r"[,=(]", ln[:m.start()])[-1]        # this path's own expression on the line
+                if _VENDOR_BASE.search(seg):
+                    cands = [vend_p]
+                else:
+                    cands = [p for p in (rel, vend_p) if (ROOT / p).exists()] or [rel]
+                bad = [p for p in cands if not ok(p)]
+                if bad:
+                    out.append(f"{name}:{i} reads {bad[0]} by path")
+    return out
+
+
+def test_q246_m3_every_data_file_read_by_path_is_bound(text: str) -> None:
+    """The fix check's m-3: a generic scan of every listed module and script for a `results/` or `config/` file read
+    by path, each on the line, in a part's data, vendored under the manifest, or beside with its reason; positive
+    controls: a planted new read, and a line without the early-close calendar or the flags file, are caught."""
+    from extended import reader as R
+
+    files, bound = set(R._deciding_files(text)), _part_data_paths(text)
+    assert {"results/s1_range.csv", "results/search_calendar.csv", "vendor/stage2/results/stop_band.csv"} <= bound
+    assert data_path_problems(files, bound) == []
+    planted = {"extended/planted.py": 'X = ROOT / "results" / "new_input.csv"\nY = "config/new_rule.yaml"\n'
+                                      'a, b = ROOT / "config" / "x.yaml", VENDOR_STAGE2 / "config" / "rules.yaml"\n'}
+    got = data_path_problems(files, bound, planted)
+    assert got == ["extended/planted.py:1 reads results/new_input.csv by path",
+                   "extended/planted.py:2 reads config/new_rule.yaml by path",
+                   "extended/planted.py:3 reads config/x.yaml by path"], got     # its vendored neighbour binds
+    for gone in ("config/calendar_early_closes.csv", "results/h2_overnight_flags.csv"):
+        assert data_path_problems(files - {gone}, bound), gone
+    assert data_path_problems(files, bound - {"results/search_calendar.csv"}), "a part's data unbound is caught"
+    assert not (ROOT / "config" / "calendar_bea_gdp.csv").exists() or "config/calendar_bea_gdp.csv" in files

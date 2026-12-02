@@ -46,9 +46,29 @@ def _edit(fn_name: str, old: str, new: str):
     return ns[fn_name]
 
 
+#: Q-246 (E-334 (2)): False until F-13's pin row lands `config/calendar_bea_gdp.csv` (derived by
+#: `scripts/bea_gdp_derive.py` from the verified `config/calendar_bea_gdp_releases.csv`) and flips this to True
+BEA_LANDED = False
+
+
 def test_the_loader_refuses_while_beas_calendar_is_absent():
-    with pytest.raises(SP.NewsRefused, match="does not exist"):
-        SP.load_news()
+    """Two states: before the pin row, the derived file is absent and the loader refuses; after it, the landed file is
+    byte for byte the derivation from the verified calendar and the loader reads it."""
+    from extended import ROOT
+
+    path = ROOT / SP.BEA_CALENDAR
+    assert path.is_file() == BEA_LANDED, "the derived BEA calendar lands only with the pin row, flipping BEA_LANDED"
+    if not BEA_LANDED:
+        with pytest.raises(SP.NewsRefused, match="does not exist"):
+            SP.load_news()
+        return
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("bea_gdp_derive", ROOT / "scripts" / "bea_gdp_derive.py")
+    D = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(D)
+    assert path.read_bytes().replace(b"\r\n", b"\n") == D.derive().encode("utf-8")
+    assert SP.load_news().coverage["bea"]
 
 
 def test_the_vendored_calendars_give_the_declared_minutes_and_cover_the_development_window(tmp_path):

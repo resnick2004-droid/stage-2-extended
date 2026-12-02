@@ -2091,7 +2091,10 @@ def plateau_step(ctx: Context, finalist: Any) -> Any:
     to it recorded, the finalist's re-read and limits read -- but each admitted neighbour before it is not run: a
     stand-in reading (the finalist's re-read under the neighbour's design) is handed to the check, which refuses the
     candidate at the refused neighbour, so no stand-in reaches a verdict (a verdict returned after one refuses the run
-    as a defect). Without a refused table, every neighbour is read as before."""
+    as a defect). Without a refused table, every neighbour is read as before. **Q-246:** under the rule's
+    `categoricals="beside"` only the tested neighbours (`plateau.neighbours`: continuous and integer levers) are gated
+    and can refuse the candidate; the categorical neighbours are read after the verdict is fixed, a book or gate
+    refusal of one (`_Refused`) recorded beside it (`PlateauVerdict.beside`), never the candidate's."""
     PL, SS = ctx.E.PL, ctx.E.SS
     rule = PL.PlateauRule(**dict(ctx.spec.plateau_rule, margin=ctx.obj.delta))
     first = plateau_gate_first(ctx, finalist, rule)
@@ -2126,7 +2129,7 @@ def plateau_step(ctx: Context, finalist: Any) -> Any:
         return same_journey(ctx, design, centre, ctx.ledger.reread)
 
     v = PL.check(finalist, ctx.space, rule, evaluate, ledger=ctx.ledger, ledger_seed=ctx.spec.plateau_seed,
-                 seed=ctx.spec.plateau_box_seed, inert=inert)
+                 seed=ctx.spec.plateau_box_seed, inert=inert, beside_refused=(_Refused,))
     if first is not None:
         raise SurveyRefused("the plateau returned a verdict past a neighbour whose table the gate refused (Q-223)")
     return v
@@ -2170,7 +2173,8 @@ def choose_finalists(ctx: Context) -> list[dict[str, Any]]:
                             "evaluated": v.evaluated, "held": v.held, "protocol_sha256": v.protocol_sha256,
                             "reread_limits": v.reread_limits, "size_at": v.size_at, "size_bound": v.size_bound,
                             "size_label": v.size_label,
-                            "unsteppable": dict(v.unsteppable_why)},          # E-325 (3): beside the verdict
+                            "unsteppable": dict(v.unsteppable_why),           # E-325 (3): beside the verdict
+                            "categoricals": v.categoricals, "beside": list(v.beside)},   # Q-246: beside, never kept
                    kept=bool(v.accepted), reason=v.reason)
         if v.accepted:
             finalists.append(rec)

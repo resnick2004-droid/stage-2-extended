@@ -21,8 +21,11 @@ design-wide dimension in place of one a slot, its range the loader's (the route'
 required** (item 6; section 3's S1 row, E-297 (3)): the space refuses (`PartsRefused`) unless S1's reading loads --
 in a clean checkout without `results/s1_range.csv` as anywhere else -- never falling back to a space without S1; the
 reading itself is `s1_range.load_range`'s, which refuses any file but the pinned one (`s1_range.PINNED_SHA256`).
-`k_max(space)` is the plateau's largest axes neighbourhood on the built space (section 7: refused above
-`K_MAX_DECLARED`).
+`k_max(space)` is the plateau's largest axes neighbourhood on the built space, every lever's neighbours counted, the
+categoricals' read beside included (section 13's bound on the plateau's cells: refused above `K_MAX_DECLARED`);
+`k_stepped(space)` the largest **tested** neighbourhood -- continuous and integer levers only, the categoricals read
+beside under F-13's rule (Q-246, E-339 (2); `plateau.PlateauRule.categoricals`) -- the k of the exact law's
+tolerance (section 7: refused above `K_STEPPED_DECLARED`).
 
 **The schedule builder (item 2).** The survey's design is mapped onto the route's space -- the same loader's
 `from_lever_space(slots=)`, every on slot's S2 the design's one w, each held lever at its declared cell -- by
@@ -37,11 +40,39 @@ table keys alone, read by the exact-bound screen before the campaign, `extended/
 the reading's units (start by seed) the runner reports: `supply` (the
 fewest scheduled trades in any search year: none in some year refuses), `unresolved_share` (the largest of the overall
 and every search year's share of trades reaching the 15:10 CT flatten: above D-212's line as D-308 raised it, read by
-`t7_forecast.admission_line` from Stage 2's vendored config, refuses), `realised_risk` (the share of trades whose
-realised risk is within `REALISED_TOL` of the allowance-capped intention: below `REALISED_SHARE` refuses; section 4's
-row, E-022 (1), E-032), `stop_band` (the scheduled trades outside the stop band: any refuses) and `pair_share` (the
+`t7_forecast.admission_line` from Stage 2's vendored config, refuses), `realised_risk` (each unit's share of trades
+whose realised risk is within `REALISED_TOL` of the allowance-capped intention; **the share of units below
+`REALISED_SHARE` above `REALISED_UNIT_LINE` refuses** -- the calibrated share-of-units rule below; section 4's row,
+E-022 (1), E-032), `stop_band` (the scheduled trades outside the stop band: any refuses) and `pair_share` (the
 largest resting component's share of fills the pair rule settled: above `pair_cap` refuses). The gate reads nothing
 else (F-10).
+
+**The realised-risk gate's share-of-units rule (Q-246; the operator's directive E-339 (2)).** The rule it replaces
+refused a design when any one unit fell below `REALISED_SHARE`, so its false-refusal rate grew with the number of
+units read (towards one at the deciding and re-read sizes, even for a design well inside the contract). The rule now:
+**refuse when the share of the reading's units whose realised share is below `REALISED_SHARE` exceeds
+`REALISED_UNIT_LINE`** (a unit that books no trade reads 1.0: never below). **The line is calibrated before any
+reading, from a declared model of a legitimate design** (`realised_calibration`):
+- *the model* -- a design at the contract's edge: each booked trade within `REALISED_TOL` of its capped intention
+  independently with probability exactly `REALISED_SHARE` (a design inside the contract has a higher rate, which only
+  lowers a unit's chance to fall below: the binomial's stochastic order), the units independent;
+- *a unit's chance to fall below* with n booked trades, q(n) = P(Bin(n, p0) / n < p0), p0 = `REALISED_SHARE`, by the
+  gate's own comparison; the model's least favourable q* = the largest q(n) over every n >= 1 (`realised_q_star`:
+  computed exactly to `REALISED_N_MAX`, past which Berry-Esseen's bound 1/2 + C rho / (sigma^3 sqrt(n)), C =
+  `BERRY_ESSEEN_C`, lies below the maximum found, so no n beyond can exceed it -- refused otherwise);
+- *the line* -- the least multiple of `REALISED_LINE_STEP` above q* at which Chernoff's bound on the share of units
+  below, exp(-U KL(line || q*)), is at most `REALISED_ALPHA` at `REALISED_UNITS_MIN` units (`realised_line`). The bound
+  falls as U grows, so the false-refusal rate at the model is at most `REALISED_ALPHA` **at every unit count from
+  `REALISED_UNITS_MIN` up** -- it does not grow with the units -- and for any unit whose own chance is below q*;
+- `REALISED_UNITS_MIN`, the fewest units a reading the gate decides on carries: E-326 (3)'s coarsest screen (the
+  least seed count of `survey_seeds.SCREEN_SEED_COUNT` on every `survey_seeds.SCREEN_STRIDE`'s largest-th start of the
+  pinned search calendar's sessions, `results/search_calendar.csv`, at the offset that leaves the fewest starts:
+  `realised_units`);
+- `realised_calibration(n_starts, sizes)` prints, for the screen, the deciding and the re-read unit counts, the exact
+  false-refusal rate at the model (the binomial tail at the line), its Chernoff bound and the old any-unit rule's rate
+  on the same model; `scripts/f13_realised_line.py` prints it for the draft's declared sizes. The model assumes
+  independent units; a dependence between units (one start's seed indices share its trades) widens the share's spread
+  and is not in the printed rate.
 
 **The runner and the playbook (item 2; Q-234, E-317).** `make_runner(coin_role=, side_rules=, source_params=)` is
 `survey_runner.DesignRunner` at its declared parameters (each design's job, its units, the stress arms;
@@ -80,12 +111,29 @@ HELD = {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}   # S5 fixed
 #                                                                        prices fees by the mini-mix only, D-324)
 DESIGN_WIDE = ("S2",)
 HELD_LABEL = "held by the declaration (F-13 section 3): fixed at its declared cell, never a dimension"
-#: section 7's declared bound on the plateau's largest axes neighbourhood (`k_max` refuses a space above it)
+#: section 13's declared bound on the plateau's largest axes neighbourhood, every lever's neighbours counted (the
+#: categoricals' read beside included): `k_max` refuses a space above it
 K_MAX_DECLARED = 75
+#: Q-246: section 7's declared bound on the plateau's largest **tested** neighbourhood (continuous and integer levers;
+#: the categoricals read beside): the k of the exact law's tolerance, `plateau.critical_value(0.05, K_STEPPED_DECLARED,
+#: 64)`; `k_stepped` refuses a space above it
+K_STEPPED_DECLARED = 44
 #: section 4's realised-risk row (E-022 (1), E-032): within this share of the allowance-capped intention ...
 REALISED_TOL = 0.10
-#: ... on at least this share of trades
+#: ... on at least this share of trades (a unit's realised share; the contract's edge, the model's p0)
 REALISED_SHARE = 0.90
+#: Q-246 (E-339 (2)): the share-of-units rule's calibration, declared before any reading (the module docstring): the
+#: false-refusal level at the model's least favourable legitimate design, at the fewest units a deciding reading
+#: carries; the trade counts q(n) is computed exactly to; the line's lattice; the fewest units (E-326 (3)'s coarsest
+#: screen on the pinned search calendar: the band's least seed count on every largest-stride-th of its sessions); and
+#: the line itself, `realised_line()` at these, pinned here and recomputed by `tests/test_realised_gate.py`
+REALISED_ALPHA = 0.05
+REALISED_N_MAX = 4096
+REALISED_LINE_STEP = 0.001
+REALISED_UNITS_MIN = 1648
+REALISED_UNIT_LINE = 0.642
+#: Berry-Esseen's constant for sums of independent identically distributed terms (Shevtsova's bound)
+BERRY_ESSEEN_C = 0.4748
 #: the gate's keys, exactly the survey-spec block's (F-10)
 GATE_KEYS = ("supply", "unresolved_share", "realised_risk", "stop_band", "pair_share")
 #: the reachability check's protocol: the search years, one seed index; the ledger is the check's own
@@ -299,6 +347,27 @@ def k_max(space: SS.Space) -> int:
     return total
 
 
+def k_stepped(space: SS.Space) -> int:
+    """Q-246: the plateau's largest **tested** axes neighbourhood on the built space under F-13's rule
+    (`categoricals="beside"`): each real or integer dimension two neighbours, a categorical none (read beside), a
+    conditional dimension counted only under its parent's cell, as `k_max`; refused above `K_STEPPED_DECLARED`."""
+    total = 0
+    groups: dict[str, dict[Any, int]] = {}
+    for d in space.dims:
+        n = 0 if d.kind == SS.CAT else 2
+        if d.active_if is None:
+            total += n
+        else:
+            parent, cell = d.active_if
+            groups.setdefault(parent, {})
+            groups[parent][cell] = groups[parent].get(cell, 0) + n
+    total += sum(max(by.values()) for by in groups.values())
+    if total > K_STEPPED_DECLARED:
+        raise PartsRefused(f"REFUSED: the space's largest tested neighbourhood is {total}, above the declared "
+                           f"{K_STEPPED_DECLARED}")
+    return total
+
+
 def cells(space: SS.Space, levers: Sequence[str]) -> int:
     """The distinct cells of the design-wide categorical `levers` the space admits (each combination repaired by the
     space, conditional dimensions to None where inactive): E-321 (3)'s count of A5 x A18."""
@@ -355,8 +424,10 @@ def make_gate(*, pair_cap: float) -> Any:
         if (x["pair_share"] > cap).any():
             return f"pair_share above the pair cap {cap}"
         if "realised_risk" in x:                            # a path key: the full gate's only (Q-223)
-            if (x["realised_risk"] < REALISED_SHARE).any():
-                return f"realised_risk: fewer than {REALISED_SHARE} of trades within {REALISED_TOL} of the intention"
+            below = realised_below_share(x["realised_risk"])    # Q-246: the share of units, never any one unit
+            if below > REALISED_UNIT_LINE:
+                return (f"realised_risk: {below:.4g} of units have fewer than {REALISED_SHARE} of trades within "
+                        f"{REALISED_TOL} of the intention, above the line {REALISED_UNIT_LINE}")
         return None
 
     def gate(view: Mapping[str, Any]) -> str | None:
@@ -370,6 +441,123 @@ def make_gate(*, pair_cap: float) -> Any:
     gate.table = table                                      # type: ignore[attr-defined]
     gate.table_keys = TABLE_KEYS                            # type: ignore[attr-defined]
     return gate
+
+
+# ------------------------------------------------------------------------------------------------ Q-246: realised risk
+
+
+def realised_below_share(per_unit: Any) -> float:
+    """The share of units whose realised share (`survey_reading.realised_share`) is below `REALISED_SHARE`: the gate's
+    statistic (the module docstring)."""
+    x = np.asarray(per_unit, float).ravel()
+    if x.size == 0 or not np.isfinite(x).all():
+        raise PartsRefused("REFUSED: the realised-risk units are empty or not finite")
+    return float(np.mean(x < REALISED_SHARE))
+
+
+def _below_count(n: int, p0: float) -> int:
+    """The largest k with k / n < p0 (the gate's own comparison, in floating point), -1 when none."""
+    k = int(math.floor(p0 * n))
+    while k >= 0 and k / n >= p0:
+        k -= 1
+    while (k + 1) / n < p0:
+        k += 1
+    return k
+
+
+def realised_q(p: float, n: int, p0: float = REALISED_SHARE) -> float:
+    """q(n): the chance a unit with `n` booked trades, each within the tolerance with probability `p`, has a realised
+    share below `p0` (P(Bin(n, p) / n < p0)); zero for a unit with no trade."""
+    from scipy.stats import binom
+
+    n = int(n)
+    if n <= 0:
+        return 0.0
+    k = _below_count(n, float(p0))
+    return 0.0 if k < 0 else float(binom.cdf(k, n, float(p)))
+
+
+def realised_q_star(p0: float = REALISED_SHARE, n_max: int = REALISED_N_MAX) -> tuple[float, int]:
+    """(q*, its n): the largest q(n) at the model (p = p0) over every n >= 1 -- computed exactly to `n_max`, and
+    refused unless Berry-Esseen's bound on every larger n, 1/2 + C rho / (sigma^3 sqrt(n)) with rho / sigma^3 =
+    (p0^2 + (1 - p0)^2) / sqrt(p0 (1 - p0)), lies below it (P(X < n p0) <= Phi(0) + that bound)."""
+    best, arg = -1.0, 0
+    for n in range(1, int(n_max) + 1):
+        q = realised_q(p0, n, p0)
+        if q > best:
+            best, arg = q, n
+    tail = 0.5 + BERRY_ESSEEN_C * (p0 ** 2 + (1 - p0) ** 2) / math.sqrt(p0 * (1 - p0)) / math.sqrt(int(n_max) + 1)
+    if not tail < best:
+        raise PartsRefused(f"REFUSED: q(n) past n_max = {n_max} is bounded only by {tail:.4f}, not below the maximum "
+                           f"found {best:.4f}: raise n_max")
+    return best, arg
+
+
+def _kl(a: float, b: float) -> float:
+    return a * math.log(a / b) + (1 - a) * math.log((1 - a) / (1 - b))
+
+
+def chernoff(units: int, line: float, q: float) -> float:
+    """Chernoff's bound on P(Bin(U, q) >= U line) for line > q: exp(-U KL(line || q)); one at or below q."""
+    if line <= q:
+        return 1.0
+    if line >= 1.0:
+        return float(q ** int(units))
+    return float(math.exp(-int(units) * _kl(float(line), float(q))))
+
+
+def realised_line(alpha: float = REALISED_ALPHA, units_min: int = REALISED_UNITS_MIN, p0: float = REALISED_SHARE,
+                  n_max: int = REALISED_N_MAX, step: float = REALISED_LINE_STEP) -> float:
+    """The line: the least multiple of `step` above q* whose Chernoff bound at `units_min` units is at most `alpha`
+    (the module docstring)."""
+    q, _ = realised_q_star(p0, n_max)
+    k = int(math.floor(q / step)) + 1
+    while k * step < 1.0:
+        line = round(k * step, 10)
+        if chernoff(units_min, line, q) <= alpha:
+            return line
+        k += 1
+    raise PartsRefused(f"REFUSED: no line below one bounds the false refusal at {alpha} on {units_min} units")
+
+
+def realised_refusal(units: int, q: float, line: float = REALISED_UNIT_LINE) -> float:
+    """The exact chance the gate refuses a reading of `units` independent units, each below with chance `q`:
+    P(Bin(U, q) > U line), by the gate's own comparison of the share with the line."""
+    from scipy.stats import binom
+
+    u = int(units)
+    k = int(math.floor(line * u))
+    while k >= 0 and k / u > line:
+        k -= 1
+    while (k + 1) / u <= line:
+        k += 1
+    return float(binom.sf(k, u, float(q)))
+
+
+def realised_units(n_starts: int, seeds: int, stride: int) -> int:
+    """The fewest units a reading of `seeds` seed indices on every `stride`-th of `n_starts` calendar sessions carries,
+    over every offset below the stride (`survey.load_spec`'s rule): seeds x floor(n_starts / stride), at least seeds
+    on one start."""
+    n, k, st = int(n_starts), int(seeds), int(stride)
+    if n < 1 or k < 1 or st < 1:
+        raise PartsRefused(f"REFUSED: a read size needs sessions, seeds and a stride, got {n}, {k}, {st}")
+    return k * max(1, n // st)
+
+
+def realised_calibration(n_starts: int, sizes: Mapping[str, tuple[int, int]]) -> dict[str, Any]:
+    """The calibration printed (the module docstring): the model's q*, the declared line and its recomputation, and
+    for each read size {name: (seed indices, start stride)} on `n_starts` calendar sessions its units, the exact
+    false-refusal rate at the model, its Chernoff bound and the old any-unit rule's rate."""
+    q, n = realised_q_star()
+    out: dict[str, Any] = {"p0": REALISED_SHARE, "tolerance": REALISED_TOL, "alpha": REALISED_ALPHA,
+                           "units_min": REALISED_UNITS_MIN, "q_star": q, "q_star_trades": n,
+                           "line": REALISED_UNIT_LINE, "line_recomputed": realised_line(), "sizes": {}}
+    for name, (seeds, stride) in sizes.items():
+        u = realised_units(n_starts, seeds, stride)
+        out["sizes"][name] = {"units": u, "false_refusal": realised_refusal(u, q),
+                              "chernoff": chernoff(u, REALISED_UNIT_LINE, q),
+                              "old_any_unit_rule": float(1.0 - (1.0 - q) ** u)}
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ item 2: runner, playbook
