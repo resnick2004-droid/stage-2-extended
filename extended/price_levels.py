@@ -44,12 +44,15 @@ finding is not a price-class column for the timestamp rule.
 meaning (H4-B's `results/h4_units_*`, `h4_trades_*`, `h4_readings_*`, by an anchored name) has each finding of the
 rules above judged by the declared class of its columns -- a count, day or index whose cells are whole numbers, a 0/1
 flag, a share in [0, 1], dollars of the user's own cash, ticks -- and **classed** (accepted, with the reason) only under
-that module's conditions: every column declared and satisfying its class on the sample, no undeclared column in the
-file, `level` only on a whole-number count, day or index, `pair` never in the points-over-share or sum-over-count form,
-`timestamp` never. The rules themselves are unchanged: `BAND`, `MOSTLY`, `MULTIPLIERS` and the four rules are the same
-for every file. A classed finding is not price class for the timestamp rule, and an allow-list entry matching only
-classed findings is stale. `Report.classed` lists each with its reason; `Report.notes` says why a declared file or
-column was not classed.
+that section's conditions: every column declared and satisfying its class on the sample, no undeclared column in the
+file, `level` only on a whole-number count, day or index, `pair` **only for an exact pair label the reviewed pair list
+names for the file's kind** (`tests/price_level_pairs.csv`, each entry with its reason by meaning; every other pair
+refused), `timestamp` never. The rules themselves are unchanged: `BAND`, `MOSTLY`, `MULTIPLIERS` and the four rules are
+the same for every file. A classed finding is not price class for the timestamp rule, and an allow-list entry matching
+only classed findings is stale. `Report.classed` lists each with its reason; `Report.notes` says why a declared file or
+column was not classed. `scan_table`, `scan_lines` and `scan_path` apply the schema by default (`schema=False`: every
+finding), so their callers -- H4's M-5 check (`scripts/h4_rebaseline.py` `check_h4_price_levels`) and
+`scripts/breakeven_fidelity_2.py` -- judge an H4-B file by it too.
 
 **Not covered** (said so the guard is not over-trusted): rows after the first `SAMPLE_ROWS`; a long-format table whose
 `value` column mixes units (each unit's rows are judged together with the rest); a level rescaled by anything other
@@ -74,6 +77,10 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST_REL = "tests/price_level_allowlist.csv"
+#: the reviewed list of the exact `pair` labels a declared schema may class (Q-243 fix round, the red team's B-1)
+PAIRS_REL = "tests/price_level_pairs.csv"
+#: the reviewed pair list as `load_pairs` returns it: `{(schema name, kind): {pair label: reason}}`
+PairList = Mapping[tuple[str, str], Mapping[str, str]]
 
 #: the NQ level band (index points) and its tick; Q-130's scan used the same band
 BAND = (5000.0, 30000.0)
@@ -205,15 +212,16 @@ def _is_intraday(name: str, cells: Sequence[str]) -> bool:
 
 def scan_table(file: str, header: Sequence[str], rows: Sequence[Sequence[str]], *,
                allow: Iterable[Allow] = (), band: tuple[float, float] = BAND, tick: float = TICK,
-               schema: bool = True) -> list[Finding]:
+               schema: bool = True, pairs: PairList | None = None) -> list[Finding]:
     """Every finding of the four rules on one table that no declared schema classes (`schema=False`: every finding,
     classed or not). The allow-list is used only to decide price class for the timestamp rule; the caller filters the
-    findings themselves."""
-    return _unclassed(scan_table_classed(file, header, rows, allow=allow, band=band, tick=tick), schema)
+    findings themselves. `pairs`: the reviewed pair list (`load_pairs`; None: this repository's `PAIRS_REL`)."""
+    return _unclassed(scan_table_classed(file, header, rows, allow=allow, band=band, tick=tick, pairs=pairs), schema)
 
 
 def scan_table_classed(file: str, header: Sequence[str], rows: Sequence[Sequence[str]], *,
-                       allow: Iterable[Allow] = (), band: tuple[float, float] = BAND, tick: float = TICK
+                       allow: Iterable[Allow] = (), band: tuple[float, float] = BAND, tick: float = TICK,
+                       pairs: PairList | None = None
                        ) -> tuple[list[Finding], list[tuple[Finding, str]], list[str]]:
     """(every finding of the four rules, the findings a declared schema classes with their reasons, the schema's
     notes) on one table (Q-243)."""
@@ -261,7 +269,7 @@ def scan_table_classed(file: str, header: Sequence[str], rows: Sequence[Sequence
                         found.append(Finding(file, "pair", lab, float(h[ja_i] / nform[ja_i])))
 
     # the declared schema's classes (Q-243): computed before the timestamp rule, whose price class they settle
-    classed, notes = classify(file, header, cells, found, band=band)
+    classed, notes = classify(file, header, cells, found, band=band, pairs=pairs)
     is_classed = {id(f) for f, _ in classed}
 
     # timestamps beside a price-class column
@@ -314,29 +322,31 @@ def read_sample(lines: Iterable[str], *, delimiter: str = ",", sample_rows: int 
 
 
 def scan_lines_classed(file: str, lines: Iterable[str], *, allow: Iterable[Allow] = (),
-                       sample_rows: int = SAMPLE_ROWS) -> tuple[list[Finding], list[tuple[Finding, str]], list[str]]:
+                       sample_rows: int = SAMPLE_ROWS, pairs: PairList | None = None
+                       ) -> tuple[list[Finding], list[tuple[Finding, str]], list[str]]:
     delim = "\t" if file.lower().endswith(".tsv") else ","
     header, rows = read_sample(lines, delimiter=delim, sample_rows=sample_rows)
-    return scan_table_classed(file, header, rows, allow=allow)
+    return scan_table_classed(file, header, rows, allow=allow, pairs=pairs)
 
 
 def scan_lines(file: str, lines: Iterable[str], *, allow: Iterable[Allow] = (),
-               sample_rows: int = SAMPLE_ROWS, schema: bool = True) -> list[Finding]:
+               sample_rows: int = SAMPLE_ROWS, schema: bool = True, pairs: PairList | None = None) -> list[Finding]:
     """The findings no declared schema classes (`schema=False`: every finding)."""
-    return _unclassed(scan_lines_classed(file, lines, allow=allow, sample_rows=sample_rows), schema)
+    return _unclassed(scan_lines_classed(file, lines, allow=allow, sample_rows=sample_rows, pairs=pairs), schema)
 
 
 def scan_path_classed(path: Path | str, *, name: str | None = None, allow: Iterable[Allow] = (),
-                      sample_rows: int = SAMPLE_ROWS) -> tuple[list[Finding], list[tuple[Finding, str]], list[str]]:
+                      sample_rows: int = SAMPLE_ROWS, pairs: PairList | None = None
+                      ) -> tuple[list[Finding], list[tuple[Finding, str]], list[str]]:
     p = Path(path)
     with open(p, encoding="utf-8", errors="replace", newline="") as fh:
-        return scan_lines_classed(name or p.as_posix(), fh, allow=allow, sample_rows=sample_rows)
+        return scan_lines_classed(name or p.as_posix(), fh, allow=allow, sample_rows=sample_rows, pairs=pairs)
 
 
 def scan_path(path: Path | str, *, name: str | None = None, allow: Iterable[Allow] = (),
-              sample_rows: int = SAMPLE_ROWS, schema: bool = True) -> list[Finding]:
+              sample_rows: int = SAMPLE_ROWS, schema: bool = True, pairs: PairList | None = None) -> list[Finding]:
     """The findings no declared schema classes (`schema=False`: every finding)."""
-    return _unclassed(scan_path_classed(path, name=name, allow=allow, sample_rows=sample_rows), schema)
+    return _unclassed(scan_path_classed(path, name=name, allow=allow, sample_rows=sample_rows, pairs=pairs), schema)
 
 
 # ----------------------------------------------------------------------------------------------------- the allow-list
@@ -391,29 +401,41 @@ def apply_allowlist(findings: Sequence[Finding], allow: Sequence[Allow]) -> tupl
 #    holds the kind's identifying columns, no column twice, and **no column the schema does not declare** -- one
 #    undeclared column (a writer that changed, or a planted column) and nothing in the file is classed.
 # 2. **Every column of the finding is declared and its sampled cells satisfy its class** (the validators below): a 0/1
-#    flag holds only 0 and 1, a share only numbers in [0, 1], a count, day or index only whole numbers, a clock bar only
-#    numbers below the price band. A price written under a declared count, flag, share or bar name fails its class (a
+#    flag holds only 0 and 1, a share only numbers in [0, 1], a count, day, index or clock bar only whole numbers (a bar
+#    also below the price band). A price written under a declared count, flag, share or bar name fails its class (a
 #    level on the 0.25 grid is a whole number only one time in four), and the column is then classed for nothing.
 # 3. **The rule's own condition:**
 #    - `name`: only a column the schema lists by name with its reason (H4-B: `be_open`, the bar the break-even move
 #      opens at -- `open` as a time, not a price), its class satisfied;
 #    - `level`: only a column classed `count`, `day`, `index` or `year`, its cells whole numbers -- **never** a dollar,
 #      tick, ratio or statistic column, so a level written under a declared dollar name is still refused by `level`;
-#    - `pair` `m * a / b`: never a `text` column; over a `flag` (the ratio is the numerator itself on the flagged rows,
-#      so the numerator's own column is what the `level` rule judges); a whole-number numerator (a count, day, index,
-#      bar, year, flag or whole tick count) over any declared class; and a dollar, tick, ratio or statistic numerator
-#      over a whole-number or unvalidated class **only at the percentage scale** (`m = 100`). Refused: a non-whole
-#      numerator over a `share` (the points-over-percentage form of Q-121's leak) and a non-whole numerator over a
-#      non-flag at `m = 1` (the sum-of-levels-over-a-count form);
+#    - `pair` `m * a / b`: **only an exact label (`a/b` or `100*a/b`) that the reviewed pair list names for the
+#      file's schema and kind** (`PAIRS_REL`, `tests/price_level_pairs.csv`: columns `schema,kind,pair,reason`, one
+#      entry a pair, each with its reason by the two columns' meaning, built from the names-only scans of the PC's
+#      finished H4-B parts and merged files and reviewed as allow-list entries are), both columns satisfying their
+#      classes (2). No pair is classed by its columns' classes alone: a pair the list does not name is refused, and a
+#      file of a schema with no list (the file missing) has every pair refused. A new pair a later part shows (P-16's
+#      parts were not in the scan) is refused until the lead lists it after review;
 #    - `timestamp`: never classed.
+# 4. **The writer's identities** (`Schema.bounds`), where the writer fixes one: a column so tied is classed in no
+#    finding unless it keeps the identity on the sample (H4-B units: the cash spent to the first pass or payout is at
+#    most the peak out-of-pocket over the same window, and equal to it on the rows the event's censored flag is 1 --
+#    so a level carried on those rows in that column alone is refused although its pair over the flag is listed).
 #
-# **Where a false pass could still enter** (said so the schema is not over-trusted): a writer that puts a price-derived
-# quantity under a declared dollar, tick, ratio or statistic name in a form whose own column is not a level (the
-# classes of those columns cannot be checked from their cells); a level rounded to a whole number under a declared
-# count, day or index name; rows past the guard's sample. The writer's declaration is pinned by the tests
-# (`tests/test_price_level_schema.py`: the trade log's columns are `scripts/h4_rebaseline.py`'s `TRADE_LOG_COLS`; every
-# other declared name is written by the writer's code), and a column the writer adds is undeclared, so its file is
-# classed for nothing until the schema here names it (fail-safe).
+# **Where a false pass could still enter** (said so the schema is not over-trusted):
+#    - **a leak under exactly a listed pair passes**, as it would under an allow-list entry: the list says which column
+#      pairs reach the band by their meaning, and a price-derived quantity a writer put under those two names, in that
+#      form, is not told apart (for example a level on the flagged rows of a listed dollar-over-flag pair whose
+#      numerator no identity ties -- `peak_oop_126`, `peak_oop_12_months` -- or carried in a tied column and its
+#      bound together);
+#    - a price-derived quantity under a declared dollar, tick, ratio or statistic name whose own column is not a level
+#      and which forms no unlisted pair (those classes cannot be checked from their cells);
+#    - a level rounded to a whole number under a declared count, day or index name; rows past the guard's sample.
+#    The writer's declaration is pinned by the tests (`tests/test_price_level_schema.py`: the trade log's columns are
+#    `scripts/h4_rebaseline.py`'s `TRADE_LOG_COLS`; every other declared name matches a name or name template the
+#    writer's code holds -- names, not meanings: no test ties a column's declared class to what the writer computes),
+#    and a column the writer adds is undeclared, so its file is classed for nothing until the schema here names it
+#    (fail-safe).
 #
 # (It lives in this module, not one of its own: this module is on F-13's draft deciding-files line, whose import
 # closure `tests/test_f13_draft.py` holds.)
@@ -437,7 +459,7 @@ CLASSES: dict[str, str] = {
     "stat": "a statistic of a per-unit measure (a quantile, variance or difference of dollars, days, counts or shares)",
     "text": "a label, a date or an encoded record",
 }
-#: classes whose cells are checked whole (or bounded below the band): a numerator of these classes carries no level
+#: classes whose cells are checked whole numbers (a bar also below the band; a flag 0 or 1)
 WHOLE = frozenset({"flag", "count", "day", "index", "code", "year", "bar", "tickcount"})
 #: classes the `level` rule may be classed for: whole numbers that count or index something
 LEVEL_OK = frozenset({"count", "day", "index", "year"})
@@ -460,6 +482,9 @@ class Schema:
     kinds: Mapping[str, Mapping[str, str]]
     required: Mapping[str, tuple[str, ...]]
     name_ok: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    #: the writer's identities a column must keep to be classed in any finding: `(column, bound, flag)` -- `column`
+    #: at most `bound` on every row where both are numbers and equal to it where `flag` is 1 (`bounded`)
+    bounds: Mapping[str, tuple[tuple[str, str, str], ...]] = field(default_factory=dict)
 
 
 # ----------------------------------------------------------------------------------------------- H4-B's declaration
@@ -542,6 +567,15 @@ H4B = Schema(
               "readings": ("baseline", "arm", "reading", "measure", "horizon")},
     name_ok={"trades": {"be_open": "the bar the break-even move opens at (`TradeFacts.be_open`, against `limit` and "
                                    "`entry`): `open` as a time on the session's clock, not an opening price"}},
+    # extended/h4_audit.py extract_unit_measures: the cash spent to an event is `spent_before(rel, k)`, the deepest net
+    # below zero over closes 0 .. k - 1 with k at most W + 1 (`journey_measures.spent_to_event`), so never more than
+    # the peak out-of-pocket over closes 0 .. W (`peak_oop`, the same `rel`), and equal to it when the event did not
+    # come by W (k = W + 1, the censored flag 1); W = 126 (`peak_oop_126`) and 252 (`peak_oop_12_months`)
+    bounds={"units": (("cash_to_first_pass", "peak_oop_126", "cash_to_first_pass_censored"),
+                      ("spent_before_first_payout", "peak_oop_126", "spent_before_first_payout_censored"),
+                      ("cash_to_first_pass_252", "peak_oop_12_months", "cash_to_first_pass_252_censored"),
+                      ("spent_before_first_payout_252", "peak_oop_12_months",
+                       "spent_before_first_payout_252_censored"))},
 )
 
 SCHEMAS: tuple[Schema, ...] = (H4B,)
@@ -564,6 +598,30 @@ def _num(cell: str) -> float | None:
         return float(cell)
     except ValueError:
         return None
+
+
+#: the relative tolerance of a writer's identity (`bounded`): the cells are the writer's floats, written in full
+BOUND_TOL = 1e-9
+
+
+def bounded(cells: Sequence[str], bound: Sequence[str], flag: Sequence[str]) -> bool:
+    """Whether `cells` keeps the identity `(column, bound, flag)`: at most `bound` on every row where both are finite
+    numbers and equal to it on every row where `flag` is 1 -- where the flag is 1 both must be finite numbers. Rows
+    are matched by position; a blank row is skipped unless flagged."""
+    for x, y, f in zip(cells, bound, flag):
+        fv = _num(f.strip()) if f.strip() else None
+        flagged = fv == 1.0 or f.strip().lower() == "true"
+        xv = _num(x.strip()) if x.strip() else None
+        yv = _num(y.strip()) if y.strip() else None
+        both = xv is not None and yv is not None and np.isfinite(xv) and np.isfinite(yv)
+        if flagged and not both:
+            return False
+        if not both:
+            continue
+        tol = BOUND_TOL * max(1.0, abs(yv))
+        if xv > yv + tol or (flagged and abs(xv - yv) > tol):
+            return False
+    return True
 
 
 def satisfies(cls: str, cells: Sequence[str], band: tuple[float, float]) -> bool:
@@ -595,7 +653,7 @@ def satisfies(cls: str, cells: Sequence[str], band: tuple[float, float]) -> bool
         elif cls == "year":
             ok = whole and 1900 <= v <= 2100
         elif cls == "bar":
-            ok = 0.0 <= v < band[0]
+            ok = whole and 0.0 <= v < band[0]
         else:                                          # dollar, ticks, ratio, stat: a number
             ok = True
         if not ok:
@@ -603,29 +661,63 @@ def satisfies(cls: str, cells: Sequence[str], band: tuple[float, float]) -> bool
     return True
 
 
-def _pair_reason(a_cls: str, b_cls: str, m: float) -> str | None:
-    if "text" in (a_cls, b_cls):
-        return None
-    if b_cls == "flag":
-        return ("over a 0/1 flag the ratio is the numerator itself on the flagged rows, and the numerator's own "
-                "column is judged by the level rule")
-    if a_cls in WHOLE:
-        return "a whole number that counts, indexes or clocks something, over a non-price class"
-    if b_cls == "share":
-        return None                                    # a non-whole numerator over a share: Q-121's form
-    if m == 100.0:
-        return "a non-price quantity over a non-price quantity at the percentage scale"
-    return None                                        # m = 1, a non-whole numerator: the sum-over-count form
+#: a pair label as the `pair` rule writes it: `a/b` (m = 1) or `100*a/b` (m = 100)
+_PAIR_RE = re.compile(r"(?:(?P<m>100)\*)?(?P<a>[^*/]+)/(?P<b>[^*/]+)")
+PAIR_COLUMNS = ("schema", "kind", "pair", "reason")
+
+
+def pair_columns(label: str) -> tuple[str, str] | None:
+    """(a, b) of a `pair` label, or None when it is not one."""
+    m = _PAIR_RE.fullmatch(label)
+    return (m["a"], m["b"]) if m else None
+
+
+def load_pairs(path: Path | str | None = None) -> dict[tuple[str, str], dict[str, str]]:
+    """The reviewed pair list (`PAIRS_REL`): `{(schema name, kind): {pair label: reason}}`. Each entry names a schema
+    of `SCHEMAS`, one of its kinds, an exact label whose two columns that kind declares (distinct, neither `text`) and a
+    reason; a malformed or repeated entry raises ValueError. A missing file lists no pair (every pair refused)."""
+    p = Path(path) if path is not None else ROOT / PAIRS_REL
+    if not p.is_file():
+        return {}
+    with open(p, encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(line for line in fh if not line.startswith("#"))
+        if tuple(reader.fieldnames or ()) != PAIR_COLUMNS:
+            raise ValueError(f"{p.name}: the columns are {list(reader.fieldnames or ())}, not {list(PAIR_COLUMNS)}")
+        rows = list(reader)
+    by_name = {s.name: s for s in SCHEMAS}
+    out: dict[tuple[str, str], dict[str, str]] = {}
+    for i, r in enumerate(rows, start=1):
+        name, kind, label, reason = (str(r.get(k) or "").strip() for k in PAIR_COLUMNS)
+        if not (name and kind and label and reason):
+            raise ValueError(f"{p.name} entry {i}: schema, kind, pair and reason are all required")
+        schema = by_name.get(name)
+        if schema is None or kind not in schema.kinds:
+            raise ValueError(f"{p.name} entry {i}: no schema {name!r} with a kind {kind!r}")
+        ab = pair_columns(label)
+        decl = schema.kinds[kind]
+        if ab is None or ab[0] == ab[1] or not all(c in decl and decl[c] != "text" for c in ab):
+            raise ValueError(f"{p.name} entry {i}: {label!r} is not a pair label of two distinct numeric columns the "
+                             f"{name} {kind} schema declares")
+        listed = out.setdefault((name, kind), {})
+        if label in listed:
+            raise ValueError(f"{p.name} entry {i}: a duplicate of an earlier entry")
+        listed[label] = reason
+    return out
 
 
 def classify(file: str, header: Sequence[str], cells: Sequence[Sequence[str]], findings: Sequence,
-             *, band: tuple[float, float]) -> tuple[list[tuple[object, str]], list[str]]:
+             *, band: tuple[float, float], pairs: PairList | None = None
+             ) -> tuple[list[tuple[object, str]], list[str]]:
     """(the findings classed by a declared schema, each with its reason; notes on why a declared file or column was
-    not classed). `cells[j]` are column j's sampled cells, `findings` the guard's `Finding`s on this table."""
+    not classed). `cells[j]` are column j's sampled cells, `findings` the guard's `Finding`s on this table, `pairs` the
+    reviewed pair list (`load_pairs`; None: this repository's `PAIRS_REL`)."""
     hit = schema_for(file)
     if hit is None:
         return [], []
     schema, kind = hit
+    if pairs is None:
+        pairs = load_pairs()
+    listed = pairs.get((schema.name, kind), {})
     decl = schema.kinds[kind]
     head = [h.strip() for h in header]
     notes: list[str] = []
@@ -642,12 +734,21 @@ def classify(file: str, header: Sequence[str], cells: Sequence[Sequence[str]], f
     col = {h: j for j, h in enumerate(head)}
     ok: dict[str, bool] = {}
 
+    def cells_of(c: str) -> Sequence[str]:
+        return cells[col[c]] if c in col and col[c] < len(cells) else []
+
     def good(c: str) -> bool:
         if c not in ok:
-            ok[c] = satisfies(decl[c], cells[col[c]] if col[c] < len(cells) else [], band)
+            ok[c] = satisfies(decl[c], cells_of(c), band)
             if not ok[c]:
                 notes.append(f"{file}: column {c} fails its declared class {decl[c]} ({CLASSES[decl[c]]}): "
                              "nothing involving it is classed")
+            for c_, bound, flag in schema.bounds.get(kind, ()):
+                if ok[c] and c_ == c and not (bound in col and flag in col
+                                               and bounded(cells_of(c), cells_of(bound), cells_of(flag))):
+                    ok[c] = False
+                    notes.append(f"{file}: column {c} breaks its writer's identity (at most {bound} on every row, "
+                                 f"equal to it where {flag} is 1): nothing involving it is classed")
         return ok[c]
 
     def says(c: str) -> str:
@@ -655,6 +756,7 @@ def classify(file: str, header: Sequence[str], cells: Sequence[Sequence[str]], f
 
     tag = f"{schema.name} {kind} schema ({schema.writer})"
     out: list[tuple[object, str]] = []
+    unlisted: list[str] = []
     for f in findings:
         reason = None
         if f.rule == "name":
@@ -665,15 +767,17 @@ def classify(file: str, header: Sequence[str], cells: Sequence[Sequence[str]], f
             if decl[f.column] in LEVEL_OK and good(f.column):
                 reason = f"{tag}: {says(f.column)}, every sampled cell a whole number"
         elif f.rule == "pair":
-            mult, _, ab = f.column.rpartition("*")
-            a, _, b = ab.partition("/")
-            m = float(mult) if mult else 1.0
-            if a in decl and b in decl and good(a) and good(b):
-                why = _pair_reason(decl[a], decl[b], m)
-                if why:
-                    reason = f"{tag}: {says(a)}; {says(b)}; {why}"
+            why = listed.get(f.column)
+            ab = pair_columns(f.column)
+            if why is None or ab is None:
+                unlisted.append(f.column)
+            elif all(c in decl and good(c) for c in ab):
+                reason = f"{tag}: {f.column} is listed in {PAIRS_REL}: {why}; {says(ab[0])}; {says(ab[1])}"
         if reason is not None:
             out.append((f, reason))
+    if unlisted:
+        notes.append(f"{file}: {len(unlisted)} pair(s) not on the reviewed pair list ({PAIRS_REL}, {schema.name} "
+                     f"{kind}), refused until the lead lists each after review: {sorted(unlisted)[:8]}")
     return out, notes
 
 
@@ -734,27 +838,32 @@ def _blob_lines(root: Path, sha: str, sample_rows: int) -> list[str]:
 
 def check_tree(root: Path | str = ROOT, *, source: str = "worktree", index_file: str | None = None,
                allow: Sequence[Allow] | None = None, allowlist: Path | str | None = None,
+               pairs: PairList | None = None, pairlist: Path | str | None = None,
                sample_rows: int = SAMPLE_ROWS) -> Report:
     """Scan every candidate file of `root` and judge the findings against the allow-list.
 
     `source="worktree"` reads the working tree's copy (the index's when the file is missing from the working tree);
     `source="index"` reads the index's blob -- what a commit records -- from `index_file` (the hook passes git's
-    GIT_INDEX_FILE) or the default index."""
+    GIT_INDEX_FILE) or the default index. The allow-list and the reviewed pair list are `root`'s working-tree copies
+    unless given (`allow`/`allowlist`, `pairs`/`pairlist`; the Mac agent passes origin/master's)."""
     if source not in ("worktree", "index"):
         raise ValueError("source is 'worktree' or 'index'")
     root = Path(root)
     t0 = time.perf_counter()
     if allow is None:
         allow = load_allowlist(allowlist if allowlist is not None else root / ALLOWLIST_REL)
+    if pairs is None:
+        pairs = load_pairs(pairlist if pairlist is not None else root / PAIRS_REL)
     rep = Report()
     for path, sha in candidate_entries(root, index_file):
         rep.files.append(path)
         wt = root / path
         if source == "worktree" and wt.is_file():
-            found, classed, notes = scan_path_classed(wt, name=path, allow=allow, sample_rows=sample_rows)
+            found, classed, notes = scan_path_classed(wt, name=path, allow=allow, sample_rows=sample_rows,
+                                                      pairs=pairs)
         else:
             found, classed, notes = scan_lines_classed(path, _blob_lines(root, sha, sample_rows), allow=allow,
-                                                       sample_rows=sample_rows)
+                                                       sample_rows=sample_rows, pairs=pairs)
         rep.findings.extend(found)
         rep.classed.extend(classed)
         rep.notes.extend(notes)

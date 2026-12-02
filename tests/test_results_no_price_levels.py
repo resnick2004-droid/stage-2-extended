@@ -386,7 +386,7 @@ def test_the_pre_commit_hook_runs_the_check_on_the_commits_index():
 #: every file of the guard (Q-131): none may lie in an identity's cover, or adding or editing it voids that identity
 GUARD_FILES = ("extended/price_levels.py", "scripts/check_price_levels.py", "scripts/pre-commit",
                "tests/test_results_no_price_levels.py", pl.ALLOWLIST_REL,
-               "tests/test_price_level_schema.py")                                          # Q-243
+               "tests/test_price_level_schema.py", pl.PAIRS_REL)                            # Q-243
 
 _COVERS = """
 import json, sys

@@ -70,12 +70,17 @@ never re-run. When the guard itself is fixed on master, its files need not be re
     re-checked) at the assignment's commit; its log must end `EXIT 0`; the checkout must have changed exactly the
     assignment's outputs and their manifests, each at the commit and clean, each CSV matching its manifest's sha256
     (`file_problems`, as at the first publish) and, when the failure marker recorded the files' and the log's
-    sha256 (every marker written from Q-243 on), matching those too; then the guard runs again with origin/master's
-    allow-list and this tree's guard code (the self-update keeps it master's), and only if it passes is the commit
-    made and pushed, as in (e), its record (`run.json`) naming the recheck. Nothing is recomputed and no run command
-    starts. The outcome is kept in `<state>/<run>.recheck` (with the origin/master commit it was made at); a refused
-    recheck is said loudly and not tried again until origin/master moves (a new guard or allow-list). The failure
-    marker is kept as the record of the first refusal.
+    sha256 (every marker written from Q-243 on), matching those too; and no output or manifest may have been modified
+    after the log's last line (`EXIT 0`) was written (its modification time: the one binding a marker written before
+    Q-243, such as p6's, which recorded no sha256 -- a residual: a modification time can be set back by hand). The
+    recheck runs only on a wake whose guard code -- `RECHECK_CODE` in this tree, working copy included -- equals
+    origin/master's (`git diff`), which the self-update gives on a wake the lock is free; otherwise it waits, said,
+    without spending its try. Then the guard runs again with origin/master's allow-list and reviewed pair list, and
+    only if it passes is the commit made and pushed, as in (e), its record (`run.json`) naming the recheck: `finished`
+    is the computation's end (the log's `EXIT 0` write time) and `guard_recheck.rechecked` the recheck's time.
+    Nothing is recomputed and no run command starts. The outcome is kept in `<state>/<run>.recheck` (with the
+    origin/master commit it was made at); a refused recheck is said loudly and not tried again until origin/master
+    moves (a new guard, allow-list or pair list). The failure marker is kept as the record of the first refusal.
 
 It writes no record and no result into the tree it runs from (its markers live in `<RUNS_DIR>/mac-agent/`), reads no
 data but what the run reads, and calls no broker or firm. `STOP` in its state folder makes every wake exit at once.
@@ -143,6 +148,8 @@ DEAD_LOG_S = 600            # a log unchanged this long, its pid dead: the run d
 STATES = ("idle", "running", "failed", "blocked")
 #: a pull that changes these paths changes the agent itself: its new code runs from the next wake
 AGENT_CODE = ("scripts/", "extended/")
+#: the code a recheck (l) judges with: it runs only when these equal origin/master's in the agent's tree
+RECHECK_CODE = ("extended/price_levels.py", "scripts/mac_agent.py", "extended/mac_assignments.py")
 
 
 class AgentRefused(RuntimeError):
@@ -510,7 +517,11 @@ class Agent:
             return BLOCKED
         recheck = self.next_recheck(book)
         if recheck is not None:
-            return self.recheck(*recheck)
+            stale = self.recheck_code_differs()
+            if not stale:
+                return self.recheck(*recheck)
+            self.say(f"RECHECK WAITS: {recheck[0].name}: this tree's guard code is not {self.remote}/master's "
+                     f"({stale}); it is not tried (its try kept) until a wake whose self-update brings it")
         nxt = None
         for r in book.runs:
             if self.marker(r.name, "done").exists() or self.marker(r.name, "failed").exists():
@@ -618,8 +629,9 @@ class Agent:
 
     def guard(self, run: MA.Run, idx: Path) -> list[str]:
         """The price-level guard (Q-131) on exactly the index's files, as the pre-commit hook runs it (`check_tree` on
-        the commit's own index), judged against origin/master's allow-list. Its problems; empty when it passes. The
-        allow-list's stale entries are not judged here: they are about the whole tree, not these files."""
+        the commit's own index), judged against origin/master's allow-list and reviewed pair list (Q-243; no list on
+        master: every pair of a declared schema refused). Its problems; empty when it passes. The allow-list's stale
+        entries are not judged here: they are about the whole tree, not these files."""
         self.trace.append("guard")
         from extended import price_levels as PL
         allow_file = self.tmp / "price_level_allowlist.csv"
@@ -627,8 +639,15 @@ class Agent:
         if out.returncode:
             return [f"{self.remote}/master has no {PL.ALLOWLIST_REL}"]
         allow_file.write_bytes(out.stdout)
+        pairs_file = self.tmp / "price_level_pairs.csv"          # origin/master's reviewed pair list; none: no pair
+        out = self.git("show", f"{self.remote}/master:{PL.PAIRS_REL}", check=False)
+        if pairs_file.exists():
+            pairs_file.unlink()
+        if out.returncode == 0:
+            pairs_file.write_bytes(out.stdout)
         try:
-            rep = PL.check_tree(self.repo, source="index", index_file=str(idx), allow=PL.load_allowlist(allow_file))
+            rep = PL.check_tree(self.repo, source="index", index_file=str(idx), allow=PL.load_allowlist(allow_file),
+                                pairs=PL.load_pairs(pairs_file))
         except (OSError, RuntimeError, ValueError) as exc:
             return [f"the guard could not run: {exc}"]
         bad = [f"REFUSED {f}" for f in rep.refused]
@@ -680,6 +699,14 @@ class Agent:
         return self.commit_and_push(run, idx)
 
     # ---------------------------------------------------------------------------------- (l) a guard refusal re-checked
+    def recheck_code_differs(self) -> list[str]:
+        """The files of `RECHECK_CODE` whose copy in this tree (working copy included) differs from origin/master's;
+        empty when they are equal (m-2 of the red team's read of Q-243)."""
+        out = self.git("diff", "--name-only", f"{self.remote}/master", "--", *RECHECK_CODE, check=False)
+        if out.returncode:
+            return [f"git diff failed: {out.stderr.decode('utf-8', 'replace').strip()[:200]}"]
+        return out.stdout.decode("utf-8", "replace").split()
+
     def next_recheck(self, book: MA.Book) -> tuple[MA.Run, str | None] | None:
         """The first run the lead lists in `guard_recheck` that is failed, not done, and not yet tried at this
         origin/master commit; (the run, origin/master's sha), or None."""
@@ -755,9 +782,17 @@ class Agent:
         if failed.get("log_sha256") is not None and failed["log_sha256"] != _sha256(log):
             return refuse("the run's log differs from the one beside the files the guard refused (its sha256 in the "
                           "failure marker)")
-        idx, _ = self.record_and_index(run, wt, log, extra={"guard_recheck": {
-            "failed_when": failed.get("when"), "origin_master": at,
-            "files_matched_marker": refused_files is not None}})
+        ended = log.stat().st_mtime_ns
+        later = [p for p in sorted(MA.expected_files(run)) if (wt / p).stat().st_mtime_ns > ended]
+        if later:
+            return refuse(f"the run's files {later} were modified after its log's last line ('EXIT 0') was written: "
+                          "they are not the files the run computed")
+        computed = datetime.fromtimestamp(ended / 1e9, timezone.utc).replace(microsecond=0).isoformat()
+        idx, _ = self.record_and_index(run, wt, log, extra={
+            "finished": computed, "guard_recheck": {
+                "finished_is": "the computation's end: the write time of the log's last line, 'EXIT 0'",
+                "rechecked": _now(), "failed_when": failed.get("when"), "origin_master": at,
+                "files_matched_marker": refused_files is not None, "files_not_newer_than_log": True}})
         bad = self.guard(run, idx)
         if bad:
             return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))

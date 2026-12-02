@@ -155,11 +155,20 @@ MUTANTS = [
     ("P1 level classed on any class", PS_, [("            if decl[f.column] in LEVEL_OK and good(f.column):", "            if good(f.column):")], "planted", PST),
     ("P2 undeclared columns ignored", PS_, [("    undeclared = [h for h in head if h not in decl]", "    undeclared = []")], "planted", PST),
     ("P3 the classes unchecked", PS_, [('    if cls == "text":\n        return True', '    if True:\n        return True')], "planted or class", PST),
-    ("P4 points over a share classed", PS_, [('    if b_cls == "share":\n        return None', '    if False:\n        return None')], "planted or pair_table", PST),
-    ("P5 a sum over a count classed", PS_, [("    if m == 100.0:", "    if True:")], "planted or pair_table", PST),
+    # the fix round (the red team's B-1): the reviewed pair list, a whole bar, the writer's identity
+    ("P4 an unlisted pair classed", PS_, [("            why = listed.get(f.column)", '            why = listed.get(f.column, "any pair")')], "plants or planted or pair", PST),
+    ("P5 a bar not checked whole", PS_, [("            ok = whole and 0.0 <= v < band[0]", "            ok = 0.0 <= v < band[0]")], "plants or class", PST),
     ("P6 the file pattern unanchored", PS_, [("        m = s.pattern.fullmatch(file)", "        m = s.pattern.search(file)")], "planted or name_form", PST),
     ("P7 the identifying columns not required", PS_, [("    missing = [c for c in schema.required[kind] if c not in head]", "    missing = []")], "planted", PST),
     ("P8 a repeated column accepted", PS_, [("    dupes = sorted({h for h in head if head.count(h) > 1})", "    dupes = []")], "planted", PST),
+    ("P9 the writer's identity skipped", PS_, [("                if ok[c] and c_ == c and not (", "                if False and ok[c] and c_ == c and not (")], "plants or identity", PST),
+    ("P10 the pair list's columns unchecked", PS_, [("        if ab is None or ab[0] == ab[1] or not all(c in decl and decl[c] != \"text\" for c in ab):", "        if ab is None:")], "malformed", PST),
+    ("P11 the identity's bound unchecked", PS_, [("        if xv > yv + tol or (flagged and abs(xv - yv) > tol):", "        if flagged and abs(xv - yv) > tol:")], "identity", PST),
+    ("P12 a missing pair list lists every pair", PS_, [("    if not p.is_file():\n        return {}", "    if not p.is_file():\n        p = ROOT / PAIRS_REL")], "pair_list or pair", PST),
+    ("A50 files modified after the log pushed", AG_, [("        if later:\n            return refuse(", "        if False:\n            return refuse(")], "legacy"),
+    ("A51 a recheck on guard code not master's", AG_, [("            if not stale:\n                return self.recheck(*recheck)", "            if True:\n                return self.recheck(*recheck)")], "guard_code"),
+    ("A52 the guard reads the tree's pair list", AG_, [("                                pairs=PL.load_pairs(pairs_file))", "                                pairs=PL.load_pairs(self.repo / PL.PAIRS_REL))")], "pair_list"),
+    ("A53 the recheck dated as the run's end", AG_, [('            "finished": computed, "guard_recheck": {', '            "guard_recheck": {')], "legacy"),
     ("W7 a blocking never cleared", WA_, [('        reported = {k for k in reported if not k.startswith("state|")}', "        pass")], "blocking_fires_once", WT),
 ]
 
