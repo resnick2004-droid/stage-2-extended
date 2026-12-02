@@ -253,6 +253,19 @@ def test_xref_commits(repo):
     assert "xref.commit" in rules(named, L.WARNING) and "xref.commit" not in rules(named, L.ERROR)
 
 
+def test_xref_commits_a_merge_in_progress_reaches_its_merge_head(repo):
+    """A pre-commit run of `merge --no-commit side` on master: the commit being made has side as a parent, so a
+    citation of side's commit is reachable; with the merge aborted it is refused again (the positive control)."""
+    side = _git(repo, "rev-parse", "--short=7", "side")
+    _git(repo, "checkout", "-q", "master")
+    _git(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    try:
+        assert "xref.commit" not in rules(run(repo, CLEAN + f"\nThe build commit {side}.\n"), L.ERROR)
+    finally:
+        _git(repo, "merge", "--abort")
+    assert "xref.commit" in rules(run(repo, CLEAN + f"\nThe build commit {side}.\n"), L.ERROR)
+
+
 def test_xref_commits_the_fixtures_shas_are_deterministic(repo, base_repo):
     assert _git(repo, "rev-parse", "side") == _git(base_repo, "rev-parse", "side")
     t = repo.parent / "again"

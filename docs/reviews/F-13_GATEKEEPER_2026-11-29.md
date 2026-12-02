@@ -88,15 +88,16 @@ values (the draft's own step 14.1).
 - **No `Judged-block reads:` line** and no `heldout_*` purpose. `results/read_ledger.jsonl` holds no `heldout_*` read.
 - **Nothing reads NQ from 2026-07-17 or any held-out year.** The confirmation window is declared in the form in force
   (lines 362-368 and 1139-1145).
-- **Seeds by role** (section 12):
-  - 20264510: the build's unit tests and the reachability check.
-  - 20264511: `SEED-0`.
-  - 20264512: `SEED-1`, the coin role, at indices 0-15, 16-79 and 80-83, disjoint.
-  - 20264513: `SEED-2`.
-  - 20264514: `SEED-3`.
-  - 20264515: `SEED-4`, proposed for F-HT, drawn by nothing here.
+- **Seeds by role** (section 12; each named here by its role in `extended/survey_seeds.py`, its value
+  only in the declaration and that module):
+  - the tests' seed (`survey_topstep_tests`): the build's unit tests and the reachability check.
+  - the sample's seed (`survey_topstep_sample`): `SEED-0`.
+  - the coin seed (`survey_topstep_coins`): `SEED-1`, the coin role, at indices 0-15, 16-79 and 80-83, disjoint.
+  - the fit's seed (`survey_topstep_fit`): `SEED-2`.
+  - the plateau's seed (`survey_topstep_plateau`): `SEED-3`.
+  - the held-out proposal's seed (`survey_topstep_heldout`): `SEED-4`, proposed for F-HT, drawn by nothing here.
   - H3's deciding roles: `SEED-5`.
-  - 20264516 to 20264519: spare.
+  - the four spare seeds (`survey_topstep_spare_6` to `_9`): spare.
   - The search for reuse is on record (the v3 read repeated it: no hit).
 - **The count** is 512 + 8 x 32 = 768 designs; with the twins and the plateau, at most 768 + 4 + 300 = 1072 cells. The
   early look is counted beside it.
@@ -106,3 +107,5 @@ values (the draft's own step 14.1).
 - **The confirmation count on NQ** is reported, not refused. NQ's held-back window was spent by Stage 2's P-05, P-06
   and P-10, against D-107's three a market (`vendor/stage2/prereg/REGISTRY.md`). NQ from 2026-07-17 becomes a
   confirmation window only by the operator's decision (Stage 2 D-107, operator item 6), and it is a purchase.
+
+*Edit record (E-325 (2), (3) m-2): on wt/wt-fs1 at `fb654d6` the "Seeds by role" block's seed literals were replaced by their role names, with no other change to this note at that commit; this line is the only later addition.*

@@ -263,3 +263,12 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 | 2026-11-30 | lead | E-322: the fast Topstep path's coverage, branch fixtures, rule mutants and standing audit built, its identity on the real jobs queued under the lock; F-13's fix round committed and its two open points ruled. |
 | 2026-11-30 | lead | E-323: the fast path's real-job check refused before comparing anything (the registered jobs' cross-account rule is outside it) and the red team blocked its build; one corrective round; F-13's build passed its second red-team read with minors. |
 | 2026-11-30 | lead | E-324: F-13's runner, cross tests, boundary calls, stress arms, playbook writer and the red team's minors merged after two red-team reads; the survey's reading call and the draft's fills remain before the pin. |
+| 2026-12-01 | lead | E-325: Q-237's corrective round committed and its points ruled; F-13's fills blocked at the red team on the plateau rule, remedy (a) ruled before any reading; every heavy run starts with a pre-flight; Q-236 dispatched. |
+| 2026-12-01 | lead | E-326: the operator's reset recorded -- the 48-hour and two-block escalation rule, H3-D trimmed and run only after an F-13 finalist, coarse-to-fine search with Q-223 first, the hook's scope widened, red-team blocks confined to five classes, H4-B kept on TB as its pin fixes, sixty off-path queue rows archived. |
+| 2026-12-01 | lead | E-327: the Mac back on for H4-B (the operator); the PC keeps the coin's p3 and p4, the Mac's file lists the other ten, no part twice. |
+| 2026-12-01 | lead | E-328: Q-237's second read finds the fast path exact and its run-time audit defeatable by a caller; escalated to the operator; the last corrective cycle dispatched. |
+| 2026-12-01 | lead | E-329: H3-D's trimmed design escalated; Q-237's last cycle passed its fix check; Q-236 blocked and in its fix round; the clean-run guard's gap queued; Q-223 and the reading call reviewed. |
+| 2026-12-01 | lead | E-330: Q-237 admitted on the real jobs and merged; its real rate re-prices H3-D far beyond this machine, escalated. |
+- 2026-12-01: Q-237's merge with E-329 and E-330 committed at 94adeaf and pushed; Q-238 dispatched on wt-verify; F-13's draft update round running on wt-fs1.
+- 2026-12-01: F-13's draft brought to the merged screen and reading call (wt-fs1 31ea1d1, E-331); its one red-team fix check dispatched.
+- 2026-12-01: F-13's draft fix check PASS with five minors for the pin round; wt-fs1 merged (E-332).

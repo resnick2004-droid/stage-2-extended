@@ -678,6 +678,11 @@ class Lint:
                 self.add(WARNING, i + 1, "xref.commit", f"{s} names a {kind}, not a commit")
                 continue
             heads = [self.tree.head()] + (["master"] if self.master() is not None else [])
+            # a merge in progress on the work tree: the commit being made has MERGE_HEAD as a parent, so what it
+            # reaches is reachable from that commit (a pre-commit run of a merge sees HEAD before the merge exists)
+            if not self.tree.rev and _git(self.tree.repo, "rev-parse", "-q", "--verify",
+                                          "MERGE_HEAD").returncode == 0:
+                heads.append("MERGE_HEAD")
             if any(_git(self.tree.repo, "merge-base", "--is-ancestor", full, h).returncode == 0 for h in heads):
                 continue
             branches = [b.strip().lstrip("*+ ").strip() for b in

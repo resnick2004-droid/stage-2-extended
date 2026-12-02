@@ -130,6 +130,10 @@ LIGHT: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
          "every input supplied (a synthetic bar manifest, Q-40 calendar and H2 flags under tmp_path) into a temporary "
          "--out-dir: nothing under the data read (by default the script reads the bar manifest's metadata, never a "
          "bar)"),),
+    "scripts/run_clean.py": (
+        (("--name", "q237-m2-1-refusal-probe"),
+         "E-328 m2-1's probe: refused before the lock, the checkout or any link to the data (pytest's variable in its "
+         "environment, outside pytest's process); the commit it names does not exist either"),),
 }
 
 #: tests that reach the data and are deliberately not `heavy`: id -> reason (a legitimate exception, kept short)

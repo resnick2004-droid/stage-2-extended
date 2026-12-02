@@ -19,6 +19,9 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
    for every run (a reused checkout included), by which the reader's once-rule tells runs apart (Q-32).
    Under the lock it also sets `S2X_LOCK_HOLDER=<name>` (the lock's job), by which the root `conftest.py` lets this
    command, and no other process, run tests marked `heavy` while the lock is held (Q-118).
+   **Never under pytest's variable** (E-328 m2-1): a run is refused, before the lock and the checkout, when
+   `PYTEST_CURRENT_TEST` is set in run_clean's environment (outside pytest's own process), and the command's
+   environment never carries it.
    Its output goes to `<name>.log` beside the checkout (never inside it: an untracked log would stamp it `-dirty`),
    starting with a `host: <name> (<platform>)` line (Q-229) and ending with an `EXIT <code>` line.
 4. **The lock** (E-005, E-006): with `--hours H --mem-gb G` (and `--task`), `run.lock` is taken through
@@ -96,6 +99,23 @@ from extended.reader import LEDGER_REL, LedgerError, missing_lines, read_ledger 
 
 RUNS = RUNS_DIR
 BLAS = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+#: pytest's per-test variable (E-328 m2-1): a run of record never carries it -- the vectorised Topstep path's `pytest`
+#: exemption (`extended/topstep_audit.py`) reads it
+PYTEST_ENV = "PYTEST_CURRENT_TEST"
+
+
+def _in_pytest() -> bool:
+    """This process is pytest itself (run_clean's own tests call `main` in process, under pytest's variable)."""
+    return "_pytest" in sys.modules
+
+
+def refuse_pytest_env(env: dict | os._Environ) -> None:
+    """E-328 m2-1: a run is never started with pytest's variable in its environment (exported in a shell, or set by a
+    script that launches the run); run_clean's own tests, in pytest's process, are the one case it is pytest's own --
+    and even then the command's environment is built without it (`run`)."""
+    if env.get(PYTEST_ENV) and not _in_pytest():
+        raise SystemExit(f"REFUSED (E-328 m2-1): {PYTEST_ENV} is set in this environment; a run of record never "
+                         "carries pytest's variable (unset it); nothing runs")
 #: files under results/ that are not results: the append-only variant log and read ledger, collected as a union of
 #: their lines (Q-67), never replaced
 APPEND_ONLY = ("results/variants.jsonl", LEDGER_REL)
@@ -403,9 +423,11 @@ def _writable(wt: Path, record: dict | None) -> None:
 
 def run(wt: Path, cmd: list[str], lock_job: str | None = None, extra_env: dict[str, str] | None = None,
         record: dict | None = None) -> int:
+    refuse_pytest_env(os.environ)
     run_id = f"{wt.name}@{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%fZ}"
     env = {**os.environ, **BLAS, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", CLEAN_RUN_ENV: wt.name,
            RUN_ID_ENV: run_id, **(extra_env or {})}
+    env.pop(PYTEST_ENV, None)                         # E-328 m2-1: the command never inherits pytest's variable
     if lock_job is not None:
         env[LOCK_HOLDER_ENV] = lock_job               # the lock's holder: its heavy tests may run (Q-118)
     log = wt.parent / f"{wt.name}.log"
@@ -654,6 +676,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not cmd:
         ap.error("give the command after --")
+    refuse_pytest_env(os.environ)                     # E-328 m2-1: before the lock, the checkout, anything
     if (a.hours is None) != (a.mem_gb is None):
         ap.error("--hours and --mem-gb go together (they take the run lock)")
     wt0 = RUNS / a.name

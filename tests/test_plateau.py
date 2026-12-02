@@ -7,7 +7,9 @@ What is asserted:
   `two_sided`), the margin and the share read a slope as declared;
 - **every active lever is stepped** (a rule leaving one out is refused), dependent levers are repaired, too few
   neighbours in all or for one lever refuses, a neighbour outside the bounds is skipped and one the space refuses is a
-  refused, reported cell;
+  refused, reported cell; **a lever whose every step is refused or whose every neighbour is inert is unsteppable for
+  the candidate**, recorded beside and asking no reads, and a candidate left with no steppable lever is refused as
+  unreadable (E-325 (3); the survey's own space in `tests/test_plateau_classes.py`);
 - every neighbour is a `plateau:<finalist>` cell carrying the rule's sha256; **a second check of one finalist is
   refused**, under any rule (m-2);
 - the finalist must be a counted survey or round cell on the declared protocol; neighbours and the re-read are read
@@ -16,7 +18,7 @@ What is asserted:
 - a categorical's cells and a drawn box work, and the box is reproducible from its seed;
 - the exact law at few re-read seeds and many neighbours (rm3-b: n = 3 and 5, k = 30) against a seeded simulation.
 **Mutations**: the tolerance test always true, the side ignored, the echo check removed, `<=` made `<`, inactive
-levers stepped.
+levers stepped, the old lever counting (E-325 (3)).
 """
 from __future__ import annotations
 
@@ -283,11 +285,34 @@ def test_too_few_neighbours_in_all_or_for_one_lever_refuses():
     v, led = run(plateau_fn, design=CORNER, r=rule(min_neighbours=7))
     assert not v.accepted and "minimum 7" in v.reason
     assert len(v.outside) == 4 and v.evaluated == 6
+    # a steppable lever with fewer live reads than the rule's minimum refuses: at the corner each real and integer
+    # lever has one step inside the range, read and live, against a minimum of two
+    thin, _ = run(plateau_fn, design=CORNER, r=rule(min_per_lever=2))
+    assert not thin.accepted and "levers with fewer than 2 read" in thin.reason
+    assert {k: thin.per_lever[k] for k in ("x1", "x2", "x3", "n")} == {"x1": 1, "x2": 1, "x3": 1, "n": 1}
+    assert "x1" in thin.reason and not thin.unsteppable
+
+
+def test_a_lever_whose_every_step_is_refused_is_unsteppable_for_the_candidate():
+    """E-325 (3), remedy (a): a lever whose steps are all outside the range or refused by the space is unsteppable
+    for this candidate -- recorded beside the verdict with its reason, asking no reads -- and the candidate is read on
+    its other levers (before E-325 this read zero and refused the candidate)."""
     sp = TY.slot_space(routing=("longest_wait", "fewest_trades"))
     d = slot_design(sp, s1_0=(0, 0))                     # a one-mark window at its session's start
     v2, _ = run(lambda x: 0.0, design=d, r=slot_rule(sp), space=sp)
-    assert not v2.accepted and "s1.0.first" in v2.reason and v2.per_lever["s1.0.first"] == 0
     assert any(x["levers"] == ["s1.0.first"] and x["class"] == "invalid" for x in v2.refused)
+    assert "s1.0.first" not in v2.per_lever and "s1.0.first" in v2.unsteppable
+    assert v2.unsteppable_why == {"s1.1.T4": PL.NO_STEP, "s1.0.first": PL.ALL_REFUSED}
+    assert v2.accepted and all(n >= 1 for n in v2.per_lever.values())
+
+
+def test_a_candidate_with_no_steppable_lever_is_refused_as_unreadable():
+    """E-325 (3): every lever inert (or refused) leaves no steppable lever holding `min_per_lever` reads: the
+    candidate is refused as unreadable, never carried."""
+    v, _ = run(plateau_fn, sd=0.0, inert=lambda nb, centre: True)
+    assert not v.accepted and v.reason.startswith(f"refused: {PL.UNREADABLE}")
+    assert v.per_lever == {} and v.evaluated == 0 and len(v.inert) == 10
+    assert v.unsteppable_why == {k: PL.ALL_INERT for k in ("x1", "x2", "x3", "n", "c")}
 
 
 def slot_design(sp, s1_0=(10, 40)):
@@ -541,6 +566,11 @@ def test_an_inert_neighbour_is_recorded_beside_and_never_counted(monkeypatch):
     assert v.evaluated == n_all - len(v.inert) and not v.accepted and "neighbour(s) read" in v.reason
     assert all(not x["inert"] for x in v.neighbours)
     assert v.per_lever.get("c", 0) == 0
+    # E-325 (3): a lever whose every neighbour is inert is unsteppable for the candidate, recorded beside, asking no
+    # reads: at the declared minimum of four the candidate is read on its other levers and accepted
+    assert v.unsteppable_why == {"c": PL.ALL_INERT} and "c" not in v.per_lever
+    ok, _ = run(plateau_fn, sd=0.0, inert=_inert_c)
+    assert ok.accepted and ok.unsteppable == ["c"] and ok.evaluated == n_all - len(v.inert)
     src = textwrap.dedent(inspect.getsource(PL._check))
     old = '    rows = [r for r in rows if not r["inert"]]'
     assert src.count(old) == 1
@@ -550,6 +580,18 @@ def test_an_inert_neighbour_is_recorded_beside_and_never_counted(monkeypatch):
     monkeypatch.setattr(PL, "_check", ns["_check"])
     m, _ = run(plateau_fn, sd=0.0, r=r, inert=_inert_c)
     assert m.accepted and m.evaluated == n_all                   # the mutant counts the inert neighbour: killed
+
+
+def test_mutation_the_old_lever_counting_is_caught(monkeypatch):
+    """E-325 (3): fb654d6's counting (a lever with any neighbour generated counts its live reads, so a wholly refused or
+    wholly inert lever reads zero) rejects both toys the new rule accepts."""
+    monkeypatch.setattr(PL, "lever_reads", lambda stepped, structural, generated, rows: (
+        {n: sum(n in r["levers"] and not r["inert"] for r in rows) for n in stepped if n not in structural}, {}))
+    v, _ = run(plateau_fn, sd=0.0, inert=_inert_c)
+    assert not v.accepted and v.per_lever["c"] == 0                     # the inert test would fail
+    sp = TY.slot_space(routing=("longest_wait", "fewest_trades"))
+    v2, _ = run(lambda x: 0.0, design=slot_design(sp, s1_0=(0, 0)), r=slot_rule(sp), space=sp)
+    assert not v2.accepted and v2.per_lever["s1.0.first"] == 0           # the refused-lever test would fail
 
 
 def test_the_surveys_inert_check_reads_the_runs_journey():
