@@ -18,6 +18,13 @@ Run on this PC (the lead). The assignment is read from `origin/master`'s `config
    must agree, with each manifest's `provenance.clean_run.checkout` a POSIX path ending `stage2-extended-runs/<run>` (a
    run made off Windows);
 4. **`extended.results.verify_result` passes** on every CSV as copied (its manifest's sha256).
+5. **A compressed output (Q-258).** The agent commits each output as `results/<file>.csv.gz` (`scripts/mac_agent.py`
+   (m), `extended.mac_transport`); a branch pushed before Q-258 holds the plain CSV, and still collects. Each output is
+   on the branch in exactly one form -- a CSV and a gz of the same output, or a gz of anything else, is refused. For a
+   gz: `run.json` must record it (`compressed[<output>]`), its sha256 must equal the record's `gz_sha256`; it is
+   decompressed in the staging folder, and the raw bytes' sha256 must equal the record's `raw_sha256` and its `files`
+   entry, and the manifest's (item 4, as for a plain CSV). A plain output the record says was compressed is refused.
+   The holding folder gets the raw CSV, never the gz.
 
 The files are read from git's objects (`git cat-file blob`), byte for byte, never through a checkout's line-ending
 rule; staged in a temporary folder beside the holding folder and moved into place whole. A holding folder that
@@ -27,6 +34,8 @@ Writes no record; the lead's decision row says what the files are for.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import shutil
@@ -42,6 +51,7 @@ if str(ROOT) not in sys.path:
 
 from extended import RUNS_DIR  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
+from extended import mac_transport as MT  # noqa: E402
 
 REMOTE = "origin"
 RECORD, LOG = "run.json", "run.log"
@@ -95,7 +105,11 @@ def check_branch(repo: Path, run_name: str, *, remote: str = REMOTE) -> tuple[MA
         if mode != "100644" or kind != "blob":
             raise CollectRefused(f"{path} on the branch is not a plain file (mode {mode}, {kind})")
         entries[path] = sha
-    want = MA.expected_files(run) | {LOG, RECORD}
+    both = [o for o in run.outputs if o in entries and o + MT.GZ_SUFFIX in entries]
+    if both:
+        raise CollectRefused(f"the branch holds both a CSV and its gz for {both}: each output in one form only")
+    packed = {o for o in run.outputs if o + MT.GZ_SUFFIX in entries}
+    want = (MA.expected_files(run) - packed) | {o + MT.GZ_SUFFIX for o in packed} | {LOG, RECORD}
     if set(entries) != want:
         raise CollectRefused(f"the branch's files are not the assignment's: missing {sorted(want - set(entries))}, "
                              f"not assigned {sorted(set(entries) - want)}")
@@ -107,6 +121,22 @@ def check_branch(repo: Path, run_name: str, *, remote: str = REMOTE) -> tuple[MA
     if not isinstance(record, dict) or not MA.same_identity(record.get("assignment") or {}, run.as_dict()):
         raise CollectRefused(f"{RECORD}'s assignment is not origin/master's for {run_name} (name, commit, command, "
                              "task, outputs)")
+    compressed = record.get("compressed") or {}
+    if not isinstance(compressed, dict) or set(compressed) - set(run.outputs):
+        raise CollectRefused(f"{RECORD}'s compressed entries are not the run's outputs")
+    for o in run.outputs:
+        if o not in packed:
+            if o in compressed:
+                raise CollectRefused(f"{o} is on the branch as a plain CSV, but {RECORD} says it was compressed")
+            continue
+        info = compressed.get(o)
+        if not isinstance(info, dict):
+            raise CollectRefused(f"{o}{MT.GZ_SUFFIX} is on the branch, but {RECORD} records no compression of it")
+        if hashlib.sha256(blobs[o + MT.GZ_SUFFIX]).hexdigest() != info.get("gz_sha256"):
+            raise CollectRefused(f"{o}{MT.GZ_SUFFIX}'s sha256 is not {RECORD}'s gz_sha256")
+        files = record.get("files") if isinstance(record.get("files"), dict) else {}
+        if not isinstance(info.get("raw_sha256"), str) or info.get("raw_sha256") != files.get(o):
+            raise CollectRefused(f"{RECORD}'s raw sha256 for {o} is missing or not its files entry")
     log_lines = blobs[LOG].decode("utf-8", "replace").splitlines()
     if not log_lines or log_lines[-1].strip() != "EXIT 0":
         raise CollectRefused(f"{LOG} does not end 'EXIT 0'")
@@ -160,7 +190,17 @@ def collect(repo: Path, run_name: str, hold: Path, *, remote: str = REMOTE,
         shutil.rmtree(stage)
     stage.mkdir()
     try:
+        compressed = json.loads(blobs[RECORD].decode("utf-8")).get("compressed") or {}
         for p, data in blobs.items():
+            o = p[:-len(MT.GZ_SUFFIX)] if p.endswith(MT.GZ_SUFFIX) else None
+            if o is not None and o in run.outputs:        # decompressed here; the gz itself is never kept
+                try:
+                    raw_sha, _ = MT.gunzip_stream(io.BytesIO(data), stage / PurePosixPath(o).name)
+                except MT.TransportError as exc:
+                    raise CollectRefused(f"{p}: {exc}") from None
+                if raw_sha != compressed[o]["raw_sha256"]:
+                    raise CollectRefused(f"{p} decompresses to bytes whose sha256 is not {RECORD}'s raw_sha256 for {o}")
+                continue
             (stage / PurePosixPath(p).name).write_bytes(data)
         for o in run.outputs:
             ok, msg = verify(stage / PurePosixPath(o).name)
@@ -170,8 +210,9 @@ def collect(repo: Path, run_name: str, hold: Path, *, remote: str = REMOTE,
     finally:
         if stage.exists():
             shutil.rmtree(stage)
-    say(f"COLLECTED mac/{run_name} into {dest}: {len(run.outputs)} result file(s) verified, at {run.commit[:12]}; "
-        f"{evidence}")
+    n_gz = sum(p.endswith(MT.GZ_SUFFIX) for p in blobs)
+    say(f"COLLECTED mac/{run_name} into {dest}: {len(run.outputs)} result file(s) verified ({n_gz} decompressed from "
+        f"gz), at {run.commit[:12]}; {evidence}")
     return dest
 
 

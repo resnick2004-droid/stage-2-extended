@@ -13,7 +13,9 @@ a temporary file, never this machine's.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import os
 import plistlib
@@ -31,6 +33,7 @@ import worktrees as W  # noqa: E402
 import mac_agent as AG  # noqa: E402
 import mac_collect as CO  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
+from extended import mac_transport as MT  # noqa: E402
 
 RC = MW.load_run_clean()
 
@@ -273,8 +276,9 @@ def test_a_run_is_pushed_to_its_mac_branch_only(world):
     assert all(after[r] == before[r] for r in before)
     assert world.status_files() == [AG.STATUS_FILE] and world.status()["state"] == "idle"
     files = MW.git(world.origin, "ls-tree", "-r", "--name-only", "refs/heads/mac/t-run").splitlines()
-    assert sorted(files) == sorted(["results/t_units.csv", "results/t_units.csv.manifest.json", "results/t_trades.csv",
-                                    "results/t_trades.csv.manifest.json", "run.log", "run.json"])
+    assert sorted(files) == sorted(["results/t_units.csv.gz", "results/t_units.csv.manifest.json",      # Q-258
+                                    "results/t_trades.csv.gz", "results/t_trades.csv.manifest.json", "run.log",
+                                    "run.json"])
     log = MW.git(world.origin, "show", "refs/heads/mac/t-run:run.log").splitlines()
     assert log[0].startswith("host: ") and log[-1] == "EXIT 0"      # run_clean names the host in its log
     rec = json.loads(MW.git(world.origin, "show", "refs/heads/mac/t-run:run.json"))
@@ -594,6 +598,37 @@ def manifest_edit(path: str, **change):
     return edit
 
 
+def gz_bytes(raw: bytes) -> bytes:
+    """`raw` gzipped in the agent's declared form (Q-258)."""
+    buf = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", compresslevel=MT.GZ_LEVEL, fileobj=buf, mtime=0) as g:
+        g.write(raw)
+    return buf.getvalue()
+
+
+def gz_forge(path: str, change, *, record: bool = True, raw_sha: bool = True, manifest: bool = False):
+    """An edit of a compressed branch (Q-258): the output `path`'s raw bytes changed by `change`, its gz rewritten,
+    and -- unless told not to -- `run.json`'s gz sha256 (`record`), its raw sha256 and files entry (`raw_sha`) and the
+    manifest's sha256 (`manifest`) made to agree, so that only the check left out can tell."""
+    def edit(files):
+        raw = change(gzip.decompress(files[path + ".gz"]))
+        files[path + ".gz"] = gz = gz_bytes(raw)
+        rec = json.loads(files["run.json"])
+        if record:
+            rec["compressed"][path].update(gz_sha256=sha256(gz), gz_bytes=len(gz))
+        if raw_sha:
+            rec["compressed"][path].update(raw_sha256=sha256(raw), raw_bytes=len(raw))
+            rec["files"][path] = sha256(raw)
+        files["run.json"] = json.dumps(rec, indent=2, sort_keys=True).encode()
+        if manifest:
+            m = json.loads(files[path + MA.MANIFEST_SUFFIX])
+            m["sha256"] = sha256(raw)
+            files[path + MA.MANIFEST_SUFFIX] = json.dumps(m, indent=2, sort_keys=True).encode()
+            rec["files"][path + MA.MANIFEST_SUFFIX] = sha256(files[path + MA.MANIFEST_SUFFIX])
+            files["run.json"] = json.dumps(rec, indent=2, sort_keys=True).encode()
+    return edit
+
+
 def collect(world, name="t-run", hold=None):
     return CO.collect(world.pc, name, hold or world.tmp / "held", verify=plain_verify, say=lambda s: None)
 
@@ -603,10 +638,10 @@ def test_collect_copies_a_good_run(pushed):
     dest = collect(world)
     assert sorted(p.name for p in dest.iterdir()) == sorted(["t_units.csv", "t_units.csv.manifest.json", "t_trades.csv",
                                                              "t_trades.csv.manifest.json", "run.log", "run.json"])
-    body = MW.git(world.origin, "show", "refs/heads/mac/t-run:results/t_units.csv")
-    assert (dest / "t_units.csv").read_bytes() == subprocess.run(
-        ["git", "show", "refs/heads/mac/t-run:results/t_units.csv"], cwd=world.origin, capture_output=True).stdout
-    assert body
+    body = gzip.decompress(subprocess.run(["git", "show", "refs/heads/mac/t-run:results/t_units.csv.gz"],
+                                          cwd=world.origin, capture_output=True, check=True).stdout)
+    assert (dest / "t_units.csv").read_bytes() == body and body.startswith(b"unit,value\n")
+    assert not list(world.tmp.glob("held/**/*.gz")) and not list(world.tmp.glob("held/.*"))   # never the gz
     with pytest.raises(CO.CollectRefused, match="never overwritten"):
         collect(world)
 
@@ -627,7 +662,9 @@ M = "results/t_units.csv.manifest.json"
     (lambda f: f.update({"results/t_units.csv": f["results/t_units.csv"] + b"9,9\n"}), "verify_result"),
 ])
 def test_collect_refuses_a_mismatch(pushed, edit, match):
+    """On the plain form a branch pushed before Q-258 holds (each refusal as before)."""
     world = pushed
+    world.to_plain("refs/heads/mac/t-run")
     craft(world, "t-run", edit)
     with pytest.raises(CO.CollectRefused, match=match):
         collect(world)
@@ -712,8 +749,9 @@ def test_the_collect_script_uses_the_vendored_verify(pushed):
     env = {**os.environ, "OMP_NUM_THREADS": "1", "PYTHONDONTWRITEBYTECODE": "1"}
     cmd = [sys.executable, str(ROOT / "scripts" / "mac_collect.py"), "--repo", str(world.pc), "--run", "t-run"]
     ok = subprocess.run([*cmd, "--hold", str(world.tmp / "held")], capture_output=True, text=True, env=env, timeout=300)
-    assert ok.returncode == 0 and "COLLECTED" in ok.stdout, ok.stderr
-    craft(world, "t-run", lambda f: f.update({"results/t_units.csv": f["results/t_units.csv"] + b"9,9\n"}))
+    assert ok.returncode == 0 and "COLLECTED" in ok.stdout and "2 decompressed from gz" in ok.stdout, ok.stderr
+    # the raw bytes changed, the gz and run.json made to agree: only the manifest (verify_result) can tell
+    craft(world, "t-run", gz_forge("results/t_units.csv", lambda raw: raw + b"9,9\n"))
     bad = subprocess.run([*cmd, "--hold", str(world.tmp / "held2")], capture_output=True, text=True, env=env,
                          timeout=300)
     assert bad.returncode == 1 and "has been modified since it was written" in bad.stderr, bad.stderr
@@ -1224,8 +1262,8 @@ def test_a_guard_refusal_is_rechecked_and_pushed_without_recomputing(world):
     assert a.trace == ["recheck", "guard", "push"]
     assert world.mac_refs_on_origin() == ["refs/heads/mac/t-run"]
     for p, body in computed.items():                                  # the computed files, byte for byte
-        assert subprocess.run(["git", "show", f"refs/heads/mac/t-run:{p}"], cwd=world.origin,
-                              capture_output=True).stdout == body
+        assert gzip.decompress(subprocess.run(["git", "show", f"refs/heads/mac/t-run:{p}.gz"], cwd=world.origin,
+                                              capture_output=True).stdout) == body
     record = json.loads(MW.git(world.origin, "show", "refs/heads/mac/t-run:run.json"))
     assert record["guard_recheck"]["files_matched_marker"] is True
     assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "pushed"
@@ -1455,3 +1493,434 @@ def test_the_guard_reads_origin_masters_pair_list(world, monkeypatch):
     a2, said2 = agent(world)                                  # the self-update brings the list (no code changed)
     assert a2.wake() == AG.OK, said2
     assert seen == [{("H4-B", "trades"): {"100*G/R": "master's entry"}}]
+
+
+# ================================================================ Q-258: large files compressed; Q-250: kept awake
+#
+# GitHub refuses any file over 100 MB (GH001); the Mac's push of coin p6 was declined. The fake origin refuses a blob
+# over a size set by the test (`MW.World.limit_push`, a pre-receive hook), as GitHub does.
+
+OUTS = ("results/t_units.csv", "results/t_trades.csv")
+REF = "refs/heads/mac/t-run"
+
+
+def _offline(a, monkeypatch):
+    """The agent's pushes of `mac/<run>` fail (the network), its status pushes too."""
+    real = a.git
+
+    def git(*args, **kw):
+        if args and args[0] == "push":
+            raise RuntimeError("git push: offline")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(a, "git", git)
+
+
+def _unpushed(world, monkeypatch) -> str:
+    """A run computed and committed on a local `mac/t-run` whose push failed: (the local commit)."""
+    a, said = agent(world)
+    _offline(a, monkeypatch)
+    assert a.wake() == AG.BAD, said
+    monkeypatch.undo()
+    _patch(world, monkeypatch.setattr)                                 # the world's own patches, undone above
+    assert world.mac_refs_on_origin() == []
+    return MW.git(world.mac, "rev-parse", REF)
+
+
+def test_the_gzip_form_is_deterministic_and_reads_back(tmp_path):
+    src = tmp_path / "a.csv"
+    src.write_bytes(b"unit,value\n" + b"".join(b"%d,%d\n" % (i, i % 7) for i in range(3000)))
+    one, two = MT.gzip_file(src, tmp_path / "1.gz"), MT.gzip_file(src, tmp_path / "2.gz")
+    data = (tmp_path / "1.gz").read_bytes()
+    assert data == (tmp_path / "2.gz").read_bytes() and one["gz_sha256"] == two["gz_sha256"] == sha256(data)
+    assert data[:3] == b"\x1f\x8b\x08" and data[3] == 0 and data[4:8] == b"\0\0\0\0"   # no name, mtime 0
+    assert one["raw_sha256"] == sha256(src.read_bytes()) and one["raw_bytes"] == src.stat().st_size
+    assert one["gz_bytes"] == len(data) < one["raw_bytes"]
+    assert MT.gunzip_file(tmp_path / "1.gz", tmp_path / "back.csv") == (one["raw_sha256"], one["raw_bytes"])
+    (tmp_path / "bad.gz").write_bytes(data[:-9])                        # truncated: not a whole gzip file
+    with pytest.raises(MT.TransportError):
+        MT.gunzip_file(tmp_path / "bad.gz", tmp_path / "x.csv")
+    assert MT.GZ_LIMIT_BYTES < 100 * 2**20 and MT.GZ_LIMIT_BYTES < 100 * 10**6
+
+
+def test_outputs_are_pushed_compressed_with_both_sha256_recorded(world):
+    world.assign([world.entry()])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    files = world.branch_files(REF)
+    rec = json.loads(files["run.json"])
+    assert rec["gzip"]["level"] == MT.GZ_LEVEL and rec["gzip"]["mtime"] == 0 and rec["gzip"]["name"] is None
+    assert set(rec["compressed"]) == set(OUTS)
+    for o in OUTS:
+        raw = (world.runs / "t-run" / o).read_bytes()
+        gz = files[o + ".gz"]
+        assert gzip.decompress(gz) == raw and o not in files
+        info = rec["compressed"][o]
+        assert info["raw_sha256"] == sha256(raw) == rec["files"][o] and info["gz_sha256"] == sha256(gz)
+        assert info["raw_bytes"] == len(raw) and info["gz_bytes"] == len(gz) and info["path"] == o + ".gz"
+        m = json.loads(files[o + MA.MANIFEST_SUFFIX])
+        assert m["sha256"] == sha256(raw)                                # the manifest unchanged: the raw CSV's
+        assert files[o + MA.MANIFEST_SUFFIX] == (world.runs / "t-run" / (o + MA.MANIFEST_SUFFIX)).read_bytes()
+
+
+def test_the_guard_scans_the_raw_csvs_not_the_gz(world, monkeypatch):
+    from extended import price_levels as PL
+    seen = []
+    real = PL.check_tree
+
+    def spy(*args, **kw):
+        rep = real(*args, **kw)
+        seen.append(sorted(rep.files))
+        return rep
+
+    monkeypatch.setattr(PL, "check_tree", spy)
+    world.assign([world.entry()])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    assert seen == [sorted(OUTS)]
+
+
+def test_an_output_over_the_push_limit_is_compressed_and_pushed(world, monkeypatch):
+    world.assign([world.entry(mode="big")])
+    limit = 20000
+    world.limit_push(limit)
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    assert world.mac_refs_on_origin() == [REF] and a.trace == ["guard", "push"]
+    rec = json.loads(world.branch_files(REF)["run.json"])
+    for o in OUTS:
+        assert rec["compressed"][o]["raw_bytes"] > limit > rec["compressed"][o]["gz_bytes"]
+    # the positive control: the plain form is declined by the same origin, as GitHub declined coin p6
+    plain = world.to_plain(REF, repo=world.mac)
+    assert len(plain["results/t_units.csv"]) > limit
+    out = subprocess.run(["git", "push", "origin", f"{REF}:refs/heads/mac/t-plain"], cwd=world.mac,
+                         capture_output=True, text=True)
+    assert out.returncode != 0 and "GH001" in out.stderr
+
+
+def test_a_compressed_output_over_the_limit_is_refused_and_never_pushed(world):
+    world.assign([world.entry(mode="big"), world.entry(name="t-next")])
+    a, said = agent(world, gz_limit=1000)
+    assert a.wake() == AG.FAILED
+    assert world.mac_refs_on_origin() == [] and a.trace == ["guard"] and not a.local(_run(world, "t-run"))
+    rec = json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))
+    assert AG.TOO_LARGE in rec["reason"] and "over the limit of 1000 bytes" in rec["reason"]
+    assert "results/t_units.csv.gz" in rec["reason"] and set(rec["files"]) == MA.expected_files(_run(world, "t-run"))
+    a2, _ = agent(world, gz_limit=1000)
+    assert a2.wake() == AG.BLOCKED                                      # a failure: the lead decides
+
+
+def test_a_compressed_output_that_does_not_read_back_is_refused(world, monkeypatch):
+    world.assign([world.entry()])
+    monkeypatch.setattr(AG.MT, "gunzip_file", lambda src, dst: ("0" * 64, 0))
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == [] and "push" not in a.trace
+    assert "does not read back" in json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))["reason"]
+
+
+def _run(world, name="t-run") -> MA.Run:
+    return MA.parse(MW.git(world.lead, "show", "HEAD:" + MA.CONFIG_REL)).by_name(name)
+
+
+def test_a_declined_plain_branch_is_rebuilt_compressed_and_pushed(world, monkeypatch):
+    """The stuck state of a run (an agent before Q-258 made the plain branch; GitHub declined it): the next wake
+    rebuilds it from its own blobs, compressed, the guard first, and pushes it."""
+    world.assign([world.entry(mode="big")])
+    world.limit_push(20000)
+    _unpushed(world, monkeypatch)
+    plain = world.to_plain(REF, repo=world.mac)                        # the old agent's branch
+    old = MW.git(world.mac, "rev-parse", REF)
+    declined = subprocess.run(["git", "push", "origin", f"{REF}:{REF}"], cwd=world.mac, capture_output=True, text=True)
+    assert declined.returncode != 0 and "GH001" in declined.stderr     # as GitHub declined it
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    assert a.trace == ["rebuild", "guard", "push"] and not a.run_clean.calls
+    assert world.mac_refs_on_origin() == [REF]
+    files = world.branch_files(REF)
+    rec = json.loads(files["run.json"])
+    assert rec["rebuilt"]["from_commit"] == old
+    for o in OUTS:
+        assert gzip.decompress(files[o + ".gz"]) == plain[o] and rec["compressed"][o]["raw_sha256"] == sha256(plain[o])
+    assert json.loads((world.state / "t-run.done").read_text(encoding="utf-8"))["commit"] == world.remote_refs()[REF]
+    tmp = world.state / "tmp"                                          # the wake's large copies are removed
+    assert not list(tmp.glob("*.gz")) and not list(tmp.glob("*.unpushed"))
+    dest = collect(world)
+    assert (dest / "t_units.csv").read_bytes() == plain["results/t_units.csv"]
+
+
+def test_the_stuck_recheck_is_rebuilt_and_pushed(world, monkeypatch):
+    """The Mac's state of 2026-12-03: a guard refusal re-checked, its push declined for size, the branch left local in
+    the plain form, the recheck marker saying the push failed, origin/master moved on. The next wake rebuilds it and
+    pushes; the first refusal's marker stays as it was."""
+    world.assign([world.entry(mode="big")])
+    a0, _ = agent(world)
+    monkeypatch.setattr(a0, "guard", lambda run, idx: (a0.trace.append("guard"), ["REFUSED planted"])[1])
+    assert a0.wake() == AG.FAILED
+    monkeypatch.undo()
+    _patch(world, monkeypatch.setattr)
+    failed_before = (world.state / "t-run.failed").read_bytes()
+    world.assign([world.entry(mode="big")], acks=("t-run",), recheck=("t-run",))
+    world.limit_push(20000)
+    a1, said1 = agent(world)
+    _offline(a1, monkeypatch)
+    assert a1.wake() == AG.BAD, said1                                  # the recheck passed; its push failed
+    monkeypatch.undo()
+    _patch(world, monkeypatch.setattr)
+    assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "push failed"
+    world.to_plain(REF, repo=world.mac)
+    old = MW.git(world.mac, "rev-parse", REF)
+    _code_change(world, "docs_note.txt")                               # origin/master moves (no agent code)
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    assert a.trace == ["rebuild", "guard", "push"] and not a.run_clean.calls
+    assert world.mac_refs_on_origin() == [REF]
+    assert json.loads(world.branch_files(REF)["run.json"])["rebuilt"]["from_commit"] == old
+    assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "pushed"
+    assert (world.state / "t-run.failed").read_bytes() == failed_before
+    a2, _ = agent(world)
+    assert a2.wake() == AG.OK and a2.trace == []
+
+
+def test_a_branch_on_origin_is_never_rebuilt_or_altered(world, monkeypatch):
+    world.assign([world.entry(mode="big")])
+    a0, _ = agent(world)
+    assert a0.wake() == AG.OK
+    on_origin = world.remote_refs()[REF]
+    world.to_plain(REF, repo=world.mac)                                # a local plain copy, as a stale one would be
+    local = MW.git(world.mac, "rev-parse", REF)
+    (world.state / "t-run.done").unlink()
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    assert "rebuild" not in a.trace and "push" not in a.trace
+    assert world.remote_refs()[REF] == on_origin and MW.git(world.mac, "rev-parse", REF) == local
+    assert json.loads((world.state / "t-run.done").read_text(encoding="utf-8"))["commit"] == on_origin
+    # even asked directly, the rebuild leaves both refs as they are
+    (world.state / "t-run.done").unlink()
+    assert a.republish(_run(world)) == AG.OK
+    assert world.remote_refs()[REF] == on_origin and MW.git(world.mac, "rev-parse", REF) == local
+
+
+def _plant_plain(files: dict, o: str, raw: bytes) -> None:
+    """A plain branch's output `o` replaced by `raw`, its manifest and the record's sha256 made to agree."""
+    files[o] = raw
+    m = json.loads(files[o + MA.MANIFEST_SUFFIX])
+    m["sha256"] = sha256(raw)
+    files[o + MA.MANIFEST_SUFFIX] = json.dumps(m, indent=2, sort_keys=True).encode()
+    rec = json.loads(files["run.json"])
+    rec["files"][o], rec["files"][o + MA.MANIFEST_SUFFIX] = sha256(raw), sha256(files[o + MA.MANIFEST_SUFFIX])
+    files["run.json"] = json.dumps(rec, indent=2, sort_keys=True).encode()
+
+
+@pytest.mark.parametrize("form", ["compressed", "plain"])
+def test_an_unpushed_compressed_branch_is_guarded_on_its_raw_csvs(world, monkeypatch, form):
+    """A planted price column inside a compressed output (or a plain one, rebuilt), made consistent with the record
+    and the manifest: the guard, run on the raw CSVs, refuses it; nothing is pushed."""
+    world.assign([world.entry()])
+    _unpushed(world, monkeypatch)
+    price = b"row,close\n" + b"".join(b"%d,%s\n" % (i, str(15000 + i * 0.25).encode()) for i in range(10))
+    if form == "compressed":
+        files = world.branch_files(REF, repo=world.mac)
+        gz_forge("results/t_units.csv", lambda raw: price, manifest=True)(files)
+    else:
+        files = world.to_plain(REF, repo=world.mac)
+        _plant_plain(files, "results/t_units.csv", price)
+    world.commit_files(world.mac, REF, files)
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == []
+    assert a.trace == (["guard"] if form == "compressed" else ["rebuild", "guard"])
+    reason = json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))["reason"]
+    assert reason.startswith(AG.GUARD_REFUSED) and "close" in reason
+
+
+@pytest.mark.parametrize("defect,match", [
+    ("gz_sha", "compressed sha256"),
+    ("raw_sha", "raw sha256"),
+    ("record_files", "do not match its record's sha256"),
+    ("manifest", "manifest"),
+    ("extra", "holds"),
+])
+def test_an_unpushed_branch_that_disagrees_with_its_record_is_refused(world, monkeypatch, defect, match):
+    world.assign([world.entry()])
+    _unpushed(world, monkeypatch)
+    plain = defect == "record_files"
+    files = world.to_plain(REF, repo=world.mac) if plain else world.branch_files(REF, repo=world.mac)
+    o = "results/t_units.csv"
+    if defect == "gz_sha":
+        gz_forge(o, lambda raw: raw + b"9,9\n", record=False)(files)
+    elif defect == "raw_sha":
+        gz_forge(o, lambda raw: raw + b"9,9\n", raw_sha=False)(files)
+    elif defect == "record_files":
+        files[o] = files[o] + b"9,9\n"
+    elif defect == "manifest":
+        gz_forge(o, lambda raw: raw + b"9,9\n")(files)                 # gz and record agree; the manifest does not
+    else:
+        files["results/more.csv.gz"] = gz_bytes(b"a\n1\n")
+    world.commit_files(world.mac, REF, files)
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and "push" not in a.trace and world.mac_refs_on_origin() == []
+    assert match in json.loads((world.state / "t-run.failed").read_text(encoding="utf-8"))["reason"]
+
+
+def test_a_blocked_agent_still_self_updates(world, monkeypatch):
+    """Blocked on a push GitHub declines (here even the compressed file is over the origin's limit): every wake
+    retries and fails -- and a wake after a code change on master updates the agent first, the branch untouched."""
+    world.assign([world.entry(mode="big")])
+    world.limit_push(200)
+    a0, said0 = agent(world)
+    assert a0.wake() == AG.BAD and world.mac_refs_on_origin() == []
+    assert any("declined for a file's size (GH001)" in s for s in said0)
+    local = MW.git(world.mac, "rev-parse", REF)
+    a1, _ = agent(world)
+    assert a1.wake() == AG.BAD and a1.trace == ["guard", "push"]       # retried, declined again
+    new = _code_change(world)
+    a2, said2 = agent(world)
+    assert a2.wake() == AG.OK and MW.git(world.mac, "rev-parse", "HEAD") == new
+    assert a2.trace == [] and MW.git(world.mac, "rev-parse", REF) == local
+    assert any("UPDATED the agent's tree" in s and "next wake" in s for s in said2)
+    world.limit_push(10**9)                                            # the fix: the push now fits
+    a3, said3 = agent(world)
+    assert a3.wake() == AG.OK, said3
+    assert world.mac_refs_on_origin() == [REF]
+
+
+# --------------------------------------------------------------------------------- the collect, compressed
+
+def test_collect_accepts_a_plain_branch_pushed_before_q258(pushed):
+    world = pushed
+    plain = world.to_plain(REF)
+    dest = collect(world)
+    for o in OUTS:
+        assert (dest / Path(o).name).read_bytes() == plain[o]
+
+
+@pytest.mark.parametrize("edit,match", [
+    (gz_forge("results/t_units.csv", lambda r: r + b"9,9\n", record=False), "gz_sha256"),
+    (gz_forge("results/t_units.csv", lambda r: r + b"9,9\n", raw_sha=False), "raw_sha256"),
+    (gz_forge("results/t_units.csv", lambda r: r + b"9,9\n"), "verify_result"),
+    (lambda f: f.update({"results/t_units.csv": gzip.decompress(f["results/t_units.csv.gz"])}), "both a CSV"),
+    (lambda f: f.update({"results/more.csv.gz": gz_bytes(b"a\n1\n")}), "not assigned"),
+    (lambda f: f.update({"results/t_units.csv.gz.gz": gz_bytes(b"a\n1\n")}), "not assigned"),
+    (lambda f: f.update({"run.json": json.dumps({**json.loads(f["run.json"]), "compressed": {}}).encode()}),
+     "records no compression"),
+    (lambda f: (f.update({"results/t_units.csv": gzip.decompress(f.pop("results/t_units.csv.gz"))})),
+     "says it was compressed"),
+    (lambda f: f.update({"run.json": json.dumps(dict(json.loads(f["run.json"]), files={})).encode()}),
+     "not its files entry"),
+])
+def test_collect_refuses_a_compressed_branch_that_disagrees(pushed, edit, match):
+    world = pushed
+    craft(world, "t-run", edit)
+    with pytest.raises(CO.CollectRefused, match=match):
+        collect(world)
+    assert not (world.tmp / "held" / "t-run").exists() and not (world.tmp / "held" / ".t-run.partial").exists()
+
+
+def test_collect_refuses_a_gz_that_is_not_gzip(pushed):
+    def edit(f):
+        f["results/t_units.csv.gz"] = bad = b"\x1f\x8b\x08\x00not gzip at all"
+        rec = json.loads(f["run.json"])
+        rec["compressed"]["results/t_units.csv"]["gz_sha256"] = sha256(bad)
+        f["run.json"] = json.dumps(rec).encode()
+    craft(pushed, "t-run", edit)
+    with pytest.raises(CO.CollectRefused, match="not a whole gzip"):
+        collect(pushed)
+    assert not (pushed.tmp / "held" / "t-run").exists()
+
+
+# ----------------------------------------------------------------------------------- Q-250: kept awake
+
+class FakeCaffeinate:
+    """A keep-awake process as the agent sees it: its argv recorded, its start and end put in the agent's trace."""
+
+    def __init__(self):
+        self.argvs: list[list[str]] = []
+        self.agent = None
+        self.live = 0
+
+    def __call__(self, argv):
+        self.argvs.append(list(argv))
+        self.live += 1
+        if self.agent is not None:
+            self.agent.trace.append("awake")
+        fake = self
+
+        class Proc:
+            def terminate(self):
+                fake.live -= 1
+                if fake.agent is not None:
+                    fake.agent.trace.append("asleep")
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                pass
+        return Proc()
+
+
+def test_caffeinate_is_held_from_before_the_run_to_after_its_push(world):
+    world.assign([world.entry()])
+    caf = FakeCaffeinate()
+    seen = []
+    inner = MW.in_process_run_clean(RC)
+
+    def run_clean(args):
+        seen.append(caf.live)
+        return inner(args)
+
+    a, said = agent(world, run_clean=run_clean, keep_awake=caf)
+    caf.agent = a
+    assert a.wake() == AG.OK, said
+    assert a.trace == ["awake", "guard", "push", "asleep"] and seen == [1] and caf.live == 0
+    assert caf.argvs == [["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())]] == [AG.caffeinate_argv(os.getpid())]
+
+
+def test_caffeinate_ends_after_a_failed_run_and_covers_a_recheck_and_an_unpushed_branch(world, monkeypatch):
+    world.assign([world.entry(name="t-fail", mode="fail")])
+    caf = FakeCaffeinate()
+    a, _ = agent(world, keep_awake=caf)
+    caf.agent = a
+    assert a.wake() == AG.FAILED and a.trace == ["awake", "asleep"] and caf.live == 0
+    _guard_refused(world)                                               # t-fail is no longer assigned
+    _fix_guard_on_master(world)
+    world.assign([world.entry(mode="price")], acks=("t-run",), recheck=("t-run",))
+    a2, said2 = agent(world, keep_awake=caf)
+    caf.agent = a2
+    _offline(a2, monkeypatch)
+    assert a2.wake() == AG.BAD, said2
+    assert a2.trace == ["awake", "recheck", "guard", "push", "asleep"]
+    monkeypatch.undo()
+    _patch(world, monkeypatch.setattr)
+    a3, said3 = agent(world, keep_awake=caf)
+    caf.agent = a3
+    assert a3.wake() == AG.OK, said3
+    assert a3.trace == ["awake", "guard", "push", "asleep"] and caf.live == 0
+
+
+def test_caffeinate_covers_the_runs_own_process(tmp_path):
+    """The run's own process gets its own `caffeinate -s -w <its pid>`, so a run that outlives its agent stays awake."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "run_clean.py").write_text("import sys\nprint('child', flush=True)\nsys.exit(0)\n",
+                                                   encoding="utf-8")
+    caf = FakeCaffeinate()
+    a = AG.Agent(repo=repo, runs=tmp_path / "runs", state=tmp_path / "state", say=lambda s: None, keep_awake=caf)
+    rc, tail = a._run_clean_child([])
+    assert rc == 0 and caf.argvs == [AG.caffeinate_argv(a._child_pid)]
+
+
+def test_without_caffeinate_the_run_goes_on(world):
+    assert AG.default_keep_awake("linux", True) is None and AG.default_keep_awake("darwin", False) is None
+    assert callable(AG.default_keep_awake("darwin", True))
+    if sys.platform != "darwin":
+        assert AG.default_keep_awake() is None
+    world.assign([world.entry()])
+
+    def broken(argv):
+        raise OSError("no such tool")
+
+    a, said = agent(world, keep_awake=broken)
+    assert a.wake() == AG.OK and world.mac_refs_on_origin() == [REF]
+    assert any("caffeinate could not start" in s for s in said)
+    a2, said2 = agent(world, keep_awake=None)
+    assert a2.keep_awake is None
