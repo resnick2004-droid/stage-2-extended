@@ -147,3 +147,18 @@ def test_the_spec_table_is_read_only_and_an_altered_spec_is_refused():
     finally:
         object.__setattr__(sp, "share", was)
     assert TS.declared(sp) is sp
+
+
+def test_q246_the_f13_screen_spec_is_e336s_and_refuses_a_run_auditing_no_lane():
+    """E-336 (1), written by Q-246: role `q237_audit`, share one in eight, at least one audited lane (every fast lane a
+    design's); the Audit reads it from the table, and a run that audits no lane is refused at the exit."""
+    sp = TS.AUDIT_SPECS["f13_screen"]
+    assert (sp.name, sp.role, sp.part, sp.share, sp.min_lanes, sp.tests_only) == (
+        "f13_screen", "q237_audit", TS.AUDIT_PART, 0.125, 1, False)
+    assert TS.declared(sp) is sp
+    au = TA.Audit("f13_screen")
+    assert au.share == 0.125 and au.min_lanes == 1 and au.sample_part == TS.AUDIT_PART
+    assert TS.is_issued(au.sample_seed) and au.sample_seed.role == "q237_audit"
+    with pytest.raises(TA.AuditRefused, match="0 lanes audited"):
+        with TA.Audit("f13_screen"):
+            pass

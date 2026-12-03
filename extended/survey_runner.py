@@ -690,6 +690,14 @@ class DesignRunner:
 
         return RD.design_output(self, schedule, protocol, deferred=True)
 
+    def stress_news(self, schedule: Mapping[str, Any], protocol: Any) -> dict[str, dict[str, Any]]:
+        """Q-246 (the red team's m-4): the major-news floor's report on each stress arm of the design, on the
+        protocol's seeds and starts (`survey_reading.stress_news`); the finalists' stress reading applies
+        `survey.news_check_arms` to it."""
+        from extended import survey_reading as RD
+
+        return RD.stress_news_output(self, schedule, protocol)
+
     def baseline_arms(self, protocol: Any) -> tuple[tuple[str, ...], Mapping[str, Mapping[str, Any]]]:
         """Q-223 saving 3: (the starts, every baseline's arm) on the protocol's seeds and starts, no design read."""
         from extended import survey_reading as RD

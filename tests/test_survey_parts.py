@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import math
 import subprocess
 import sys
 import textwrap
@@ -77,9 +78,25 @@ def test_the_space_is_the_loaders_narrowed_by_the_declaration(spaces):
     assert [d.name for d in sp.dims if d.lever not in ("T1", "S2")] == [d.name for d in same]
     # the plateau's largest neighbourhood: 73 with S5 held at mixed (E-315 (2); the draft's 74 less S5), inside 75
     assert SP.k_max(sp) == 73
+    # Q-246: the tested neighbourhood -- real and integer levers only, the categoricals read beside -- is 44, the
+    # exact law's k (the declared bound, met exactly); every categorical dimension adds none
+    assert SP.k_stepped(sp) == SP.K_STEPPED_DECLARED == 44
+    assert SP.k_stepped(sp) == 2 * sum(d.kind != SS.CAT for d in sp.dims if d.active_if is None) + sum(
+        max(sum(2 for e in sp.dims if e.active_if == (p, c) and e.kind != SS.CAT) for c in {e.active_if[1] for e in
+            sp.dims if e.active_if and e.active_if[0] == p}) for p in {d.active_if[0] for d in sp.dims if d.active_if})
     from extended import survey as SV
     SV.check_levers(sp)                                     # every dimension a searched lever (F-8)
     assert SV.space_digest(sp) == SV.space_digest(SP._narrow(rsp, SOURCES, SP.HELD, ["S2"]))
+
+
+def test_k_stepped_refuses_a_space_above_its_declared_bound(spaces, monkeypatch):
+    """Q-246: a space whose tested neighbourhood exceeds `K_STEPPED_DECLARED` is refused (the exact law's k would be
+    understated); `k_max` keeps its own bound for section 13's cell count."""
+    sp, _ = spaces
+    monkeypatch.setattr(SP, "K_STEPPED_DECLARED", 43)
+    with pytest.raises(SP.PartsRefused, match="largest tested neighbourhood is 44"):
+        SP.k_stepped(sp)
+    assert SP.k_max(sp) == 73
 
 
 @pytest.mark.parametrize("over,match", [
@@ -273,7 +290,8 @@ def test_a_one_bar_look_ahead_fails_the_parts_shift_test(spaces, monkeypatch):
 
 def _view(n=6, j=4, **over):
     v = {"supply": np.full((n, j), 3.0), "unresolved_share": np.full((n, j), 0.01),
-         "realised_risk": np.full((n, j), 0.97), "stop_band": np.zeros((n, j)), "pair_share": np.full((n, j), 0.02)}
+         "realised_risk": np.full((n, j), 0.97), "realised_booked": np.full((n, j), 100.0),
+         "stop_band": np.zeros((n, j)), "pair_share": np.full((n, j), 0.02)}
     v.update(over)
     return v
 
@@ -286,10 +304,16 @@ def test_the_gate_passes_a_clean_view_and_refuses_each_planted_violation():
     one = lambda x, v: np.where(np.arange(x.size).reshape(x.shape) == 5, v, x)  # noqa: E731
     base = _view()
     plants = {"supply": one(base["supply"], 0.0), "unresolved_share": one(base["unresolved_share"], line + 1e-6),
-              "realised_risk": one(base["realised_risk"], SP.REALISED_SHARE - 1e-6),
+              # Q-246 (B-1): the reading's pooled share well under 0.90 refuses
+              "realised_risk": np.where(np.arange(24).reshape(6, 4) % 2 == 0, 0.80, 0.85),
               "stop_band": one(base["stop_band"], 1.0), "pair_share": one(base["pair_share"], 0.05 + 1e-6)}
     for k, v in plants.items():
         assert g(_view(**{k: v})) is not None and k in g(_view(**{k: v})), k
+    # Q-246 (B-1): one unit far below no longer refuses (the old any-unit rule's false refusal): the pooled share is
+    # read; a share x booked count that is not a whole count refuses as a defect
+    assert g(_view(realised_risk=one(base["realised_risk"], 0.5))) is None
+    with pytest.raises(SP.PartsRefused, match="whole count"):
+        g(_view(realised_risk=one(base["realised_risk"], 0.505)))
     # at the line exactly each passes (the bounds are inclusive as the rows write them)
     assert g(_view(unresolved_share=np.full((6, 4), line), realised_risk=np.full((6, 4), SP.REALISED_SHARE),
                    pair_share=np.full((6, 4), 0.05))) is None
@@ -304,7 +328,7 @@ def test_the_gate_passes_a_clean_view_and_refuses_each_planted_violation():
 GATE_MUTANTS = [
     ('if (x["supply"] <= 0).any():', 'if (x["supply"] < 0).any():', "supply"),
     ('if (x["unresolved_share"] > line).any():', 'if (x["unresolved_share"] > 2 * line).any():', "unresolved_share"),
-    ('if (x["realised_risk"] < REALISED_SHARE).any():', 'if False:', "realised_risk"),
+    ("if realised_refuses(share, se):", "if False:", "realised_risk"),
     ('if (x["stop_band"] > 0).any():', 'if (x["stop_band"] > 1).any():', "stop_band"),
     ('if (x["pair_share"] > cap).any():', 'if (x["pair_share"] > 1.0).any():', "pair_share"),
     ("if v.size == 0 or not np.isfinite(v).all():", "if False:", "nan"),

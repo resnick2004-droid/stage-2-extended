@@ -203,7 +203,9 @@ def test_the_real_gates_table_stage_refuses_only_where_every_unit_is_refused():
              "pair_share": float(r.choice([0.0, 0.05, 0.05 + 1e-6]))}
         why = g.table({k: np.array([v]) for k, v in t.items()})
         units = {k: np.full((6, 4), v) for k, v in t.items()}
-        units["realised_risk"] = r.choice([0.5, SP.REALISED_SHARE, 0.99], size=(6, 4))
+        # Q-246 (B-1): each unit's share and booked count (the gate pools them)
+        units["realised_risk"] = np.repeat(r.choice([0.5, SP.REALISED_SHARE, 0.99], size=(6, 1)), 4, axis=1)
+        units["realised_booked"] = np.full((6, 4), 100.0)
         full = g(units)
         if why:
             n_ref += 1
@@ -222,7 +224,8 @@ def test_the_old_key_order_would_break_the_first_reason():
     first reason than its table stage on a design failing both."""
     SP, g = _gate()
     units = {"supply": np.full((2, 2), 1.0), "unresolved_share": np.zeros((2, 2)), "stop_band": np.ones((2, 2)),
-             "pair_share": np.zeros((2, 2)), "realised_risk": np.full((2, 2), 0.5)}
+             "pair_share": np.zeros((2, 2)), "realised_risk": np.full((2, 2), 0.5),
+             "realised_booked": np.full((2, 2), 10.0)}
 
     def old(view):                                              # the pre-Q-223 order: realised risk third
         x = {k: np.asarray(v, float) for k, v in view.items()}
