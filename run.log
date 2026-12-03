@@ -1,0 +1,11 @@
+host: Mac.lan (darwin)
+  [H4-B naive_coinp6] batch 1/8 (750..770), 2283.8s
+  [H4-B naive_coinp6] batch 2/8 (771..791), 2283.8s
+  [H4-B naive_coinp6] batch 3/8 (792..812), 4466.0s
+  [H4-B naive_coinp6] batch 4/8 (813..833), 4466.0s
+  [H4-B naive_coinp6] batch 5/8 (834..854), 6350.1s
+  [H4-B naive_coinp6] batch 6/8 (855..875), 6350.1s
+  [H4-B naive_coinp6] batch 7/8 (876..896), 7913.1s
+  [H4-B naive_coinp6] batch 8/8 (897..899), 7913.1s
+H4-B naive_coin done in 7925.6s -> /Users/ryanresnick/stage2-extended-runs/h4-b-coin-p6/results/h4_units_naive_coin_p6.csv
+EXIT 0
