@@ -7,9 +7,11 @@ from __future__ import annotations
 import atexit
 import contextlib
 import dataclasses
+import gzip
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -40,6 +42,8 @@ for o in outs:
     p.parent.mkdir(parents=True, exist_ok=True)
     if mode == "price":
         body = "row,close\n" + "".join(f"{i},{15000 + i * 0.25}\n" for i in range(10))
+    elif mode == "big":                                   # Q-258: over the test origin's size limit, compressible
+        body = "unit,value\n" + "".join(f"{i},{(i % 10) * 3}\n" for i in range(6000))
     else:
         body = "unit,value\n" + "".join(f"{i},{i * 3}\n" for i in range(10))
     p.write_bytes(body.encode())
@@ -48,7 +52,7 @@ for o in outs:
     clean = {"name": os.environ["S2X_CLEAN_RUN"], "marker": "S2X_CLEAN_RUN",
              "checkout": "/Users/op/stage2-extended-runs/" + os.environ["S2X_CLEAN_RUN"]}
     m = {"result_file": p.name, "script": "scripts/fake_run.py", "seed": None, "parameters": {"mode": mode},
-         "timestamp": "2026-11-27T00:00:00+00:00", "rows": 10, "columns": body.split("\n")[0].split(","),
+         "timestamp": "2026-11-27T00:00:00+00:00", "rows": body.count("\n") - 1, "columns": body.split("\n")[0].split(","),
          "git_commit": commit + ("-dirty" if mode == "dirty" else ""), "git_dirty": mode == "dirty",
          "sha256": hashlib.sha256(b"tampered" if mode == "badsha" else p.read_bytes()).hexdigest(),
          "provenance": {"clean_run": clean}}
@@ -59,6 +63,25 @@ if mode == "extra":
 
 ALLOWLIST = "file,rule,column,reason\n"
 STATUS_REF = "refs/heads/mac/status"
+
+#: Q-258: GitHub's GH001 in the fake origin -- a pre-receive hook refusing any new blob over `size_limit` bytes (the
+#: limit read from the bare repository's own file; no file, no limit). Git runs it under its own sh.
+PRE_RECEIVE = r'''#!/bin/sh
+limit=$(cat "$GIT_DIR/size_limit" 2>/dev/null || echo 0)
+[ "$limit" -gt 0 ] 2>/dev/null || exit 0
+z=0000000000000000000000000000000000000000
+while read old new ref; do
+  [ "$new" = "$z" ] && continue
+  if [ "$old" = "$z" ]; then set -- "$new" --not --all; else set -- "$old..$new"; fi
+  big=$(git rev-list --objects "$@" | git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' | awk -v L="$limit" '$1=="blob" && $2>L {print $3 " is " $2 " bytes"; exit}')
+  if [ -n "$big" ]; then
+    echo "error: File $big; this exceeds GitHub's file size limit (the test's: $limit bytes)" >&2
+    echo "error: GH001: Large files detected." >&2
+    exit 1
+  fi
+done
+exit 0
+'''
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -117,6 +140,58 @@ class World:
 
     def status_files(self) -> list[str]:
         return git(self.origin, "ls-tree", "-r", "--name-only", STATUS_REF).splitlines()
+
+    def limit_push(self, size: int) -> None:
+        """Q-258: origin refuses any pushed blob over `size` bytes, as GitHub refuses one over 100 MB (GH001)."""
+        hook = self.origin / "hooks" / "pre-receive"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_bytes(PRE_RECEIVE.encode())
+        (self.origin / "size_limit").write_text(f"{size}\n", encoding="utf-8")
+
+    def branch_files(self, ref: str, repo: Path | None = None) -> dict[str, bytes]:
+        """Every file of `ref` (in `repo`, default origin), by path."""
+        repo = repo or self.origin
+        names = git(repo, "ls-tree", "-r", "--name-only", ref).splitlines()
+        return {p: subprocess.run(["git", "show", f"{ref}:{p}"], cwd=repo, capture_output=True, check=True).stdout
+                for p in names}
+
+    def commit_files(self, repo: Path, ref: str, files: dict[str, bytes], parent: str | None = None) -> str:
+        """`files` committed (plumbing, no hook) as `ref`'s new commit in `repo`, the ref moved; the commit's sha."""
+        idx = self.tmp / f"craft.{repo.name}.index"
+        if idx.exists():
+            idx.unlink()
+        env = {**os.environ, "GIT_INDEX_FILE": str(idx), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x.invalid"}
+        for p, data in files.items():
+            blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=repo, input=data, capture_output=True,
+                                  check=True).stdout.decode().strip()
+            subprocess.run(["git", "update-index", "--add", "--cacheinfo", f"100644,{blob},{p}"], cwd=repo, env=env,
+                           check=True, capture_output=True)
+        tree = subprocess.run(["git", "write-tree"], cwd=repo, env=env, capture_output=True,
+                              check=True).stdout.decode().strip()
+        c = subprocess.run(["git", "commit-tree", tree, "-m", "crafted", *(["-p", parent] if parent else [])],
+                           cwd=repo, env=env, capture_output=True, check=True).stdout.decode().strip()
+        git(repo, "update-ref", ref, c)
+        return c
+
+    def to_plain(self, ref: str, repo: Path | None = None) -> dict[str, bytes]:
+        """`ref`'s compressed form (Q-258) rewritten in the plain form an agent before Q-258 made: each `.csv.gz`
+        decompressed in place of itself, the record without its `compressed` and `gzip` entries. The files."""
+        repo = repo or self.origin
+        files = self.branch_files(ref, repo)
+        out: dict[str, bytes] = {}
+        for p, data in files.items():
+            if p.endswith(".csv.gz"):
+                out[p[:-3]] = gzip.decompress(data)
+            elif p == "run.json":
+                rec = json.loads(data)
+                rec.pop("compressed", None)
+                rec.pop("gzip", None)
+                out[p] = (json.dumps(rec, indent=2, sort_keys=True) + "\n").encode()
+            else:
+                out[p] = data
+        self.commit_files(repo, ref, out)
+        return out
 
 
 def make_world(tmp: Path) -> World:

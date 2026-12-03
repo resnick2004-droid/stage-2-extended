@@ -26,19 +26,21 @@ WT = "tests/test_mac_watch.py"
 RL_ = "scripts/run_lock.py"
 RC_ = "scripts/run_clean.py"
 
-GUARD_PUBLISH = ('''        bad = self.guard(run, idx)
+GUARD_PUBLISH = ('''        bad = self.guard(run, pkg.guard_idx)
         if bad:
             return self.fail(run, GUARD_REFUSED + "; ".join(bad),
                              extra={"files": record["files"], "log_sha256": record["log_sha256"]})
-        return self.commit_and_push(run, idx)
+        if pkg.problems:
 ''',
-                 '''        return self.commit_and_push(run, idx)
+                 '''        if pkg.problems:
 ''')
-PUSH_THEN_GUARD = (GUARD_PUBLISH[0], '''        rc = self.commit_and_push(run, idx)
-        bad = self.guard(run, idx)
+PUSH_THEN_GUARD = (GUARD_PUBLISH[0], '''        rc = self.commit_and_push(run, pkg)
+        bad = self.guard(run, pkg.guard_idx)
         if bad:
             return self.fail(run, GUARD_REFUSED + "; ".join(bad))
-        return rc
+        if rc != OK:
+            return rc
+        if pkg.problems:
 ''')
 PS_ = "extended/price_levels.py"
 PST = "tests/test_price_level_schema.py"
@@ -88,7 +90,7 @@ MUTANTS = [
     ("A19 two agents at once", AG_, [("            if not alone:", "            if False:")], "second_agent"),
     ("A20 the sha256 of a file unchecked", AG_, [('            if m.get("sha256") != _sha256(wt / o):', "            if False:")], "wrong_manifest"),
     ("A21 a branch on origin not skipped", AG_, [("            if pushed:\n                self.done(r, pushed)", "            if False:\n                self.done(r, pushed)")], "already_on_origin"),
-    ("A22 a failed push not retried", AG_, [('            if self.local(r):\n', "            if False:\n")], "failed_push"),
+    ("A22 a failed push not retried", AG_, [('            if self.marker(r.name, "done").exists() or not self.local(r):', "            if True:")], "failed_push"),
     # run_clean's log and the manifest's host
     ("R1 the log does not name the host", RC_, [('        f.write(host + "\\n")', "        pass")], "pushed_to_its_mac_branch"),
     # the collect
@@ -134,7 +136,7 @@ MUTANTS = [
     ("W6 a blocking's numbers make new events", WA_, [("""        key = f"state|{state}|{run}|{re.sub(r'[0-9.]+', '#', reason)}\"""", """        key = f"state|{state}|{run}|{reason}\"""")], "blocking_fires_once", WT),
     # Q-243: a guard refusal re-checked (l)
     ("A41 a recheck without the lead's entry", AG_, [("        for name in book.guard_recheck:", "        for name in [r.name for r in book.runs]:")], "recheck"),
-    ("A42 the recheck skips the guard", AG_, [("""        bad = self.guard(run, idx)
+    ("A42 the recheck skips the guard", AG_, [("""        bad = self.guard(run, pkg.guard_idx)
         if bad:
             return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))""", """        bad = []
         if bad:
@@ -175,6 +177,30 @@ MUTANTS = [
     ("A54 a log pushed past the refusal accepted", AG_, [("        if ended > (marked.timestamp() + 1.0) * 1e9:", "        if False:")], "pushed_past"),
     ("A53 the recheck dated as the run's end", AG_, [('            "finished": computed, "guard_recheck": {', '            "guard_recheck": {')], "legacy"),
     ("W7 a blocking never cleared", WA_, [('        reported = {k for k in reported if not k.startswith("state|")}', "        pass")], "blocking_fires_once", WT),
+    # Q-258: large files compressed; the stuck state rebuilt; Q-250: kept awake
+    ("G1 the collect's gz sha256 unchecked", CO_, [("        if hashlib.sha256(blobs[o + MT.GZ_SUFFIX]).hexdigest() != info.get(\"gz_sha256\"):", "        if False:")], "compressed_branch_that_disagrees"),
+    ("G2 the collect's raw sha256 unchecked", CO_, [("                if raw_sha != compressed[o][\"raw_sha256\"]:", "                if False:")], "compressed_branch_that_disagrees"),
+    ("G3 the record's raw sha256 not its files entry", CO_, [("        if not isinstance(info.get(\"raw_sha256\"), str) or info.get(\"raw_sha256\") != files.get(o):", "        if False:")], "compressed_branch_that_disagrees"),
+    ("G4 a CSV and its gz both accepted", CO_, [("    if both:\n        raise CollectRefused", "    if False:\n        raise CollectRefused")], "compressed_branch_that_disagrees"),
+    ("G5 a gz the record does not name", CO_, [("        if not isinstance(info, dict):\n            raise CollectRefused", "        if False:\n            raise CollectRefused")], "compressed_branch_that_disagrees"),
+    ("G6 a plain output the record says compressed", CO_, [("            if o in compressed:\n                raise CollectRefused", "            if False:\n                raise CollectRefused")], "compressed_branch_that_disagrees"),
+    ("G7 a gz decompressed unchecked", CO_, [("                except MT.TransportError as exc:\n                    raise CollectRefused(f\"{p}: {exc}\") from None", "                except MT.TransportError as exc:\n                    continue")], "not_gzip"),
+    ("A55 the compressed size unchecked", AG_, [("            if info[\"gz_bytes\"] > self.gz_limit:", "            if False:")], "over_the_limit"),
+    ("A56 no read-back of the gz", AG_, [("            if sha != files[o] or sha != info[\"raw_sha256\"] or n != info[\"raw_bytes\"]:", "            if False:")], "read_back"),
+    ("A57 an unpushed recheck not taken up", AG_, [("                if self.recheck_outcome(r) != \"push failed\":\n                    continue", "                if True:\n                    continue")], "stuck_recheck"),
+    ("A58 a branch on origin taken up", AG_, [("            if pushed:\n                self.say(f\"mac/{r.name} is on", "            if False:\n                self.say(f\"mac/{r.name} is on")], "never_rebuilt"),
+    ("A59 a ref on origin altered by a commit", AG_, [("        pushed = self.on_origin(run)\n        if pushed:\n            self.say(f\"{ref} is on", "        pushed = self.on_origin(run)\n        if False:\n            self.say(f\"{ref} is on")], "never_rebuilt"),
+    ("A60 the rebuild's blobs unchecked", AG_, [("            if off:\n                return refuse(f\"the unpushed branch's files {off}", "            if False:\n                return refuse(f\"the unpushed branch's files {off}")], "disagrees_with_its_record"),
+    ("A61 an unpushed gz's sha256 unchecked", AG_, [("            if info.get(\"gz_sha256\") != _sha256(gz):", "            if False:")], "disagrees_with_its_record"),
+    ("A62 an unpushed gz's raw sha256 unchecked", AG_, [("            if raw_sha != info.get(\"raw_sha256\") or raw_sha != files.get(o):", "            if False:")], "disagrees_with_its_record"),
+    ("A63 an unpushed gz not guarded", AG_, [("        bad = self.guard(run, self.build_index(run, raw))", "        bad = []")], "guarded_on_its_raw"),
+    ("A64 a rebuild not guarded", AG_, [("            bad = self.guard(run, pkg.guard_idx)\n            if bad:\n                return refuse(GUARD_REFUSED", "            bad = []\n            if bad:\n                return refuse(GUARD_REFUSED")], "guarded_on_its_raw"),
+    ("A65 a plain branch pushed as it is", AG_, [("        if have == plain:                                         # made before Q-258: rebuilt compressed", "        if False:")], "declined_plain or stuck_recheck"),
+    ("Q1 not kept awake during a run", AG_, [("        with self.awake(f\"the run {run.name}\"):", "        with contextlib.nullcontext():")], "caffeinate"),
+    ("Q2 kept awake for the computation only", AG_, [("        with self.awake(f\"the run {run.name}\"):", "        with contextlib.nullcontext():"), ("        with self.monitor(run.name):\n            rc, tail = self.run_clean(args)", "        with self.monitor(run.name), self.awake(\"x\"):\n            rc, tail = self.run_clean(args)")], "caffeinate"),
+    ("Q3 the run's own process not covered", AG_, [("        self._start_awake(p.pid, \"the run's own process\")", "        pass")], "caffeinate"),
+    ("Q4 caffeinate without -s", AG_, [("    return [CAFFEINATE, \"-s\", \"-w\", str(int(pid))]", "    return [CAFFEINATE, \"-i\", \"-w\", str(int(pid))]")], "caffeinate"),
+    ("Q5 a recheck's push not kept awake", AG_, [("                with self.awake(f\"the recheck of {recheck[0].name}\"):", "                with contextlib.nullcontext():")], "caffeinate"),
 ]
 
 

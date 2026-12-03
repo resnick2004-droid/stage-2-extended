@@ -83,6 +83,30 @@ never re-run. When the guard itself is fixed on master, its files need not be re
     origin/master commit it was made at); a refused recheck is said loudly and not tried again until origin/master
     moves (a new guard, allow-list or pair list). The failure marker is kept as the record of the first refusal.
 
+**Large files (Q-258): GitHub refuses any file over 100 MB (GH001).**
+
+(m) **Compressed on the branch.** Each output CSV is committed as `results/<file>.csv.gz` (`extended.mac_transport`:
+    gzip level `GZ_LEVEL`, mtime 0, no name), its manifest unchanged (the raw CSV's sha256). The guard (e) still scans
+    the raw CSVs, exactly as before, in an index of the raw files built before the commit's own; the commit's index
+    holds the manifests, the compressed files, the log and the record. `run.json` records, for each output, the raw
+    sha256 and size and the compressed sha256 and size (`compressed`) and the form (`gzip`); each compressed file is
+    read back before the commit and must give the raw bytes the guard scanned. A compressed file over
+    `GZ_LIMIT_BYTES` is refused with its reason and never pushed (a failure marker, or for a re-checked run its recheck
+    marker; the files' and the log's sha256 recorded).
+(n) **An unpushed branch.** A local `refs/heads/mac/<run>` that origin does not have -- its push failed (the network,
+    or GitHub's size refusal) -- is taken up at the next wake, before any recheck or new run, for a run with no failure
+    marker, or for a re-checked run whose recheck marker says its push failed (the lead still listing it in
+    `guard_recheck`): in the compressed form, the guard again on the decompressed CSVs (each checked against the
+    record's sha256), then the push of the same commit; in the plain form an agent before Q-258 made, **rebuilt**
+    from its own blobs (each checked against the record's and the manifests' sha256), compressed, the guard again,
+    the record naming the commit it was rebuilt from, the ref moved from that commit to the new one only (a
+    compare-and-swap), then pushed. **A ref origin has is never altered** (it is marked done). Any other content is
+    refused. A wake whose lock is free updates the agent first (k), so a fix reaches an agent stuck on a push.
+(o) **Kept awake (Q-250).** `caffeinate -s -w <agent's pid>` is held from before a run starts to after its push (and
+    around a recheck's or an unpushed branch's push), and `caffeinate -s -w <run_clean's pid>` for the run's own
+    process, so a run that outlives its agent is still covered; each ends with the process it waits on. Off macOS,
+    or with no `caffeinate`, it is said and the run goes on.
+
 It writes no record and no result into the tree it runs from (its markers live in `<RUNS_DIR>/mac-agent/`), reads no
 data but what the run reads, and calls no broker or firm. `STOP` in its state folder makes every wake exit at once.
 
@@ -101,12 +125,14 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator
@@ -121,6 +147,7 @@ import run_lock as RL  # noqa: E402
 
 from extended import RUNS_DIR  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
+from extended import mac_transport as MT  # noqa: E402
 
 REMOTE = "origin"
 #: the only refs the agent ever pushes
@@ -150,7 +177,36 @@ STATES = ("idle", "running", "failed", "blocked")
 #: a pull that changes these paths changes the agent itself: its new code runs from the next wake
 AGENT_CODE = ("scripts/", "extended/")
 #: the code a recheck (l) judges with: it runs only when these equal origin/master's in the agent's tree
-RECHECK_CODE = ("extended/price_levels.py", "scripts/mac_agent.py", "extended/mac_assignments.py")
+RECHECK_CODE = ("extended/price_levels.py", "scripts/mac_agent.py", "extended/mac_assignments.py",
+                "extended/mac_transport.py")
+#: the failure reason of a compressed file over the limit (m)
+TOO_LARGE = "a compressed output is over the push limit: "
+#: (o) the keep-awake command: no system sleep while the process `pid` lives
+CAFFEINATE = "/usr/bin/caffeinate"
+
+
+def caffeinate_argv(pid: int) -> list[str]:
+    return [CAFFEINATE, "-s", "-w", str(int(pid))]
+
+
+def default_keep_awake(platform: str | None = None,
+                       have: bool | None = None) -> Callable[[list[str]], subprocess.Popen] | None:
+    """On macOS with `caffeinate`: a starter of the keep-awake process; elsewhere None (said, never fatal)."""
+    platform = sys.platform if platform is None else platform
+    if platform != "darwin" or not (Path(CAFFEINATE).is_file() if have is None else have):
+        return None
+    return lambda argv: subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL)
+
+
+@dataclass
+class Package:
+    """A run's files made ready to push (m): the guard's index of the raw files, the files the commit holds, the
+    record, and what is wrong with them (a compressed file over the limit, or one that does not read back)."""
+    guard_idx: Path
+    ship: dict[str, Path]
+    record: dict
+    problems: list[str]
 
 
 class AgentRefused(RuntimeError):
@@ -348,8 +404,13 @@ class Agent:
                  sh: Callable[[list[str], float], tuple[int | None, str]] = run_command,
                  table: Callable[[], list[tuple[int, int, int]] | None] = process_table,
                  report_dirs: tuple[Path, ...] | None = None,
-                 sample_s: float = SAMPLE_S, heartbeat_s: float = HEARTBEAT_S):
+                 sample_s: float = SAMPLE_S, heartbeat_s: float = HEARTBEAT_S,
+                 keep_awake: Callable[[list[str]], subprocess.Popen] | None | str = "auto",
+                 gz_limit: int = MT.GZ_LIMIT_BYTES):
         self.repo, self.runs = Path(repo), Path(runs)
+        self.keep_awake = default_keep_awake() if keep_awake == "auto" else keep_awake
+        self._no_caffeinate_said = False
+        self.gz_limit = gz_limit
         self.state = Path(state) if state is not None else self.runs / STATE_NAME
         self.tmp = self.state / "tmp"
         self.python = python
@@ -410,12 +471,43 @@ class Agent:
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                              errors="replace")
         self._child_pid = p.pid
+        self._start_awake(p.pid, "the run's own process")     # (o): it ends with run_clean, even past the agent
         assert p.stdout is not None
         for line in p.stdout:
             line = line.rstrip("\n")
             print(line, flush=True)
             tail.append(line)
         return p.wait(), list(tail)          # the agent waits on its run: it never ends before it (see `plist`)
+
+    # ------------------------------------------------------------------------------------- (o) kept awake (Q-250)
+    def _start_awake(self, pid: int, what: str):
+        """`caffeinate -s -w <pid>` started (None when it cannot be: said, never fatal)."""
+        if self.keep_awake is None:
+            if not self._no_caffeinate_said:
+                self._no_caffeinate_said = True
+                self.say(f"no caffeinate on this machine ({sys.platform}): {what} is not kept awake by the agent")
+            return None
+        try:
+            return self.keep_awake(caffeinate_argv(pid))
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.say(f"caffeinate could not start for {what} ({exc}); the run goes on")
+            return None
+
+    @contextlib.contextmanager
+    def awake(self, what: str) -> Iterator[None]:
+        """No system sleep from here to the block's end (a run to its push): `caffeinate -s -w <this agent's pid>`,
+        ended at the block's end (and by itself if the agent dies)."""
+        proc = self._start_awake(os.getpid(), what)
+        try:
+            yield
+        finally:
+            if proc is not None:
+                with contextlib.suppress(Exception):
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
 
     # ------------------------------------------------------------------------------------------------------ state
     def marker(self, run: str, kind: str) -> Path:
@@ -484,8 +576,18 @@ class Agent:
             except BaseException as exc:
                 self.write_status("blocked", f"the wake raised {type(exc).__name__}: {exc}", exit_code=None)
                 raise
+            finally:
+                self.tidy()
             self.end_status(rc)
             return rc
+
+    def tidy(self) -> None:
+        """The wake's copies of large files removed from its temporary folder (m, n): the compressed outputs and an
+        unpushed branch's extracted files -- each is in git's objects, the run's checkout or the branch."""
+        if self.tmp.is_dir():
+            for d in list(self.tmp.glob("*.gz")) + list(self.tmp.glob("*.unpushed")):
+                if d.is_dir():
+                    shutil.rmtree(d, ignore_errors=True)
 
     def _wake(self) -> int:
         held = RL.read()
@@ -516,11 +618,22 @@ class Agent:
             self.say(f"BLOCKED: unacknowledged failure(s) {blocking}; nothing new starts until the lead lists them in "
                      f"failures_acknowledged on master")
             return BLOCKED
+        unpushed = self.next_unpushed(book)
+        if unpushed is not None:
+            # a re-checked run's guard runs on origin/master's guard code only, as at (l)
+            stale = self.recheck_code_differs() if self.marker(unpushed.name, "failed").exists() else []
+            if not stale:
+                self.say(f"{unpushed.name}: its branch was made but not pushed; the guard again, then the push")
+                with self.awake(f"the push of mac/{unpushed.name}"):
+                    return self.republish(unpushed)
+            self.say(f"UNPUSHED WAITS: {unpushed.name}: this tree's guard code is not {self.remote}/master's "
+                     f"({stale}); its push waits for a wake whose self-update brings it")
         recheck = self.next_recheck(book)
         if recheck is not None:
             stale = self.recheck_code_differs()
             if not stale:
-                return self.recheck(*recheck)
+                with self.awake(f"the recheck of {recheck[0].name}"):
+                    return self.recheck(*recheck)
             self.say(f"RECHECK WAITS: {recheck[0].name}: this tree's guard code is not {self.remote}/master's "
                      f"({stale}); it is not tried (its try kept) until a wake whose self-update brings it")
         nxt = None
@@ -531,9 +644,6 @@ class Agent:
             if pushed:
                 self.done(r, pushed)
                 continue
-            if self.local(r):
-                self.say(f"{r.name}: its branch was made but not pushed; the guard again, then the push")
-                return self.republish(r)
             nxt = r
             break
         if nxt is None:
@@ -563,6 +673,10 @@ class Agent:
                 re.fullmatch(r"EXIT -?\d+", last) else ""
             return self.fail(run, f"a checkout or log of this run is left from an earlier wake ({wt}, {log}) with no "
                                   "marker -- an interrupted run; it is not re-run by itself" + ended)
+        with self.awake(f"the run {run.name}"):        # (o): from before the run starts to after its push
+            return self._run_and_publish(run, wt, log)
+
+    def _run_and_publish(self, run: MA.Run, wt: Path, log: Path) -> int:
         argv = [self.python, *run.argv()[1:]]
         args = ["--name", run.name, "--commit", run.commit, "--hours", repr(run.hours), "--mem-gb", repr(run.mem_gb),
                 "--task", run.task, "--holder", self.own_holder, "--", *argv]
@@ -604,6 +718,11 @@ class Agent:
         bad = [f"missing: {p}" for p in sorted(want - got)] + [f"not assigned: {p}" for p in sorted(got - want)]
         if bad:
             return bad
+        return self.manifest_problems(run, wt)
+
+    def manifest_problems(self, run: MA.Run, wt: Path) -> list[str]:
+        """Why the outputs under `wt` are not each at the assignment's commit, clean, matching its manifest."""
+        bad: list[str] = []
         for o in run.outputs:
             try:
                 m = json.loads((wt / (o + MA.MANIFEST_SUFFIX)).read_text(encoding="utf-8"))
@@ -617,9 +736,9 @@ class Agent:
                 bad.append(f"{o}: the file does not match its manifest's sha256")
         return bad
 
-    def build_index(self, run: MA.Run, files: dict[str, Path]) -> Path:
+    def build_index(self, run: MA.Run, files: dict[str, Path], kind: str = "index") -> Path:
         self.tmp.mkdir(parents=True, exist_ok=True)
-        idx = self.tmp / f"{run.name}.index"
+        idx = self.tmp / f"{run.name}.{kind}"
         if idx.exists():
             idx.unlink()
         env = self._index_env(idx)
@@ -663,41 +782,90 @@ class Agent:
         self.trace.append("push")
         self.git("push", "--porcelain", self.remote, f"{ref}:{ref}")
 
-    def record_and_index(self, run: MA.Run, wt: Path, log: Path, extra: dict | None = None) -> tuple[Path, dict]:
-        """The run's record (`run.json`) written and the temporary index of its files, the log and the record built;
-        (the index, the record)."""
-        record = {"run": run.name, "assignment": run.as_dict(), "host": self.host, "platform": sys.platform,
-                  "python": sys.version.split()[0], "exit": 0, "finished": _now(),
-                  "origin_master": self._has(f"refs/remotes/{self.remote}/master"),
-                  "agent_head": self._has("HEAD"),
-                  "files": {p: _sha256(wt / p) for p in sorted(MA.expected_files(run))}, "log": LOG,
-                  "log_sha256": _sha256(log), **(extra or {})}
+    def record_and_index(self, run: MA.Run, wt: Path, log: Path, extra: dict | None = None,
+                         base: dict | None = None) -> Package:
+        """(m): the outputs under `wt` compressed, the run's record (`run.json`; `base`, an earlier record, kept and
+        extended when given) written, the guard's index of the raw files, the log and the record built, and the files
+        the commit will hold listed; each compressed file read back against its raw sha256 and its size checked."""
+        expected = sorted(MA.expected_files(run))
+        gzdir = self.tmp / f"{run.name}.gz"
+        if gzdir.exists():
+            shutil.rmtree(gzdir)
+        compressed: dict[str, dict] = {}
+        ship: dict[str, Path] = {}
+        problems: list[str] = []
+        for o in sorted(run.outputs):
+            dst = gzdir / (o + MT.GZ_SUFFIX)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            info = MT.gzip_file(wt / o, dst)
+            info["path"] = o + MT.GZ_SUFFIX
+            compressed[o] = info
+            ship[o + MT.GZ_SUFFIX] = dst
+        files = {p: _sha256(wt / p) for p in expected}
+        if base is None:
+            record = {"run": run.name, "assignment": run.as_dict(), "host": self.host, "platform": sys.platform,
+                      "python": sys.version.split()[0], "exit": 0, "finished": _now(),
+                      "origin_master": self._has(f"refs/remotes/{self.remote}/master"),
+                      "agent_head": self._has("HEAD")}
+        else:
+            record = dict(base)
+        record.update({"files": files, "log": LOG, "log_sha256": _sha256(log), "compressed": compressed,
+                       "gzip": dict(MT.FORM, limit_bytes=self.gz_limit), **(extra or {})})
         self.tmp.mkdir(parents=True, exist_ok=True)
         rec = self.tmp / f"{run.name}.{RECORD}"
         rec.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
-        files = {p: wt / p for p in MA.expected_files(run)}
-        files[LOG], files[RECORD] = log, rec
-        return self.build_index(run, files), record
+        raw = {p: wt / p for p in expected}
+        raw[LOG], raw[RECORD] = log, rec
+        idx = self.build_index(run, raw)                  # the guard's: the raw CSVs, as before Q-258
+        for o, info in compressed.items():
+            back = gzdir / (o + ".readback")
+            sha, n = MT.gunzip_file(ship[o + MT.GZ_SUFFIX], back)
+            back.unlink(missing_ok=True)
+            if sha != files[o] or sha != info["raw_sha256"] or n != info["raw_bytes"]:
+                problems.append(f"{o}{MT.GZ_SUFFIX} does not read back to the raw file the guard scanned")
+            if info["gz_bytes"] > self.gz_limit:
+                problems.append(f"{TOO_LARGE}{o}{MT.GZ_SUFFIX} is {info['gz_bytes']} bytes, over the limit of "
+                                f"{self.gz_limit} bytes (GitHub refuses a file over 100 MB); it needs splitting, its "
+                                "own item")
+        for p in expected:
+            if p not in run.outputs:
+                ship[p] = wt / p                           # the manifests, unchanged
+        ship[LOG], ship[RECORD] = log, rec
+        return Package(idx, ship, record, problems)
 
-    def commit_and_push(self, run: MA.Run, idx: Path, what: str = "exit 0", done: dict | None = None) -> int:
-        """The commit of the guarded index on `mac/<run>` (made only if the ref does not exist), then the push."""
-        tree = self.text("write-tree", env=self._index_env(idx))
-        msg = (f"mac/{run.name}: {run.task} at {run.commit[:12]} on {self.host}, {what} (scripts/mac_agent.py, Q-229)")
-        commit = self.text("commit-tree", tree, "-m", msg, env=self._index_env(idx, IDENT))
+    def commit_and_push(self, run: MA.Run, pkg: Package, what: str = "exit 0", done: dict | None = None) -> int:
+        """The commit of the package's files (the compressed outputs, the manifests, the log, the record) on
+        `mac/<run>`, then the push. The ref is made only if it does not exist, or moved from the unpushed commit it
+        holds (a compare-and-swap); a ref origin has is never altered."""
         ref = f"refs/heads/mac/{run.name}"
-        self.git("update-ref", ref, commit, "")                       # made only if it does not exist
+        pushed = self.on_origin(run)
+        if pushed:
+            self.say(f"{ref} is on {self.remote} ({pushed[:12]}): it is never altered")
+            self.done(run, pushed)
+            return OK
+        idx = self.build_index(run, pkg.ship, kind="ship.index")
+        tree = self.text("write-tree", env=self._index_env(idx))
+        msg = (f"mac/{run.name}: {run.task} at {run.commit[:12]} on {self.host}, {what}, outputs gzip-compressed "
+               "(scripts/mac_agent.py, Q-229, Q-258)")
+        commit = self.text("commit-tree", tree, "-m", msg, env=self._index_env(idx, IDENT))
+        old = self.local(run)
+        self.git("update-ref", ref, commit, old or "")               # made, or moved from the unpushed commit only
         return self._push_and_mark(run, ref, commit, done)
 
     def publish(self, run: MA.Run, wt: Path, log: Path) -> int:
         bad = self.file_problems(run, wt)
         if bad:
             return self.fail(run, "the run's files are not the assignment's: " + "; ".join(bad))
-        idx, record = self.record_and_index(run, wt, log)
-        bad = self.guard(run, idx)
+        pkg = self.record_and_index(run, wt, log)
+        record = pkg.record
+        bad = self.guard(run, pkg.guard_idx)
         if bad:
             return self.fail(run, GUARD_REFUSED + "; ".join(bad),
                              extra={"files": record["files"], "log_sha256": record["log_sha256"]})
-        return self.commit_and_push(run, idx)
+        if pkg.problems:
+            return self.fail(run, "; ".join(pkg.problems),
+                             extra={"files": record["files"], "log_sha256": record["log_sha256"]})
+        return self.commit_and_push(run, pkg)
 
     # ---------------------------------------------------------------------------------- (l) a guard refusal re-checked
     def recheck_code_differs(self) -> list[str]:
@@ -732,6 +900,26 @@ class Agent:
             return run, at
         return None
 
+    def recheck_note(self, run: MA.Run, at: str | None, outcome: str, why: str) -> None:
+        """The recheck marker `<state>/<run>.recheck`: the outcome at origin/master's commit `at`."""
+        self.state.mkdir(parents=True, exist_ok=True)
+        self.marker(run.name, "recheck").write_text(json.dumps(
+            {"run": run.name, "origin_master": at, "when": _now(), "outcome": outcome, "reason": why},
+            indent=2) + "\n", encoding="utf-8")
+
+    def recheck_refused(self, run: MA.Run, at: str | None, why: str) -> int:
+        """A re-checked run refused, loudly: its recheck marker says so (its failure marker, the first refusal's
+        record, is never rewritten); not tried again until origin/master moves."""
+        self.recheck_note(run, at, "refused", why)
+        self._reason = f"{run.name}: recheck refused: {why}"
+        bar = "=" * 100
+        self.say(bar)
+        self.say(f"RECHECK REFUSED: {run.name} ({run.task}) -- {why}")
+        self.say("Nothing was pushed and nothing re-run; it is not tried again until origin/master moves. Tell the "
+                 "lead.")
+        self.say(bar)
+        return FAILED
+
     def recheck(self, run: MA.Run, at: str | None) -> int:
         """(l): the guard again on the files `run` already computed, then the push; nothing is recomputed."""
         self.trace.append("recheck")
@@ -741,20 +929,10 @@ class Agent:
         self.state.mkdir(parents=True, exist_ok=True)
 
         def note(outcome: str, why: str) -> None:
-            self.marker(run.name, "recheck").write_text(json.dumps(
-                {"run": run.name, "origin_master": at, "when": _now(), "outcome": outcome, "reason": why},
-                indent=2) + "\n", encoding="utf-8")
+            self.recheck_note(run, at, outcome, why)
 
         def refuse(why: str) -> int:
-            note("refused", why)
-            self._reason = f"{run.name}: recheck refused: {why}"
-            bar = "=" * 100
-            self.say(bar)
-            self.say(f"RECHECK REFUSED: {run.name} ({run.task}) -- {why}")
-            self.say("Nothing was pushed and nothing re-run; it is not tried again until origin/master moves. Tell the "
-                     "lead.")
-            self.say(bar)
-            return FAILED
+            return self.recheck_refused(run, at, why)
 
         try:
             failed = json.loads(self.marker(run.name, "failed").read_text(encoding="utf-8"))
@@ -799,36 +977,160 @@ class Agent:
             return refuse("its log was modified after the failure was marked (the marker's `when`): the log and the "
                           "files are not dated by the run")
         computed = datetime.fromtimestamp(ended / 1e9, timezone.utc).replace(microsecond=0).isoformat()
-        idx, _ = self.record_and_index(run, wt, log, extra={
+        pkg = self.record_and_index(run, wt, log, extra={
             "finished": computed, "guard_recheck": {
                 "finished_is": "the computation's end: the write time of the log's last line, 'EXIT 0'",
                 "rechecked": _now(), "failed_when": failed.get("when"), "origin_master": at,
                 "files_matched_marker": refused_files is not None, "files_not_newer_than_log": True}})
-        bad = self.guard(run, idx)
+        bad = self.guard(run, pkg.guard_idx)
         if bad:
             return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))
-        rc = self.commit_and_push(run, idx, what="exit 0, re-checked by the guard (Q-243)",
+        if pkg.problems:
+            return refuse("; ".join(pkg.problems))
+        rc = self.commit_and_push(run, pkg, what="exit 0, re-checked by the guard (Q-243)",
                                   done={"guard_recheck": {"failed_when": failed.get("when"), "origin_master": at}})
         note("pushed" if rc == OK else "push failed", "the guard passed" + ("" if rc == OK else "; the push failed"))
         return rc
 
+    # ------------------------------------------------------------------------------- (n) an unpushed branch
+    def recheck_outcome(self, run: MA.Run) -> str | None:
+        try:
+            return json.loads(self.marker(run.name, "recheck").read_text(encoding="utf-8")).get("outcome")
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    def next_unpushed(self, book: MA.Book) -> MA.Run | None:
+        """(n): the first run with a local `mac/<run>` that origin does not have, to be pushed now -- a run with no
+        failure marker, or a re-checked run (listed by the lead, acknowledged) whose recheck marker says its push
+        failed. A branch origin has is never altered: it is marked done."""
+        for r in book.runs:
+            if self.marker(r.name, "done").exists() or not self.local(r):
+                continue
+            pushed = self.on_origin(r)
+            if pushed:
+                self.say(f"mac/{r.name} is on {self.remote} ({pushed[:12]}): never altered; marked done")
+                self.done(r, pushed)
+                continue
+            if self.marker(r.name, "failed").exists():
+                if r.name not in book.guard_recheck or r.name not in book.failures_acknowledged:
+                    continue                                    # a failure is never taken up by itself
+                if self.recheck_outcome(r) != "push failed":
+                    continue
+            return r
+        return None
+
+    def _extract(self, sha: str, dst: Path) -> None:
+        """The blob `sha` written to `dst`, byte for byte (streamed)."""
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        with open(dst, "wb") as f:
+            out = subprocess.run(["git", "cat-file", "blob", sha], cwd=self.repo, stdout=f, stderr=subprocess.PIPE,
+                                 env=env, timeout=600)
+        if out.returncode:
+            raise RuntimeError(f"git cat-file blob {sha}: {out.stderr.decode('utf-8', 'replace').strip()}")
+
     def republish(self, run: MA.Run) -> int:
+        """(n): an unpushed `mac/<run>` -- compressed: the guard again on its decompressed CSVs, then the push of the
+        same commit; plain (made before Q-258): rebuilt compressed from its own blobs, the guard again, then the push."""
         ref = f"refs/heads/mac/{run.name}"
         commit = self.local(run)
         assert commit is not None
-        self.tmp.mkdir(parents=True, exist_ok=True)
-        idx = self.tmp / f"{run.name}.index"
-        if idx.exists():
-            idx.unlink()
-        self.git("read-tree", f"{commit}^{{tree}}", env=self._index_env(idx))
-        have = set(self.text("ls-files", env=self._index_env(idx)).splitlines())
-        want = MA.expected_files(run) | {LOG, RECORD}
-        if have != want:
-            return self.fail(run, f"the unpushed branch {ref} holds {sorted(have)}, not {sorted(want)}")
-        bad = self.guard(run, idx)
+        at = self._has(f"refs/remotes/{self.remote}/master")
+        rechecked = self.marker(run.name, "failed").exists()     # a re-checked run's push (next_unpushed)
+
+        def refuse(why: str, record: dict | None = None) -> int:
+            if rechecked:                                         # its failure marker is the first refusal's record
+                return self.recheck_refused(run, at, why)
+            extra = None
+            if isinstance(record, dict) and isinstance(record.get("files"), dict):
+                extra = {"files": record["files"], "log_sha256": record.get("log_sha256")}
+            return self.fail(run, why, extra=extra)
+
+        def pushed(rc: int) -> int:
+            if rechecked:
+                self.recheck_note(run, at, "pushed" if rc == OK else "push failed",
+                                  "the unpushed branch: the guard passed" + ("" if rc == OK else "; the push failed"))
+            return rc
+
+        src = self.tmp / f"{run.name}.unpushed"
+        if src.exists():
+            shutil.rmtree(src)
+        src.mkdir(parents=True)
+        entries: dict[str, str] = {}
+        for rec in filter(None, self.git("ls-tree", "-r", "-z", "--full-tree", commit).stdout.decode("utf-8")
+                          .split("\0")):
+            meta, path = rec.split("\t", 1)
+            mode, kind, sha = meta.split()
+            if mode != "100644" or kind != "blob":
+                return refuse(f"the unpushed branch {ref} holds {path}, not a plain file (mode {mode}, {kind})")
+            entries[path] = sha
+        expected = MA.expected_files(run)
+        manifests = expected - set(run.outputs)
+        plain = expected | {LOG, RECORD}
+        packed = manifests | {o + MT.GZ_SUFFIX for o in run.outputs} | {LOG, RECORD}
+        have = set(entries)
+        if have not in (plain, packed):
+            return refuse(f"the unpushed branch {ref} holds {sorted(have)}, not {sorted(packed)} (nor the plain form "
+                          "an agent before Q-258 made)")
+        for p, sha in entries.items():
+            self._extract(sha, src / p)
+        try:
+            record = json.loads((src / RECORD).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return refuse(f"the unpushed branch's {RECORD} cannot be read ({exc})")
+        if not isinstance(record, dict) or not MA.same_identity(record.get("assignment") or {}, run.as_dict()):
+            return refuse(f"the unpushed branch's {RECORD} is not origin/master's assignment for {run.name}")
+        files = record.get("files") if isinstance(record.get("files"), dict) else {}
+        if record.get("log_sha256") != _sha256(src / LOG):
+            return refuse(f"the unpushed branch's {LOG} does not match its record's sha256", record)
+        if have == plain:                                         # made before Q-258: rebuilt compressed
+            self.trace.append("rebuild")
+            self.say(f"REBUILD mac/{run.name}: the unpushed commit {commit[:12]} holds the plain CSVs; its outputs are "
+                     "compressed from its own blobs (Q-258), the guard again, then the push")
+            off = [p for p in sorted(expected) if files.get(p) != _sha256(src / p)]
+            if off:
+                return refuse(f"the unpushed branch's files {off} do not match its record's sha256", record)
+            bad = self.manifest_problems(run, src)
+            if bad:
+                return refuse("the unpushed branch's files are not the assignment's: " + "; ".join(bad), record)
+            pkg = self.record_and_index(run, src, src / LOG, base=record, extra={"rebuilt": {
+                "from_commit": commit, "when": _now(),
+                "why": "an unpushed commit in the plain form (an agent before Q-258); its outputs compressed from "
+                       "its own blobs"}})
+            bad = self.guard(run, pkg.guard_idx)
+            if bad:
+                return refuse(GUARD_REFUSED + "; ".join(bad), record)
+            if pkg.problems:
+                return refuse("; ".join(pkg.problems), record)
+            return pushed(self.commit_and_push(run, pkg, what="exit 0, rebuilt compressed from an unpushed commit "
+                                                              f"{commit[:12]} (Q-258)"))
+        comp = record.get("compressed") if isinstance(record.get("compressed"), dict) else {}
+        for o in sorted(run.outputs):
+            info = comp.get(o) if isinstance(comp.get(o), dict) else {}
+            gz = src / (o + MT.GZ_SUFFIX)
+            if info.get("gz_sha256") != _sha256(gz):
+                return refuse(f"{o}{MT.GZ_SUFFIX} does not match its record's compressed sha256", record)
+            try:
+                raw_sha, _ = MT.gunzip_file(gz, src / o)
+            except MT.TransportError as exc:
+                return refuse(f"{o}{MT.GZ_SUFFIX}: {exc}", record)
+            if raw_sha != info.get("raw_sha256") or raw_sha != files.get(o):
+                return refuse(f"{o}{MT.GZ_SUFFIX} does not decompress to its record's raw sha256", record)
+            if gz.stat().st_size > self.gz_limit:
+                return refuse(f"{TOO_LARGE}{o}{MT.GZ_SUFFIX} is {gz.stat().st_size} bytes, over the limit of "
+                              f"{self.gz_limit} bytes", record)
+        off = [p for p in sorted(manifests) if files.get(p) != _sha256(src / p)]
+        if off:
+            return refuse(f"the unpushed branch's manifests {off} do not match its record's sha256", record)
+        bad = self.manifest_problems(run, src)
         if bad:
-            return self.fail(run, "the price-level guard refused the run's files: " + "; ".join(bad))
-        return self._push_and_mark(run, ref, commit)
+            return refuse("the unpushed branch's files are not the assignment's: " + "; ".join(bad), record)
+        raw = {p: src / p for p in expected}
+        raw[LOG], raw[RECORD] = src / LOG, src / RECORD
+        bad = self.guard(run, self.build_index(run, raw))        # the raw CSVs, decompressed, as at (e)
+        if bad:
+            return refuse(GUARD_REFUSED + "; ".join(bad), record)
+        return pushed(self._push_and_mark(run, ref, commit))
 
     def _push_and_mark(self, run: MA.Run, ref: str, commit: str, done: dict | None = None) -> int:
         try:
@@ -836,7 +1138,8 @@ class Agent:
         except RuntimeError as exc:
             if isinstance(exc, AgentRefused):
                 raise
-            self.say(f"the push of {ref} failed ({exc}); it is tried again at the next wake, the guard first")
+            size = " -- declined for a file's size (GH001)" if re.search(r"GH001|file size limit", str(exc)) else ""
+            self.say(f"the push of {ref} failed{size} ({exc}); it is tried again at the next wake, the guard first")
             return BAD
         self.done(run, commit, done)
         self.say(f"PUSHED mac/{run.name} ({commit[:12]}): {len(run.outputs)} result file(s) with their manifests, the "
