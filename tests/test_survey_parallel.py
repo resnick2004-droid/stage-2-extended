@@ -1,0 +1,319 @@
+"""Q-247 items 2 to 5 (E-339 (4), E-320 (4)): F-13's survey in parallel within a round, checkpointed with resume, with
+the plateau on its own seeds and the zero-edge prune -- on the synthetic survey world only (`tests/survey_world.py`,
+`tests/survey_parallel_world.py`), each survey run in its own process (`tests/survey_parallel_child.py`).
+
+* **the parallel identity**: one declaration run serially and with two workers -- the readings, the candidates, the
+  finalists' list and the variants rows **byte for byte** equal (the same seeds, keys and order of results);
+* **the kill and the resume**: the parallel run killed mid-round (after a journal record strictly between two round
+  checkpoints, a torn record left behind), resumed serially -- the uninterrupted run's bytes; the torn tail cut;
+* **the refusals**: a resume of an ended run, a resume under a changed seed (another declaration on the checkpoint),
+  and the header naming a change of commit, spec or seed (`survey_parallel.resume_problems`);
+* **the prune on the world**: every pruned cell a barren design read on the survey or a round, every barren design on
+  those roles pruned, none pruned elsewhere; its planted lie (a start reported short while paid) refused by the audit;
+* **the plateau's seeds**: every plateau reading on the declared 16 seeds;
+* the unit pieces: the worker count (E-320 (4)), the call keys, the journal's records and torn tail.
+
+The world's seeds are its own small literals; the randomness of this file is none.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from extended import survey_parallel as SPL
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import survey_world as W  # noqa: E402
+import survey_parallel_world as PW  # noqa: E402
+
+W42, _APPLY = W.load_w42(patch_shas=False)
+from extended import survey as SV  # noqa: E402
+
+SCREEN = {"seeds": [301, 302], "start_stride": 2, "start_offset": 0, "roles": ["survey", "round-1"], "promote": 8}
+PLATEAU_SEEDS = list(W.SPEC["finalists"]["reread_seeds"][:16])
+CHILD = HERE / "survey_parallel_child.py"
+OUTS = ("readings", "candidates", "finalists")
+
+
+# ------------------------------------------------------------------------------------------------ the unit pieces
+
+
+def test_the_worker_count_is_e320_4s_rule():
+    assert SPL.worker_count(3.0, 15.0, 8) == 4                 # floor((15 - 2) / 3) = 4 below 8 - 2
+    assert SPL.worker_count(1.0, 15.0, 8) == 6                 # the cores bind: 8 - 2
+    assert SPL.worker_count(6.0, 7.0, 16) == 1                 # at least one
+    assert SPL.worker_count(None, 15.0, 16) == SPL.UNMEASURED_WORKERS
+    assert SPL.worker_count(None, 15.0, 3) == 1
+    assert SPL.worker_count(3.0, None, 16) == 1 and SPL.worker_count(3.0, 15.0, None) == 1
+    for bad in (0.0, -1.0, float("nan")):
+        with pytest.raises(SPL.ParallelRefused):
+            SPL.worker_count(bad, 15.0, 8)
+    assert SPL.workers_from_env({}) == 1 and SPL.workers_from_env({SPL.WORKERS_ENV: "3"}) == 3
+    for bad in ("0", "-2", "two"):
+        with pytest.raises(SPL.ParallelRefused):
+            SPL.workers_from_env({SPL.WORKERS_ENV: bad})
+
+
+def test_a_call_key_is_canonical_and_names_its_method():
+    from extended import search_space as SS
+
+    p = SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (1, 2), 0)
+    a = SPL.call_key("design_run", {"x": 1, "y": [1, 2]}, p)
+    assert a == SPL.call_key("design_run", {"y": [1, 2], "x": 1}, p)
+    assert a != SPL.call_key("design_run", {"x": 1, "y": [1, 2]}, p.with_seeds((1, 3)))
+    assert a != SPL.call_key("__call__", {"x": 1, "y": [1, 2]}, p)
+    with pytest.raises(SPL.ParallelRefused):
+        SPL.call_key("stress_news", {}, p)
+
+
+def test_the_journal_replays_in_order_cuts_a_torn_tail_and_refuses_a_divergence(tmp_path):
+    folder = tmp_path / "ck"
+    j = SPL.Journal.create(folder, {"declaration_sha256": "a" * 64})
+    for i in range(3):
+        j.append(f"k{i}", "design_run", {"i": i})
+    j.checkpoint("survey")
+    j._fh.write(SPL.MAGIC + b"\x00\x00\x00\x00\x00\x00\x01\x00" + b"\x01" * 20)       # a torn record
+    j.close()
+    with pytest.raises(SPL.ParallelRefused):
+        SPL.Journal.create(folder, {})                         # never begun again over its checkpoint
+    size = (folder / SPL.JOURNAL).stat().st_size
+    j = SPL.Journal.open(folder)
+    assert j.records == 3 and (folder / SPL.JOURNAL).stat().st_size < size        # the tail cut
+    assert j.take("k0", "design_run") == (True, {"i": 0})
+    with pytest.raises(SPL.ParallelRefused, match="diverged"):
+        j.take("k2", "design_run")
+    assert j.take("k1", "design_run") == (True, {"i": 1}) and j.take("k2", "design_run") == (True, {"i": 2})
+    assert j.take("k3", "design_run") == (False, None)
+    j.append("k3", "table_keys", [1])
+    j.close()
+    assert [k for k, _, _ in SPL.read_records((folder / SPL.JOURNAL).read_bytes())[0]] == ["k0", "k1", "k2", "k3"]
+    prog = json.loads((folder / SPL.PROGRESS).read_text(encoding="utf-8"))
+    assert prog["history"] == [{"label": "survey", "records": 3}]
+
+
+# ------------------------------------------------------------------------------------------------ the world's runs
+
+
+def declare(tmp: Path, parts, *, name: str = "decl", **over) -> Path:
+    eng = SV.Engine.default()
+    block = SV.declare_parts(parts, eng)
+    pr, fi = W.SPEC["protocol"], W.SPEC["finalists"]
+    p = eng.SS.Protocol(pr["measure"], tuple(tuple(b) for b in pr["blocks"]), tuple(pr["seeds"]), pr["horizon"])
+    sc = eng.SS.Screen(SCREEN["seeds"], SCREEN["start_stride"], SCREEN["start_offset"], SCREEN["roles"],
+                       SCREEN["promote"])
+    psha = eng.SS.protocol_sha256(p, tuple(fi["reread_seeds"]), tuple(lim.name for lim in W42.LIMITS), screen=sc,
+                                  plateau_seeds=tuple(PLATEAU_SEEDS))
+    plateau = dict(W.SPEC["plateau"], seeds=PLATEAU_SEEDS)
+    s = W.spec(block, protocol_sha256=psha, code_sha256=SV.objective_code_sha(), screen=SCREEN, plateau=plateau, **over)
+    d = tmp / name
+    d.mkdir(parents=True, exist_ok=True)
+    decl = d / "F-99_decl.md"
+    decl.write_bytes(W.declaration(s).encode("utf-8"))
+    return decl
+
+
+def child(root: Path, decl: Path, out: Path, *, ckpt: Path | None = None, workers: int = 1, kill_after: int | None = None,
+          resume: bool = False) -> tuple[int, str]:
+    cmd = [sys.executable, str(CHILD), "--root", str(root), "--decl", str(decl), "--out", str(out),
+           "--workers", str(workers)]
+    if ckpt is not None:
+        cmd += ["--ckpt", str(ckpt)]
+    if kill_after is not None:
+        cmd += ["--kill-after", str(kill_after)]
+    if resume:
+        cmd += ["--resume"]
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    env.pop(SPL.WORKERS_ENV, None)
+    env.pop(SPL.RESUME_ENV, None)
+    # the log to a file, never a pipe: a worker outliving a killed child would hold a pipe open and hang the read
+    log = out.parent / f"{out.name}.log"
+    with open(log, "w", encoding="utf-8") as fh:
+        p = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, text=True, env=env, timeout=600)
+    return p.returncode, log.read_text(encoding="utf-8")
+
+
+def _alive(pid: int) -> bool:
+    """Whether a process is running (Windows: its exit code STILL_ACTIVE; elsewhere a signal 0)."""
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        return True
+    import ctypes
+
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, int(pid))            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+    finally:
+        k32.CloseHandle(h)
+
+
+def _left_alive(pids, wait_s: float = 30.0) -> list[int]:
+    import time
+
+    end = time.monotonic() + wait_s
+    while True:
+        left = [p for p in pids if _alive(p)]
+        if not left or time.monotonic() > end:
+            return left
+        time.sleep(0.5)
+
+
+def _line(log: str) -> dict:
+    return json.loads(next(ln for ln in log.splitlines() if ln.startswith("{")))
+
+
+def outputs(out: Path) -> dict[str, bytes]:
+    got = {o: (out / f"F-99_survey_{o}.csv").read_bytes() for o in OUTS if (out / f"F-99_survey_{o}.csv").exists()}
+    got["variants"] = (out / "variants.jsonl").read_bytes()
+    return got
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    """The runs (the module docstring): the serial reference, the parallel run, the killed and resumed run."""
+    with W.world_w42_shas():
+        tmp = tmp_path_factory.mktemp("q247_parallel")
+        root = tmp / "root"
+        W.w42_root(root, 0.0, 0.0)
+        decl = declare(tmp, PW.parts_of("plateau"))
+        runs: dict = {"tmp": tmp, "root": root, "decl": decl}
+        runs["ref"] = child(root, decl, tmp / "ref")
+        runs["par"] = child(root, decl, tmp / "par", ckpt=tmp / "ck_par", workers=2)
+        hist = json.loads((tmp / "ck_par" / SPL.PROGRESS).read_text(encoding="utf-8"))["history"]
+        # a record strictly between the first round's checkpoint and the next: mid-round
+        a, b = hist[0]["records"], hist[1]["records"]
+        runs["kill_at"] = (a, b, a + max(1, (b - a) // 2))
+        runs["kill"] = child(root, decl, tmp / "res", ckpt=tmp / "ck_res", workers=2, kill_after=runs["kill_at"][2])
+        runs["torn"] = (tmp / "ck_res" / SPL.JOURNAL).stat().st_size
+        runs["kill_wrote"] = sorted(p.name for p in (tmp / "res").glob("*")) if (tmp / "res").exists() else []
+        runs["kill_ended"] = (tmp / "ck_res" / "ended.json").exists()
+        runs["killed_workers"] = json.loads((tmp / "ck_res.killed_workers.json").read_text(encoding="utf-8"))
+        runs["orphans"] = _left_alive(runs["killed_workers"])
+        runs["resume"] = child(root, decl, tmp / "res", ckpt=tmp / "ck_res", workers=1, resume=True)
+        yield runs
+
+
+def test_the_reference_and_parallel_runs_finish(world):
+    for k in ("ref", "par"):
+        code, log = world[k]
+        assert code == 0, log[-3000:]
+    assert _line(world["ref"][1])["finalists"] >= 1, "a vacuous identity: no finalist"
+    assert "survey-parallel: 2 workers" in world["par"][1]
+    # the workers did the work: runs prefetched, and real paths computed ahead and handed over where forced
+    line = [x for x in world["par"][1].splitlines() if x.startswith("survey-parallel-counts: ")]
+    assert len(line) == 1, world["par"][1][-2000:]
+    c = json.loads(line[0].split(": ", 1)[1])
+    assert c["prefetched"] >= 1 and c["real_ahead"] >= 1, c
+
+
+def test_the_parallel_run_is_the_serial_run_byte_for_byte(world):
+    ref, par = outputs(world["tmp"] / "ref"), outputs(world["tmp"] / "par")
+    assert set(ref) == set(par) and len(ref) >= 3
+    for k in ref:
+        assert par[k] == ref[k], k
+    r, p = _line(world["ref"][1]), _line(world["par"][1])
+    assert r["counts"] == p["counts"] and r["list_sha256"] == p["list_sha256"]
+
+
+def test_a_run_killed_mid_round_resumes_to_the_uninterrupted_bytes(world):
+    a, b, k = world["kill_at"]
+    assert a < k < b, "the kill falls strictly inside a round"
+    code, log = world["kill"]
+    assert code == 9, log[-2000:]                             # killed: no handler ran, nothing written
+    # the workers the kill left behind leave by themselves (survey_parallel._watch_parent), never holding a world
+    assert world["killed_workers"] and world["orphans"] == [], (world["killed_workers"], world["orphans"])
+    assert world["kill_wrote"] == [] and not world["kill_ended"], (world["kill_wrote"], world["kill_ended"])
+    code, log = world["resume"]
+    assert code == 0, log[-3000:]
+    assert "survey-resume:" in log and f"{k} calls replayed first" in log
+    ref, res = outputs(world["tmp"] / "ref"), outputs(world["tmp"] / "res")
+    for key in ref:
+        assert res[key] == ref[key], key
+    assert json.loads((world["tmp"] / "ck_res" / "ended.json").read_text(encoding="utf-8"))["how"] == "done"
+
+
+def test_an_ended_run_is_never_resumed(world):
+    code, log = child(world["root"], world["decl"], world["tmp"] / "par", ckpt=world["tmp"] / "ck_par", resume=True)
+    assert code != 0 and "RunRepeated" in log and "records an ended run" in log
+
+
+def test_a_resume_under_a_changed_seed_is_refused(world, tmp_path):
+    """A kill, then the declaration's round seed changed and the run resumed on the killed run's checkpoint: refused
+    (another declaration, another spec digest, another seed), nothing read past the header."""
+    with W.world_w42_shas():
+        code, log = child(world["root"], world["decl"], tmp_path / "out", ckpt=tmp_path / "ck", kill_after=3)
+        assert code == 9, log[-2000:]
+        rounds = dict(W.SPEC["rounds"], seed=W.SPEC["rounds"]["seed"] + 1)
+        other = declare(tmp_path, PW.parts_of("plateau"), name="other", rounds=rounds)
+    code, log = child(world["root"], other, tmp_path / "out", ckpt=tmp_path / "ck", resume=True)
+    assert code != 0 and "RunRepeated" in log and "differs from its checkpoint" in log
+    for field in ("declaration_sha256", "seeds", "spec_digest"):
+        assert field in log, field
+
+
+def test_the_header_names_a_change_of_commit_spec_or_seed(world):
+    spec = SV.load_spec(world["decl"].read_bytes())
+    proc = {"commit": "a" * 40, "entry_sha256": "b" * 64}
+    base = SV.checkpoint_header("c" * 64, spec, proc, {"x": 1}, "F-99_survey", Path("out"), True, None)
+    assert SPL.resume_problems(base, base) == []
+    moved = SV.checkpoint_header("c" * 64, spec, dict(proc, commit="d" * 40), {"x": 1}, "F-99_survey", Path("out"),
+                                 True, None)
+    assert [p.split(":")[0] for p in SPL.resume_problems(base, moved)] == ["commit"]
+    import dataclasses
+    s2 = dataclasses.replace(spec, round_seed=spec.round_seed + 1, raw=dict(spec.raw, rounds=dict(
+        spec.raw["rounds"], seed=spec.round_seed + 1)))
+    names = {p.split(":")[0] for p in SPL.resume_problems(
+        base, SV.checkpoint_header("c" * 64, s2, proc, {"x": 1}, "F-99_survey", Path("out"), True, None))}
+    assert names == {"seeds", "spec_digest"}
+    names = {p.split(":")[0] for p in SPL.resume_problems(
+        base, SV.checkpoint_header("c" * 64, spec, proc, {"x": 2}, "F-99_survey", Path("out"), True, None))}
+    assert names == {"bindings"}
+
+
+def _readings(out: Path) -> pd.DataFrame:
+    return pd.read_csv(out / "F-99_survey_readings.csv", dtype=str, keep_default_na=False)
+
+
+def test_the_prune_refuses_exactly_the_barren_designs_on_the_survey_and_the_rounds(world):
+    df = _readings(world["tmp"] / "ref")
+    pruned = df[df["refused"].str.startswith("prune:")]
+    assert len(pruned), "the world's barren region is never reached: the prune's check would be vacuous"
+    assert set(pruned["role"]) <= {"survey"} | {f"round-{i}" for i in range(1, 9)}
+    designs = [json.loads(d) for d in pruned["design"]]
+    assert all(PW.barren(d) for d in designs)
+    assert all("no pass is possible within" in r for r in pruned["refused"])
+    on_roles = df[df["role"].isin(["survey", "round-1", "round-2"])]
+    for _, row in on_roles.iterrows():
+        if PW.barren(json.loads(row["design"])):
+            assert row["refused"].startswith(("prune:", "gate:")), row["id"]
+    off = df[~df["role"].isin(["survey", "round-1", "round-2"])]
+    assert not off["refused"].str.startswith("prune:").any()
+
+
+def test_the_plateau_reads_its_declared_16_seeds(world):
+    df = _readings(world["tmp"] / "ref")
+    pl = df[(df["role"] == "plateau") & (df["per_seed"] != "")]          # read on its protocol (not a memo)
+    assert len(pl), "no plateau reading: the check would be vacuous"
+    assert all(len(json.loads(x)) == len(PLATEAU_SEEDS) for x in pl["per_seed"])
+    rr = df[(df["role"] == "reread") & (df["per_seed"] != "")]
+    assert len(rr) and all(len(json.loads(x)) == len(W.SPEC["finalists"]["reread_seeds"]) for x in rr["per_seed"])
+
+
+def test_a_lie_in_the_prune_report_is_refused_by_the_audit(world, tmp_path):
+    with W.world_w42_shas():
+        decl = declare(tmp_path, PW.parts_of("plateau", defect="lie"))
+    code, log = child(world["root"], decl, tmp_path / "out")
+    assert code == 3 and "the prune's bound is broken" in log, log[-2000:]

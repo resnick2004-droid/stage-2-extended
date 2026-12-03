@@ -1,0 +1,504 @@
+"""Q-247 item 1 (E-339 (4), E-333, E-326): F-13's runtime pilot -- **built by Q-247, not run by it** (heavy: the
+search years' bars and the race; the lead's, under `run.lock`, through `scripts/pc_chain.py`, from a clean checkout).
+
+    python scripts/f13_pilot.py --preflight                 # the refusals that need no bars, then exit (light)
+    python scripts/f13_pilot.py [--deciding-stride 1]       # the measurement (heavy; a clean run only)
+
+**What it measures** (and nothing else): the wall-clock cost of F-13's reading call on **one declared design**, at the
+**screen size** and at the **deciding size** of the draft's survey-spec block (read from
+`prereg/DRAFT_F-13_topstep_survey.md`, never typed here), by part --
+
+- `load`: the design's route table and its preparation (`survey_route.build`, `survey_runner.prepare`);
+- `draw`: the per-trade coin draws of the race (`survey_route.AccountingDraw.__call__`, the vendored `TierSizedDraw`
+  under the route's accounting);
+- `walk`: the race's walk of the accounts (`survey_runner.run_unit`, `survey_route.route_simulate`,
+  `survey_replay.simulate`), the draws excluded;
+- `book`: the journey's books beside the reading (`survey_reading.positions_of`, `news_log`, `realised_counts`,
+  `survey_parts.news_add`);
+- `read`: the per-unit rows and matrices (`survey_reading.unit_rows`, `matrices`);
+- `other`: the call's wall less the five (the timers are exclusive: a nested part's time is its own, never its
+  caller's) --
+
+for the design arm (`design_run`), its real path (`real_path`, forced), the four baselines (`baseline_arms`), the
+table report (`table_keys`) and the prune's report (`prune_report`); the world's load apart (`world`); **the peak
+memory of the process** (`procmem.working_set_mb(peak=True)`: a survey worker is one such process, its own world
+loaded); the pickled and compressed size of one design run, with and without its positions (the checkpoint journal's
+record); and **the projected wall-clock T** (`project`) of the screen, the deciding reads, the re-reads, the plateau
+and the finalists' stress arms at 1 and 2 workers, at E-320 (4)'s count (`survey_parallel.worker_count`) and at that
+count less one (the survey's own process holds a world too). It reads no outcome: no composite, no lift, no pass rate,
+no limit -- only seconds, bytes and counts. It writes `results/f13_pilot_cost.csv` with its manifest
+(`extended.results.write_result`, which refuses outside a clean run) and **no survey result**.
+
+**The declared design** (fixed here, before any run): the first, in order, of `PILOT_DESIGNS` Sobol points of F-13's
+declared space (the block's `parts.space.params`) drawn by `search_space.Sampler` at the pilot's own seed
+(`survey_seeds.pilot_coin`, role `survey_topstep_pilot`, part SV-P, its value in `survey_seeds.ROLES`) on a ledger of
+its own, whose table report passes the declared gate's table check (`survey_parts.make_gate` at the block's pair cap)
+-- a design the survey would read, not one it drops at the table. Each earlier point's table report is timed too
+(the screen's per-design table cost). None passing: the pilot refuses (exit 1), writing nothing.
+
+**Its draws** are the pilot role's (`survey_seeds.pilot_coin`): never the survey's coin role, never a held-out year;
+the protocol's seed indices are the block's (the screen's and the deciding size's), read under the pilot's seed.
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import json
+import math
+import os
+import pickle
+import sys
+import time
+import zlib
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+if __name__ == "__main__":
+    for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(_k, "1")
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+TASK = "Q-247"
+RESULT = "f13_pilot_cost"
+DRAFT = "prereg/DRAFT_F-13_topstep_survey.md"
+#: the declared design's candidates (the module docstring): the first passing the table gate, in this order
+PILOT_DESIGNS = 8
+#: the inputs the run reads (no bar is opened by the pre-flight; the licensed data's junctions are run_clean's)
+INPUTS = ("results/h2_overnight_flags.csv", "config/calendar_early_closes.csv", "results/search_calendar.csv",
+          "results/h4_registered_constants.csv", "vendor/stage2/results/stop_band.csv", DRAFT)
+#: the parts the timers wrap: (module, attribute, part); a class attribute as "Class.attr"
+STAGES = (("extended.survey_route", "build", "load"), ("extended.survey_runner", "prepare", "load"),
+          ("extended.survey_route", "AccountingDraw.__call__", "draw"),
+          ("extended.survey_runner", "run_unit", "walk"), ("extended.survey_route", "route_simulate", "walk"),
+          ("extended.survey_replay", "simulate", "walk"),
+          ("extended.survey_reading", "positions_of", "book"), ("extended.survey_reading", "news_log", "book"),
+          ("extended.survey_reading", "realised_counts", "book"), ("extended.survey_parts", "news_add", "book"),
+          ("extended.survey_reading", "unit_rows", "read"), ("extended.survey_reading", "matrices", "read"))
+PARTS = ("load", "draw", "walk", "book", "read")
+
+
+class PilotRefused(RuntimeError):
+    """The pilot cannot measure what it declares (exit 1, nothing written)."""
+
+
+# ------------------------------------------------------------------------------------------------ the timers
+
+
+class Timers:
+    """Exclusive timers on module functions (the module docstring): `wrap` replaces an attribute by a timed one,
+    `undo` restores every one; a nested timed call's seconds are its own part's, never its caller's."""
+
+    def __init__(self, clock: Callable[[], float] = time.perf_counter) -> None:
+        self.clock = clock
+        self.secs: dict[str, float] = defaultdict(float)
+        self.calls: dict[str, int] = defaultdict(int)
+        self.wrapped: list[str] = []
+        self.missing: list[str] = []
+        self._stack: list[list[Any]] = []
+        self._undo: list[tuple[Any, str, Any]] = []
+
+    def wrap(self, owner: Any, attr: str, part: str, name: str | None = None) -> None:
+        orig = getattr(owner, attr)
+        timers = self
+
+        @functools.wraps(orig)
+        def timed(*a: Any, **k: Any) -> Any:
+            return timers._run(part, orig, a, k)
+
+        setattr(owner, attr, timed)
+        self._undo.append((owner, attr, orig))
+        self.wrapped.append(f"{name or attr}:{part}")
+
+    def wrap_named(self, stages: Sequence[tuple[str, str, str]] = STAGES) -> None:
+        import importlib
+
+        for mod, attr, part in stages:
+            try:
+                owner: Any = importlib.import_module(mod)
+                *path, last = attr.split(".")
+                for p in path:
+                    owner = getattr(owner, p)
+                getattr(owner, last)
+            except (ImportError, AttributeError):
+                self.missing.append(f"{mod}.{attr}")
+                continue
+            self.wrap(owner, last, part, f"{mod}.{attr}")
+
+    def _run(self, part: str, fn: Callable[..., Any], a: tuple, k: dict) -> Any:
+        t0 = self.clock()
+        self._stack.append([part, 0.0])
+        try:
+            return fn(*a, **k)
+        finally:
+            _, child = self._stack.pop()
+            el = self.clock() - t0
+            self.secs[part] += el - child
+            self.calls[part] += 1
+            if self._stack:
+                self._stack[-1][1] += el
+
+    def reset(self) -> None:
+        self.secs.clear()
+        self.calls.clear()
+
+    def undo(self) -> None:
+        while self._undo:
+            owner, attr, orig = self._undo.pop()
+            setattr(owner, attr, orig)
+
+
+def timed_call(timers: Timers, fn: Callable[[], Any], *, label: str, units: int, seeds: int, starts: int,
+               peak: Callable[[], float]) -> tuple[Any, list[dict[str, Any]]]:
+    """One measured call: its wall, each part's exclusive seconds, `other` the rest, per unit where units > 0, and the
+    process's peak memory after it -- as (value, rows), each row (kind, label, metric, value)."""
+    timers.reset()
+    t0 = timers.clock()
+    value = fn()
+    wall = timers.clock() - t0
+    parts = {p: float(timers.secs.get(p, 0.0)) for p in PARTS}
+    rows = [("call", label, "wall_s", wall), ("call", label, "units", units), ("call", label, "seeds", seeds),
+            ("call", label, "starts", starts)]
+    rows += [("call", label, f"{p}_s", s) for p, s in parts.items()]
+    rows.append(("call", label, "other_s", max(0.0, wall - sum(parts.values()))))
+    if units > 0:
+        rows.append(("call", label, "per_unit_s", wall / units))
+    rows.append(("call", label, "peak_mb", float(peak())))
+    return value, [dict(kind=k, label=lb, metric=m, value=float(v)) for k, lb, m, v in rows]
+
+
+# ------------------------------------------------------------------------------------------------ the declaration
+
+
+def block(root: Path = ROOT) -> dict[str, Any]:
+    """The draft's survey-spec block (`survey._block`), the sizes' and parts' one source."""
+    from extended import survey as SV
+
+    return SV._block((Path(root) / DRAFT).read_bytes())
+
+
+def sizes(b: Mapping[str, Any]) -> dict[str, Any]:
+    """The survey's declared sizes from the block (never typed here): the counts `project` multiplies."""
+    from extended import survey_parts as SP
+
+    rounds, scr = b["rounds"], b["screen"]
+    screen_rounds = sum(1 for r in scr["roles"] if str(r).startswith("round-"))
+    return {"survey": int(b["survey"]["n"]), "rounds": int(rounds["count"]), "batch": int(rounds["batch"]),
+            "screen_rounds": screen_rounds, "promote": int(scr["promote"]),
+            "screen_seeds": len(scr["seeds"]), "screen_stride": int(scr["start_stride"]),
+            "deciding_seeds": len(b["protocol"]["seeds"]), "candidates": int(b["finalists"]["candidates"]),
+            "twins": int(b["finalists"]["candidates"]), "reread_seeds": len(b["finalists"]["reread_seeds"]),
+            "plateau_seeds": len(b["plateau"]["seeds"]), "k_max": int(SP.K_MAX_DECLARED)}
+
+
+def protocols(b: Mapping[str, Any], deciding_stride: int = 1) -> dict[str, Any]:
+    """The screen's and the deciding size's protocols of the block (the measure and blocks the block's)."""
+    from extended import search_space as SS
+
+    p = b["protocol"]
+    blocks = tuple(tuple(str(x) for x in bl) for bl in p["blocks"])
+    scr = b["screen"]
+    return {"screen": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in scr["seeds"]), int(p["horizon"]),
+                                  start_stride=int(scr["start_stride"]), start_offset=int(scr["start_offset"])),
+            "deciding": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in p["seeds"]), int(p["horizon"]),
+                                    start_stride=int(deciding_stride))}
+
+
+def designs(space: Any, seed: int, n: int = PILOT_DESIGNS) -> list[dict[str, Any]]:
+    """The declared design's candidates (the module docstring), in order."""
+    sys.path.insert(0, str(ROOT / "identity"))
+    import screen_identity as SI
+
+    return list(SI.sample_designs(space, int(n), int(seed)))
+
+
+def preflight(root: Path = ROOT) -> dict[str, Any]:
+    """Every refusal that needs no bars (Q-245 (d)), in order: the draft's block, every timed part present, S1 supplied, the space at the block's
+    parameters, the gate at its pair cap, the schedule builder, the runner at the pilot's role and the block's side
+    rules, the pilot's seed, the candidates drawn and each one's job built, the inputs on disk. `{"preflight": "Q-247",
+    "holds": bool, "why": [...]}`."""
+    from extended import lever_space as LS
+    from extended import survey_parts as SP
+    from extended import survey_runner as RN
+    from extended import survey_seeds as SVS
+    from extended import walker as W
+
+    t0 = time.perf_counter()
+    out: dict[str, Any] = {"preflight": TASK, "holds": False, "why": []}
+
+    def done() -> dict[str, Any]:
+        out.update(holds=not out["why"], seconds=round(time.perf_counter() - t0, 1))
+        return out
+
+    try:
+        b = block(root)
+        out["sizes"] = sizes(b)
+        protocols(b)
+    except Exception as e:                                   # noqa: BLE001 -- a refusal is reported, never passed
+        out["why"].append(f"REFUSED: the draft's survey-spec block: {type(e).__name__}: {e}")
+        return done()
+    tm = Timers()
+    tm.wrap_named()
+    tm.undo()
+    if tm.missing:                                           # a renamed function would leave its part at zero
+        out["why"].append(f"REFUSED: the timers' parts not found in the code: {tm.missing}")
+        return done()
+    try:
+        LS.bounds("S1")
+    except LS.LeverRefused as e:
+        out["why"].append(f"REFUSED: S1 does not load in this checkout ({type(e).__name__}: {e}); results/s1_range.csv "
+                          "is git-ignored (E-245): run_clean.py --supply puts S1's reading in place")
+        return done()
+    parts = b["parts"]
+    side_rules = dict(parts["runner"]["params"]["side_rules"])
+    params = {"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}}
+    try:
+        space = SP.make_space(**parts["space"]["params"])
+        SP.make_gate(pair_cap=float(parts["gate"]["params"]["pair_cap"]))
+        SP.make_schedule()
+        SP.make_runner(coin_role=SVS.PILOT_ROLE, side_rules=side_rules, source_params=params)
+        seed, _ = SVS.pilot_coin()
+        cands = designs(space, int(seed))
+        base = RN.base_job(seed=int(seed), bankroll=1e6)
+    except Exception as e:                                   # noqa: BLE001
+        out["why"].append(f"REFUSED: the space, the gate, the runner, the seed or the designs: {type(e).__name__}: {e}")
+        return done()
+    for i, d in enumerate(cands):
+        try:
+            RN.design_job(dict(d), SP.route_space(SP.slots_of(d)), base=base, side_rules=side_rules,
+                          source_params=params)
+        except Exception as e:                               # noqa: BLE001
+            out["why"].append(f"REFUSED: candidate {i}: {type(e).__name__}: {e}"[:400])
+    missing = [rel for rel in INPUTS if not (Path(root) / rel).is_file()]
+    if missing:
+        out["why"].append(f"REFUSED: inputs missing in this checkout: {missing}")
+    out.update(seed=int(seed), role=SVS.PILOT_ROLE, candidates=len(cands))
+    return done()
+
+
+def machine() -> dict[str, Any]:
+    """The machine's cores and available memory (`scripts/run_lock.py`'s own reading), None where unreadable -- read
+    here, never by the survey's modules (which load no script by path)."""
+    import importlib.util
+
+    avail = None
+    try:
+        spec = importlib.util.spec_from_file_location("run_lock_for_pilot", ROOT / "scripts" / "run_lock.py")
+        rl = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rl)
+        avail = rl.available_gb()
+    except Exception:                                       # noqa: BLE001 -- unreadable memory: one worker
+        avail = None
+    return {"cores": os.cpu_count(), "available_gb": avail}
+
+
+# ------------------------------------------------------------------------------------------------ the projection
+
+
+def _get(rows: Sequence[Mapping[str, Any]], label: str, metric: str) -> float:
+    for r in rows:
+        if r["label"] == label and r["metric"] == metric:
+            return float(r["value"])
+    raise PilotRefused(f"no measurement {label!r} {metric!r}")
+
+
+def project(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], *, screen_starts: int, all_starts: int,
+            stress_arms: int, workers: Sequence[int]) -> list[dict[str, Any]]:
+    """The projected wall-clock T by phase and worker count (section 6's T = c U / w, by part): every survey design
+    read at the screen (the survey and the screen rounds) with its table and prune reports; the promotion and the
+    deciding rounds at the deciding size; the candidates and their twins re-read on the re-read seeds; at most
+    k_max plateau neighbours a candidate on the plateau's seeds; the stress arms of the candidates at the deciding
+    size; the baselines once a protocol; the world once a worker (in parallel). Per-unit costs are the pilot's own
+    (the design arm and its real path at the size they were measured; the stress arm at the design arm's deciding
+    cost a unit). An upper bound: a design the table gate or the prune refuses costs its table only in the survey."""
+    d_s = _get(rows, "design:screen", "wall_s") / max(1.0, _get(rows, "design:screen", "units"))
+    r_s = _get(rows, "real:screen", "wall_s") / max(1.0, _get(rows, "real:screen", "units"))
+    b_s = _get(rows, "baselines:screen", "wall_s") / max(1.0, _get(rows, "baselines:screen", "units"))
+    d_d = _get(rows, "design:deciding", "wall_s") / max(1.0, _get(rows, "design:deciding", "units"))
+    r_d = _get(rows, "real:deciding", "wall_s") / max(1.0, _get(rows, "real:deciding", "units"))
+    b_d = _get(rows, "baselines:deciding", "wall_s") / max(1.0, _get(rows, "baselines:deciding", "units"))
+    table = _get(rows, "table:design", "wall_s") + _get(rows, "prune:screen", "wall_s")
+    world = _get(rows, "world", "wall_s")
+    u_screen = sz["screen_seeds"] * screen_starts
+    u_dec = sz["deciding_seeds"] * all_starts
+    u_re = sz["reread_seeds"] * all_starts
+    u_pl = sz["plateau_seeds"] * all_starts
+    n_screen = sz["survey"] + sz["screen_rounds"] * sz["batch"]
+    n_dec_new = (sz["rounds"] - sz["screen_rounds"]) * sz["batch"]
+    phases = {                                            # (parallel seconds, readings)
+        "screen": (n_screen * (table + u_screen * (d_s + r_s)) + u_screen * b_s, n_screen),
+        "deciding": ((sz["promote"] + n_dec_new) * u_dec * (d_d + r_d) + n_dec_new * table + u_dec * b_d,
+                     sz["promote"] + n_dec_new),
+        "reread": ((sz["candidates"] + sz["twins"]) * u_re * (d_d + r_d) + u_re * b_d, sz["candidates"] + sz["twins"]),
+        "plateau": (sz["candidates"] * sz["k_max"] * (table + u_pl * (d_d + r_d)) + u_pl * b_d,
+                    sz["candidates"] * sz["k_max"]),
+        "stress": (sz["candidates"] * stress_arms * u_dec * d_d, sz["candidates"]),
+    }
+    out = []
+    for w in workers:
+        total = 0.0
+        for ph, (secs, n) in phases.items():
+            t = secs / max(1, int(w))
+            total += t
+            out += [dict(kind="projection", label=f"{ph}:w{int(w)}", metric="seconds", value=float(t)),
+                    dict(kind="projection", label=f"{ph}:w{int(w)}", metric="readings", value=float(n))]
+        total += world
+        out += [dict(kind="projection", label=f"total:w{int(w)}", metric="seconds", value=float(total)),
+                dict(kind="projection", label=f"total:w{int(w)}", metric="hours", value=float(total / 3600.0))]
+    return out
+
+
+def sizes_of_run(out: Any) -> list[dict[str, Any]]:
+    """One design run's journal record size (`survey_parallel._strip`'s value), pickled and compressed, with and
+    without its positions."""
+    import dataclasses
+
+    from extended import survey_parallel as SPL
+
+    v = SPL._strip("design_run", out)
+    bare = dataclasses.replace(v, positions={})
+    rows = []
+    for lab, x in (("with_positions", v), ("without_positions", bare)):
+        raw = pickle.dumps(x, protocol=pickle.HIGHEST_PROTOCOL)
+        rows += [dict(kind="bytes", label=lab, metric="pickled", value=float(len(raw))),
+                 dict(kind="bytes", label=lab, metric="zlib", value=float(len(zlib.compress(raw, 6))))]
+    return rows
+
+
+# ------------------------------------------------------------------------------------------------ the measurement
+
+
+def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Sequence[Mapping[str, Any]], gate: Any,
+            prot: Mapping[str, Any], *, starts_of: Callable[[Any], int], peak: Callable[[], float],
+            timers: Timers) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The measured calls (the module docstring) on one runner, in a fixed order: the world, each candidate's table
+    report until one passes the gate's table check (the declared design), its prune report, its design arm and real
+    path and the baselines at the screen size, then the same at the deciding size; the run's record size."""
+    import numpy as np
+
+    from extended import search_space as SS
+
+    rows: list[dict[str, Any]] = []
+    _, r = timed_call(timers, lambda: runner.world, label="world", units=0, seeds=0, starts=0, peak=peak)
+    rows += r
+    chosen = None
+    for i, d in enumerate(cands):
+        sch = build(dict(d))
+        rep, r = timed_call(timers, lambda: runner.table_keys(sch, prot["screen"]), label=f"table:{i}", units=0,
+                            seeds=0, starts=0, peak=peak)
+        rows += r
+        why = gate.table({k: np.array([float(rep.keys[k])]) for k in gate.table_keys})
+        if not why:
+            chosen = (i, d, sch)
+            rows += [dict(row, label="table:design") for row in r]
+            break
+    if chosen is None:
+        raise PilotRefused(f"REFUSED: none of the {len(cands)} declared candidates passes the table gate")
+    i, d, sch = chosen
+    info = {"design_index": i, "design_id": SS.design_id(dict(d)),
+            "design": json.loads(json.dumps(dict(d), sort_keys=True, default=str))}
+    out = None
+    for size in ("screen", "deciding"):
+        p = prot[size]
+        n_st, n_se = int(starts_of(p)), len(p.seeds)
+        if size == "screen":
+            _, r = timed_call(timers, lambda: runner.prune_report(sch, p), label="prune:screen", units=0, seeds=0,
+                              starts=n_st, peak=peak)
+            rows += r
+        got, r = timed_call(timers, lambda: runner.design_run(sch, p), label=f"design:{size}", units=n_st * n_se,
+                            seeds=n_se, starts=n_st, peak=peak)
+        rows += r
+        _, r = timed_call(timers, lambda: runner.real_path(sch, p, got.trades_hash), label=f"real:{size}",
+                          units=n_st * n_se, seeds=n_se, starts=n_st, peak=peak)
+        rows += r
+        _, r = timed_call(timers, lambda: runner.baseline_arms(p), label=f"baselines:{size}", units=n_st * n_se,
+                          seeds=n_se, starts=n_st, peak=peak)
+        rows += r
+        if size == "screen":
+            out = got
+    rows += sizes_of_run(out)
+    return rows, info
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--preflight", action="store_true", help="the refusals that need no bars, then exit (light)")
+    ap.add_argument("--deciding-stride", type=int, default=1,
+                    help="the deciding size's start stride for the measurement (1, the declared size; a larger one "
+                         "only to bound the pilot's own time, its per-unit cost then read on fewer starts)")
+    a = ap.parse_args(argv)
+    if a.deciding_stride < 1:
+        ap.error("--deciding-stride is at least 1")
+    pf = preflight()                                         # Q-245 (d): before the bars, every run
+    print(json.dumps(pf, sort_keys=True, default=str), flush=True)
+    if a.preflight or not pf["holds"]:
+        return 0 if pf["holds"] else 1
+
+    import pandas as pd
+
+    from extended import procmem
+    from extended import results as RES
+    from extended import survey_parallel as SPL
+    from extended import survey_parts as SP
+    from extended import survey_reading as RD
+    from extended import survey_runner as RN
+    from extended import survey_seeds as SVS
+    from extended import walker as W
+
+    b = block()
+    sz = sizes(b)
+    prot = protocols(b, a.deciding_stride)
+    parts = b["parts"]
+    space = SP.make_space(**parts["space"]["params"])
+    gate = SP.make_gate(pair_cap=float(parts["gate"]["params"]["pair_cap"]))
+    build = SP.make_schedule()
+    runner = SP.make_runner(coin_role=SVS.PILOT_ROLE, side_rules=dict(parts["runner"]["params"]["side_rules"]),
+                            source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}})
+    seed, _ = SVS.pilot_coin()
+    cands = designs(space, int(seed))
+    timers = Timers()
+    timers.wrap_named()
+    t0 = time.perf_counter()
+    try:
+        rows, info = measure(runner, build, cands, gate, prot,
+                             starts_of=lambda p: len(RD.starts_of(runner.world.dates, p)),
+                             peak=lambda: procmem.working_set_mb(peak=True), timers=timers)
+    except PilotRefused as e:
+        print(json.dumps({"refused": str(e)}), flush=True)
+        return 1
+    finally:
+        timers.undo()
+    dates = runner.world.dates
+    screen_starts = len(RD.starts_of(dates, prot["screen"]))
+    all_starts = len(RD.starts_of(dates, protocols(b, 1)["deciding"]))
+    peak_gb = max(float(r["value"]) for r in rows if r["metric"] == "peak_mb") / 1024.0
+    m = machine()
+    w_e = SPL.worker_count(peak_gb, m.get("available_gb"), m.get("cores"))
+    stress_arms = sum(1 for k in RN.ARMS if k != RN.POINT)
+    workers = sorted({1, 2, int(w_e), max(1, int(w_e) - 1)})
+    rows += project(rows, sz, screen_starts=screen_starts, all_starts=all_starts, stress_arms=stress_arms,
+                    workers=workers)
+    rows += [dict(kind="machine", label="peak", metric="peak_gb_a_worker", value=float(peak_gb)),
+             dict(kind="machine", label="e320_4", metric="workers", value=float(w_e)),
+             dict(kind="machine", label="e320_4_less_main", metric="workers", value=float(max(1, int(w_e) - 1))),
+             dict(kind="machine", label="cores", metric="count", value=float(m.get("cores") or float("nan"))),
+             dict(kind="machine", label="available", metric="gb", value=float(m.get("available_gb") or float("nan"))),
+             dict(kind="run", label="pilot", metric="wall_s", value=float(time.perf_counter() - t0))]
+    df = pd.DataFrame(rows, columns=["kind", "label", "metric", "value"])
+    params = {"task": TASK, "draft": DRAFT, "design_index": info["design_index"], "design_id": info["design_id"],
+              "design": info["design"], "role": SVS.PILOT_ROLE, "pilot_designs": PILOT_DESIGNS,
+              "deciding_stride": int(a.deciding_stride), "sizes": {**sz, "stress_arms": stress_arms},
+              "screen_starts": screen_starts, "all_starts": all_starts, "timers": timers.wrapped,
+              "timers_missing": timers.missing}
+    RES.write_result(df, RESULT, script="scripts/f13_pilot.py", seed=int(seed), parameters=params,
+                     description="F-13's runtime pilot (Q-247 item 1): seconds by part, peak memory, record bytes and "
+                                 "the projected T; no outcome read")
+    print(json.dumps({"written": RESULT, "design_id": info["design_id"], "rows": len(df)}), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

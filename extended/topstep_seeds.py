@@ -22,6 +22,10 @@ found nowhere. This file is its one written use (`tests/test_topstep_seeds.py`).
   (E-336 (1); Q-246 wrote it, F-13's draft states the option and does not adopt it): one lane in eight re-run on
   F-13's replay and compared, at least one audited lane -- every fast lane a design's, the baselines running on the
   replay, so at least one a design's;
+- `f13_screen_64` -- Q-247 item 8's switch (E-339 (4)): the same screen with the smaller standing audit the lead may
+  choose from the pilot's measured T, one lane in 64 re-run on the replay and compared, at least one audited lane;
+  neither spec is adopted by the draft, and the fast evaluator reads no journey until its records adapter is built
+  under its own identity (`survey_reading.check_evaluator` refuses it until then);
 - `tests`, `tests_all`, `tests_min1`, `tests_tiny` -- the unit tests' synthetic audits under the tests' role
   (`three_way_seeds.issue("tests")`, part `tests`): admitted **only under pytest** (`tests_only`). `tests_tiny` audits
   almost nothing, so its least count refuses (the positive control of the lane count).
@@ -134,6 +138,11 @@ AUDIT_SPECS = MappingProxyType({
         "F-13's stage-1 screen on the fast evaluator, were a row to adopt it (E-336 (1); Q-246, not adopted): one lane "
         "in eight re-run on F-13's replay and compared at tolerance zero, at least one audited lane -- every fast lane "
         "a design's (the baselines run on the replay), so at least one audited lane a design's"),
+    "f13_screen_64": AuditSpec(
+        "f13_screen_64", "q237_audit", AUDIT_PART, 1.0 / 64.0, 1, False,
+        "Q-247 item 8 (E-339 (4)): F-13's stage-1 screen on the fast evaluator with the smaller standing audit, were "
+        "the lead to choose it from the pilot's measured T: one lane in 64 re-run on F-13's replay and compared at "
+        "tolerance zero, at least one audited lane, every fast lane a design's; not adopted by the draft"),
     "tests": AuditSpec("tests", "tests", _tests_part(), 0.5, 2, True, "the unit tests' clean audit"),
     "tests_all": AuditSpec("tests_all", "tests", _tests_part(), 1.0, 1, True,
                            "Q-238: the unit tests' full comparison through the audit (share one: every lane)"),

@@ -669,10 +669,12 @@ def _starts_record(protocol: "Protocol") -> dict[str, Any]:
 
 
 def protocol_record(protocol: "Protocol", reread_seeds: Sequence[int], measures: Sequence[str] = (),
-                    screen: "Screen | None" = None) -> dict[str, Any]:
+                    screen: "Screen | None" = None, plateau_seeds: Sequence[int] | None = None) -> dict[str, Any]:
     """The full declared protocol as plain JSON values (the red team's rb2-a): the measure, the search-year blocks, the
     selection seeds, the outcome horizon, the library versions, the plateau's re-read seeds and the limit measures;
-    and, when declared (Q-234), the screen: its seeds, start stride and offset, roles and promotion count."""
+    and, when declared (Q-234), the screen: its seeds, start stride and offset, roles and promotion count; and, when
+    declared (Q-247 item 2, E-339 (4)), the plateau's own seeds (`plateau_seeds`, a subset of the re-read seeds), on
+    which the plateau's candidate and neighbours are read -- absent, the plateau reads the re-read seeds, as before."""
     out = {"measure": protocol.measure, "blocks": [list(b) for b in protocol.blocks], "seeds": list(protocol.seeds),
            "horizon": int(protocol.horizon), "libs": [list(x) for x in protocol.libs],
            "reread_seeds": [int(x) for x in reread_seeds], "measures": list(measures), **_starts_record(protocol)}
@@ -680,14 +682,16 @@ def protocol_record(protocol: "Protocol", reread_seeds: Sequence[int], measures:
         out["screen"] = {"seeds": list(screen.seeds), "start_stride": int(screen.start_stride),
                          "start_offset": int(screen.start_offset), "roles": list(screen.roles),
                          "promote": int(screen.promote)}
+    if plateau_seeds is not None:
+        out["plateau_seeds"] = [int(x) for x in plateau_seeds]
     return out
 
 
 def protocol_sha256(protocol: "Protocol", reread_seeds: Sequence[int], measures: Sequence[str] = (),
-                    screen: "Screen | None" = None) -> str:
+                    screen: "Screen | None" = None, plateau_seeds: Sequence[int] | None = None) -> str:
     """The sha256 of `protocol_record`'s canonical JSON (sorted keys, no spaces): the figure a search declaration states
     for its protocol and the survey's `begin` checks (rb2-a)."""
-    blob = json.dumps(protocol_record(protocol, reread_seeds, measures, screen), sort_keys=True,
+    blob = json.dumps(protocol_record(protocol, reread_seeds, measures, screen, plateau_seeds), sort_keys=True,
                       separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -729,6 +733,7 @@ class CellLedger:
         self._reread_seeds: tuple[int, ...] = ()
         self._measures: tuple[str, ...] = ()
         self._screen: Screen | None = None
+        self._plateau_seeds: tuple[int, ...] | None = None
         self._promoted = False
 
     # -- read-only views (rn-4, n-1)
@@ -753,6 +758,17 @@ class CellLedger:
         return self.protocol.with_seeds(self._reread_seeds)
 
     @property
+    def plateau(self) -> "Protocol":
+        """Q-247 item 2 (E-339 (4)): the plateau's protocol -- the declared protocol on the plateau's own seeds when the
+        survey declared them (a subset of the re-read seeds, so fresh: disjoint from the selection and screen seeds),
+        else on the re-read seeds (Wave 3.4's rule, unchanged)."""
+        return self.protocol.with_seeds(self._plateau_seeds if self._plateau_seeds is not None else self._reread_seeds)
+
+    @property
+    def plateau_seeds(self) -> "tuple[int, ...] | None":
+        return self._plateau_seeds
+
+    @property
     def measures(self) -> tuple[str, ...]:
         """The declared limit measures, read on the protocol's blocks, seeds and horizon."""
         return self._measures
@@ -760,12 +776,13 @@ class CellLedger:
     @property
     def declared(self) -> Mapping[str, Any]:
         """The full declared protocol (`protocol_record`), read-only: what every verdict and variant row carries."""
-        return freeze(protocol_record(self.protocol, self._reread_seeds, self._measures, self._screen))
+        return freeze(protocol_record(self.protocol, self._reread_seeds, self._measures, self._screen,
+                                      self._plateau_seeds))
 
     @property
     def protocol_sha256(self) -> str:
         """The declared protocol's sha256 (`protocol_sha256`), checked at the survey's `begin`."""
-        return protocol_sha256(self.protocol, self._reread_seeds, self._measures, self._screen)
+        return protocol_sha256(self.protocol, self._reread_seeds, self._measures, self._screen, self._plateau_seeds)
 
     @property
     def screen(self) -> "Screen | None":
@@ -792,12 +809,15 @@ class CellLedger:
             raise LedgerRefused(f"the screen's roles {open_} are not all read and closed: no promotion before them")
         self._promoted = True
 
-    def protocol_for(self, measure: str | None = None, *, reread: bool = False) -> "Protocol":
+    def protocol_for(self, measure: str | None = None, *, reread: bool = False, plateau: bool = False) -> "Protocol":
         """The declared protocol for `measure` (its own measure, or a declared limit's), on the re-read seeds when
         `reread` -- a declared limit included (BUILD_SURVEY_v2 F-3, the lead's ruling: a limit decided on the
-        selection reading, the luckiest, is biased toward inside); anything else is refused. Not re-read, the size
-        read now (`current`: the screen's protocol until `promote`, Q-234)."""
-        base = self.reread if reread else self.current
+        selection reading, the luckiest, is biased toward inside); on the plateau's seeds when `plateau` (Q-247 item
+        2: `plateau`, which is the re-read protocol when no plateau seeds are declared); anything else is refused. Not
+        re-read, the size read now (`current`: the screen's protocol until `promote`, Q-234)."""
+        if reread and plateau:
+            raise OffProtocol("REFUSED: a reading is on the re-read protocol or the plateau's, not both")
+        base = self.plateau if plateau else (self.reread if reread else self.current)
         if measure is None or measure == base.measure:
             return base
         if measure not in self._measures:
@@ -807,7 +827,8 @@ class CellLedger:
 
     def begin(self, role: str, seed: int, *, protocol: "Protocol | None" = None,
               reread_seeds: Sequence[int] | None = None, measures: Sequence[str] = (),
-              declaration_sha256: str | None = None, screen: "Screen | None" = None, **meta: Any) -> RolePen:
+              declaration_sha256: str | None = None, screen: "Screen | None" = None,
+              plateau_seeds: Sequence[int] | None = None, **meta: Any) -> RolePen:
         """Open `role` under `seed`, once (the module docstring), and return its pen: a role begun before is refused,
         and a round needs the one before it (the survey before round one). The survey, and only the survey, declares
         the protocol, checked against the declaration's sha256."""
@@ -840,15 +861,28 @@ class CellLedger:
                 if set(screen.seeds) & (set(protocol.seeds) | set(rr)):
                     raise LedgerRefused("the screen's seeds are its own: disjoint from the deciding and re-read seeds "
                                         "(F-13 section 6: a promoted cell keeps no screen luck)")
-            got = protocol_sha256(protocol, rr, ms, screen)
+            ps = None
+            if plateau_seeds is not None:                   # Q-247 item 2: the plateau's own seeds, declared now
+                ps = tuple(plateau_seeds)
+                if len(set(ps)) != len(ps) or not all(
+                        isinstance(x, (int, np.integer)) and not isinstance(x, bool) for x in ps):
+                    raise LedgerRefused("the plateau's seeds are distinct integers, declared now")
+                if len(ps) < MIN_REREAD_SEEDS:
+                    raise TooFewRereadSeeds(f"{len(ps)} plateau seeds declared: the floor is {MIN_REREAD_SEEDS}")
+                if not set(ps) <= set(rr):
+                    raise LedgerRefused("the plateau's seeds are re-read seeds (fresh: disjoint from the selection "
+                                        "and screen seeds by the re-read seeds' own rule)")
+                ps = tuple(int(x) for x in ps)
+            got = protocol_sha256(protocol, rr, ms, screen, ps)
             if not isinstance(declaration_sha256, str) or declaration_sha256 != got:
                 raise DeclarationMismatch(f"the survey's protocol hashes to {got}; the declaration's sha256 is "
                                           f"{declaration_sha256!r} (rb2-a): a protocol other than the declared one is "
                                           "refused")
             self._protocol, self._reread_seeds, self._measures = protocol, tuple(int(x) for x in rr), ms
             self._screen = screen
+            self._plateau_seeds = ps
         elif protocol is not None or reread_seeds is not None or measures or declaration_sha256 is not None \
-                or screen is not None:
+                or screen is not None or plateau_seeds is not None:
             raise LedgerRefused(f"only the survey declares a protocol; {role!r} reads the survey's")
         else:
             m = _ROUND.fullmatch(role)
@@ -989,7 +1023,8 @@ class Sampler:
     def survey(self, n: int, *, ledger: CellLedger, protocol: "Protocol", reread_seeds: Sequence[int],
                measures: Sequence[str] = (), declaration_sha256: str | None = None, role: str = "survey",
                max_proposals: int | None = None, cross: Sequence[str] = (),
-               round_index: int | None = None, screen: "Screen | None" = None) -> list[dict[str, Any]]:
+               round_index: int | None = None, screen: "Screen | None" = None,
+               plateau_seeds: Sequence[int] | None = None) -> list[dict[str, Any]]:
         """`n` designs that pass every check (per combination of `cross`'s categoricals, crossed in full, when given),
         every cell proposed recorded in `ledger`, whose survey role declares the protocol, the plateau's re-read seeds
         and the limit measures, checked against the declaration's sha256 (`CellLedger.begin`). The survey role closes
@@ -1004,7 +1039,8 @@ class Sampler:
                 raise SpaceRefused(f"{name}: only a static, always-active categorical is enumerated")
             idx.append((self.space.names().index(name), d.values))
         pen = ledger.begin(role, self.seed, protocol=protocol, reread_seeds=reread_seeds, measures=measures,
-                           declaration_sha256=declaration_sha256, **({"screen": screen} if screen is not None else {}))
+                           declaration_sha256=declaration_sha256, **({"screen": screen} if screen is not None else {}),
+                           **({"plateau_seeds": plateau_seeds} if plateau_seeds is not None else {}))
         try:
             if not cross:
                 return self._stream(0, {}, int(n), pen, cap, round_index)
@@ -1377,7 +1413,7 @@ class Reading:
 
 
 def admit_one(r: Any, *, ledger: CellLedger, measure: str | None = None, reread: bool = False,
-              roles: Callable[[str], bool] = searched) -> Reading:
+              roles: Callable[[str], bool] = searched, plateau: bool = False) -> Reading:
     """The one door (the module docstring): the reading, or a `ReadingRefused` naming why. **The protocol is the
     ledger's** (`CellLedger.protocol_for(measure, reread=)`), never the caller's (RB-2)."""
     if type(r) is not Reading:
@@ -1397,7 +1433,7 @@ def admit_one(r: Any, *, ledger: CellLedger, measure: str | None = None, reread:
     if type(r.horizon) is not int or r.horizon < 0:
         raise OffProtocol(f"REFUSED: a reading's horizon is a whole number of sessions, got {r.horizon!r}")
     _check_through(blocks, r.horizon)
-    protocol = ledger.protocol_for(measure, reread=reread)
+    protocol = ledger.protocol_for(measure, reread=reread, plateau=plateau)
     if not math.isfinite(float(r.value)):
         raise HeldOutInput(f"REFUSED: a reading's value is finite, got {r.value!r}")
     if r.se is not None and not (math.isfinite(float(r.se)) and float(r.se) >= 0):

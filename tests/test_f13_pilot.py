@@ -1,0 +1,218 @@
+"""Q-247 item 1: F-13's runtime pilot (`scripts/f13_pilot.py`), light -- never its measurement on the bars (the lead's
+heavy run). On synthetic runners and a manual clock only:
+
+* **the timers** are exclusive (a nested part's seconds its own, never its caller's), restore every attribute they
+  replace, and **every part they name exists in the code** (a renamed function would leave a part silently at zero);
+* **the sizes** come from the draft's survey-spec block, the seed indices the coin role's declared ranges;
+* **the projection** is section 6's T = c U / w by phase, its arithmetic checked on known costs;
+* **the measurement's order**: the first candidate passing the table gate is the declared design, every earlier one's
+  table timed, none passing refuses; the record's bytes with and without positions;
+* **the pre-flight** refuses cheaply where S1 is not supplied (this tree), and holds where it is.
+"""
+from __future__ import annotations
+
+import dataclasses
+import importlib.util
+import sys
+import types
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("f13_pilot_under_test", ROOT / "scripts" / "f13_pilot.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+PI = _load()
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def test_the_timers_are_exclusive_and_restored():
+    clk = Clock()
+    ns = types.SimpleNamespace()
+
+    def inner():
+        clk.t += 2.0
+
+    def outer():
+        clk.t += 1.0
+        ns.inner()
+        clk.t += 3.0
+
+    ns.inner, ns.outer = inner, outer
+    tm = PI.Timers(clock=clk)
+    tm.wrap(ns, "inner", "draw")
+    tm.wrap(ns, "outer", "walk")
+    _, rows = PI.timed_call(tm, lambda: (ns.outer(), setattr(clk, "t", clk.t + 0.5)), label="x", units=10, seeds=2,
+                            starts=5, peak=lambda: 123.0)
+    got = {r["metric"]: r["value"] for r in rows}
+    assert got["wall_s"] == 6.5 and got["draw_s"] == 2.0 and got["walk_s"] == 4.0 and got["other_s"] == 0.5
+    assert got["per_unit_s"] == 0.65 and got["peak_mb"] == 123.0 and got["load_s"] == 0.0
+    tm.undo()
+    assert ns.inner is inner and ns.outer is outer
+
+
+def test_every_named_part_exists_in_the_code():
+    tm = PI.Timers()
+    from extended import survey_route as SR
+
+    before = SR.AccountingDraw.__call__
+    tm.wrap_named()
+    try:
+        assert tm.missing == [], tm.missing
+        assert len(tm.wrapped) == len(PI.STAGES)
+        assert {p for _, _, p in PI.STAGES} == set(PI.PARTS)
+        assert SR.AccountingDraw.__call__ is not before
+    finally:
+        tm.undo()
+    assert SR.AccountingDraw.__call__ is before
+    bad = PI.Timers()                                         # the positive control: a renamed part is reported
+    bad.wrap_named((("extended.survey_runner", "run_unit_renamed", "walk"),))
+    assert bad.missing == ["extended.survey_runner.run_unit_renamed"] and bad.wrapped == []
+
+
+def test_the_sizes_are_the_drafts_block():
+    from extended import survey_parts as SP
+    from extended import survey_seeds as SVS
+
+    b = PI.block()
+    sz = PI.sizes(b)
+    assert sz["survey"] == b["survey"]["n"] and sz["batch"] == b["rounds"]["batch"]
+    assert sz["screen_rounds"] == len(b["screen"]["roles"]) - 1 and sz["k_max"] == SP.K_MAX_DECLARED
+    prot = PI.protocols(b)
+    assert tuple(prot["screen"].seeds) == SVS.screen_range(sz["screen_seeds"])
+    assert tuple(prot["deciding"].seeds) == SVS.index_range("deciding")
+    assert tuple(b["plateau"]["seeds"]) == SVS.plateau_range() and sz["plateau_seeds"] == len(SVS.plateau_range())
+    assert prot["screen"].starts == (b["screen"]["start_stride"], 0) and prot["deciding"].starts == (1, 0)
+    assert PI.protocols(b, 4)["deciding"].starts == (4, 0)
+
+
+def _rows(**wall_units):
+    out = []
+    for label, (wall, units) in wall_units.items():
+        out += [dict(kind="call", label=label.replace("_", ":"), metric="wall_s", value=wall),
+                dict(kind="call", label=label.replace("_", ":"), metric="units", value=units)]
+    return out
+
+
+def test_the_projection_is_c_u_over_w():
+    rows = _rows(design_screen=(10.0, 100), real_screen=(20.0, 100), baselines_screen=(40.0, 100),
+                 design_deciding=(30.0, 300), real_deciding=(60.0, 300), baselines_deciding=(120.0, 300),
+                 table_design=(1.0, 0), prune_screen=(0.5, 0), world=(100.0, 0))
+    sz = {"survey": 10, "rounds": 4, "batch": 2, "screen_rounds": 2, "promote": 3, "screen_seeds": 2,
+          "deciding_seeds": 2, "candidates": 1, "twins": 1, "reread_seeds": 4, "plateau_seeds": 2, "k_max": 5}
+    got = PI.project(rows, sz, screen_starts=3, all_starts=6, stress_arms=2, workers=[1, 2])
+    v = {(r["label"], r["metric"]): r["value"] for r in got}
+    u_s, u_d, u_r, u_p = 2 * 3, 2 * 6, 4 * 6, 2 * 6
+    screen = 14 * (1.5 + u_s * (0.1 + 0.2)) + u_s * 0.4
+    deciding = (3 + 4) * u_d * (0.1 + 0.2) + 4 * 1.5 + u_d * 0.4
+    reread = 2 * u_r * 0.3 + u_r * 0.4
+    plateau = 5 * (1.5 + u_p * 0.3) + u_p * 0.4
+    stress = 1 * 2 * u_d * 0.1
+    for w in (1, 2):
+        assert v[(f"screen:w{w}", "seconds")] == pytest.approx(screen / w)
+        assert v[(f"deciding:w{w}", "seconds")] == pytest.approx(deciding / w)
+        assert v[(f"reread:w{w}", "seconds")] == pytest.approx(reread / w)
+        assert v[(f"plateau:w{w}", "seconds")] == pytest.approx(plateau / w)
+        assert v[(f"stress:w{w}", "seconds")] == pytest.approx(stress / w)
+        tot = (screen + deciding + reread + plateau + stress) / w + 100.0
+        assert v[(f"total:w{w}", "seconds")] == pytest.approx(tot)
+        assert v[(f"total:w{w}", "hours")] == pytest.approx(tot / 3600.0)
+    assert v[("screen:w1", "readings")] == 14 and v[("plateau:w1", "readings")] == 5
+    with pytest.raises(PI.PilotRefused):
+        PI.project(rows[:-2], sz, screen_starts=3, all_starts=6, stress_arms=2, workers=[1])
+
+
+@dataclasses.dataclass(frozen=True)
+class Out:
+    trades_hash: str
+    positions: object
+    real_path: object = None
+
+
+class Runner:
+    def __init__(self, passing):
+        self.passing, self.calls, self._world = set(passing), [], None
+
+    @property
+    def world(self):
+        self.calls.append(("world",))
+        return "w"
+
+    def table_keys(self, sch, p):
+        self.calls.append(("table_keys", sch["i"]))
+        return types.SimpleNamespace(keys={"supply": 0.0 if sch["i"] in self.passing else 1.0})
+
+    def prune_report(self, sch, p):
+        self.calls.append(("prune_report", sch["i"]))
+
+    def design_run(self, sch, p):
+        self.calls.append(("design_run", sch["i"], len(p.seeds)))
+        return Out("h", {f"d|{i}": list(range(50)) for i in range(20)})
+
+    def real_path(self, sch, p, h):
+        assert h == "h"
+        self.calls.append(("real_path", sch["i"]))
+
+    def baseline_arms(self, p):
+        self.calls.append(("baseline_arms", len(p.seeds)))
+
+
+class Gate:
+    table_keys = ("supply",)
+
+    def table(self, keys):
+        return "refused" if float(np.asarray(keys["supply"])[0]) > 0 else None
+
+
+def test_the_measurement_reads_the_first_candidate_passing_the_table_gate():
+    b = PI.block()
+    prot = PI.protocols(b)
+    cands = [{"i": i} for i in range(5)]
+    rn = Runner(passing={2, 4})
+    rows, info = PI.measure(rn, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
+                            timers=PI.Timers())
+    assert info["design_index"] == 2
+    assert [c for c in rn.calls if c[0] == "table_keys"] == [("table_keys", 0), ("table_keys", 1), ("table_keys", 2)]
+    assert ("design_run", 4) not in [c[:2] for c in rn.calls]
+    labels = {r["label"] for r in rows}
+    for lab in ("world", "table:0", "table:1", "table:2", "table:design", "prune:screen", "design:screen",
+                "real:screen", "baselines:screen", "design:deciding", "real:deciding", "baselines:deciding"):
+        assert lab in labels, lab
+    units = {r["label"]: r["value"] for r in rows if r["metric"] == "units"}
+    assert units["design:screen"] == 7 * len(prot["screen"].seeds)
+    assert units["design:deciding"] == 7 * len(prot["deciding"].seeds)
+    by = {(r["label"], r["metric"]): r["value"] for r in rows if r["kind"] == "bytes"}
+    assert by[("with_positions", "pickled")] > by[("without_positions", "pickled")] > 0
+    with pytest.raises(PI.PilotRefused):
+        PI.measure(Runner(passing=()), lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7,
+                   peak=lambda: 1.0, timers=PI.Timers())
+
+
+def test_the_preflight_refuses_cheaply_without_s1_and_holds_with_it():
+    pf = PI.preflight()
+    if (ROOT / "results" / "s1_range.csv").is_file():
+        assert pf["holds"], pf["why"]
+        from extended import survey_seeds as SVS
+
+        assert pf["role"] == SVS.PILOT_ROLE and pf["seed"] == int(SVS.pilot_coin()[0])
+        assert pf["candidates"] == PI.PILOT_DESIGNS
+    else:
+        assert not pf["holds"] and len(pf["why"]) == 1 and "S1 does not load" in pf["why"][0], pf
+    assert pf["seconds"] < 120
+    assert PI.main(["--preflight"]) == (0 if pf["holds"] else 1)

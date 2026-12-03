@@ -630,8 +630,8 @@ class DesignRunner:
         from extended import survey_seeds as SVS
         from extended import walker as W
 
-        if coin_role != SVS.COIN_ROLE:
-            raise RunnerRefused(f"REFUSED: the coin role is {SVS.COIN_ROLE!r}, got {coin_role!r}")
+        if coin_role not in (SVS.COIN_ROLE, SVS.PILOT_ROLE):      # Q-247: the pilot's own role (never a survey's:
+            raise RunnerRefused(f"REFUSED: the coin role is {SVS.COIN_ROLE!r}, got {coin_role!r}")   # check_spec_seeds)
         if dict(side_rules) != SIDE_RULES:
             raise RunnerRefused(f"REFUSED: the side rules are F-13's {SIDE_RULES}, got {dict(side_rules)}")
         want = {"rl3": {"kind": RL3_KIND, "cutoff": W.slot(14, 30)}}
@@ -655,7 +655,7 @@ class DesignRunner:
         if getattr(self, "_world", None) is None:
             from extended import survey_reading as RD
 
-            self.world = RD.load_world()
+            self.world = RD.load_world(coin_role=self.coin_role)
         return self._world
 
     @world.setter
@@ -663,7 +663,7 @@ class DesignRunner:
         from extended import survey_reading as RD
 
         RD.check_world(w, self.coin_role)
-        self._world, self._prepared = w, RD.Prepared()
+        self._world, self._prepared, self._tables = w, RD.Prepared(), RD.Prepared()
 
     def job(self, schedule: Mapping[str, Any], base: BaseJob) -> DesignJob:
         """The design's job from the schedule builder's output (`survey_parts.make_schedule`), its route-space design
@@ -697,6 +697,19 @@ class DesignRunner:
         from extended import survey_reading as RD
 
         return RD.stress_news_output(self, schedule, protocol)
+
+    def real_path(self, schedule: Mapping[str, Any], protocol: Any, trades_hash: str) -> Any:
+        """Q-247: the design's real path alone (`survey_reading.real_output`), what `design_run`'s deferral runs -- a
+        parallel or resumed run (`survey_parallel`) rebuilds the deferral in the survey's own process with it."""
+        from extended import survey_reading as RD
+
+        return RD.real_output(self, schedule, protocol, trades_hash)
+
+    def prune_report(self, schedule: Mapping[str, Any], protocol: Any) -> Any:
+        """Q-247 item 3: the zero-edge ceiling prune's report (`survey_reading.prune_report`), no campaign."""
+        from extended import survey_reading as RD
+
+        return RD.prune_report(self, schedule, protocol)
 
     def baseline_arms(self, protocol: Any) -> tuple[tuple[str, ...], Mapping[str, Mapping[str, Any]]]:
         """Q-223 saving 3: (the starts, every baseline's arm) on the protocol's seeds and starts, no design read."""

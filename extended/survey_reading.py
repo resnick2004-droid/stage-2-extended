@@ -162,6 +162,8 @@ class World:
         only, so the survey block's role and part are checked here, before any draw)."""
         if self.coin_role == SVS.COIN_ROLE and not self.synthetic:
             seed, part = SVS.issue(SVS.COIN_ROLE), SVS.PARTS["SV-C"]
+        elif self.coin_role == SVS.PILOT_ROLE and not self.synthetic:     # Q-247: the runtime pilot's own draws
+            seed, part = SVS.pilot_coin()
         elif self.coin_role == TESTS_ROLE and self.synthetic:
             seed, part = SVS.issue(TESTS_ROLE), SVS.PARTS["SV-T"]
         else:
@@ -619,13 +621,9 @@ def design_id(schedule: Mapping[str, Any]) -> str:
 def table_report(runner: Any, schedule: Mapping[str, Any], protocol: Any) -> Any:
     """The screen's table keys (`survey_screen.route_report`): the design's route table built from the bars, no
     campaign, on the protocol's blocks and the world's stop band."""
-    from extended import survey_route as SR
-
     check_protocol(protocol)
     w = runner.world
-    job = runner.job(schedule, w.base)
-    table = SR.build(job.route, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
-                     fee_for_stop=w.fee_for_stop, tick_value=w.tick_value, market_entry_ticks=w.market_entry_ticks)
+    table = _built_table(runner, schedule)              # Q-247: kept for the prune's report
     return SCR.route_report(table, protocol.blocks, band=tuple(w.band))
 
 
@@ -647,6 +645,7 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
     from extended import survey as SV
 
     check_protocol(protocol)
+    check_evaluator(runner)
     w = runner.world
     prep = prepared(runner, schedule)
     starts = starts_of(prep.dates, protocol)
@@ -656,11 +655,7 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
     del prep                            # a deferred real path holds the schedule, never the prepared table (memory)
 
     def thunk() -> Mapping[str, Mapping[str, Any]]:
-        again = prepared(runner, schedule)              # the kept preparation, or the same one rebuilt
-        if SCR.table_hash(again.table) != h:
-            raise ReadingRefused("REFUSED: the real path's table is not the one the design's arm read")
-        got = real_arms(again, starts, seeds, world=w)
-        return {SV.AS_TRADED: got["as_traded"], SV.REFLECTED: got["reflected"]}
+        return real_output(runner, schedule, protocol, h)
 
     real: Any = SCR.Deferred(thunk) if deferred else thunk()
     return SV.RunOutput(starts=tuple(s.date for s in starts), arms={SV.DESIGN_ARM: arm}, real_path=real,
@@ -668,6 +663,70 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
                         blocks=tuple((str(a), str(b)) for a, b in protocol.blocks), horizon=int(protocol.horizon),
                         tag=SV.SEARCH_TAG, trades_hash=h,
                         horizons=tuple(int(s.horizon) for s in starts), news=news)
+
+
+def real_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, trades_hash: str
+                ) -> Mapping[str, Mapping[str, Any]]:
+    """The design's real path on the protocol's starts and seeds (`survey.AS_TRADED`, `survey.REFLECTED`): what a
+    deferred real path runs, and `DesignRunner.real_path` (Q-247: a parallel or resumed run rebuilds the deferral in
+    its own process) -- refused unless the design's table is the one its arm read (`trades_hash`)."""
+    from extended import survey as SV
+
+    check_protocol(protocol)
+    w = runner.world
+    again = prepared(runner, schedule)                  # the kept preparation, or the same one rebuilt
+    if SCR.table_hash(again.table) != trades_hash:
+        raise ReadingRefused("REFUSED: the real path's table is not the one the design's arm read")
+    starts = starts_of(again.dates, protocol)
+    seeds = tuple(int(c) for c in protocol.seeds)
+    got = real_arms(again, starts, seeds, world=w)
+    return {SV.AS_TRADED: got["as_traded"], SV.REFLECTED: got["reflected"]}
+
+
+def check_evaluator(runner: Any) -> None:
+    """Q-247 item 8 (E-339 (4)): the evaluator switch. `replay` (the default) reads every arm through the route's
+    replay; `fast` -- Q-238's vectorised path under a declared standing audit (`survey_fast`, its audit spec, a share
+    such as `topstep_seeds`' `f13_screen_64`, one lane in 64) -- needs a records adapter (the fast lanes' journey
+    records, `three_way_baseline.simulate`'s, under its own identity), which is not built: the switch refuses until it
+    is. The lead chooses between it and the replay in parallel (`survey_parallel`) from the pilot's measured T."""
+    ev = getattr(runner, "evaluator", "replay")
+    if ev != "replay":
+        raise ReadingRefused(f"REFUSED (Q-247 item 8): the evaluator {ev!r} reads journeys only through a records "
+                             "adapter with its own identity against the replay's records, which is not built; the "
+                             "replay reads them (alone, or in parallel)")
+
+
+def prune_report(runner: Any, schedule: Mapping[str, Any], protocol: Any) -> Any:
+    """Q-247 item 3: the zero-edge ceiling prune's inputs (`survey_prune.reach_report`) for the design on the
+    protocol's starts -- the route's table (the one `table_report` built, kept), S2 x S3, the Combine's verified profit
+    target and W42-R1's window `wave42.W` -- no campaign, no outcome."""
+    from extended import survey_prune as PR
+    from extended import wave42 as W42
+
+    check_protocol(protocol)
+    w = runner.world
+    table = _built_table(runner, schedule)
+    starts = starts_of(w.dates, protocol)
+    return PR.reach_report(list(table.trades["date"].astype(str)), w.dates, [s.index for s in starts],
+                           per_trade=PR.per_trade(schedule["design"]), target=float(w.base.rules.profit_target),
+                           window=int(W42.W))
+
+
+def _built_table(runner: Any, schedule: Mapping[str, Any]) -> Any:
+    """The design's route table on the world's bars, built once and kept beside the prepared designs (`KEEP`)."""
+    from extended import survey_route as SR
+
+    w = runner.world
+    keep = getattr(runner, "_tables", None)
+    if keep is None:
+        keep = runner._tables = Prepared()
+
+    def make():
+        job = runner.job(schedule, w.base)
+        return SR.build(job.route, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
+                        fee_for_stop=w.fee_for_stop, tick_value=w.tick_value, market_entry_ticks=w.market_entry_ticks)
+
+    return keep.get(design_id(schedule), make)
 
 
 def baseline_output(runner: Any, protocol: Any) -> tuple[tuple[str, ...], dict[str, dict[str, np.ndarray]]]:
@@ -700,7 +759,7 @@ def raw_sha(p: Path) -> str:
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
-def load_world(root: Path | None = None) -> World:
+def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> World:
     """**Heavy**: the real world on the search years -- the bars inside `extended.search_cut` (as
     `identity/screen_identity.py` reads them), the void calendar, the day kinds, the fee by stop and the stop band (as
     H4's runner reads them), no news window reaching Topstep's accounts (F-13 section 4), the major-news floor's
@@ -765,14 +824,14 @@ def load_world(root: Path | None = None) -> World:
 
     sb = h4._load_nq_stop_band(root)                     # the Combine band, as H4's gate and the screen's identity
     band = (float(sb["combine_lo"]), float(sb["combine_hi"]))
-    base = RN.base_job(seed=SVS.issue(SVS.COIN_ROLE), bankroll=banks.pop())
+    base = RN.base_job(seed=SVS.issue(coin_role), bankroll=banks.pop())
     data = {rel: raw_sha(root / rel) for rel in (HA.H4_SEARCH_CALENDAR_REL, HA.H4_REG_CONSTANTS_REL)}
     from extended import survey_parts as SP
 
     w = World(hist=hist, cal=cal, day_kinds=kinds, news_windows=lambda i: (), fee_for_stop=fee, tick_value=tv,
               market_entry_ticks=float(cfg["slip_ticks"]), band=band, base=base, baselines=jobs, data=data,
-              coin_role=SVS.COIN_ROLE, news=SP.load_news())
-    check_world(w, SVS.COIN_ROLE)
+              coin_role=coin_role, news=SP.load_news())
+    check_world(w, coin_role)
     return w
 
 
@@ -782,4 +841,5 @@ __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
+           "real_output", "check_evaluator", "prune_report",
            "raw_sha", "load_world"]
