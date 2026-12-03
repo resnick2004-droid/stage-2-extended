@@ -446,11 +446,13 @@ def make_gate(*, pair_cap: float) -> Any:
             return f"pair_share above the pair cap {cap}"
         if "realised_risk" in x:                            # the path keys: the full gate's only (Q-223)
             # Q-246 (B-1): the reading's pooled share against the edge less z start-clustered standard errors
-            share, se = realised_pooled(*realised_start_counts(x["realised_risk"], x["realised_booked"]))
+            w_s, b_s = realised_start_counts(x["realised_risk"], x["realised_booked"])
+            share, se = realised_pooled(w_s, b_s)
             if realised_refuses(share, se):
                 return (f"realised_risk: the pooled share {share:.4g} of booked trades within {REALISED_TOL} of the "
                         f"intention is below {REALISED_SHARE} - {REALISED_Z:.4g} x its start-clustered standard error "
-                        f"{se:.3g}")
+                        f"{se:.3g} (the largest start's share of booked trades {realised_top_share(b_s):.3g}, beside: "
+                        "the Q-246 fix check's f-1, a few starts booking most trades raise the edge rate)")
         return None
 
     def gate(view: Mapping[str, Any]) -> str | None:
@@ -499,6 +501,15 @@ def realised_pooled(w_s: Any, b_s: Any) -> tuple[float, float]:
     p = float(w.sum()) / tot
     se = math.sqrt(S / (S - 1) * float(((w - p * b) ** 2).sum())) / tot
     return p, se
+
+
+def realised_top_share(b_s: Any) -> float:
+    """Q-247 item 7 (the Q-246 fix check's f-1): the largest start's share of the reading's booked trades, printed
+    beside the realised-risk gate's reason (never deciding): near one, a few starts carry the pooled share and the
+    gate's edge rate rises above its calibrated level, so an over-refusal is visible. No booked trade: 0.0."""
+    b = np.asarray(b_s, float).ravel()
+    tot = float(b.sum())
+    return float(b.max()) / tot if b.size and tot > 0 else 0.0
 
 
 def realised_refuses(share: float, se: float) -> bool:

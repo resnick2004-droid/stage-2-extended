@@ -525,7 +525,8 @@ def test_mutation_ledger_protocol_check_dropped_is_caught(monkeypatch):
     month = SS.Protocol("composite", (("2021-03-01", "2021-03-31"),), (7, 8, 9), 0)
     real = SS.CellLedger.protocol_for
     monkeypatch.setattr(SS.CellLedger, "protocol_for",
-                        lambda self, measure=None, *, reread=False: real(self, measure, reread=True) if reread
+                        lambda self, measure=None, *, reread=False, plateau=False:
+                        real(self, measure, reread=reread, plateau=plateau) if reread or plateau
                         else month)                    # the selection protocol the caller's, the re-read declared
     ev = TY.evaluator(plateau_fn, SD)
     v = PL.check(ev(CENTRE, protocol=month), TY.toy_space(), rule(), ev, ledger=counted(CENTRE), ledger_seed=LSEED)
