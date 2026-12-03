@@ -60,12 +60,35 @@ Python under launchd: no model session is used on the Mac.
 
 The lead's side of (h) to (j) is `scripts/mac_watch.py`.
 
+**A guard refusal re-checked (Q-243).** A run whose files the price-level guard refused is a failure like any other:
+never re-run. When the guard itself is fixed on master, its files need not be recomputed:
+
+(l) **The recheck.** For a run the lead lists in the assignment file's `guard_recheck` (which the schema accepts only
+    for a run in `failures_acknowledged`), at a wake with nothing blocking, the agent -- never by itself, only for a run
+    so listed, at most once for each origin/master commit -- re-checks the files the run already computed, in its
+    checkout `<RUNS_DIR>/<run>` (`recheck`): its failure marker must say the guard refused it (no other failure is ever
+    re-checked) at the assignment's commit; its log must end `EXIT 0`; the checkout must have changed exactly the
+    assignment's outputs and their manifests, each at the commit and clean, each CSV matching its manifest's sha256
+    (`file_problems`, as at the first publish) and, when the failure marker recorded the files' and the log's
+    sha256 (every marker written from Q-243 on), matching those too; and no output or manifest may have been modified
+    after the log's last line (`EXIT 0`) was written (its modification time: the one binding a marker written before
+    Q-243, such as p6's, which recorded no sha256), and the log no later than the failure marker's `when` (to its
+    second, with a second's allowance) -- a residual: modification times and the marker can be forged together. The
+    recheck runs only on a wake whose guard code -- `RECHECK_CODE` in this tree, working copy included -- equals
+    origin/master's (`git diff`), which the self-update gives on a wake the lock is free; otherwise it waits, said,
+    without spending its try. Then the guard runs again with origin/master's allow-list and reviewed pair list, and
+    only if it passes is the commit made and pushed, as in (e), its record (`run.json`) naming the recheck: `finished`
+    is the computation's end (the log's `EXIT 0` write time) and `guard_recheck.rechecked` the recheck's time.
+    Nothing is recomputed and no run command starts. The outcome is kept in `<state>/<run>.recheck` (with the
+    origin/master commit it was made at); a refused recheck is said loudly and not tried again until origin/master
+    moves (a new guard, allow-list or pair list). The failure marker is kept as the record of the first refusal.
+
 It writes no record and no result into the tree it runs from (its markers live in `<RUNS_DIR>/mac-agent/`), reads no
 data but what the run reads, and calls no broker or firm. `STOP` in its state folder makes every wake exit at once.
 
-Exit codes: 0 done or nothing to do; 2 the file refused, git failed, a commit not on origin, a push failed (retried
-next wake); 3 the lock held (or another agent running); 4 memory short or unreadable; 5 a failure marked now;
-6 blocked by an unacknowledged failure. A refused self-update is 2.
+Exit codes: 0 done or nothing to do (a recheck pushed included); 2 the file refused, git failed, a commit not on
+origin, a push failed (retried next wake); 3 the lock held (or another agent running); 4 memory short or unreadable;
+5 a failure marked now, or a recheck refused; 6 blocked by an unacknowledged failure. A refused self-update is 2.
 """
 from __future__ import annotations
 
@@ -112,6 +135,8 @@ OK, BAD, HELD, MEMORY, FAILED, BLOCKED = 0, 2, 3, 4, 5, 6
 IDENT = {"GIT_AUTHOR_NAME": "stage2x mac agent", "GIT_AUTHOR_EMAIL": "mac-agent@localhost.invalid",
          "GIT_COMMITTER_NAME": "stage2x mac agent", "GIT_COMMITTER_EMAIL": "mac-agent@localhost.invalid"}
 LOCK_REFUSED = "REFUSED: the run lock was not taken"
+#: the failure reason a guard refusal is marked with: the only failure a recheck (l) may re-check
+GUARD_REFUSED = "the price-level guard refused the run's files: "
 
 #: the heartbeat (the Mac self-report): its branch and file, its cadence, its size
 STATUS_REF = "refs/heads/mac/status"
@@ -124,6 +149,8 @@ DEAD_LOG_S = 600            # a log unchanged this long, its pid dead: the run d
 STATES = ("idle", "running", "failed", "blocked")
 #: a pull that changes these paths changes the agent itself: its new code runs from the next wake
 AGENT_CODE = ("scripts/", "extended/")
+#: the code a recheck (l) judges with: it runs only when these equal origin/master's in the agent's tree
+RECHECK_CODE = ("extended/price_levels.py", "scripts/mac_agent.py", "extended/mac_assignments.py")
 
 
 class AgentRefused(RuntimeError):
@@ -394,9 +421,9 @@ class Agent:
     def marker(self, run: str, kind: str) -> Path:
         return self.state / f"{run}.{kind}"
 
-    def fail(self, run: MA.Run, reason: str, tail: list[str] | None = None) -> int:
+    def fail(self, run: MA.Run, reason: str, tail: list[str] | None = None, extra: dict | None = None) -> int:
         """Mark `run` failed (never re-run by the agent), loudly; nothing is pushed."""
-        return self._failed(run.name, run.commit, run.task, reason, tail)
+        return self._failed(run.name, run.commit, run.task, reason, tail, extra)
 
     def _failed(self, name: str, commit: str | None, task: str | None, reason: str, tail: list[str] | None = None,
                 extra: dict | None = None) -> int:
@@ -415,10 +442,11 @@ class Agent:
         self.say(bar)
         return FAILED
 
-    def done(self, run: MA.Run, commit: str) -> None:
+    def done(self, run: MA.Run, commit: str, extra: dict | None = None) -> None:
         self.state.mkdir(parents=True, exist_ok=True)
         self.marker(run.name, "done").write_text(json.dumps(
-            {"run": run.name, "branch": f"mac/{run.name}", "commit": commit, "when": _now(), "memory": self.mem},
+            {"run": run.name, "branch": f"mac/{run.name}", "commit": commit, "when": _now(), "memory": self.mem,
+             **(extra or {})},
             indent=2) + "\n",
             encoding="utf-8")
 
@@ -488,6 +516,13 @@ class Agent:
             self.say(f"BLOCKED: unacknowledged failure(s) {blocking}; nothing new starts until the lead lists them in "
                      f"failures_acknowledged on master")
             return BLOCKED
+        recheck = self.next_recheck(book)
+        if recheck is not None:
+            stale = self.recheck_code_differs()
+            if not stale:
+                return self.recheck(*recheck)
+            self.say(f"RECHECK WAITS: {recheck[0].name}: this tree's guard code is not {self.remote}/master's "
+                     f"({stale}); it is not tried (its try kept) until a wake whose self-update brings it")
         nxt = None
         for r in book.runs:
             if self.marker(r.name, "done").exists() or self.marker(r.name, "failed").exists():
@@ -595,8 +630,9 @@ class Agent:
 
     def guard(self, run: MA.Run, idx: Path) -> list[str]:
         """The price-level guard (Q-131) on exactly the index's files, as the pre-commit hook runs it (`check_tree` on
-        the commit's own index), judged against origin/master's allow-list. Its problems; empty when it passes. The
-        allow-list's stale entries are not judged here: they are about the whole tree, not these files."""
+        the commit's own index), judged against origin/master's allow-list and reviewed pair list (Q-243; no list on
+        master: every pair of a declared schema refused). Its problems; empty when it passes. The allow-list's stale
+        entries are not judged here: they are about the whole tree, not these files."""
         self.trace.append("guard")
         from extended import price_levels as PL
         allow_file = self.tmp / "price_level_allowlist.csv"
@@ -604,8 +640,15 @@ class Agent:
         if out.returncode:
             return [f"{self.remote}/master has no {PL.ALLOWLIST_REL}"]
         allow_file.write_bytes(out.stdout)
+        pairs_file = self.tmp / "price_level_pairs.csv"          # origin/master's reviewed pair list; none: no pair
+        out = self.git("show", f"{self.remote}/master:{PL.PAIRS_REL}", check=False)
+        if pairs_file.exists():
+            pairs_file.unlink()
+        if out.returncode == 0:
+            pairs_file.write_bytes(out.stdout)
         try:
-            rep = PL.check_tree(self.repo, source="index", index_file=str(idx), allow=PL.load_allowlist(allow_file))
+            rep = PL.check_tree(self.repo, source="index", index_file=str(idx), allow=PL.load_allowlist(allow_file),
+                                pairs=PL.load_pairs(pairs_file))
         except (OSError, RuntimeError, ValueError) as exc:
             return [f"the guard could not run: {exc}"]
         bad = [f"REFUSED {f}" for f in rep.refused]
@@ -620,31 +663,154 @@ class Agent:
         self.trace.append("push")
         self.git("push", "--porcelain", self.remote, f"{ref}:{ref}")
 
-    def publish(self, run: MA.Run, wt: Path, log: Path) -> int:
-        bad = self.file_problems(run, wt)
-        if bad:
-            return self.fail(run, "the run's files are not the assignment's: " + "; ".join(bad))
+    def record_and_index(self, run: MA.Run, wt: Path, log: Path, extra: dict | None = None) -> tuple[Path, dict]:
+        """The run's record (`run.json`) written and the temporary index of its files, the log and the record built;
+        (the index, the record)."""
         record = {"run": run.name, "assignment": run.as_dict(), "host": self.host, "platform": sys.platform,
                   "python": sys.version.split()[0], "exit": 0, "finished": _now(),
                   "origin_master": self._has(f"refs/remotes/{self.remote}/master"),
                   "agent_head": self._has("HEAD"),
                   "files": {p: _sha256(wt / p) for p in sorted(MA.expected_files(run))}, "log": LOG,
-                  "log_sha256": _sha256(log)}
+                  "log_sha256": _sha256(log), **(extra or {})}
         self.tmp.mkdir(parents=True, exist_ok=True)
         rec = self.tmp / f"{run.name}.{RECORD}"
         rec.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         files = {p: wt / p for p in MA.expected_files(run)}
         files[LOG], files[RECORD] = log, rec
-        idx = self.build_index(run, files)
-        bad = self.guard(run, idx)
-        if bad:
-            return self.fail(run, "the price-level guard refused the run's files: " + "; ".join(bad))
+        return self.build_index(run, files), record
+
+    def commit_and_push(self, run: MA.Run, idx: Path, what: str = "exit 0", done: dict | None = None) -> int:
+        """The commit of the guarded index on `mac/<run>` (made only if the ref does not exist), then the push."""
         tree = self.text("write-tree", env=self._index_env(idx))
-        msg = (f"mac/{run.name}: {run.task} at {run.commit[:12]} on {self.host}, exit 0 (scripts/mac_agent.py, Q-229)")
+        msg = (f"mac/{run.name}: {run.task} at {run.commit[:12]} on {self.host}, {what} (scripts/mac_agent.py, Q-229)")
         commit = self.text("commit-tree", tree, "-m", msg, env=self._index_env(idx, IDENT))
         ref = f"refs/heads/mac/{run.name}"
         self.git("update-ref", ref, commit, "")                       # made only if it does not exist
-        return self._push_and_mark(run, ref, commit)
+        return self._push_and_mark(run, ref, commit, done)
+
+    def publish(self, run: MA.Run, wt: Path, log: Path) -> int:
+        bad = self.file_problems(run, wt)
+        if bad:
+            return self.fail(run, "the run's files are not the assignment's: " + "; ".join(bad))
+        idx, record = self.record_and_index(run, wt, log)
+        bad = self.guard(run, idx)
+        if bad:
+            return self.fail(run, GUARD_REFUSED + "; ".join(bad),
+                             extra={"files": record["files"], "log_sha256": record["log_sha256"]})
+        return self.commit_and_push(run, idx)
+
+    # ---------------------------------------------------------------------------------- (l) a guard refusal re-checked
+    def recheck_code_differs(self) -> list[str]:
+        """The files of `RECHECK_CODE` whose copy in this tree (working copy included) differs from origin/master's;
+        empty when they are equal (m-2 of the red team's read of Q-243)."""
+        out = self.git("diff", "--name-only", f"{self.remote}/master", "--", *RECHECK_CODE, check=False)
+        if out.returncode:
+            return [f"git diff failed: {out.stderr.decode('utf-8', 'replace').strip()[:200]}"]
+        return out.stdout.decode("utf-8", "replace").split()
+
+    def next_recheck(self, book: MA.Book) -> tuple[MA.Run, str | None] | None:
+        """The first run the lead lists in `guard_recheck` that is failed, not done, and not yet tried at this
+        origin/master commit; (the run, origin/master's sha), or None."""
+        at = self._has(f"refs/remotes/{self.remote}/master")
+        for name in book.guard_recheck:
+            run = book.by_name(name)
+            if run is None or name not in book.failures_acknowledged:      # the schema refuses both; never assumed
+                continue
+            if self.marker(name, "done").exists() or not self.marker(name, "failed").exists():
+                continue
+            pushed = self.on_origin(run)
+            if pushed:
+                self.done(run, pushed)
+                continue
+            tried = self.marker(name, "recheck")
+            if tried.exists():
+                try:
+                    if json.loads(tried.read_text(encoding="utf-8")).get("origin_master") == at:
+                        continue
+                except (OSError, ValueError):
+                    pass
+            return run, at
+        return None
+
+    def recheck(self, run: MA.Run, at: str | None) -> int:
+        """(l): the guard again on the files `run` already computed, then the push; nothing is recomputed."""
+        self.trace.append("recheck")
+        self._run_name = run.name
+        self.say(f"RECHECK {run.name} ({run.task}): listed in guard_recheck by the lead; its computed files "
+                 "through the guard again, nothing recomputed")
+        self.state.mkdir(parents=True, exist_ok=True)
+
+        def note(outcome: str, why: str) -> None:
+            self.marker(run.name, "recheck").write_text(json.dumps(
+                {"run": run.name, "origin_master": at, "when": _now(), "outcome": outcome, "reason": why},
+                indent=2) + "\n", encoding="utf-8")
+
+        def refuse(why: str) -> int:
+            note("refused", why)
+            self._reason = f"{run.name}: recheck refused: {why}"
+            bar = "=" * 100
+            self.say(bar)
+            self.say(f"RECHECK REFUSED: {run.name} ({run.task}) -- {why}")
+            self.say("Nothing was pushed and nothing re-run; it is not tried again until origin/master moves. Tell the "
+                     "lead.")
+            self.say(bar)
+            return FAILED
+
+        try:
+            failed = json.loads(self.marker(run.name, "failed").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return refuse(f"its failure marker cannot be read ({exc})")
+        if not str(failed.get("reason", "")).startswith(GUARD_REFUSED):
+            return refuse("its failure was not the price-level guard's refusal: only a guard refusal is re-checked, "
+                          "and no failed run is ever re-run")
+        if failed.get("commit") != run.commit:
+            return refuse(f"its failure was marked at {failed.get('commit')!r}, not the assignment's {run.commit}")
+        wt, log = self.runs / run.name, self.runs / f"{run.name}.log"
+        if not wt.is_dir() or not log.is_file():
+            return refuse(f"its checkout or log is gone ({wt}, {log}): there are no computed files to re-check")
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        if not lines or lines[-1].strip() != "EXIT 0":
+            return refuse(f"its log does not end 'EXIT 0' (its last line: {(lines or [''])[-1]!r})")
+        bad = self.file_problems(run, wt)
+        if bad:
+            return refuse("the run's files are not the assignment's: " + "; ".join(bad))
+        refused_files = failed.get("files")
+        if refused_files is not None:
+            now = {p: _sha256(wt / p) for p in sorted(MA.expected_files(run))}
+            if now != refused_files:
+                return refuse("the run's files differ from those the guard refused (their sha256 in the failure "
+                              "marker)")
+        if failed.get("log_sha256") is not None and failed["log_sha256"] != _sha256(log):
+            return refuse("the run's log differs from the one beside the files the guard refused (its sha256 in the "
+                          "failure marker)")
+        ended = log.stat().st_mtime_ns
+        later = [p for p in sorted(MA.expected_files(run)) if (wt / p).stat().st_mtime_ns > ended]
+        if later:
+            return refuse(f"the run's files {later} were modified after its log's last line ('EXIT 0') was written: "
+                          "they are not the files the run computed")
+        try:
+            marked = datetime.fromisoformat(str(failed.get("when")))
+        except ValueError:
+            marked = None
+        if marked is None or marked.tzinfo is None:
+            return refuse(f"its failure marker's time {failed.get('when')!r} cannot be read: the log cannot be dated "
+                          "against the refusal")
+        if ended > (marked.timestamp() + 1.0) * 1e9:          # `when` is to the second: one second's allowance
+            return refuse("its log was modified after the failure was marked (the marker's `when`): the log and the "
+                          "files are not dated by the run")
+        computed = datetime.fromtimestamp(ended / 1e9, timezone.utc).replace(microsecond=0).isoformat()
+        idx, _ = self.record_and_index(run, wt, log, extra={
+            "finished": computed, "guard_recheck": {
+                "finished_is": "the computation's end: the write time of the log's last line, 'EXIT 0'",
+                "rechecked": _now(), "failed_when": failed.get("when"), "origin_master": at,
+                "files_matched_marker": refused_files is not None, "files_not_newer_than_log": True}})
+        bad = self.guard(run, idx)
+        if bad:
+            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))
+        rc = self.commit_and_push(run, idx, what="exit 0, re-checked by the guard (Q-243)",
+                                  done={"guard_recheck": {"failed_when": failed.get("when"), "origin_master": at}})
+        note("pushed" if rc == OK else "push failed", "the guard passed" + ("" if rc == OK else "; the push failed"))
+        return rc
 
     def republish(self, run: MA.Run) -> int:
         ref = f"refs/heads/mac/{run.name}"
@@ -664,7 +830,7 @@ class Agent:
             return self.fail(run, "the price-level guard refused the run's files: " + "; ".join(bad))
         return self._push_and_mark(run, ref, commit)
 
-    def _push_and_mark(self, run: MA.Run, ref: str, commit: str) -> int:
+    def _push_and_mark(self, run: MA.Run, ref: str, commit: str, done: dict | None = None) -> int:
         try:
             self.push(ref)
         except RuntimeError as exc:
@@ -672,7 +838,7 @@ class Agent:
                 raise
             self.say(f"the push of {ref} failed ({exc}); it is tried again at the next wake, the guard first")
             return BAD
-        self.done(run, commit)
+        self.done(run, commit, done)
         self.say(f"PUSHED mac/{run.name} ({commit[:12]}): {len(run.outputs)} result file(s) with their manifests, the "
                  "log and the record. Tell the lead it is there.")
         return OK
@@ -1000,7 +1166,8 @@ class Agent:
     def status(self) -> int:
         RL.status(None)
         self.say(f"state folder {self.state}{' (STOP present)' if (self.state / 'STOP').exists() else ''}")
-        for p in sorted(self.state.glob("*.done")) + sorted(self.state.glob("*.failed")):
+        for p in sorted(self.state.glob("*.done")) + sorted(self.state.glob("*.failed")) + \
+                sorted(self.state.glob("*.recheck")):
             self.say(f"  {p.name}")
         try:
             last = json.loads((self.state / STATUS_FILE).read_text(encoding="utf-8"))

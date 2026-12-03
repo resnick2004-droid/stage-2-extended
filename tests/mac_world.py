@@ -83,8 +83,10 @@ class World:
     state: Path
     commit: str         # the commit the runs are made from
 
-    def assign(self, runs: list[dict], acks: tuple[str, ...] = ()) -> None:
+    def assign(self, runs: list[dict], acks: tuple[str, ...] = (), recheck: tuple[str, ...] | None = None) -> None:
         doc = {"version": 1, "about": "test", "runs": runs, "failures_acknowledged": list(acks)}
+        if recheck is not None:                     # Q-243: the lead's explicit recheck of a guard refusal
+            doc["guard_recheck"] = list(recheck)
         (self.lead / "config").mkdir(exist_ok=True)
         (self.lead / "config" / "mac_assignments.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         git(self.lead, "add", "-A")

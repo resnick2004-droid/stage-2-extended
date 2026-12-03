@@ -3,6 +3,9 @@
 # Seeded from Q-130's scan (docs/research/Q-130_licence_scan_2026-11-17.md, sections Method 4 and Clean), which read
 # every column's class by its name and manifest. An entry that matches no finding fails tests/test_results_no_price_levels.py
 # (stale). A new entry is a classing: say what the columns are, never what they hold.
+# A file whose writer declares every column's meaning (H4-B's units, trades and readings) is classed by that
+# declaration in extended/price_levels.py (its declared column classes, Q-243), its pairs only through the reviewed
+# pair list tests/price_level_pairs.csv, not here: an entry for a finding it classes is stale.
 file,rule,column,reason
 config/calendar_early_closes.csv,name,close_ct,"the early close's clock time in Central time (E-029): a time, not a price; Q-130 borderline, no price"
 results/q108_cal_power.csv,level,reps_used,"replications used: a count (Q-130 Clean: counts)"
