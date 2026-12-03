@@ -520,3 +520,98 @@ def test_run_clean_launched_with_pytests_variable_refuses_before_anything():
                           "--commit", "0" * 40, "--", sys.executable, "-c", "pass"], capture_output=True, text=True,
                          timeout=300, cwd=str(ROOT), env=env)
     assert out.returncode != 0 and "REFUSED (E-328 m2-1)" in (out.stdout + out.stderr), out.stdout + out.stderr
+
+
+# ------------------------------------------------------------------------------- Q-239: the clean-run guard's stamp
+
+#: inside the command: the stricter clean-run check (`extended.clean_stamp.problem`; `extended.results` itself is frozen
+#: by W42-R1's and W42-R2's pins) read on the checkout it runs in, against this test's runs folder (argv[1]);
+#: with argv[2] == "dirty", a tracked file is changed first
+GUARD = ("import os, sys; from pathlib import Path; sys.path.insert(0, " + repr(str(ROOT)) + "); "
+         "from extended import clean_stamp as CS; "
+         "len(sys.argv) > 2 and Path('code.txt').write_text('changed' + chr(10)); "
+         "print('GUARD', CS.problem(Path.cwd(), Path(sys.argv[1])))")
+
+
+def test_the_checkout_run_clean_made_passes_the_clean_run_guard(repo):
+    """The positive control (Q-239): inside a real run_clean checkout, the guard accepts the run; the stamp lies in the
+    worktree's private git directory, names the run, the checkout, HEAD and the run id, and never dirties the tree."""
+    sys.path.insert(0, str(ROOT))
+    from extended import clean_stamp as CS
+
+    assert RC.main(["--name", "g1", "--", sys.executable, "-c", GUARD, str(RC.RUNS)]) == 0
+    text = (RC.RUNS / "g1.log").read_text(encoding="utf-8")
+    assert "GUARD None" in text, text
+    wt = RC.RUNS / "g1"
+    rec = CS.read_stamp(wt)
+    assert rec["name"] == "g1" and rec["commit"] == git(repo, "rev-parse", "HEAD") and rec["run_id"].startswith("g1@")
+    assert git(wt, "status", "--porcelain", "--untracked-files=all") == ""
+    # a second run in the reused checkout is stamped anew, with its own run id
+    assert RC.main(["--name", "g1", "--", sys.executable, "-c", GUARD, str(RC.RUNS)]) == 0
+    assert "GUARD None" in (RC.RUNS / "g1.log").read_text(encoding="utf-8")
+    assert CS.read_stamp(wt)["run_id"] != rec["run_id"]
+
+
+def test_a_run_clean_checkout_whose_code_changed_fails_the_guard(repo):
+    """The same checkout, its tracked file changed by the command before it asks: refused (the tree is not clean)."""
+    assert RC.main(["--name", "g2", "--", sys.executable, "-c", GUARD, str(RC.RUNS), "dirty"]) == 0
+    text = (RC.RUNS / "g2.log").read_text(encoding="utf-8")
+    assert "GUARD the clean checkout is not clean" in text and "code.txt" in text, text
+
+
+# ------------------------------------------------------------------------------------------------ Q-245 B-1: --new
+
+
+def test_new_refuses_an_existing_checkout_or_log_and_keeps_a_failed_runs_record(repo):
+    """Q-245 B-1 (the red team): `--new`, which `scripts/pc_chain.py` always passes, never reuses a checkout and never
+    overwrites a log -- a failed run's record stays, nothing runs again under its name."""
+    assert RC.main(["--name", "n1", "--", *code("raise SystemExit(1)")]) == 1
+    log = RC.RUNS / "n1.log"
+    before = log.read_bytes()
+    assert before.decode("utf-8").rstrip().endswith("EXIT 1")
+    with pytest.raises(SystemExit, match=r"REFUSED \(--new\)"):
+        RC.main(["--name", "n1", "--new", "--", *code("print('second')")])          # checkout and log on record
+    assert log.read_bytes() == before
+    assert RC.main(["--name", "n1", "--remove", "--discard"]) == 0
+    assert log.is_file() and not (RC.RUNS / "n1").exists()
+    with pytest.raises(SystemExit, match=r"REFUSED \(--new\)"):
+        RC.main(["--name", "n1", "--new", "--", *code("print('third')")])           # the log alone on record
+    assert log.read_bytes() == before
+    # positive control: a fresh name runs under --new, and without --new the old reuse is unchanged
+    assert RC.main(["--name", "n2", "--new", "--", *code("print('fresh')")]) == 0
+    assert (RC.RUNS / "n2.log").read_text(encoding="utf-8").rstrip().endswith("EXIT 0")
+    assert RC.main(["--name", "n2", "--", *code("print('again')")]) == 0
+
+
+def test_new_refuses_before_the_lock_and_opens_its_log_exclusively(repo):
+    """The refusal comes before the run lock is taken; and a log that appears after run_clean's own check (another
+    launcher) is never overwritten: under --new the log is opened with "x"."""
+    (RC.RUNS / "n3").mkdir(parents=True)
+    with pytest.raises(SystemExit, match=r"REFUSED \(--new\)"):
+        RC.main(["--name", "n3", "--new", "--hours", "0.5", "--mem-gb", "1", "--task", "Q-245", "--",
+                 *code("print(1)")])
+    assert not RL.LOCK.exists(), "no lock taken for a refused run"
+    wt = RC.create("n4", "HEAD")
+    log = RC.RUNS / "n4.log"
+    log.write_text("another launcher's\nEXIT 1\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="exists"):
+        RC.run(wt, code("print(1)"), new=True)
+    assert log.read_text(encoding="utf-8") == "another launcher's\nEXIT 1\n"
+
+
+def test_new_never_reuses_a_checkout_that_appears_after_its_own_check(repo, monkeypatch):
+    """The window between --new's first check and the checkout (the lock's take): another launcher's checkout made
+    there is refused by `create`, never reused (found by a mutant that let --new fall back to `checkout`)."""
+    real = RL.main
+
+    def take(args):
+        if args and args[0] == "take":
+            RC.create("n5", "HEAD")                    # another launcher, between the check and the checkout
+        return real(args)
+
+    monkeypatch.setattr(RL, "main", take)
+    with pytest.raises(SystemExit, match="exists"):
+        RC.main(["--name", "n5", "--new", "--hours", "0.5", "--mem-gb", "1", "--task", "Q-245", "--",
+                 *code("print('ran')")])
+    assert not (RC.RUNS / "n5.log").exists(), "nothing ran"
+    assert not RL.LOCK.exists(), "the lock released"

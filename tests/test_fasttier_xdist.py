@@ -561,7 +561,8 @@ def hook_repo(project) -> Path:
     src = (SCRIPTS / "fasttier_xdist.py").read_text(encoding="utf-8")
     src, k1 = re.subn(r"^PER_WORKER_GB = .*$", "PER_WORKER_GB = 1e-6", src, flags=re.M)
     src, k2 = re.subn(r"^RESERVE_GB = .*$", "RESERVE_GB = 0.0", src, flags=re.M)
-    assert k1 == k2 == 1
+    src, k3 = re.subn(r"^RESERVE_FREE_GB = .*$", "RESERVE_FREE_GB = 0.0", src, flags=re.M)   # Q-245: both reserves
+    assert k1 == k2 == k3 == 1
     (r / "scripts" / "fasttier_xdist.py").write_text(src, encoding="utf-8")
     (r / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n", encoding="utf-8")
     git(r, "add", "-A")
@@ -725,18 +726,92 @@ def test_killing_the_runner_ends_its_pytest_and_every_worker(project, tmp_path):
 
 
 def test_the_per_worker_figure_is_the_measured_peak_with_its_margin():
-    """PER_WORKER_GB traces to the committed measurement records: the largest worker subtree's peak over every
-    completed run, times MARGIN, rounded up to 0.1 GB; RESERVE_GB is the fast-tier lock's own floor."""
+    """PER_WORKER_GB traces to the committed measurement records -- Q-193's slices and Q-211's whole tier (Q-245,
+    E-326 (4)): the largest worker peak over every completed run, times MARGIN (1.0), rounded up to 0.1 GB, and above
+    every recorded peak; RESERVE_GB is the fast-tier lock's own floor, RESERVE_FREE_GB below it."""
     from fasttier_lock import MIN_FREE_GB
 
-    recs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((ROOT / X.MEASURE_DIR).glob("*.json"))]
+    recs = [json.loads(p.read_text(encoding="utf-8"))
+            for d in X.MEASURE_DIRS for p in sorted((ROOT / d).glob("*.json"))]
     done = [r for r in recs if not r.get("aborted") and r.get("exit") == 0 and r.get("peak_worker_gb") is not None]
-    assert len(done) >= 10, "the measurement matrix is not on record"
+    assert len(done) >= 11, "the measurement records are not on record"
+    assert any(r.get("peak_worker_gb") == 0.933 for r in done), "Q-211's whole-tier record is not counted"
     peak = max(r["peak_worker_gb"] for r in done)
     assert X.PER_WORKER_GB == math.ceil(peak * X.MARGIN * 10 - 1e-9) / 10
-    assert X.MARGIN >= 1.2 and X.RESERVE_GB == MIN_FREE_GB
+    assert X.PER_WORKER_GB > peak and X.PER_WORKER_GB == 1.0
+    assert X.MARGIN == 1.0 and X.RESERVE_GB == MIN_FREE_GB and X.RESERVE_FREE_GB == 1.0
+    assert X.MEASURE_DIR in X.MEASURE_DIRS
+    import fasttier_lock as L
+    assert "Q211_whole_n2_loadfile.json" in L.SLOT_RESERVE_SOURCE and "peak worker 0.933 GB" in L.SLOT_RESERVE_SOURCE
     for r in recs:                                       # every aborted run says why; none is counted
         assert r.get("aborted") is None or isinstance(r["aborted"], str)
+
+
+@pytest.mark.parametrize("reserve", [1.0, 1.5])
+def test_choose_workers_at_its_boundaries_with_the_declared_figures(reserve):
+    """Q-245 (E-326 (4)): at PER_WORKER_GB 1.0, n workers start exactly at reserve + n GB available, not 0.01 GB
+    below; at each reserve the lock's state selects."""
+    pw = X.PER_WORKER_GB
+    assert pw == 1.0
+    for k in range(1, X.MAX_WORKERS + 1):
+        at = reserve + k * pw
+        assert X.choose_workers(at, reserve_gb=reserve) == k
+        assert X.choose_workers(at - 0.01, reserve_gb=reserve) == max(1, k - 1)
+    assert X.choose_workers(reserve + 1.99, reserve_gb=reserve) == 1
+    assert X.choose_workers(reserve + 2.0, reserve_gb=reserve) == 2
+    assert X.choose_workers(reserve, reserve_gb=reserve) == 1           # nothing above the reserve: one, never zero
+    assert X.choose_workers(reserve + 100, reserve_gb=reserve) == X.MAX_WORKERS
+    assert X.choose_workers(reserve + 3.0, reserve_gb=reserve, beside_gb=1.0) == 2   # a slot beside comes off first
+
+
+def test_the_reserve_follows_the_run_lock(monkeypatch, tmp_path):
+    assert X.reserve_for(True) == X.RESERVE_GB == 1.5
+    assert X.reserve_for(False) == X.RESERVE_FREE_GB == 1.0
+    import run_lock as RL
+    monkeypatch.setattr(RL, "LOCK", tmp_path / "run.lock")
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: tmp_path)
+    assert X.run_lock_held() is False
+    (tmp_path / "run.lock").write_text("{}", encoding="utf-8")
+    assert X.run_lock_held() is True
+    (tmp_path / "run.lock").write_text("not json", encoding="utf-8")    # unreadable: held
+    assert X.run_lock_held() is True
+    monkeypatch.setattr(RL, "read", lambda: (_ for _ in ()).throw(OSError("unreadable")))
+    assert X.run_lock_held() is True                                     # cannot check: the larger reserve
+    # the same available memory gives one worker fewer while a heavy job holds the lock
+    avail = 1.0 + 3 * X.PER_WORKER_GB
+    assert X.choose_workers(avail, reserve_gb=X.reserve_for(False)) == 3
+    assert X.choose_workers(avail, reserve_gb=X.reserve_for(True)) == 2
+
+
+def test_a_lock_that_cannot_be_located_counts_as_held(monkeypatch, tmp_path):
+    """m-6 (the red team): when git cannot find the main repository, run_lock falls back to the tree's own root, where
+    no run.lock is -- that reads "free". Unknown is not free: the larger reserve."""
+    import run_lock as RL
+    monkeypatch.setattr(RL, "LOCK", tmp_path / "run.lock")
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: None)              # git could not resolve the main root
+    assert not (tmp_path / "run.lock").exists() and X.run_lock_held() is True
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: tmp_path / "elsewhere")   # LOCK is not at the main root
+    assert X.run_lock_held() is True
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: tmp_path)          # positive control: located and absent
+    assert X.run_lock_held() is False
+
+
+def test_run_locks_main_root_reports_a_git_failure(monkeypatch):
+    import run_lock as RL
+
+    def fail(*a, **k):
+        raise OSError("git unavailable")
+
+    monkeypatch.setattr(RL.subprocess, "run", fail)
+    assert RL.main_root_or_none() is None
+    assert RL.main_root() == RL.HERE                                         # the old fallback is unchanged
+
+
+def test_the_runner_passes_the_reserve_the_lock_state_gives():
+    src = (SCRIPTS / "fasttier_xdist.py").read_text(encoding="utf-8")
+    assert "reserve_gb=reserve_for(run_lock_held())" in src
+    assert "choose_workers(available, reserve_gb=reserve_gb, cap=cap, beside_gb=beside_gb)" in src
+    assert "--select" not in src and "EXTRA" not in src, "Q-236's blocked scoped tier is not ported"
 
 
 class _Node:

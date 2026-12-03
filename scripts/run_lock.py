@@ -28,13 +28,20 @@ HERE = Path(__file__).resolve().parent.parent
 STALE_AFTER = timedelta(hours=1)
 
 
-def main_root() -> Path:
+def main_root_or_none() -> Path | None:
+    """The main repository's root from git's common directory; None when git cannot say (Q-245 m-6: a caller that
+    must not read "free" from a fallback path asks this)."""
     try:
         out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=HERE,
                              capture_output=True, text=True, check=True).stdout.strip()
         return Path(out).resolve().parent
     except (OSError, subprocess.CalledProcessError):
-        return HERE
+        return None
+
+
+def main_root() -> Path:
+    root = main_root_or_none()
+    return HERE if root is None else root
 
 
 LOCK = main_root() / "run.lock"

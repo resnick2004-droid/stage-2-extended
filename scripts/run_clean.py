@@ -17,6 +17,13 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
    `S2X_CLEAN_RUN=<name>` -- the only condition under which `extended.results.write_result` writes into `results/`
    and `extended.reader` lets a family read the judged block -- and the run id `S2X_RUN_ID=<name>@<UTC time>`, new
    for every run (a reused checkout included), by which the reader's once-rule tells runs apart (Q-32).
+   **The stamp** (Q-239, E-329 (4)): just before the command starts, after the clean check, run_clean writes its
+   stamp into the checkout's private git directory (`<common>/worktrees/<name>/s2x-clean-run.json`, never inside the
+   work tree): the run's name, the checkout's path, that git directory, HEAD's commit and the run id.
+   `extended.clean_stamp.problem` accepts only a tree carrying this run's stamp, at that commit, clean but for its own
+   `results/` outputs -- a hand-made clone given the marker is refused. (`extended.results.clean_run_problem` itself is
+   frozen by W42-R1's and W42-R2's pins, `tests/test_w42_freeze_on_disk.py`, and still reads the marker and the path
+   only; wiring the stamp into it is the lead's decision, Q-245's hand-back.)
    Under the lock it also sets `S2X_LOCK_HOLDER=<name>` (the lock's job), by which the root `conftest.py` lets this
    command, and no other process, run tests marked `heavy` while the lock is held (Q-118).
    **Never under pytest's variable** (E-328 m2-1): a run is refused, before the lock and the checkout, when
@@ -24,6 +31,9 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
    environment never carries it.
    Its output goes to `<name>.log` beside the checkout (never inside it: an untracked log would stamp it `-dirty`),
    starting with a `host: <name> (<platform>)` line (Q-229) and ending with an `EXIT <code>` line.
+   **`--new`** (Q-245 B-1, the red team): refuse, before the lock and the checkout, when a checkout or a log of this
+   name exists, make the checkout new (never `checkout`'s reuse), and open the log with `"x"` -- so a run's record is
+   never overwritten and a failed run is never rerun under its name. `scripts/pc_chain.py` always passes it.
 4. **The lock** (E-005, E-006): with `--hours H --mem-gb G` (and `--task`), `run.lock` is taken through
    `scripts/run_lock.py` before anything else, the command's pid and log are recorded in it, and it is released after,
    whatever the exit; a refused lock (held: 3; memory short: 4) means the command does not run. Heavy runs use it.
@@ -94,6 +104,7 @@ import run_lock as RL  # noqa: E402
 import worktrees as W  # noqa: E402  (this tree's root is W.ROOT; its stores are W.STORES)
 
 from extended import CLEAN_RUN_ENV, RUN_ID_ENV, RUNS_DIR  # noqa: E402
+from extended import clean_stamp as CS  # noqa: E402  (Q-239: the clean-run stamp; no engine)
 from extended.lock_guard import LOCK_HOLDER_ENV  # noqa: E402  (the heavy-test guard's holder mark, Q-118)
 from extended.reader import LEDGER_REL, LedgerError, missing_lines, read_ledger  # noqa: E402  (no engine, no path)
 
@@ -422,7 +433,7 @@ def _writable(wt: Path, record: dict | None) -> None:
 
 
 def run(wt: Path, cmd: list[str], lock_job: str | None = None, extra_env: dict[str, str] | None = None,
-        record: dict | None = None) -> int:
+        record: dict | None = None, new: bool = False) -> int:
     refuse_pytest_env(os.environ)
     run_id = f"{wt.name}@{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%fZ}"
     env = {**os.environ, **BLAS, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", CLEAN_RUN_ENV: wt.name,
@@ -430,9 +441,17 @@ def run(wt: Path, cmd: list[str], lock_job: str | None = None, extra_env: dict[s
     env.pop(PYTEST_ENV, None)                         # E-328 m2-1: the command never inherits pytest's variable
     if lock_job is not None:
         env[LOCK_HOLDER_ENV] = lock_job               # the lock's holder: its heavy tests may run (Q-118)
+    # Q-239 (E-329 (4)): this run's stamp in the checkout's private git directory, after the clean check and just
+    # before the command -- the only stamp `extended.clean_stamp.problem` accepts (this name, path, commit, run id)
+    CS.write_stamp(wt, name=wt.name, run_id=run_id)
     log = wt.parent / f"{wt.name}.log"
     print(f"running in {wt}: {' '.join(cmd)}  (log: {log}; run id {run_id})", flush=True)
-    with log.open("w", encoding="utf-8") as f:
+    try:                                              # Q-245 B-1: under --new a log on record is never overwritten
+        fh = log.open("x" if new else "w", encoding="utf-8")
+    except FileExistsError:
+        raise SystemExit(f"REFUSED (--new): {log} exists (it appeared after run_clean's own check: another "
+                         "launcher); the command does not run") from None
+    with fh as f:
         host = host_line()
         f.write(host + "\n")
         f.flush()
@@ -665,9 +684,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--supply", action="append", default=[], metavar="COMMIT=PATH",
                     help="copy a verified result CSV (or a glob of them) with its manifest, written clean at COMMIT, "
                          "into the new checkout's results/ before the command (repeatable; Q-230)")
+    ap.add_argument("--new", action="store_true",
+                    help="Q-245 B-1: refuse when a checkout or a log of this name exists (never reuse, never "
+                         "overwrite a run's record); the log opened exclusively. scripts/pc_chain.py always passes it")
     a = ap.parse_args(argv)
     if a.supply and (a.remove or a.collect):
         ap.error("--supply goes with a command, not with --collect or --remove")
+    if a.new and (a.remove or a.collect):
+        ap.error("--new goes with a command, not with --collect or --remove")
     if a.remove:
         remove(a.name, a.discard)
         return 0
@@ -680,6 +704,11 @@ def main(argv: list[str] | None = None) -> int:
     if (a.hours is None) != (a.mem_gb is None):
         ap.error("--hours and --mem-gb go together (they take the run lock)")
     wt0 = RUNS / a.name
+    if a.new:                                                       # Q-245 B-1: before the lock and the checkout
+        on_record = [str(p) for p in (wt0, wt0.parent / f"{wt0.name}.log") if p.exists()]
+        if on_record:
+            raise SystemExit(f"REFUSED (--new): {on_record} on record -- a run of this name exists (it is never "
+                             "rerun and its record never overwritten); nothing runs")
     if a.supply and wt0.exists():
         raise SystemExit(f"REFUSED (supply): {wt0} exists; a supply is made at a checkout's creation -- --remove it "
                          "first; nothing runs")
@@ -698,10 +727,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"REFUSED: the run lock was not taken (exit {rc}); the command does not run", flush=True)
             return rc
     try:
-        wt = checkout(a.name, a.commit)
+        wt = create(a.name, a.commit) if a.new else checkout(a.name, a.commit)   # --new: never a reused checkout
         record = place_supply(wt, plan) if plan else load_record(wt)
         extra = admit(wt, record)                                   # exactly the supplied files, nothing else
-        return run(wt, cmd, a.name if locked else None, extra_env=extra, record=record)
+        return run(wt, cmd, a.name if locked else None, extra_env=extra, record=record, new=a.new)
     finally:
         if locked:
             RL.main(["release", "--job", a.name])
