@@ -58,6 +58,11 @@ def test_the_reading_call_reads_the_protocols_starts_and_seeds_and_its_controls_
     assert out["ok"], out["problems"]
     assert out["shape"][1] == 2 and out["positions"] > 0 and 0.9 <= out["realised_min"] <= 1.0
     assert all(out["refusals"].values()) and len(out["refusals"]) == 9
+    # Q-246 (the lead's follow-up): the major-news floor's count over every booked trade, a planted violation refused
+    n = out["news"]
+    assert n["report"]["violations"] == 0 and n["booked"] == n["report"]["checked"] == out["positions"]
+    assert n["planted"] == 1 and set(n["caught"]) == {"violation", "no count", "other calendars", "no interval"}
+    assert all(n["caught"].values()) and all(v in (0, None) for v in n["clean"].values())
 
 
 def test_screen_promote_and_the_inert_check_run_end_to_end_through_the_reading_call():

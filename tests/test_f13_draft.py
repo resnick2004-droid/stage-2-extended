@@ -1236,7 +1236,7 @@ def test_e325_3_the_minors_m1_to_m4(text: str) -> None:
 
 
 def _bad_view(failing: tuple[str, ...]) -> dict:
-    """A gate view (two units) failing exactly the keys named, every other key passing."""
+    """A gate view (two starts by two seed indices) failing exactly the keys named, every other key passing."""
     import numpy as np
 
     from extended import survey_parts as SP
@@ -1244,7 +1244,7 @@ def _bad_view(failing: tuple[str, ...]) -> dict:
     ok = {"supply": 1.0, "unresolved_share": 0.0, "stop_band": 0.0, "pair_share": 0.0, "realised_risk": 1.0}
     bad = {"supply": 0.0, "unresolved_share": 1.0, "stop_band": 1.0, "pair_share": 1.0,
            "realised_risk": SP.REALISED_SHARE / 2}
-    return {k: np.full(2, bad[k] if k in failing else ok[k]) for k in SP.GATE_KEYS}
+    return {k: np.full((2, 2), bad[k] if k in failing else ok[k]) for k in SP.GATE_KEYS}
 
 
 def test_e329_m10_the_gate_order_the_text_states_is_the_codes(text: str) -> None:
@@ -1404,17 +1404,23 @@ def test_q246_the_plateau_steps_continuous_and_integer_levers_only(text: str) ->
     assert SP.k_stepped(built) + 2 * len(set(sources) - has_s1) == SP.K_STEPPED_DECLARED == 44
 
 
-def test_q246_the_realised_risk_gate_by_the_share_of_units(text: str) -> None:
+def test_q246_the_realised_risk_gate_by_the_share_of_starts(text: str) -> None:
+    """The lead's follow-up: the gate counts starts (each pooled over its seed indices), the line calibrated over
+    starts; the text names the line as the code pins it, the weak power and what the model does not bound."""
     from extended import survey_parts as SP
 
     s4, s6 = _flat(_section(text, 4)), _flat(_section(text, 6))
-    assert "**the share of its units below 90 % exceeds the calibrated line** `survey_parts.REALISED_UNIT_LINE`" in s4
-    assert f"exceeds `survey_parts.REALISED_UNIT_LINE` ({SP.REALISED_UNIT_LINE})" in s6
-    for x in ("**refused by the share of units**", "**the line calibrated before any reading from a declared model of "
-              "a legitimate design**", "`survey_parts.REALISED_UNITS_MIN`", "`scripts/f13_realised_line.py`",
-              "`tests/test_realised_gate.py`", "the model's independence of units is an assumption"):
+    assert "**the share of its starts below 90 % exceeds the calibrated line** `survey_parts.REALISED_START_LINE`" in s4
+    assert "pooled over every seed index read at the start" in s4
+    assert f"exceeds `survey_parts.REALISED_START_LINE` ({SP.REALISED_START_LINE})" in s6
+    for x in ("**refused by the share of starts**", "**the start is the unit of independence**",
+              "**the line calibrated before any reading from a declared model of a legitimate design**",
+              "`survey_parts.REALISED_STARTS_MIN`", "`scripts/f13_realised_line.py`", "`tests/test_realised_gate.py`",
+              "the old any-unit rule's rate (the positive control)", "**the power is weak**",
+              "is not bounded by the model", "`survey_reading.start_realised_share`"):
         assert x in s6, x
-    assert SP.REALISED_UNIT_LINE == SP.realised_line() and SP.REALISED_ALPHA == 0.05
+    assert "share of units" not in s4 + s6 and "REALISED_UNIT" not in text
+    assert SP.REALISED_START_LINE == SP.realised_line() and SP.REALISED_ALPHA == 0.05
     assert (ROOT / "scripts" / "f13_realised_line.py").is_file()
 
 
@@ -1438,8 +1444,16 @@ def test_q246_beas_calendar_prepared_and_landing_with_the_pin(text: str) -> None
 
     items = _head_items(text)
     for x in ("**BEA's calendar owed** (Q-234a)", "`scripts/bea_gdp_derive.py`", "`tests/test_bea_gdp_derive.py`",
-              "**the derived file lands with the pin's row**", "`BEA_LANDED`", "**and the count's call is owed**"):
+              "**the derived file lands with the pin's row**", "`BEA_LANDED`", "`survey_parts.BEA_DECLARED`",
+              "**and the count wired into the reading**", "`survey.news_check`", "`survey_reading.news_log`",
+              "**Until the pin's row the floor reads BLS and FOMC**", "so once declared a BEA minute is never silently "
+              "passed"):
         assert x in items[7], x
+    assert "count's call is owed" not in text and "called by no runner" not in text
+    s4 = _flat(_section(text, 4))
+    assert "**applied to every path of every design read** (Q-246, the lead's follow-up" in s4
+    src = (ROOT / "extended" / "survey.py").read_text(encoding="utf-8")
+    assert "news_check(ctx, out)" in src and SP.BEA_DECLARED == (ROOT / SP.BEA_CALENDAR).is_file()
     assert SP.BEA_CALENDAR == "config/calendar_bea_gdp.csv"
     src = (ROOT / "tests" / "test_survey_news.py").read_text(encoding="utf-8")
     assert re.search(r"^BEA_LANDED = (True|False)$", src, re.M)

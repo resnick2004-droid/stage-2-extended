@@ -34,10 +34,13 @@ rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identi
 **The gate's keys on the design's arm** (`survey_parts.GATE_KEYS`): the table keys (`survey_screen.TABLE_KEYS`) from
 the runner's own table, `survey_screen.route_table_keys` on the protocol's years and the world's stop band, broadcast
 over the units (the screen's S-I2 compares them unit by unit with the screen's own table, built apart); and
-`realised_risk`, a path key, per unit: the share of the unit's booked trades whose realised risk lies within
-`survey_parts.REALISED_TOL` of its allowance-capped intention (the firm path's per-trade ledger, `realised_risk` and
-`intended_capped_risk`), 1.0 for a unit that books no trade (no trade departs from its intention; supply gates an
-empty schedule).
+`realised_risk`, a path key, **per start** (Q-246, calibrated on starts): the share of the start's booked trades,
+pooled over every seed index read at it, whose realised risk lies within `survey_parts.REALISED_TOL` of its
+allowance-capped intention (the firm path's per-trade ledger, `realised_risk` and `intended_capped_risk`;
+`realised_counts` per lane, summed over the start's lanes), 1.0 for a start that books no trade (no trade departs from
+its intention; supply gates an empty schedule) -- reported on each of the start's seed indices, so every row of the
+key is one value (the gate reads starts, the unit of independence across the coin's draws:
+`survey_parts.realised_start_shares`).
 
 **The real path** (`survey.AS_TRADED`, `survey.REFLECTED`; CHARTER 3.8's exception, the no-harm floor only): the same
 units through the route's accounting at the outcomes `REAL_OUTCOMES` -- `rebooked` (each trade's historical gross at
@@ -47,6 +50,18 @@ design's own causal threshold, the deciding `off` arm. `design_run` returns it `
 **The user's book** (`survey.book_check`): every booked trade of a (start, seed) path as a `components.Position` --
 its account, its block day, from its fill bar's end to its exit bar's end at the R it was read at, its side the
 table's (the design's trigger side) -- so an overlap across the user's accounts refuses there.
+
+**The major-news floor** (F-13 section 4's conduct row; wired at Q-246's follow-up; `survey.news_check`): every booked
+trade of every (start, seed) path of the design's arm as a row of `survey_parts.NEWS_LOG_KEYS` (`news_log`) -- the
+engine's ledger row (contracts above zero) joined to the race's interval of the same trade (block day = the start +
+its historical day, its trade index; a booked trade without its interval refuses), open from its fill bar's end
+(floored) to its exit bar's end at its R (ceiled), each a minute of the trading day's clock (`walker`: minutes after
+17:00 CT of the evening before; `bar_ts`), its contracts, and **its account state's full maximum position** -- the
+engine's cap divided by the sizing's headroom (`max_size_micros`): the allowance itself at the registered headroom
+1.0, and below it never above the allowance (cap = floor(headroom x allowance)), so the floor never under-counts --
+counted against the world's major-news calendar (`World.news`, `survey_parts.load_news`) into the run's `news` report
+(`survey_parts.news_report`). A real world carries its calendar or refuses; a synthetic world without one reports no
+count (`news` None), which the survey refuses for the Topstep runner.
 
 **The world** (`World`): the bars as a `triggers.History`, the void calendar, the day kinds, the declared news windows,
 the fee by stop, a micro's dollars a tick, the market entry's ticks, the stop band, the base job, the four baselines'
@@ -128,6 +143,9 @@ class World:
     data: Mapping[str, str]
     coin_role: str = SVS.COIN_ROLE
     synthetic: bool = False
+    #: Q-246 (the lead's follow-up): the major-news calendar the floor reads (`survey_parts.NewsCalendar`); a real
+    #: world carries one (`load_world`), a synthetic world may not
+    news: Any = field(default=None, repr=False)
 
     @property
     def dates(self) -> tuple[str, ...]:
@@ -175,6 +193,25 @@ def check_world(world: World, coin_role: str) -> None:
     d = world.dates
     if not d or d[0] < SEARCH_BLOCK[0] or d[-1] > SEARCH_BLOCK[1] or list(d) != sorted(set(d)):
         raise ReadingRefused("REFUSED: the world's sessions are increasing dates inside the search years")
+    check_news(world)
+
+
+def check_news(world: World) -> None:
+    """The world's major-news calendar (Q-246's follow-up): a real world carries one, on the calendars the floor
+    reads at BEA's declared state (`survey_parts.news_sources`); a synthetic world may carry none."""
+    from extended import survey_parts as SP
+
+    if world.news is None:
+        if not world.synthetic:
+            raise ReadingRefused("REFUSED: the real world carries no major-news calendar (survey_parts.load_news): the "
+                                 "conduct floor is never skipped")
+        return
+    if not isinstance(world.news, SP.NewsCalendar):
+        raise ReadingRefused(f"REFUSED: the world's news calendar is a survey_parts.NewsCalendar, got "
+                             f"{type(world.news).__name__}")
+    if not world.synthetic and tuple(sorted(world.news.coverage)) != tuple(sorted(SP.news_sources())):
+        raise ReadingRefused(f"REFUSED: the world's news calendars {sorted(world.news.coverage)} are not the declared "
+                             f"{sorted(SP.news_sources())} (BEA_DECLARED {SP.BEA_DECLARED})")
 
 
 # ------------------------------------------------------------------------------------------------ the starts
@@ -224,10 +261,10 @@ def required_keys() -> tuple[str, ...]:
     return tuple(W2.REQUIRED)
 
 
-def realised_share(trades: Sequence[Mapping[str, Any]]) -> float:
-    """`realised_risk` of one unit (the module docstring): the share of its booked trades (contracts above zero) whose
-    realised risk is within `survey_parts.REALISED_TOL` of its allowance-capped intention; 1.0 with none. A booked
-    trade without both figures refuses."""
+def realised_counts(trades: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
+    """(within, booked) of one lane's ledger: its booked trades (contracts above zero) and how many have a realised
+    risk within `survey_parts.REALISED_TOL` of the allowance-capped intention. A booked trade without both figures
+    refuses."""
     from extended import survey_parts as SP
 
     n = ok = 0
@@ -240,6 +277,23 @@ def realised_share(trades: Sequence[Mapping[str, Any]]) -> float:
             raise ReadingRefused(f"REFUSED: a booked trade reports no realised risk or capped intention: {dict(r)}")
         n += 1
         ok += int(abs(float(real) / float(want) - 1.0) <= SP.REALISED_TOL + 1e-12)
+    return ok, n
+
+
+def realised_share(trades: Sequence[Mapping[str, Any]]) -> float:
+    """The realised share of a set of booked trades (`realised_counts`): within / booked, 1.0 with none. A start's
+    `realised_risk` is this on every lane's trades at the start together (`start_realised_share`)."""
+    ok, n = realised_counts(trades)
+    return 1.0 if n == 0 else ok / n
+
+
+def start_realised_share(lanes: Sequence[Mapping[str, Any]]) -> float:
+    """`realised_risk` of one start (the module docstring): its lanes' booked trades pooled, within / booked, 1.0 with
+    none."""
+    ok = n = 0
+    for u in lanes:
+        a, b = realised_counts(u["_trades"])
+        ok, n = ok + a, n + b
     return 1.0 if n == 0 else ok / n
 
 
@@ -281,6 +335,67 @@ def positions_of(rows: Sequence[Mapping[str, Any]], sides: Mapping[tuple[int, in
             raise ReadingRefused(f"REFUSED: a booked trade {k} is not a row of the design's table")
         out.append(C.Position(FIRM, str(r["acct"]), int(r["i"]), int(r["fill_bar"]), int(math.ceil(r["exit_bar_at_R"])),
                               int(sides[k]), ref=f"{dates[k[0]]}#{k[1]}"))
+    return out
+
+
+#: the trading day's clock (`walker`): a bar index is its end minute after 17:00 CT of the evening the day starts
+CLOCK_ZONE = "America/Chicago"
+CLOCK_OPEN = (17, 0)
+
+
+def bar_ts(day: str, minute: int) -> int:
+    """UTC epoch seconds of the minute `minute` of the trading day `day`'s clock (`walker.slot`: minutes after 17:00 CT
+    of the evening before the trading date), by the absolute clock (no clock change falls inside a session)."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    d = date.fromisoformat(str(day)) - timedelta(days=1)
+    t0 = datetime(d.year, d.month, d.day, *CLOCK_OPEN, tzinfo=ZoneInfo(CLOCK_ZONE))
+    return int(t0.timestamp()) + 60 * int(minute)
+
+
+def max_size_micros(row: Mapping[str, Any], sizing: Any) -> int:
+    """A booked trade's account state's full maximum position in micros (the module docstring): its ledger's headroom
+    cap over the sizing's headroom, ceil(cap / headroom) -- the allowance at headroom 1.0, never above it below 1.0.
+    A trade without a cap refuses (a fixed-risk sizing states no maximum)."""
+    cap, h = row.get("cap_micros"), float(getattr(sizing, "headroom_frac", float("nan")))
+    if cap is None or not (0.0 < h <= 1.0):
+        raise ReadingRefused(f"REFUSED: a booked trade states no headroom cap or the sizing no headroom ({cap!r}, {h!r}):"
+                             " the major-news floor needs the account state's full maximum")
+    return int(math.ceil(int(cap) / h - 1e-9))
+
+
+def news_log(lane: Mapping[str, Any], st: Start, dates: Sequence[str], sizing: Any) -> list[dict[str, Any]]:
+    """One path's taken-trade log for the major-news floor (the module docstring): `survey_parts.NEWS_LOG_KEYS` and the
+    trade's reference, from the lane's ledger (`_trades`) joined to its intervals (`_rows`), both ways -- a booked
+    ledger row without its interval, or an interval the ledger does not record (a path read without its ledger would
+    otherwise count nothing), refuses."""
+    at = {(int(r["i"]), int(r["j"])): r for r in lane["_rows"]}
+    keys = []
+    for t in lane["_trades"]:
+        if t.get("historical_day") is None or t.get("trade_index") is None:
+            if t.get("contracts"):
+                raise ReadingRefused(f"REFUSED: a booked trade's ledger row states no day or index: {dict(t)}")
+            continue
+        keys.append((int(st.index) + int(t["historical_day"]), int(t["trade_index"])))
+    loose = sorted(set(at) - set(keys))
+    if loose:
+        raise ReadingRefused(f"REFUSED: the race's log books {len(loose)} trade(s) at start {st.date} the ledger does not "
+                             f"record, first {loose[0]}: the major-news floor cannot size them")
+    out = []
+    for t in lane["_trades"]:
+        if not t.get("contracts"):
+            continue
+        k = (int(st.index) + int(t["historical_day"]), int(t["trade_index"]))
+        r = at.get(k)
+        if r is None:
+            raise ReadingRefused(f"REFUSED: the booked trade {k} at start {st.date} has no interval in the race's log: "
+                                 "the major-news floor cannot place it")
+        day = dates[k[0]]
+        out.append({"entry_ts": bar_ts(day, math.floor(float(r["fill_bar"]))),
+                    "exit_ts": bar_ts(day, math.ceil(float(r["exit_bar_at_R"]))),
+                    "contracts_me": int(t["contracts"]), "max_me": max_size_micros(t, sizing),
+                    "ref": f"{day}#{k[1]}"})
     return out
 
 
@@ -331,11 +446,15 @@ def matrices(per_start: Sequence[Sequence[Mapping[str, Any]]], keys: Sequence[st
 
 
 def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World, protocol: Any
-               ) -> tuple[dict[str, np.ndarray], dict[str, list[Any]]]:
-    """The design's arm (every key W42-R2 reads and the gate's) and its positions per (start, seed) path, each
-    start's lanes through `survey_runner.run_unit` -- the race, the deciding `off` arm."""
+               ) -> tuple[dict[str, np.ndarray], dict[str, list[Any]], dict[str, Any] | None]:
+    """The design's arm (every key W42-R2 reads and the gate's), its positions per (start, seed) path, and its
+    major-news report (`survey_parts.news_report`, None on a synthetic world without a calendar), each start's lanes
+    through `survey_runner.run_unit` -- the race, the deciding `off` arm."""
     from extended import survey_parts as SP
 
+    check_news(world)
+    news = None if world.news is None else SP.news_report(world.news)
+    sizing = prep.args["draws"]["sizing"]
     seed, part = world.coin()
     cal = calendar_set(prep.dates)
     lag = int(prep.args["path"]["payout_lag_days"])
@@ -349,9 +468,14 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
         lanes = unit_rows(run.records, st, seeds, name="design", arm=RN.POINT, blocks=prep.blocks,
                           facts=prep.facts, latency=lat, lag=lag)
         per.append(lanes)
-        real.append([realised_share(u["_trades"]) for u in lanes])
+        real.append([start_realised_share(lanes)] * len(lanes))     # Q-246: one pooled share a start
         for c, u in zip(seeds, lanes):
             pos[f"{st.date}|{int(c)}"] = positions_of(u["_rows"], sides, prep.dates)
+            if news is not None:                    # Q-246: the major-news floor on every path, as it is read
+                try:
+                    SP.news_add(news, news_log(u, st, prep.dates, sizing), world.news, f"{st.date}|{int(c)}")
+                except SP.NewsRefused as e:         # an uncovered day or a malformed row: a defect, never a pass
+                    raise ReadingRefused(f"REFUSED (the major-news floor): {e}") from e
     arm = matrices(per, required_keys())
     shape = (len(starts), len(seeds))
     for k in SCR.TABLE_KEYS:
@@ -360,7 +484,7 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     missing = [k for k in SP.GATE_KEYS if k not in arm]
     if missing:
         raise ReadingRefused(f"REFUSED: the design's arm lacks the gate's keys {missing}")
-    return arm, pos
+    return arm, pos, news
 
 
 def design_latency(prep: Any) -> float:
@@ -487,7 +611,7 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
     prep = prepared(runner, schedule)
     starts = starts_of(prep.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
-    arm, pos = design_arm(prep, starts, seeds, world=w, protocol=protocol)
+    arm, pos, news = design_arm(prep, starts, seeds, world=w, protocol=protocol)
     h = SCR.table_hash(prep.table)
     del prep                            # a deferred real path holds the schedule, never the prepared table (memory)
 
@@ -503,7 +627,7 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
                         side_source=SV.TRIGGER, positions=pos, data=dict(w.data), seeds=seeds,
                         blocks=tuple((str(a), str(b)) for a, b in protocol.blocks), horizon=int(protocol.horizon),
                         tag=SV.SEARCH_TAG, trades_hash=h,
-                        horizons=tuple(int(s.horizon) for s in starts))
+                        horizons=tuple(int(s.horizon) for s in starts), news=news)
 
 
 def baseline_output(runner: Any, protocol: Any) -> tuple[tuple[str, ...], dict[str, dict[str, np.ndarray]]]:
@@ -539,11 +663,12 @@ def raw_sha(p: Path) -> str:
 def load_world(root: Path | None = None) -> World:
     """**Heavy**: the real world on the search years -- the bars inside `extended.search_cut` (as
     `identity/screen_identity.py` reads them), the void calendar, the day kinds, the fee by stop and the stop band (as
-    H4's runner reads them), no news window reaching Topstep's accounts (F-13 section 4), and the four registered
-    baselines' jobs built exactly as H4 builds them (`scripts/h4_rebaseline.py` `build_bundle`, each inside its own
-    search cut, I-1's sub-hash verified). The base job's bankroll is the registered jobs' one bankroll (refused when
-    they differ). The data report: the search calendar and H4's registered constants, by raw sha256 (F-13's runner
-    part's declared data). Built for the lead's clean run under the lock; never run by a test."""
+    H4's runner reads them), no news window reaching Topstep's accounts (F-13 section 4), the major-news floor's
+    calendar (`survey_parts.load_news`: the vendored BLS and FOMC files, and BEA's derived calendar once declared), and
+    the four registered baselines' jobs built exactly as H4 builds them (`scripts/h4_rebaseline.py` `build_bundle`,
+    each inside its own search cut, I-1's sub-hash verified). The base job's bankroll is the registered jobs' one
+    bankroll (refused when they differ). The data report: the search calendar and H4's registered constants, by raw
+    sha256 (F-13's runner part's declared data). Built for the lead's clean run under the lock; never run by a test."""
     import importlib.util
 
     from extended import ROOT, VENDOR_STAGE2, use_vendored_stage2
@@ -602,16 +727,19 @@ def load_world(root: Path | None = None) -> World:
     band = (float(sb["combine_lo"]), float(sb["combine_hi"]))
     base = RN.base_job(seed=SVS.issue(SVS.COIN_ROLE), bankroll=banks.pop())
     data = {rel: raw_sha(root / rel) for rel in (HA.H4_SEARCH_CALENDAR_REL, HA.H4_REG_CONSTANTS_REL)}
+    from extended import survey_parts as SP
+
     w = World(hist=hist, cal=cal, day_kinds=kinds, news_windows=lambda i: (), fee_for_stop=fee, tick_value=tv,
               market_entry_ticks=float(cfg["slip_ticks"]), band=band, base=base, baselines=jobs, data=data,
-              coin_role=SVS.COIN_ROLE)
+              coin_role=SVS.COIN_ROLE, news=SP.load_news())
     check_world(w, SVS.COIN_ROLE)
     return w
 
 
 __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
-           "ReadingRefused", "BaselineJob", "World", "check_world", "Start", "starts_of", "calendar_set",
-           "required_keys", "realised_share", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
+           "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
+           "max_size_micros", "news_log", "Start", "starts_of", "calendar_set",
+           "required_keys", "realised_counts", "realised_share", "start_realised_share", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
            "raw_sha", "load_world"]

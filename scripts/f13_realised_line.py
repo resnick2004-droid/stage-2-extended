@@ -1,5 +1,7 @@
-"""Q-246 (E-339 (2)): print the realised-risk gate's share-of-units calibration for F-13's declared read sizes
-(`extended/survey_parts.py`'s docstring, "The realised-risk gate's share-of-units rule").
+"""Q-246 (E-339 (2); calibrated on starts at the lead's follow-up): print the realised-risk gate's share-of-starts
+calibration for F-13's declared read sizes (`extended/survey_parts.py`'s docstring, "The realised-risk gate's
+share-of-starts rule"): each size's starts and units, the exact false-refusal rate over starts at the model, its
+Chernoff bound, the old any-unit rule's rate (the positive control) and the power at the planted shifts.
 
     python scripts/f13_realised_line.py                       # the draft's sizes on the pinned search calendar
     python scripts/f13_realised_line.py --draft <a declaration>
@@ -10,9 +12,9 @@ sidecar manifest: dates only, no bar, no outcome). It reads no survey result, wr
 printed figures are the model's (a design at the contract's edge), never a reading's: they are computed here each
 time and are not typed into any document.
 
-It refuses (exit 2) unless the declared line `survey_parts.REALISED_UNIT_LINE` equals its recomputation and the
-fewest units the declared screen carries is at least `survey_parts.REALISED_UNITS_MIN` (a smaller screen would need
-a new line). The last line printed is `EXIT <code>`.
+It refuses (exit 2) unless the declared line `survey_parts.REALISED_START_LINE` equals its recomputation and the
+fewest starts any declared read carries is at least `survey_parts.REALISED_STARTS_MIN` (a sparser screen would need a
+new line). The last line printed is `EXIT <code>`.
 """
 from __future__ import annotations
 
@@ -52,11 +54,11 @@ def calibrate(raw: bytes, n_starts: int) -> dict:
     cal = SP.realised_calibration(n_starts, sz)
     cal["n_starts"] = int(n_starts)
     problems = []
-    if cal["line_recomputed"] != SP.REALISED_UNIT_LINE:
-        problems.append(f"the declared line {SP.REALISED_UNIT_LINE} is not its recomputation {cal['line_recomputed']}")
-    least = min(v["units"] for v in cal["sizes"].values())
-    if least < SP.REALISED_UNITS_MIN:
-        problems.append(f"a declared read carries {least} units, below the calibration's {SP.REALISED_UNITS_MIN}")
+    if cal["line_recomputed"] != SP.REALISED_START_LINE:
+        problems.append(f"the declared line {SP.REALISED_START_LINE} is not its recomputation {cal['line_recomputed']}")
+    least = min(v["starts"] for v in cal["sizes"].values())
+    if least < SP.REALISED_STARTS_MIN:
+        problems.append(f"a declared read carries {least} starts, below the calibration's {SP.REALISED_STARTS_MIN}")
     cal["problems"] = problems
     return cal
 

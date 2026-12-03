@@ -203,7 +203,8 @@ def test_the_real_gates_table_stage_refuses_only_where_every_unit_is_refused():
              "pair_share": float(r.choice([0.0, 0.05, 0.05 + 1e-6]))}
         why = g.table({k: np.array([v]) for k, v in t.items()})
         units = {k: np.full((6, 4), v) for k, v in t.items()}
-        units["realised_risk"] = r.choice([0.5, SP.REALISED_SHARE, 0.99], size=(6, 4))
+        # Q-246: one pooled share a start, on each of its seed indices (the gate reads starts)
+        units["realised_risk"] = np.repeat(r.choice([0.5, SP.REALISED_SHARE, 0.99], size=(6, 1)), 4, axis=1)
         full = g(units)
         if why:
             n_ref += 1

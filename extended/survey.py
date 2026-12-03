@@ -63,7 +63,8 @@ W42-R1 checks the baselines' (m-3): finite and inside W42-R2's `REQUIRED` (`wave
 
 **The loop** (each step a function, so a test can mutate it): `draw_survey` (the survey's `begin` checks the
 protocol against the declaration's protocol sha256, Q-192); `read_design` (held-out first, F-4; then the report, the
-book per path and the gate on its declared keys before any measure; the composite and limits through the door);
+book per path, the major-news floor (`news_check`, Q-246) and the gate on its declared keys before any measure; the
+composite and limits through the door);
 `run_rounds`; `choose_finalists` -- **the floors before ranking** (V-4, in order: the no-harm floor, the
 `not_paid_within_B` limit, the do-nothing floor; a cell failing one is recorded, never ranked), the first `candidates`
 by selection reading, each re-read on the fresh seeds and kept only if its re-read point estimate beats each baseline's
@@ -277,6 +278,10 @@ class RunOutput:
     #: Q-234 (the red team's m-8): each start's horizon in sessions the runner read, when it reports them -- checked
     #: against min(the rule's longest horizon, the survey's own sessions left on the pinned calendar)
     horizons: tuple[int, ...] | None = None
+    #: Q-246 (the lead's follow-up): the major-news floor's count on every path of the design's arm
+    #: (`survey_parts.news_report`: the calendars read, the trades checked, the violations and the first few) -- the
+    #: Topstep runner must report it (`news_check`)
+    news: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -1618,9 +1623,37 @@ def gate_check(ctx: Context, out: RunOutput) -> None:
         raise _Refused("gate", str(why))
 
 
+def news_check(ctx: Context, out: RunOutput) -> None:
+    """Q-246 (the lead's follow-up): F-13 section 4's major-news floor (conduct tier 1: no position at the full maximum
+    position size of its account's state open across a declared release minute), on the runner's count over every
+    path of the design's arm (`survey_reading.design_arm`, `survey_parts.news_report`). A violation refuses the design
+    (`_Refused("tier1", ...)`, its reason recorded); the Topstep runner reporting no count, or a count on other
+    calendars than the floor reads at BEA's declared state (`survey_parts.news_sources`), is a defect that refuses the
+    run -- the floor is never skipped. Another runner (the tests' worlds) may report none."""
+    from extended import survey_parts as SP
+
+    rep = out.news
+    topstep = (ctx.spec.parts.get("runner") or {}).get("id") == TOPSTEP_RUNNER
+    if rep is None:
+        if topstep:
+            raise SurveyRefused("the Topstep runner reports no major-news count (section 4's conduct floor): refused, "
+                                "never skipped")
+        return
+    if not isinstance(rep, Mapping) or not {"calendars", "checked", "violations", "first"} <= set(rep):
+        raise SurveyRefused(f"the runner's major-news count is not survey_parts.news_report's: {rep!r}")
+    if topstep and tuple(sorted(rep["calendars"])) != tuple(sorted(SP.news_sources())):
+        raise SurveyRefused(f"the major-news count read the calendars {sorted(rep['calendars'])}, not the declared "
+                            f"{sorted(SP.news_sources())} (BEA_DECLARED {SP.BEA_DECLARED})")
+    if int(rep["violations"]) > 0:
+        raise _Refused("tier1", f"major news: {int(rep['violations'])} of {int(rep['checked'])} taken trades at the "
+                                f"full maximum position size open across a release minute, first {rep['first'][:1]}")
+
+
 def screen(ctx: Context, out: RunOutput) -> None:
-    """Before any measure is read: the user's book (conduct tier 1), then the gate."""
+    """Before any measure is read: the user's book (conduct tier 1), the major-news floor (conduct tier 1,
+    `news_check`), then the gate."""
     book_check(out)
+    news_check(ctx, out)
     gate_check(ctx, out)
 
 
@@ -2474,7 +2507,7 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
 
 
 __all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
-           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
+           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",
            "ONCE_FILE", "INVOCATION_ENV", "VALUES_NAME", "DRIVER_MODULE", "PART_NAMES",
