@@ -9,7 +9,9 @@ toy world), the vendored tree on its path, never the bar store. Prints one JSON 
     python tests/survey_reading_child.py stop-columns   # the stop-column check on the toy route and its plants
 
 **The synthetic world** (`world`): the toy bars, calendar and day kinds of `survey_runner_child`, a stop band wide
-enough for every toy stop, no news window, the toy fee, and the four baselines stood in by toy design jobs (each its
+enough for every toy stop, no news window, the major-news floor's calendar as the floor reads it before F-13's pin
+(`survey_parts.load_news`: the vendored BLS and FOMC files, BEA undeclared; Q-246's follow-up), the toy fee, and the
+four baselines stood in by toy design jobs (each its
 own S3: their engines and causal thresholds are the real baseline path's, their schedules the toy route's). Its coin
 field is the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T). **The designs** are declared here, before
 any run: `PASS_A` (London and NY AM), `PASS_B` (London alone), `PASS_C` (NY AM alone) -- each passing the real gate's
@@ -99,7 +101,8 @@ def world(**over) -> RD.World:
         _W.update(sp=sp, rsp=rsp, world=RD.World(
             hist=w["hist"], cal=w["cal"], day_kinds=w["kinds"], news_windows=RC.NO_NEWS,
             fee_for_stop=lambda s: RW.FEE, tick_value=RW.TICK_VALUE, market_entry_ticks=RW.ENTRY_TICKS,
-            band=(1.0, 1.0e4), base=base, baselines=jobs, data={}, coin_role=RD.TESTS_ROLE, synthetic=True))
+            band=(1.0, 1.0e4), base=base, baselines=jobs, data={}, coin_role=RD.TESTS_ROLE, synthetic=True,
+            news=SP.load_news()))
     return dataclasses.replace(_W["world"], **over) if over else _W["world"]
 
 
@@ -243,6 +246,14 @@ def reading() -> dict:
     month = 21
     if not np.allclose(run.records.rel[:, month], np.asarray(arm["net_month_1"])[0], rtol=0, atol=1e-9):
         problems.append("net_month_1 is not the race's relative cash at session 21")
+    # Q-246 (B-1): each unit's share and booked count, from which the gate pools the reading's share
+    rr, nb = np.asarray(arm["realised_risk"]), np.asarray(arm["realised_booked"])
+    if not ((nb == np.round(nb)).all() and (nb > 0).any() and (np.abs(rr * nb - np.round(rr * nb)) < 1e-9).all()):
+        problems.append("the realised share x booked count is not a whole count of trades within on every unit")
+    pooled = SP.realised_pooled(*SP.realised_start_counts(rr, nb))
+    if not (0.9 <= pooled[0] <= 1.0 and pooled[1] >= 0.0):
+        problems.append(f"the toy's pooled realised share {pooled}")
+    news = news_floor(w, rn, sched(ds["PASS_A"]), pr, out, problems)
     # the gate's realised risk and the book: computed, and each control fails
     share = float(np.min(arm["realised_risk"]))
     planted = [{"contracts": 3, "realised_risk": 50.0, "intended_capped_risk": 100.0},
@@ -292,7 +303,116 @@ def reading() -> dict:
                         f"{no_figure}, positions {n_pos} or the planted overlap {book_caught}")
     return {"ok": not problems, "problems": problems, "starts": list(out.starts), "shape": list(shape),
             "table": dict(rep.keys), "realised_min": share, "positions": n_pos, "refusals": refusals,
-            "latency": RD.design_latency(prep)}
+            "latency": RD.design_latency(prep), "news": news}
+
+
+def _bls_day_in(dates) -> str:
+    bls = {r["date"] for r in SP._csv_rows(SP_BLS())[1]}
+    return next(d for d in dates if d in bls)
+
+
+def news_floor(w: RD.World, rn, schedule, pr, out, problems: list[str]) -> dict:
+    """Q-246 (the lead's follow-up): the major-news floor on the reading call. The run reports a count over every
+    booked trade of every path (each ledger row joined to its interval, both ways); a planted maximum-size trade open
+    across a BLS release minute, built from a real ledger row of the run, is a violation and the survey's `news_check`
+    refuses it as conduct tier 1; the same trade at a non-release minute, below the maximum, or on a day with no release
+    passes; a Topstep run without a count, or on other calendars, refuses as a defect."""
+    from types import SimpleNamespace as NS
+
+    rep = out.news
+    if not isinstance(rep, dict) or rep.get("calendars") != sorted(SP.news_sources()) or rep.get("violations") != 0:
+        problems.append(f"the reading's major-news count: {rep}")
+        return {"report": rep}
+    prep = RD.prepared(rn, schedule)
+    sizing = prep.args["draws"]["sizing"]
+    seed, part = w.coin()
+    lag = int(prep.args["path"]["payout_lag_days"])
+    booked = joined = 0
+    template = None
+    for st in RD.starts_of(prep.dates, pr):
+        run = RN.run_unit(prep, st.index, list(pr.seeds), st.horizon, seed=seed, part=part, history=0,
+                          calendar=RD.calendar_set(prep.dates))
+        for u in RD.unit_rows(run.records, st, pr.seeds, name="design", arm=RN.POINT, blocks=prep.blocks,
+                              facts=prep.facts, latency=0.0, lag=lag):
+            led = {(st.index + int(t["historical_day"]), int(t["trade_index"])) for t in u["_trades"]
+                   if t.get("contracts")}
+            iv = {(int(r["i"]), int(r["j"])) for r in u["_rows"]}
+            booked += sum(1 for t in u["_trades"] if t.get("contracts"))
+            joined += len(led & iv)
+            if led != iv:
+                problems.append(f"the ledger's booked trades and the race's intervals differ at {st.date}: "
+                                f"{sorted(led ^ iv)[:3]}")
+            template = template or next((t for t in u["_trades"] if t.get("contracts")), None)
+    if booked != rep["checked"] or joined != booked or template is None:
+        problems.append(f"the count checked {rep['checked']} trades, the ledgers book {booked}, {joined} joined")
+        return {"report": rep}
+    day = _bls_day_in(prep.dates)
+    i = list(prep.dates).index(day)
+    st0 = RD.Start(i, day, 1)
+    cap = int(template["cap_micros"])
+
+    def lane(fill, exit_, n=cap):
+        return {"_rows": [{"i": i, "j": 0, "fill_bar": float(fill), "exit_bar_at_R": float(exit_)}],
+                "_trades": [{**template, "historical_day": 0, "trade_index": 0, "contracts": n}]}
+
+    def count(lg, at=st0):
+        r = SP.news_report(w.news)
+        SP.news_add(r, RD.news_log(lg, at, prep.dates, sizing), w.news, "planted")
+        return r
+
+    planted = count(lane(WK.slot(7, 20), WK.slot(7, 45)))         # 08:20 to 08:45 ET across the 08:30 release
+    clean = {"non-release minute": count(lane(WK.slot(9, 0), WK.slot(9, 30))),
+             "below the maximum": count(lane(WK.slot(7, 20), WK.slot(7, 45), n=cap - 1)) if cap > 1 else None,
+             "closed at the minute": count(lane(WK.slot(7, 0), WK.slot(7, 30)))}
+    other = next(k for k, d in enumerate(prep.dates) if d != day and d not in {r["date"] for r in
+                                                                                  SP._csv_rows(SP_BLS())[1]})
+    clean["no release that day"] = count(lane(WK.slot(7, 20), WK.slot(7, 45)) | {"_rows": [
+        {"i": other, "j": 0, "fill_bar": float(WK.slot(7, 20)), "exit_bar_at_R": float(WK.slot(7, 45))}]},
+        RD.Start(other, prep.dates[other], 1))
+    # the toy's runner stands for a tests' runner (the deciding Topstep checks of BEA's state are the unit tests'):
+    # the violation refuses as tier 1; a Topstep run refuses with no count, and before BEA is declared at all (m-2)
+    ctx = NS(spec=NS(parts={"runner": {"id": "survey_world:make_runner"}}))
+    top = NS(spec=NS(parts={"runner": {"id": SV.TOPSTEP_RUNNER}}))
+    caught = {}
+    try:
+        SV.news_check(ctx, dataclasses.replace(out, news=planted))
+        caught["violation"] = False
+    except SV._Refused as e:
+        caught["violation"] = e.cls == "tier1" and e.reason.startswith("major news")
+    for name, bad in {"no count": None, "BEA undeclared": rep}.items():
+        try:
+            SV.news_check(top, dataclasses.replace(out, news=bad))
+            caught[name] = False
+        except SV.SurveyRefused:
+            caught[name] = True
+    # m-3: a full-size fill at the open of the bar stamped 07:30 CT is in the market at the release instant
+    caught["open of the release bar"] = count(lane(WK.bar_of(7, 30), WK.slot(7, 45)))["violations"] == 1
+    # m-4: the stress arms counted through the same door (`DesignRunner.stress_news`), every booked trade
+    arms = rn.stress_news(schedule, pr)
+    caught["stress arms"] = set(arms) == {a for a in RN.ARMS if a != RN.POINT} and all(
+        a["checked"] > 0 and a["violations"] == 0 and a["calendars"] == rep["calendars"] for a in arms.values())
+    SV.news_check_arms(ctx, arms)
+    try:
+        RD.news_log({"_rows": [], "_trades": [{**template, "historical_day": 0, "trade_index": 0}]}, st0, prep.dates,
+                    sizing)
+        caught["no interval"] = False
+    except RD.ReadingRefused:
+        caught["no interval"] = True
+    SV.news_check(ctx, out)                                       # the real run's count passes
+    for name, c in clean.items():
+        if c is not None and c["violations"] != 0:
+            problems.append(f"a clean plant was counted a violation: {name}")
+    if planted["violations"] != 1 or not all(caught.values()):
+        problems.append(f"the planted violation {planted} or a refusal {caught}")
+    return {"report": rep, "booked": booked, "planted": planted["violations"], "caught": caught,
+            "stress_checked": {a: r["checked"] for a, r in arms.items()},
+            "clean": {k: (None if c is None else c["violations"]) for k, c in clean.items()}}
+
+
+def SP_BLS() -> Path:
+    from extended import VENDOR_STAGE2
+
+    return VENDOR_STAGE2 / SP.BLS_FILES[0]
 
 
 # ------------------------------------------------------------------------------------------------ end to end

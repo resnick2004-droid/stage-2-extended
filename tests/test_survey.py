@@ -1382,6 +1382,7 @@ def _accept_all(orig):
         return type("V", (), dict(accepted=True, reason="mutant", rule="m", evaluated=0, held=0,
                                   protocol_sha256=ctx.spec.protocol_sha256, size_at=0.0, size_bound=0.0,
                                   size_label="mutant", unsteppable_why={},          # E-325 (3)'s field
+                                  categoricals="tested", beside=[],                 # Q-246's fields
                                   reread_limits={n: {"value": float(got[n].value), "se": float(got[n].se)}
                                                  for n in ctx.limit_names}))()
     return m
@@ -2537,3 +2538,44 @@ def test_e325_m1_every_promoted_cell_refused_at_the_deciding_size_closes_the_sea
     ctx = make_ctx()
     SV.promote(ctx)                                  # the mutant: no close, no reading -- the test above would fail
     assert ctx.readings == []
+
+
+# ------------------------------------------------------------------------------------------------ Q-246
+
+
+def test_q246_a_beside_reading_cannot_change_a_rank_or_a_keep(eng, tmp_path, roots, monkeypatch):
+    """F-13's plateau reads the categoricals beside (Q-246, E-339 (2)): the finalists' ranks are fixed before the
+    plateau (`finalist_candidates`) and the keep is the verdict's own, so the categorical neighbours' readings -- here
+    replaced by planted spikes after the real check -- change no candidate's rank, keep, reason or deciding field."""
+    import copy
+
+    over = {"plateau": copy.deepcopy(W.SPEC["plateau"])}
+    over["plateau"]["rule"]["categoricals"] = "beside"
+    a = survey(eng, tmp_path / "a", roots, "plateau", spec_over=over)
+    real = eng.PL.check
+    spiked = {"n": 0}
+
+    def check(*args, **kw):
+        v = real(*args, **kw)
+        v.beside = [{**b, "read": True, "value": -1e9, "delta": 1e9, "z": 1e9, "holds_beside": False} for b in v.beside]
+        spiked["n"] += len(v.beside)
+        return v
+
+    monkeypatch.setattr(eng.PL, "check", check)
+    b = survey(eng, tmp_path / "b", roots, "plateau", spec_over=over)
+    assert spiked["n"] > 0
+
+    def deciding(out):
+        rows = []
+        for c in out.candidates:
+            c = copy.deepcopy(c)
+            if "plateau" in c:
+                assert c["plateau"]["categoricals"] == "beside"
+                c["plateau"].pop("beside")
+            rows.append(c)
+        return rows
+
+    assert a.candidates and any("plateau" in c for c in a.candidates)
+    assert any(x["levers"] == ["k"] for c in a.candidates if "plateau" in c for x in c["plateau"]["beside"])
+    assert deciding(a) == deciding(b)
+    assert [f["id"] for f in a.finalists] == [f["id"] for f in b.finalists]

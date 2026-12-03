@@ -59,7 +59,8 @@ with the coin seeds (a fixed history's luck) is not removed by a re-read: that i
 3.7).
 
 **The neighbourhood** (`neighbours`), every step a declared number of the lever's own units (`PlateauRule.steps`):
-- **every lever active in the finalist is stepped** (the red team's m-1), and a rule that leaves one out is refused. A
+- **every lever active in the finalist is stepped** (the red team's m-1) -- or, under `categoricals="beside"`, a
+  categorical read beside (below) -- and a rule that leaves one out is refused. A
   categorical takes the step ``"cells"``: each of its other cells. A lever whose cells depend on the stepped lever (a
   source's latency and entry cells), or whose activity it sets (a slot's on/off), is repaired to its centre
   (`Space.repair`), never left invalid;
@@ -77,9 +78,26 @@ team's m-2), and **a second check of one finalist in one ledger is refused**, un
 at least one neighbour generated, of which none is both admitted by the space and live -- **every step from it is
 outside the range or refused by the space, or every neighbour it reaches is inert** (the caller's `inert`) -- is
 unsteppable for this candidate. It is recorded beside the verdict (`unsteppable`, with its reason in
-`unsteppable_why`), asks no reads and is never counted toward `min_per_lever`: a rejection by construction carries no
-information about luck. Every other lever keeps its full test. (`lever_reads` does the counting. In a drawn box a lever
+`unsteppable_why`), asks no reads and is never counted toward `min_per_lever`. The inert half is exact (an inert
+neighbour's reading equals the candidate's); the refused half reads the candidate on fewer directions, so a direction
+the space forbids is tested by no plateau, and the held-out test, not the plateau, bounds the verdict (the fix check's
+m-1, E-332 (2)). Every other lever keeps its full test. (`lever_reads` does the counting. In a drawn box a lever
 that no draw moved is not unsteppable: it reads zero and is thin, as before.)
+
+**Categoricals read beside** (Q-246; the operator's directive E-339 (2); `PlateauRule.categoricals`). Under
+``"tested"`` (Wave 3.4's rule, the default) a categorical's other cells are neighbours like any step. Under
+``"beside"`` the plateau **steps continuous and integer levers only**: a categorical lever, an on/off toggle included,
+is not part of the test -- its other cells (``"cells"``, as above, repaired the same way) are proposed as cells of the
+plateau role, read on the same re-read protocol **after** every tested neighbour, and **reported beside the verdict**
+(`PlateauVerdict.beside`: each one's d, se and z, whether it would have held, inert or not, or why it was not read --
+refused by the space, or by the caller's own refusal of a design, `beside_refused`, such as its book or its gate).
+A beside reading is **never a refusal and never counted**: not toward `min_neighbours`, `min_per_lever`, the share,
+the unsteppable or unreadable rules, or the size figures; the verdict's accepted flag and reason are fixed before any
+beside neighbour is read, so no beside reading can change them. The reason: a categorical's other cell (another
+payout path, price path, latency cell, source or a slot switched on or off) is another design, not a nearby one; its
+reading differs by the real effect of that choice, which a plateau rule would read as a spike, refusing a true
+optimum. A history peak along a categorical direction is therefore not tested here; the held-out test, not the
+plateau, bounds the verdict.
 
 **The verdict.** The finalist is **accepted** when all four hold:
 - at least one steppable lever has `min_per_lever` read neighbours (otherwise it is **unreadable**: refused, never
@@ -121,6 +139,10 @@ NO_STEP = "no step generated: one cell, or every step outside the range"
 ALL_REFUSED = "every step outside the range or refused by the space"
 ALL_INERT = "every neighbour reached is inert"
 UNREADABLE = "unreadable"
+#: Q-246 (E-339 (2)): how a rule treats a categorical lever -- `tested` (its other cells neighbours like any step,
+#: Wave 3.4's rule) or `beside` (read and reported beside the verdict, never counted, never a refusal)
+TESTED, BESIDE = "tested", "beside"
+CATEGORICAL_MODES = (TESTED, BESIDE)
 #: the correlation between two neighbours' differences from one shared re-read, equal variances (exactly one half)
 RHO = 0.5
 _GH = np.polynomial.hermite_e.hermegauss(96)
@@ -249,10 +271,14 @@ class PlateauRule:
     min_per_lever: int
     neighbourhood: str = "axes"
     draws: int = 0
+    #: Q-246: `tested` (Wave 3.4's rule) or `beside` (categoricals read and reported beside, never counted)
+    categoricals: str = TESTED
 
     def __post_init__(self) -> None:
         if self.side not in SIDES:
             raise PlateauRefused(f"side is one of {SIDES}")
+        if self.categoricals not in CATEGORICAL_MODES:
+            raise PlateauRefused(f"categoricals is one of {CATEGORICAL_MODES}")
         if self.neighbourhood not in NEIGHBOURHOODS:
             raise PlateauRefused(f"neighbourhood is one of {NEIGHBOURHOODS}")
         if int(self.radius) < 1 or not self.steps:
@@ -270,6 +296,8 @@ class PlateauRule:
     def sha256(self) -> str:
         d = asdict(self)
         d["steps"] = sorted((k, v) for k, v in self.steps.items())
+        if self.categoricals == TESTED:
+            del d["categoricals"]              # Q-246: Wave 3.4's rule keeps its sha; `beside` is a different rule
         return hashlib.sha256(json.dumps(d, sort_keys=True, default=str).encode("utf-8")).hexdigest()
 
     def validate(self, space: SS.Space, design: Mapping[str, Any] | None = None) -> None:
@@ -329,6 +357,11 @@ class PlateauVerdict:
     #: E-325 (3): why each lever in `unsteppable` is so -- no step generated (`NO_STEP`), or, for this candidate, every
     #: step outside or refused (`ALL_REFUSED`), or every neighbour reached inert (`ALL_INERT`)
     unsteppable_why: dict[str, str] = field(default_factory=dict)
+    #: Q-246: the rule's categorical mode, and under `beside` every categorical neighbour, read after the verdict was
+    #: fixed and reported here only: {"moved", "levers", "read", ...} -- read: its id, value, d, se, z, `holds_beside`
+    #: (whether it would have held) and `inert`; not read: `refused` (the space's class and reason, or the caller's)
+    categoricals: str = TESTED
+    beside: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _moved(space: SS.Space, design: Mapping[str, Any], name: str, k: int, step: Any) -> dict[str, Any] | None:
@@ -347,11 +380,22 @@ def _stepped(space: SS.Space, rule: PlateauRule, design: Mapping[str, Any]) -> l
     return [d.name for d in space.dims if d.name in rule.steps and space.active(d, design)]
 
 
+def _is_beside(space: SS.Space, rule: PlateauRule, name: str) -> bool:
+    return rule.categoricals == BESIDE and space.dim(name).kind == SS.CAT
+
+
+def _tested(space: SS.Space, rule: PlateauRule, design: Mapping[str, Any]) -> list[str]:
+    """Q-246: the stepped levers the test reads -- every one under `tested`; under `beside` the continuous and integer
+    ones only."""
+    return [n for n in _stepped(space, rule, design) if not _is_beside(space, rule, n)]
+
+
 def neighbours(space: SS.Space, design: Mapping[str, Any], rule: PlateauRule, *, seed: int | None = None
                ) -> tuple[list[tuple[dict[str, Any], str, tuple[str, ...]]], list[str], list[str]]:
-    """([(neighbour, what moved, the levers moved)], [outside], [unsteppable levers]) of `design` under `rule`."""
+    """([(neighbour, what moved, the levers moved)], [outside], [unsteppable levers]) of `design` under `rule`: the
+    tested neighbours only (under `categoricals="beside"` no categorical moves; `beside_neighbours` gives those)."""
     rule.validate(space)
-    act = _stepped(space, rule, design)
+    act = _tested(space, rule, design)
     out: list[tuple[dict[str, Any], str, tuple[str, ...]]] = []
     outside: list[str] = []
     unsteppable: list[str] = []
@@ -411,6 +455,24 @@ def neighbours(space: SS.Space, design: Mapping[str, Any], rule: PlateauRule, *,
         elif moved:
             out.append((space.repair(nb, levers), ", ".join(moved), tuple(levers)))
     return out, outside, unsteppable
+
+
+def beside_neighbours(space: SS.Space, design: Mapping[str, Any], rule: PlateauRule
+                      ) -> list[tuple[dict[str, Any], str, tuple[str, ...]]]:
+    """Q-246: [(neighbour, what moved, the lever moved)] read beside the verdict -- under `categoricals="beside"`, each
+    other cell of each categorical lever active in `design`, alone (axes-wise, whatever the rule's neighbourhood),
+    repaired as a tested neighbour is; none under `tested`."""
+    rule.validate(space)
+    out: list[tuple[dict[str, Any], str, tuple[str, ...]]] = []
+    for name in _stepped(space, rule, design):
+        if not _is_beside(space, rule, name):
+            continue
+        for c in space.dim(name).cells_of(design):
+            if c != design[name]:
+                nb = dict(design)
+                nb[name] = c
+                out.append((space.repair(nb, [name]), f"{name} -> {c!r}", (name,)))
+    return out
 
 
 def lever_reads(stepped: list[str], structural: list[str], generated: list[tuple[str, ...]],
@@ -473,7 +535,8 @@ def paired(got: SS.Reading, base: SS.Reading) -> tuple[float, float]:
 
 def check(finalist: Any, space: SS.Space, rule: PlateauRule, evaluate: Callable[..., Any], *,
           ledger: SS.CellLedger, ledger_seed: int, seed: int | None = None,
-          inert: Callable[[Mapping[str, Any], Mapping[str, Any]], bool] | None = None) -> PlateauVerdict:
+          inert: Callable[[Mapping[str, Any], Mapping[str, Any]], bool] | None = None,
+          beside_refused: tuple[type[BaseException], ...] = ()) -> PlateauVerdict:
     """The plateau check (the module docstring). `evaluate(design, protocol=...)` is the caller's runner, handed the
     ledger's re-read protocol; `ledger_seed` the plateau role's seed; `seed` the box stream's. The selection protocol
     and the re-read seeds are the ledger's (declared by the survey), never the caller's. `inert(neighbour, finalist)`
@@ -481,7 +544,13 @@ def check(finalist: Any, space: SS.Space, rule: PlateauRule, evaluate: Callable[
     replay -- recorded beside (`PlateauVerdict.inert`), never counted toward `min_neighbours`, `min_per_lever` or the
     share; a lever whose every neighbour is inert, or whose every step is refused, is unsteppable for this candidate
     (E-325 (3), `lever_reads`), and a candidate left with no steppable lever holding `min_per_lever` reads is refused
-    as unreadable."""
+    as unreadable. **Q-246:** under `rule.categoricals == "beside"` the categorical neighbours (`beside_neighbours`)
+    are read after the verdict is fixed and reported in `PlateauVerdict.beside` only; `beside_refused` names the
+    caller's own refusals of a design (its book or its gate) that a beside neighbour may raise -- recorded beside, never
+    a refusal of the candidate. Any other exception, from a tested or a beside neighbour, propagates as before."""
+    if not isinstance(beside_refused, tuple) or not all(isinstance(x, type) and issubclass(x, BaseException)
+                                                        for x in beside_refused):
+        raise PlateauRefused("beside_refused is a tuple of exception classes")
     f = SS.admit_one(finalist, ledger=ledger, roles=SS.searched)
     reread = ledger.reread
     why = space.check(f.design)
@@ -491,17 +560,57 @@ def check(finalist: Any, space: SS.Space, rule: PlateauRule, evaluate: Callable[
     role = f"plateau:{f.id}"
     pen = ledger.begin(role, int(ledger_seed), rule=rule.sha256(), reread=tuple(reread.seeds))
     try:
-        return _check(f, space, rule, evaluate, ledger, reread, pen, seed, inert)
+        keep: dict[str, Any] = {}
+        v = _check(f, space, rule, evaluate, ledger, reread, pen, seed, inert, keep)
+        v.categoricals = rule.categoricals
+        v.beside = _read_beside(f, keep["base"], space, rule, evaluate, ledger, reread, pen, inert, beside_refused)
+        return v
     finally:
         pen.close()                            # n-2: no neighbour enters the role after the check returns
 
 
+def _read_beside(f: SS.Reading, base: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable[..., Any],
+                 ledger: SS.CellLedger, reread: SS.Protocol, pen: SS.RolePen, inert: Any,
+                 refusals: tuple[type[BaseException], ...]) -> list[dict[str, Any]]:
+    """Q-246: the categorical neighbours (`beside_neighbours`), each recorded in the plateau role and read on the
+    re-read protocol after the verdict is fixed, paired with the finalist's one re-read `base`; reported only (the
+    module docstring)."""
+    nbs = beside_neighbours(space, f.design, rule)
+    role = pen.role
+    rows: list[dict[str, Any]] = []
+    for nb, moved, levers in nbs:
+        r = space.check(nb)
+        pen.record(space, nb, refusal=r)
+        if r is not None:
+            rows.append({"moved": moved, "levers": list(levers), "read": False, "refused": f"{r[0]}: {r[1]}"})
+            continue
+        try:
+            raw = evaluate(nb, protocol=reread)
+        except refusals as e:                  # the caller's refusal of a design: beside, never the candidate's
+            rows.append({"moved": moved, "levers": list(levers), "read": False,
+                         "refused": f"{getattr(e, 'cls', type(e).__name__)}: {getattr(e, 'reason', e)}"})
+            continue
+        got = SS.admit_one(raw, ledger=ledger, reread=True, roles=lambda x: x == role)
+        if not echoes(got, nb, reread):
+            raise PlateauRefused(f"the beside neighbour ({moved}) was not read as asked: its design on the re-read "
+                                 "protocol")
+        d, se = paired(got, base)
+        z = zscore(d, se, rule)
+        rows.append({"id": got.id, "moved": moved, "levers": list(levers), "read": True, "value": float(got.value),
+                     "delta": d, "se": se, "z": z, "holds_beside": holds(z, rule),
+                     "inert": bool(inert(nb, dict(f.design))) if inert is not None else False})
+    return rows
+
+
 def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable[..., Any], ledger: SS.CellLedger,
-           reread: SS.Protocol, pen: SS.RolePen, seed: int | None, inert: Any = None) -> PlateauVerdict:
+           reread: SS.Protocol, pen: SS.RolePen, seed: int | None, inert: Any = None,
+           keep: dict[str, Any] | None = None) -> PlateauVerdict:
     role = pen.role
     base = SS.admit_one(evaluate(dict(f.design), protocol=reread), ledger=ledger, reread=True, roles=SS.searched)
     if not echoes(base, f.design, reread):
         raise PlateauRefused("the finalist's re-read was not read as asked: its design on the re-read protocol")
+    if keep is not None:
+        keep["base"] = base                    # Q-246: the beside neighbours are paired with this same re-read
     limits: dict[str, dict[str, float | None]] = {}
     for m in ledger.measures:                  # F-3: every declared limit, on the same fresh seeds
         lp = ledger.protocol_for(m, reread=True)
@@ -532,7 +641,7 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
     rows = [r for r in rows if not r["inert"]]                # E-323 m2-4: an inert neighbour counts for nothing
     # E-325 (3): a lever whose every step is refused or whose every neighbour is inert is unsteppable for this
     # candidate -- recorded beside, asking no reads
-    per_lever, why = lever_reads(_stepped(space, rule, f.design), list(unsteppable), [lv for _, _, lv in nbs],
+    per_lever, why = lever_reads(_tested(space, rule, f.design), list(unsteppable), [lv for _, _, lv in nbs],
                                  read_all)
     why_all = {**{name: NO_STEP for name in unsteppable}, **why}
     unsteppable = list(unsteppable) + [name for name in why if name not in unsteppable]
@@ -582,5 +691,6 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
 
 __all__ = ["TASK", "SIDES", "NEIGHBOURHOODS", "CELLS", "FORM", "RHO", "PlateauRefused", "p_all_hold",
            "critical_value", "critical_z", "size_bound",
-           "PlateauRule", "PlateauVerdict", "neighbours", "lever_reads", "holds", "zscore", "echoes", "paired", "check",
-           "NO_STEP", "ALL_REFUSED", "ALL_INERT", "UNREADABLE"]
+           "PlateauRule", "PlateauVerdict", "neighbours", "beside_neighbours", "lever_reads", "holds", "zscore",
+           "echoes", "paired", "check", "NO_STEP", "ALL_REFUSED", "ALL_INERT", "UNREADABLE", "TESTED", "BESIDE",
+           "CATEGORICAL_MODES"]

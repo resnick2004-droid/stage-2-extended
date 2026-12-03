@@ -58,6 +58,13 @@ def test_the_reading_call_reads_the_protocols_starts_and_seeds_and_its_controls_
     assert out["ok"], out["problems"]
     assert out["shape"][1] == 2 and out["positions"] > 0 and 0.9 <= out["realised_min"] <= 1.0
     assert all(out["refusals"].values()) and len(out["refusals"]) == 9
+    # Q-246 (the lead's follow-up): the major-news floor's count over every booked trade, a planted violation refused
+    n = out["news"]
+    assert n["report"]["violations"] == 0 and n["booked"] == n["report"]["checked"] == out["positions"]
+    assert n["planted"] == 1 and set(n["caught"]) == {"violation", "no count", "BEA undeclared", "no interval",
+                                                      "open of the release bar", "stress arms"}
+    assert set(n["stress_checked"]) == {"worse_1", "missed_0.1"} and all(v > 0 for v in n["stress_checked"].values())
+    assert all(n["caught"].values()) and all(v in (0, None) for v in n["clean"].values())
 
 
 def test_screen_promote_and_the_inert_check_run_end_to_end_through_the_reading_call():
@@ -170,7 +177,8 @@ def scan(src: str) -> list[str]:
                 out.append(f"calls {who}.simulate in {where or 'the module'}")
             if what == "route_simulate" and not (who == "SR" and where == "real_arms"):
                 out.append(f"calls {who}.route_simulate in {where or 'the module'}")
-            if what == "run_unit" and not (who == "RN" and where == "design_arm"):
+            if what == "run_unit" and not (who == "RN" and where in ("design_arm", "stress_news")):  # m-4: the stress
+                # arms' news count reads the same door at the stress arms
                 out.append(f"calls {who}.run_unit in {where or 'the module'}")
         if isinstance(node, ast.keyword) and node.arg == "outcome":
             if not (owner.get(id(node)) == "real_arms" and isinstance(node.value, ast.Name)
@@ -190,12 +198,14 @@ def test_the_reading_module_reaches_the_engine_only_through_its_doors():
 
 @pytest.mark.parametrize("old,new", [
     ("        rec = SRP.simulate(job.blocks,", "        rec = TB.simulate(job.blocks,"),
-    ("        run = RN.run_unit(prep, st.index,", "        run = SRP.simulate(prep, st.index,"),
+    ("\n        run = RN.run_unit(prep, st.index,", "\n        run = SRP.simulate(prep, st.index,"),
+    ("\n            run = RN.run_unit(prep, st.index,", "\n            run = SRP.simulate(prep, st.index,"),  # m-4
     ("                                       outcome=outcome)", "                                       outcome=\"vendored\")"),
     ("    from extended import survey_route as SR\n\n    seed, part = world.coin()",
      "    from extended import survey_route as SR\n    from extended import design_trades as DT\n\n"
      "    seed, part = world.coin()"),
-], ids=["baseline-around-the-replay", "design-around-the-route", "vendored-outcome", "facts-around-the-route"])
+], ids=["baseline-around-the-replay", "design-around-the-route", "stress-news-around-the-route", "vendored-outcome",
+        "facts-around-the-route"])
 def test_a_planted_bypass_fails_the_scan(old, new):
     src = READING.read_text(encoding="utf-8")
     assert src.count(old) == 1, old

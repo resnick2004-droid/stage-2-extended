@@ -612,3 +612,134 @@ def test_the_surveys_inert_check_reads_the_runs_journey():
     assert SV.same_journey(ctx, c, a, proto) is False
     with pytest.raises(SV.SurveyRefused):
         SV.same_journey(ctx, dict(CENTRE, x2=0.6), a, proto)
+
+
+# ------------------------------------------------------------------------------------------------ Q-246: beside
+
+
+def beside(**kw):
+    return rule(categoricals=PL.BESIDE, **kw)
+
+
+def cat_spike_fn(d):
+    """Flat on every real and integer lever near the centre; the categorical's other cells far worse (another design,
+    a toggle's real effect): a categorical drop."""
+    return plateau_fn(d) + (0.0 if d["c"] == CENTRE["c"] else 1.0)
+
+
+def n_drop_fn(d):
+    """Flat everywhere but along the integer lever: one step of n either way is far worse (an integer drop)."""
+    return plateau_fn(d) + (0.0 if d["n"] == CENTRE["n"] else 1.0)
+
+
+#: the deciding fields of a verdict: everything but the beside report and the rule's mode
+DECIDING = ("accepted", "reason", "selection_value", "reread_value", "neighbours", "outside", "refused", "inert",
+            "evaluated", "held", "share", "per_lever", "unsteppable", "unsteppable_why", "size_at", "size_bound",
+            "size_label", "reread_limits", "rule", "form", "reread_seeds")
+
+
+def _deciding(v):
+    return {k: getattr(v, k) for k in DECIDING if hasattr(v, k)}
+
+
+def test_q246_a_categorical_drop_no_longer_refuses_and_is_reported_beside():
+    tested, _ = run(cat_spike_fn, sd=0.0)
+    assert not tested.accepted and tested.categoricals == PL.TESTED and tested.beside == []
+    v, led = run(cat_spike_fn, sd=0.0, r=beside())
+    assert v.accepted and v.categoricals == PL.BESIDE
+    assert v.evaluated == 8 and set(v.per_lever) == {"x1", "x2", "x3", "n"}            # c is never counted
+    assert all("c" not in n["levers"] for n in v.neighbours + v.refused + v.inert)
+    assert sorted(b["moved"] for b in v.beside) == ["c -> 'a'", "c -> 'c'"]
+    assert all(b["read"] and not b["holds_beside"] and b["delta"] == pytest.approx(1.0) for b in v.beside)
+    # each beside neighbour is a cell of the plateau role, read on the re-read protocol
+    role = f"plateau:{SS.design_id(CENTRE)}"
+    assert led.counts()["by_role"][role] == 10
+    assert {b["id"] for b in v.beside} <= {r["id"] for r in led.rows if r["role"] == role}
+
+
+def test_q246_a_continuous_or_integer_drop_still_refuses():
+    for fn in (spike_fn, n_drop_fn):
+        v, _ = run(fn, sd=0.0, r=beside())
+        assert not v.accepted and v.reason.startswith("refused"), fn.__name__
+    v, _ = run(n_drop_fn, sd=0.0, r=beside())
+    assert [n["levers"] for n in v.neighbours if not n["holds"]] == [["n"], ["n"]]
+
+
+def test_q246_a_beside_reading_cannot_change_the_verdict():
+    """The deciding fields are the same whatever the categorical's other cells read -- flat, a drop, a rise -- or
+    whether they are refused or inert: the verdict is fixed before any beside neighbour is read."""
+    base, _ = run(plateau_fn, sd=0.0, r=beside())
+    for fn in (cat_spike_fn, lambda d: plateau_fn(d) - (0.0 if d["c"] == CENTRE["c"] else 1.0)):
+        v, _ = run(fn, sd=0.0, r=beside())
+        assert _deciding(v) == _deciding(base)
+    inert, _ = run(cat_spike_fn, sd=0.0, r=beside(), inert=_inert_c)
+    assert _deciding(inert) == _deciding(base) and all(b["inert"] for b in inert.beside)
+    # and with a refusal of a beside design by the caller (its book or gate)
+    class Booked(Exception):
+        cls, reason = "book", "no account takes it"
+
+    ev = TY.evaluator(plateau_fn, 0.0)
+
+    def refusing(design, *, protocol):
+        if design["c"] != CENTRE["c"]:
+            raise Booked()
+        return ev(design, protocol=protocol)
+
+    r, _ = run(plateau_fn, sd=0.0, r=beside(), evaluate=refusing, beside_refused=(Booked,))
+    assert _deciding(r) == _deciding(base)
+    assert [b["refused"] for b in r.beside] == ["book: no account takes it"] * 2 and not any(b["read"] for b in r.beside)
+    with pytest.raises(Booked):                          # undeclared, the caller's refusal propagates as before
+        run(plateau_fn, sd=0.0, r=beside(), evaluate=refusing)
+    with pytest.raises(PL.PlateauRefused, match="beside_refused"):
+        run(plateau_fn, sd=0.0, r=beside(), beside_refused=Booked)
+
+
+def test_q246_on_off_toggles_and_space_refusals_are_read_beside():
+    """The slot toy: a slot's on/off, its source and the design-wide routing are categoricals -- read beside; a cell
+    the space refuses (copying a trade across accounts) is recorded beside as refused, never read."""
+    sp = TY.slot_space()
+    d = slot_design(sp)
+    v, led = run(lambda x: 0.0, design=d, r=slot_rule(sp, categoricals=PL.BESIDE), space=sp)
+    cats = {x.name for x in sp.dims if x.kind == SS.CAT}
+    assert v.accepted and not any(set(n["levers"]) & cats for n in v.neighbours + v.refused)
+    moved = {b["moved"]: b for b in v.beside}
+    assert "s2.0.on -> 'on'" in moved and moved["s2.0.on -> 'on'"]["read"]
+    assert "s1.0.T1 -> 'b'" in moved
+    bad = moved["routing -> 'copy_trade_across_accounts'"]
+    assert not bad["read"] and bad["refused"].startswith("tier1: ")
+    assert sp.dim("s1.0.on").kind == SS.CAT
+
+
+def test_q246_the_rule_mode_is_validated_and_hashed():
+    with pytest.raises(PlateauRefused, match="categoricals"):
+        rule(categoricals="ignored")
+    import hashlib
+    import json
+    from dataclasses import asdict
+
+    r = rule()
+    d = asdict(r)
+    d.pop("categoricals")
+    d["steps"] = sorted(r.steps.items())
+    assert r.sha256() == hashlib.sha256(json.dumps(d, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    assert beside().sha256() != r.sha256()                 # a different rule, a different role sha
+
+
+def test_mutation_beside_levers_still_tested_is_caught(monkeypatch):
+    monkeypatch.setattr(PL, "_is_beside", lambda space, rule, name: False)
+    v, _ = run(cat_spike_fn, sd=0.0, r=beside())
+    assert not v.accepted                                  # the categorical drop refuses again: killed
+
+
+def test_mutation_a_beside_reading_entering_the_verdict_is_caught(monkeypatch):
+    real = PL._read_beside
+
+    def leaky(*a, **kw):
+        rows = real(*a, **kw)
+        if any(r.get("read") and not r["holds_beside"] for r in rows):
+            raise PL.PlateauRefused("refused: a categorical spike")
+        return rows
+
+    monkeypatch.setattr(PL, "_read_beside", leaky)
+    with pytest.raises(PL.PlateauRefused):
+        run(cat_spike_fn, sd=0.0, r=beside())               # the verdict test above would fail: killed

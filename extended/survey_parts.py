@@ -21,8 +21,11 @@ design-wide dimension in place of one a slot, its range the loader's (the route'
 required** (item 6; section 3's S1 row, E-297 (3)): the space refuses (`PartsRefused`) unless S1's reading loads --
 in a clean checkout without `results/s1_range.csv` as anywhere else -- never falling back to a space without S1; the
 reading itself is `s1_range.load_range`'s, which refuses any file but the pinned one (`s1_range.PINNED_SHA256`).
-`k_max(space)` is the plateau's largest axes neighbourhood on the built space (section 7: refused above
-`K_MAX_DECLARED`).
+`k_max(space)` is the plateau's largest axes neighbourhood on the built space, every lever's neighbours counted, the
+categoricals' read beside included (section 13's bound on the plateau's cells: refused above `K_MAX_DECLARED`);
+`k_stepped(space)` the largest **tested** neighbourhood -- continuous and integer levers only, the categoricals read
+beside under F-13's rule (Q-246, E-339 (2); `plateau.PlateauRule.categoricals`) -- the k of the exact law's
+tolerance (section 7: refused above `K_STEPPED_DECLARED`).
 
 **The schedule builder (item 2).** The survey's design is mapped onto the route's space -- the same loader's
 `from_lever_space(slots=)`, every on slot's S2 the design's one w, each held lever at its declared cell -- by
@@ -37,11 +40,57 @@ table keys alone, read by the exact-bound screen before the campaign, `extended/
 the reading's units (start by seed) the runner reports: `supply` (the
 fewest scheduled trades in any search year: none in some year refuses), `unresolved_share` (the largest of the overall
 and every search year's share of trades reaching the 15:10 CT flatten: above D-212's line as D-308 raised it, read by
-`t7_forecast.admission_line` from Stage 2's vendored config, refuses), `realised_risk` (the share of trades whose
-realised risk is within `REALISED_TOL` of the allowance-capped intention: below `REALISED_SHARE` refuses; section 4's
-row, E-022 (1), E-032), `stop_band` (the scheduled trades outside the stop band: any refuses) and `pair_share` (the
-largest resting component's share of fills the pair rule settled: above `pair_cap` refuses). The gate reads nothing
-else (F-10).
+`t7_forecast.admission_line` from Stage 2's vendored config, refuses), the path keys `realised_risk` (each unit's
+share of booked trades whose realised risk is within `REALISED_TOL` of the allowance-capped intention) and
+`realised_booked` (each unit's booked trades) -- **the reading's pooled share below `REALISED_SHARE` less
+`REALISED_Z` start-clustered standard errors refuses**, the rule below; section 4's row, E-022 (1), E-032 --,
+`stop_band` (the scheduled trades outside
+the stop band: any refuses) and `pair_share` (the largest resting component's share of fills the pair rule settled:
+above `pair_cap` refuses). The gate reads nothing else (F-10).
+
+**The realised-risk gate: the reading's pooled share, start-clustered (Q-246; the operator's directive E-339 (2);
+re-declared at the red team's B-1, the lead's remedy (a)).** History of the rule: the first refused a design when any
+one unit fell below `REALISED_SHARE`, so its false refusal grew with the units read (towards one at the deciding and
+re-read sizes); Q-246's next form counted units below, then starts below, against a line calibrated at the least
+favourable trade count -- but the share of starts below has a null mean q(N, p0) that moves with the trades N a start
+books, which the design's levers set, so the share it enforced was about 0.76 at N = 10 and 0.82 at N = 20, not 0.90
+(the red team's B-1). Both are kept as mutants a test kills (`tests/test_realised_gate.py`). The rule now:
+- *the statistic* -- **the reading's pooled realised share** P = sum W / sum B over every start and seed index, W a
+  unit's booked trades within `REALISED_TOL` of their capped intention and B its booked trades (the keys
+  `realised_risk` x `realised_booked` and `realised_booked`; `realised_start_counts` recovers W exactly and refuses a view
+  where it is not a whole count); its expectation is the history's own share of trades within, at any trade count;
+- *its standard error* -- **clustered at the start**, the unit of independence across the coin's draws (the coin key
+  carries the start, `three_way_keys`' choice 3): the ratio estimator's sandwich variance over starts,
+  se^2 = S / (S - 1) x sum_s (W_s - P B_s)^2 / (sum B)^2, W_s and B_s a start's sums over its seed indices
+  (`realised_pooled`), so any dependence among one start's seed indices and trades is inside its cluster;
+- *the gate* -- **refuse when P < `REALISED_SHARE` - `REALISED_Z` x se** (`realised_refuses`), one-sided, `REALISED_Z`
+  the standard normal's 1 - `REALISED_ALPHA` quantile declared before any reading: a design at the contract's edge
+  (P's expectation exactly 0.90) is refused at about `REALISED_ALPHA`, flat in the trades a start books and in the
+  start count, and a design below the edge with probability rising to one as the starts grow; a reading that books no
+  trade passes (supply gates an empty schedule); fewer than two starts refuse (no variance), and a Topstep run below
+  `REALISED_STARTS_MIN` starts refuses at run time (`survey.gate_check`, the red team's m-5);
+- `REALISED_STARTS_MIN`, the fewest starts a reading the gate decides on carries: E-326 (3)'s coarsest screen (every
+  `survey_seeds.SCREEN_STRIDE`'s largest-th start of the pinned search calendar's sessions,
+  `results/search_calendar.csv`, at the offset that leaves the fewest: `realised_starts`); the rate is checked from
+  there to the deciding size;
+- *the level and power, printed* -- `realised_calibration(n_starts, sizes)` gives, for each declared read size, its
+  starts and units, the rate at the edge by a seeded simulation of the gate's own statistic
+  (`realised_simulate`, `REALISED_SIM_SEED`, `REALISED_SIM_REPS`; each start's trades independent at p, the trades
+  a start books `REALISED_POWER_TRADES`), the effective line at the edge's standard error by trade count
+  (`realised_effective_line`) and the power by the normal approximation (`realised_power`) on `REALISED_POWER_P`;
+  `scripts/f13_realised_line.py` prints it for the draft's declared sizes;
+- *what it does not cover (the red team's m-1, disclosed)* -- the start-clustered variance is conditional on the
+  history: it measures the coin's spread across starts, not the dependence the starts share through the history
+  (overlapping starts read the same historical trades). The gate reads whether this history's trades were realised
+  within the tolerance at the contract's share; its level is the coin's, never a statement over histories.
+
+**The major-news floor (item 7; section 4's conduct row; wired into the reading at Q-246's follow-up).** No position at
+the full maximum position size of its account's state open across a declared release minute: `load_news` builds the
+minutes (BLS 08:30 ET days, scheduled FOMC statements, and BEA's GDP releases once `BEA_DECLARED`), `news_violations`
+counts on a taken-trade log (`NEWS_LOG_KEYS`), refusing a day the calendars do not cover; the reading call builds each
+path's log from the engine's ledger and the race's intervals and fills a report (`news_report`, `news_add`;
+`survey_reading.design_arm`), and the survey refuses a design with any violation as conduct tier 1 before its gate
+(`survey.news_check`), its reason recorded.
 
 **The runner and the playbook (item 2; Q-234, E-317).** `make_runner(coin_role=, side_rules=, source_params=)` is
 `survey_runner.DesignRunner` at its declared parameters (each design's job, its units, the stress arms;
@@ -80,14 +129,34 @@ HELD = {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}   # S5 fixed
 #                                                                        prices fees by the mini-mix only, D-324)
 DESIGN_WIDE = ("S2",)
 HELD_LABEL = "held by the declaration (F-13 section 3): fixed at its declared cell, never a dimension"
-#: section 7's declared bound on the plateau's largest axes neighbourhood (`k_max` refuses a space above it)
+#: section 13's declared bound on the plateau's largest axes neighbourhood, every lever's neighbours counted (the
+#: categoricals' read beside included): `k_max` refuses a space above it
 K_MAX_DECLARED = 75
+#: Q-246: section 7's declared bound on the plateau's largest **tested** neighbourhood (continuous and integer levers;
+#: the categoricals read beside): the k of the exact law's tolerance, `plateau.critical_value(0.05, K_STEPPED_DECLARED,
+#: 64)`; `k_stepped` refuses a space above it
+K_STEPPED_DECLARED = 44
 #: section 4's realised-risk row (E-022 (1), E-032): within this share of the allowance-capped intention ...
 REALISED_TOL = 0.10
-#: ... on at least this share of trades
+#: ... on at least this share of trades (the reading's pooled realised share; the contract's edge)
 REALISED_SHARE = 0.90
+#: Q-246 (E-339 (2); re-declared at the red team's B-1): the pooled rule's one-sided level and its normal quantile,
+#: declared before any reading -- a design at the contract's edge is refused about `REALISED_ALPHA` of the time
+#: (the module docstring); `REALISED_Z` is the standard normal's 1 - `REALISED_ALPHA` quantile, recomputed by
+#: `tests/test_realised_gate.py`
+REALISED_ALPHA = 0.05
+REALISED_Z = 1.6448536269514722
+#: the fewest starts a reading the gate decides on carries (E-326 (3)'s coarsest screen on the pinned search calendar:
+#: every largest-stride-th of its sessions); a Topstep run below it refuses (`survey.gate_check`, m-5)
+REALISED_STARTS_MIN = 103
+#: printed beside, never a line: the planted rates within the tolerance, the trades a start books, and the seeded
+#: simulation of the rate at the edge (the brief's number as its seed; draws for the print and the tests only)
+REALISED_POWER_P = (0.8, 0.85, 0.88)
+REALISED_POWER_TRADES = (9, 10, 12, 16, 20, 30, 32, 160)
+REALISED_SIM_SEED = 246
+REALISED_SIM_REPS = 4000
 #: the gate's keys, exactly the survey-spec block's (F-10)
-GATE_KEYS = ("supply", "unresolved_share", "realised_risk", "stop_band", "pair_share")
+GATE_KEYS = ("supply", "unresolved_share", "realised_risk", "realised_booked", "stop_band", "pair_share")
 #: the reachability check's protocol: the search years, one seed index; the ledger is the check's own
 _REACH_BLOCKS = (("2020-01-02", "2023-12-29"),)
 
@@ -299,6 +368,27 @@ def k_max(space: SS.Space) -> int:
     return total
 
 
+def k_stepped(space: SS.Space) -> int:
+    """Q-246: the plateau's largest **tested** axes neighbourhood on the built space under F-13's rule
+    (`categoricals="beside"`): each real or integer dimension two neighbours, a categorical none (read beside), a
+    conditional dimension counted only under its parent's cell, as `k_max`; refused above `K_STEPPED_DECLARED`."""
+    total = 0
+    groups: dict[str, dict[Any, int]] = {}
+    for d in space.dims:
+        n = 0 if d.kind == SS.CAT else 2
+        if d.active_if is None:
+            total += n
+        else:
+            parent, cell = d.active_if
+            groups.setdefault(parent, {})
+            groups[parent][cell] = groups[parent].get(cell, 0) + n
+    total += sum(max(by.values()) for by in groups.values())
+    if total > K_STEPPED_DECLARED:
+        raise PartsRefused(f"REFUSED: the space's largest tested neighbourhood is {total}, above the declared "
+                           f"{K_STEPPED_DECLARED}")
+    return total
+
+
 def cells(space: SS.Space, levers: Sequence[str]) -> int:
     """The distinct cells of the design-wide categorical `levers` the space admits (each combination repaired by the
     space, conditional dimensions to None where inactive): E-321 (3)'s count of A5 x A18."""
@@ -323,7 +413,7 @@ def cells(space: SS.Space, levers: Sequence[str]) -> int:
 #: Q-223: the gate's keys read on the schedule (the design's trade table, before any campaign: one value a design,
 #: every unit's), checked first and in this order, then the path's (`survey_screen.TABLE_KEYS`, `PATH_KEYS`)
 TABLE_KEYS = ("supply", "unresolved_share", "stop_band", "pair_share")
-PATH_KEYS = ("realised_risk",)
+PATH_KEYS = ("realised_risk", "realised_booked")
 
 
 def make_gate(*, pair_cap: float) -> Any:
@@ -354,9 +444,13 @@ def make_gate(*, pair_cap: float) -> Any:
             return "stop_band: a scheduled trade outside the stop band"
         if (x["pair_share"] > cap).any():
             return f"pair_share above the pair cap {cap}"
-        if "realised_risk" in x:                            # a path key: the full gate's only (Q-223)
-            if (x["realised_risk"] < REALISED_SHARE).any():
-                return f"realised_risk: fewer than {REALISED_SHARE} of trades within {REALISED_TOL} of the intention"
+        if "realised_risk" in x:                            # the path keys: the full gate's only (Q-223)
+            # Q-246 (B-1): the reading's pooled share against the edge less z start-clustered standard errors
+            share, se = realised_pooled(*realised_start_counts(x["realised_risk"], x["realised_booked"]))
+            if realised_refuses(share, se):
+                return (f"realised_risk: the pooled share {share:.4g} of booked trades within {REALISED_TOL} of the "
+                        f"intention is below {REALISED_SHARE} - {REALISED_Z:.4g} x its start-clustered standard error "
+                        f"{se:.3g}")
         return None
 
     def gate(view: Mapping[str, Any]) -> str | None:
@@ -370,6 +464,117 @@ def make_gate(*, pair_cap: float) -> Any:
     gate.table = table                                      # type: ignore[attr-defined]
     gate.table_keys = TABLE_KEYS                            # type: ignore[attr-defined]
     return gate
+
+
+# ------------------------------------------------------------------------------------------------ Q-246: realised risk
+
+
+def realised_start_counts(share: Any, booked: Any) -> tuple[np.ndarray, np.ndarray]:
+    """(W_s, B_s) a start: the gate's start-by-seed views of each unit's realised share and booked trades summed over
+    the start's seed indices, W a unit's share x its booked trades. A view that is not a finite start-by-seed matrix
+    pair of one shape, a share outside [0, 1], or a booked count or a within count that is not whole, refuses."""
+    r, b = np.asarray(share, float), np.asarray(booked, float)
+    if r.ndim != 2 or r.shape != b.shape or r.size == 0 or not (np.isfinite(r).all() and np.isfinite(b).all()):
+        raise PartsRefused(f"REFUSED: the realised-risk views are one finite start-by-seed shape, got {r.shape}, "
+                           f"{b.shape}")
+    if (r < 0).any() or (r > 1).any() or (b < 0).any() or not (b == np.round(b)).all():
+        raise PartsRefused("REFUSED: a realised share outside [0, 1] or a booked count that is not whole")
+    w = r * b
+    if not (np.abs(w - np.round(w)) <= 1e-6 * np.maximum(1.0, b)).all():
+        raise PartsRefused("REFUSED: a unit's share x its booked trades is not a whole count of trades within")
+    return np.round(w).sum(axis=1), b.sum(axis=1)
+
+
+def realised_pooled(w_s: Any, b_s: Any) -> tuple[float, float]:
+    """(P, se): the pooled share sum W / sum B and its start-clustered standard error, the ratio estimator's sandwich
+    variance S / (S - 1) sum_s (W_s - P B_s)^2 / (sum B)^2 (the module docstring). No booked trade: (1.0, 0.0). Fewer
+    than two starts refuse."""
+    w, b = np.asarray(w_s, float).ravel(), np.asarray(b_s, float).ravel()
+    S = w.size
+    if S < 2 or b.size != S:
+        raise PartsRefused(f"REFUSED: the pooled share's start-clustered error needs two starts or more, got {S}")
+    tot = float(b.sum())
+    if tot == 0.0:
+        return 1.0, 0.0
+    p = float(w.sum()) / tot
+    se = math.sqrt(S / (S - 1) * float(((w - p * b) ** 2).sum())) / tot
+    return p, se
+
+
+def realised_refuses(share: float, se: float) -> bool:
+    """The gate's comparison: the pooled share below the edge less `REALISED_Z` standard errors (one-sided)."""
+    return float(share) < REALISED_SHARE - REALISED_Z * float(se)
+
+
+def realised_effective_line(trades: int, starts: int) -> float:
+    """The pooled share below which a reading is refused at the edge's standard error, each start booking `trades`
+    independent trades: p0 - z sqrt(p0 (1 - p0) / (S N)) -- printed by trade count beside the power."""
+    n = int(trades) * int(starts)
+    if n < 1:
+        raise PartsRefused(f"REFUSED: a read books at least one trade, got {trades} a start on {starts} starts")
+    return REALISED_SHARE - REALISED_Z * math.sqrt(REALISED_SHARE * (1 - REALISED_SHARE) / n)
+
+
+def realised_power(p: float, trades: int, starts: int) -> float:
+    """The normal approximation's refusal chance of a design whose trades are each within the tolerance at `p`
+    independently, `trades` a start on `starts` starts: Phi((p0 - p) / sigma - z), sigma^2 = p (1 - p) / (S N)."""
+    from scipy.stats import norm
+
+    p, n = float(p), int(trades) * int(starts)
+    if not 0.0 < p < 1.0 or n < 1:
+        raise PartsRefused(f"REFUSED: a power reads a rate in (0, 1) and at least one trade, got {p}, {n}")
+    return float(norm.cdf((REALISED_SHARE - p) / math.sqrt(p * (1 - p) / n) - REALISED_Z))
+
+
+def realised_simulate(p: float, trades: int, starts: int, *, seed: int, reps: int, seeds_a_start: int = 1,
+                      block: bool = False) -> float:
+    """The gate's refusal rate on `reps` seeded readings (`np.random.default_rng(seed)`): `starts` starts of
+    `seeds_a_start` units, each unit booking `trades` trades within at `p` independently -- or, `block`, one start's
+    `trades` historical trades read alike on every seed index (the dependence inside a cluster) -- through the gate's
+    own `realised_start_counts`, `realised_pooled` and `realised_refuses` (vectorised over the readings, and equal to them
+    reading by reading: `tests/test_realised_gate.py`)."""
+    r = np.random.default_rng(int(seed))
+    S, J, N = int(starts), int(seeds_a_start), int(trades)
+    if block:
+        w = J * r.binomial(N, p, size=(int(reps), S)).astype(float)
+    else:
+        w = r.binomial(N, p, size=(int(reps), S, J)).astype(float).sum(axis=2)
+    b = np.full(w.shape, float(N * J))
+    tot = b.sum(axis=1)
+    share = w.sum(axis=1) / tot
+    se = np.sqrt(S / (S - 1) * ((w - share[:, None] * b) ** 2).sum(axis=1)) / tot
+    return float(np.mean(share < REALISED_SHARE - REALISED_Z * se))
+
+
+def realised_starts(n_starts: int, stride: int) -> int:
+    """The fewest starts a reading of every `stride`-th of `n_starts` calendar sessions carries, over every offset
+    below the stride (`survey.load_spec`'s rule): floor(n_starts / stride), at least one."""
+    n, st = int(n_starts), int(stride)
+    if n < 1 or st < 1:
+        raise PartsRefused(f"REFUSED: a read size needs sessions and a stride, got {n}, {st}")
+    return max(1, n // st)
+
+
+def realised_calibration(n_starts: int, sizes: Mapping[str, tuple[int, int]]) -> dict[str, Any]:
+    """The calibration printed (the module docstring): the declared level and quantile with the quantile's
+    recomputation, and for each read size {name: (seed indices, start stride)} on `n_starts` calendar sessions its
+    starts and units, the simulated rate at the edge, the effective line and the power, by trades a start."""
+    from scipy.stats import norm
+
+    out: dict[str, Any] = {"p0": REALISED_SHARE, "tolerance": REALISED_TOL, "alpha": REALISED_ALPHA,
+                           "z": REALISED_Z, "z_recomputed": float(norm.ppf(1.0 - REALISED_ALPHA)),
+                           "starts_min": REALISED_STARTS_MIN, "sim_seed": REALISED_SIM_SEED,
+                           "sim_reps": REALISED_SIM_REPS, "sizes": {}}
+    for name, (seeds, stride) in sizes.items():
+        st = realised_starts(n_starts, stride)
+        out["sizes"][name] = {
+            "starts": st, "units": int(seeds) * st,
+            "rate_at_edge": {str(t): realised_simulate(REALISED_SHARE, t, st, seed=REALISED_SIM_SEED,
+                                                       reps=REALISED_SIM_REPS) for t in REALISED_POWER_TRADES},
+            "effective_line": {str(t): realised_effective_line(t, st) for t in REALISED_POWER_TRADES},
+            "power": {str(p): {str(t): realised_power(p, t, st) for t in REALISED_POWER_TRADES}
+                      for p in REALISED_POWER_P}}
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ item 2: runner, playbook
@@ -509,12 +714,19 @@ def bound_problems(values: Mapping[str, Any], arm_f: Mapping[str, Any], arm_b: M
 
 #: section 4's declared reading of "a scheduled major news event" (`prohibited_strategy_max_size_into_major_news`):
 #: every BLS 08:30 ET release day at 08:30 ET, every scheduled FOMC statement at its statement minute (the files
-#: `features.load_calendars` reads), and BEA's GDP releases -- whose calendar is a build item verified under its own
-#: row and absent here (`BEA_CALENDAR`), so the count refuses every day until it exists
+#: `features.load_calendars` reads), and BEA's GDP releases -- whose derived calendar (`BEA_CALENDAR`, from the verified
+#: `config/calendar_bea_gdp_releases.csv` by `scripts/bea_gdp_derive.py`) lands with F-13's pin row, which flips
+#: `BEA_DECLARED` with it (`load_news`)
 BLS_FILES = ("data/release_days_0830_2009_2025.csv", "data/release_days_0830_2026.csv")
 FOMC_FILES = ("config/sources/fomc_statements.csv", "config/sources/fomc_statements_2020_2024q1.csv",
               "config/sources/fomc_statements_2026q3.csv")
 BEA_CALENDAR = "config/calendar_bea_gdp.csv"
+#: Q-246 (the lead's follow-up): whether BEA's derived calendar is declared -- False until F-13's pin row lands the file
+#: and flips this with it. `load_news` (no explicit file) refuses either half alone: declared and absent, or present
+#: and undeclared; undeclared and absent, the floor reads BLS and FOMC and its report says so (`news_report`)
+BEA_DECLARED = False
+#: the calendars the floor reads at each state (`news_check` in `extended/survey.py` refuses a report on others)
+NEWS_SOURCES = ("bls", "fomc")
 BLS_MINUTE = (8, 30)
 NEWS_ZONE = "America/New_York"
 #: the taken-trade log's fields the count reads, one row a taken trade (the runner's to report): its entry and exit
@@ -612,22 +824,42 @@ def bea_minutes(path: Path) -> tuple[list[int], list[tuple[date, date]]]:
     return mins, spans
 
 
+def news_sources(declared: bool | None = None) -> tuple[str, ...]:
+    """The calendars the floor reads: BLS and FOMC, and BEA once declared (`BEA_DECLARED`)."""
+    return NEWS_SOURCES + (("bea",) if (BEA_DECLARED if declared is None else bool(declared)) else ())
+
+
 def load_news(root: Path | None = None, bea: Path | None = None) -> NewsCalendar:
-    """Section 4's calendar of major-news minutes from the vendored files and BEA's GDP calendar; refused while BEA's
-    calendar is absent (item 7: built from BEA's published schedules and verified under its own row, never invented)."""
+    """Section 4's calendar of major-news minutes from the vendored files and BEA's GDP calendar (item 7: built from
+    BEA's published schedules, verified under its own row, never invented). **BEA's state** (Q-246, the lead's
+    follow-up): with no explicit `bea` file, `BEA_DECLARED` governs the repository's `BEA_CALENDAR` -- declared and
+    absent refuses (a declared calendar is never silently skipped), present and undeclared refuses (a calendar lands
+    only with its declaration), undeclared and absent reads BLS and FOMC alone (the floor before F-13's pin row, its
+    report naming the calendars read); an explicit `bea` file is read as declared (the tests' stand-ins)."""
     from extended import ROOT, VENDOR_STAGE2
 
     base = Path(root) if root is not None else VENDOR_STAGE2
-    bea_p = Path(bea) if bea is not None else ROOT / BEA_CALENDAR
-    if not bea_p.is_file():
-        raise NewsRefused(f"REFUSED (item 7): the BEA GDP release calendar ({BEA_CALENDAR}) does not exist: a build "
-                          "item verified from the published schedules under its own row; the count refuses every day "
-                          "until it is built")
+    if bea is not None:
+        bea_p: Path | None = Path(bea)
+        if not bea_p.is_file():
+            raise NewsRefused(f"REFUSED (item 7): the BEA GDP release calendar given ({bea_p}) does not exist")
+    else:
+        p = ROOT / BEA_CALENDAR
+        if BEA_DECLARED and not p.is_file():
+            raise NewsRefused(f"REFUSED (item 7): BEA's calendar is declared (BEA_DECLARED) but {BEA_CALENDAR} does not "
+                              "exist: a declared calendar is never skipped")
+        if p.is_file() and not BEA_DECLARED:
+            raise NewsRefused(f"REFUSED (item 7): {BEA_CALENDAR} exists but is not declared (BEA_DECLARED is False): it "
+                              "lands with F-13's pin row, which declares it")
+        bea_p = p if BEA_DECLARED else None
     b_m, b_s = bls_minutes([base / x for x in BLS_FILES])
     f_m, f_s = fomc_minutes([base / x for x in FOMC_FILES])
-    g_m, g_s = bea_minutes(bea_p)
-    return NewsCalendar(tuple(sorted(set(b_m) | set(f_m) | set(g_m))),
-                        {"bls": tuple(b_s), "fomc": tuple(f_s), "bea": tuple(g_s)})
+    mins, cov = set(b_m) | set(f_m), {"bls": tuple(b_s), "fomc": tuple(f_s)}
+    if bea_p is not None:
+        g_m, g_s = bea_minutes(bea_p)
+        mins |= set(g_m)
+        cov["bea"] = tuple(g_s)
+    return NewsCalendar(tuple(sorted(mins)), cov)
 
 
 def _ny_date(ts: int) -> date:
@@ -657,6 +889,28 @@ def news_violations(log: Sequence[Mapping[str, Any]], cal: NewsCalendar) -> list
             out.append({"trade": k, "minutes": [int(x) for x in mins[lo:hi]], "contracts_me": float(r["contracts_me"]),
                         "max_me": float(r["max_me"])})
     return out
+
+
+def news_report(cal: NewsCalendar) -> dict[str, Any]:
+    """An empty report of the floor on one reading (`survey_reading.design_arm` fills it start by start, `news_add`):
+    the calendars read, the trades checked, the violations counted and the first few kept."""
+    return {"calendars": sorted(cal.coverage), "checked": 0, "violations": 0, "first": []}
+
+
+#: the violations a report keeps in full (the count is every one)
+NEWS_KEEP = 3
+
+
+def news_add(report: dict[str, Any], log: Sequence[Mapping[str, Any]], cal: NewsCalendar, where: str) -> None:
+    """Add one path's taken-trade log to the report: `news_violations` on it (refusing an uncovered day or a missing
+    field), its trades counted, its violations counted and the first `NEWS_KEEP` kept with `where` and the row's
+    reference."""
+    bad = news_violations(log, cal)
+    report["checked"] += len(log)
+    report["violations"] += len(bad)
+    for b in bad:
+        if len(report["first"]) < NEWS_KEEP:
+            report["first"].append({"path": where, "ref": log[b["trade"]].get("ref"), **b})
 
 
 def check_news_floor(log: Sequence[Mapping[str, Any]], cal: NewsCalendar) -> int:
