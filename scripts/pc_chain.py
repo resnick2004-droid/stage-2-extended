@@ -24,17 +24,30 @@ anything else, before any launch -- a plan is checked whole):
 
 No string anywhere in a run may hold a carriage return, a line feed or a NUL (the fault the bash chain hit).
 
+**One chain at a time** (Q-245 B-1, the red team): the chain holds `<runs>/pc-chain.lock` (`CHAIN_LOCK`, created with
+`O_EXCL`, its pid, host, start and plan inside) for its whole run and removes it after, whatever the exit. A lock on
+record refuses a second chain (`EXIT_LOCKED`): a live holder is named; a dead holder's lock is reported STALE, and an
+unreadable one as such -- **never taken over**: the lead investigates and removes it by hand.
+
 **Each run, in the plan's order** (`run_chain`):
-1. **Skipped** when the run's name exists in the runs folder (its checkout, its log or its supply record): a result is
-   never overwritten and a failed run stays on record under its name.
+1. **On record** -- its name exists in the runs folder (its checkout, its log or its supply record): **skipped** only
+   when run_clean's own last line of its log is `EXIT 0`; anything else -- a failed run, a checkout without a log (a
+   run still going, or lost), a supply record alone -- **stops the chain** with that exit (1 when none) (m-7): a
+   failed run stays on record and is never rerun, and the chain never reports complete over it.
 2. With `preflight`: the light pre-flight (above); a failure stops the chain; a pass removes its checkout
-   (`run_clean.py --remove`). A pre-flight already on record is read from its log: `EXIT 0` counts as passed;
-   anything else stops the chain (the lead looks first).
+   (`run_clean.py --remove`) and records the run it passed for (`<name>-preflight.chain.json`: commit, supply,
+   command). A pre-flight already on record counts as passed only when its log's last line is `EXIT 0` **and** that
+   record names this run's commit, supply and command exactly (m-8); anything else stops the chain (the lead looks).
 3. **Waits** until `run.lock` is free and available memory is at least `mem_gb` -- the readings are
    `scripts/run_lock.py`'s own (`run_lock.read`, `run_lock.available_gb`; unreadable memory waits) -- polling every
    `POLL_S`, a line in the log every `SAY_EVERY_S`.
-4. **Launches** `python scripts/run_clean.py --name --commit --hours --mem-gb --task [--supply ...] -- <command>`
-   with the plan's argument list, its output appended to the chain's log.
+4. **Re-checks the name, then launches** (Q-245 B-1): immediately before every launch -- the first, and each retry's
+   -- the name is checked again; if it appeared during the wait (another launcher ran it) the chain **stops**
+   (`EXIT_APPEARED`), never skips and never launches. Then
+   `python scripts/run_clean.py --name <name> --new --commit --hours --mem-gb --task [--supply ...] -- <command>`
+   with the plan's argument list, its output appended to the chain's log. `--new` makes run_clean refuse a checkout
+   or log of that name made after this re-check, and open the log exclusively: no run is ever rerun in a reused
+   checkout, and no record is overwritten.
 5. **Exit 3 (the lock held) or 4 (memory short) with nothing made** -- no checkout and no log of that name, so the
    command never ran -- waits one poll (never at once: run_clean's reading can refuse while the chain's said there
    was room, and an immediate relaunch would loop hot) and goes back to step 3. An exit 3 or 4 after the command ran
@@ -44,8 +57,12 @@ No string anywhere in a run may hold a carriage return, a line feed or a NUL (th
 The wait of one run (steps 3 and 5) is bounded by `--max-wait-hours` (default `MAX_WAIT_H`): past it the chain stops
 with `EXIT_WAIT`. Every step is logged with its UTC time (`--log`, default `<runs>/pc-chain.log`).
 
-Exit: 0 when every run is done or skipped; `EXIT_PLAN` when the plan is refused (nothing launched); the failed run's
-exit code; `EXIT_WAIT` when a wait ran out. Light itself: it runs nothing but `run_clean.py`, never takes the lock.
+`--poll-s` must be at least 1 and finite, `--max-wait-hours` finite and above 0 (m-10): argparse refuses otherwise.
+
+Exit: 0 when every run is done or skipped as passed; `EXIT_PLAN` when the plan is refused (nothing launched); the
+failed run's exit code (a run on record that did not pass: its code, 1 when none); `EXIT_WAIT` when a wait ran out;
+`EXIT_APPEARED` when a run's name appeared during its wait; `EXIT_LOCKED` when another chain's lock is on record.
+Light itself: it runs nothing but `run_clean.py`, never takes the run lock.
 """
 from __future__ import annotations
 
@@ -67,6 +84,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import run_lock as RL  # noqa: E402  (the lock's file and the memory reading: one implementation)
+from fasttier_lock import pid_alive  # noqa: E402  (whether a chain lock's holder still runs)
 
 ROOT = HERE.parent
 RUN_CLEAN = HERE / "run_clean.py"
@@ -74,6 +92,10 @@ RUNS = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "stage2-extended
 #: run_clean's exits when the command never started (scripts/run_lock.py `take`: held 3, memory short 4)
 LOCK_HELD, MEMORY_SHORT = 3, 4
 EXIT_PLAN, EXIT_WAIT = 2, 75
+#: Q-245 B-1: a run's name appeared while the chain waited; another chain's lock is on record
+EXIT_APPEARED, EXIT_LOCKED = 76, 73
+CHAIN_LOCK = "pc-chain.lock"
+NEW_FLAG = "--new"
 POLL_S = 120
 SAY_EVERY_S = 1800
 MAX_WAIT_H = 48.0
@@ -103,8 +125,8 @@ class Run:
 
     def argv(self, python: str, run_clean: Path | str) -> list[str]:
         """The heavy launch: run_clean with the lock, as an argument list."""
-        out = [python, str(run_clean), "--name", self.name, "--commit", self.commit, "--hours", _num(self.hours),
-               "--mem-gb", _num(self.mem_gb), "--task", self.task]
+        out = [python, str(run_clean), "--name", self.name, NEW_FLAG, "--commit", self.commit, "--hours",
+               _num(self.hours), "--mem-gb", _num(self.mem_gb), "--task", self.task]
         for s in self.supply:
             out += ["--supply", s]
         return out + ["--", *self.command]
@@ -114,7 +136,7 @@ class Run:
 
     def preflight_argv(self, python: str, run_clean: Path | str) -> list[str]:
         """The light pre-flight: run_clean without the lock, its own checkout, the command with `--preflight`."""
-        out = [python, str(run_clean), "--name", self.preflight_name(), "--commit", self.commit]
+        out = [python, str(run_clean), "--name", self.preflight_name(), NEW_FLAG, "--commit", self.commit]
         for s in self.supply:
             out += ["--supply", s]
         return out + ["--", *self.command, PREFLIGHT_FLAG]
@@ -238,15 +260,35 @@ def exists(env: Env, name: str) -> bool:
 
 
 def last_exit(env: Env, name: str) -> int | None:
-    """The `EXIT <code>` run_clean wrote last in the run's log; None when there is none."""
+    """The code of run_clean's own final `EXIT <code>` line -- the log's last non-empty line, nothing else (m-8: a line
+    the command printed earlier never counts); None when the log is absent or does not end so."""
     p = env.runs_dir / f"{name}.log"
     if not p.is_file():
         return None
-    for line in reversed(p.read_text(encoding="utf-8", errors="replace").splitlines()):
-        m = re.fullmatch(r"EXIT (-?\d+)", line.strip())
-        if m:
-            return int(m.group(1))
-    return None
+    lines = [x for x in p.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+    m = re.fullmatch(r"EXIT (-?\d+)", lines[-1]) if lines else None
+    return int(m.group(1)) if m else None
+
+
+def chain_record_path(env: Env, pf: str) -> Path:
+    return env.runs_dir / f"{pf}.chain.json"
+
+
+def chain_record(run: Run) -> dict:
+    """What a passed pre-flight is recorded for (m-8): the run's commit, supply and the pre-flight's command."""
+    return {"commit": run.commit, "supply": list(run.supply), "command": [*run.command, PREFLIGHT_FLAG]}
+
+
+def record_problem(env: Env, run: Run, pf: str) -> str | None:
+    """Why the pre-flight on record is not this run's (m-8); None when its record names this run exactly."""
+    p = chain_record_path(env, pf)
+    try:
+        rec = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"no readable chain record {p.name}"
+    want = chain_record(run)
+    diff = sorted(k for k in want if rec.get(k) != want[k])
+    return f"{p.name} names another {', '.join(diff)}" if diff else None
 
 
 def room_problem(env: Env, run: Run) -> str | None:
@@ -285,8 +327,13 @@ def preflight(env: Env, run: Run) -> int:
     if exists(env, pf):
         code = last_exit(env, pf)
         if code == 0 and not (env.runs_dir / pf).exists():
-            env.say(f"PREFLIGHT {run.name}: passed on record ({pf}.log, EXIT 0)")
-            return 0
+            why = record_problem(env, run, pf)
+            if why is None:
+                env.say(f"PREFLIGHT {run.name}: passed on record ({pf}.log, EXIT 0, at this commit and supply)")
+                return 0
+            env.say(f"FAILED {run.name}: the pre-flight {pf} on record (EXIT 0) is not this run's: {why}; the chain "
+                    "stops (the lead looks first)")
+            return 1
         env.say(f"FAILED {run.name}: its pre-flight {pf} is on record (exit {code}, checkout "
                 f"{'kept' if (env.runs_dir / pf).exists() else 'removed'}); the chain stops (the lead looks first)")
         return code if code else 1
@@ -300,14 +347,20 @@ def preflight(env: Env, run: Run) -> int:
         env.say(f"FAILED {run.name}: its pre-flight passed but its checkout {pf} was not removed (exit {rm}); the "
                 "chain stops (the lead looks first)")
         return rm
-    env.say(f"PREFLIGHT {run.name}: passed ({pf}, EXIT 0; checkout removed)")
+    chain_record_path(env, pf).write_text(json.dumps(chain_record(run), sort_keys=True) + "\n", encoding="utf-8")
+    env.say(f"PREFLIGHT {run.name}: passed ({pf}, EXIT 0; checkout removed; recorded for this commit and supply)")
     return 0
 
 
 def run_one(env: Env, run: Run) -> int:
     if exists(env, run.name):
-        env.say(f"SKIP {run.name} (the run's name exists in {env.runs_dir})")
-        return 0
+        code = last_exit(env, run.name)
+        if code == 0:
+            env.say(f"SKIP {run.name} (on record, EXIT 0, in {env.runs_dir})")
+            return 0
+        env.say(f"ON RECORD {run.name}: its name exists in {env.runs_dir} without run_clean's EXIT 0 (exit {code}): a "
+                "failed, running or lost run stays on record and is never rerun; the chain stops (the lead looks first)")
+        return code if code else 1
     if run.preflight:
         rc = preflight(env, run)
         if rc != 0:
@@ -316,6 +369,10 @@ def run_one(env: Env, run: Run) -> int:
     while True:
         if not wait_for_room(env, run, t0):
             return EXIT_WAIT
+        if exists(env, run.name):          # Q-245 B-1: re-checked at every launch, after every wait
+            env.say(f"APPEARED {run.name}: its name appeared in {env.runs_dir} while the chain waited (another "
+                    "launcher ran it); not launched, not skipped; the chain stops (the lead looks first)")
+            return EXIT_APPEARED
         env.say(f"START {run.name} at {run.commit[:7]}")
         rc = env.call(run.argv(env.python, env.run_clean))
         never_ran = not (env.runs_dir / run.name).exists() and not (env.runs_dir / f"{run.name}.log").exists()
@@ -346,6 +403,55 @@ def run_chain(runs: list[Run], env: Env) -> int:
     return 0
 
 
+def take_chain_lock(runs_dir: Path, plan: Path) -> tuple[Path | None, str | None]:
+    """`<runs>/pc-chain.lock`, created exclusively with this process's pid (Q-245 B-1); (path, None), or (None, why)
+    when a lock is on record -- a live holder, a dead one (STALE) or an unreadable record: never taken over."""
+    lock = Path(runs_dir) / CHAIN_LOCK
+    rec = {"pid": os.getpid(), "host": os.environ.get("COMPUTERNAME", ""), "plan": str(plan),
+           "start": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"}
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            held = json.loads(lock.read_text(encoding="utf-8"))
+            pid = int(held["pid"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, (f"REFUSED: {lock} is on record and unreadable; never taken over -- the lead investigates "
+                          "and removes it by hand; nothing launched")
+        if pid_alive(pid):
+            return None, (f"REFUSED: another chain is running (pid {pid}, plan {held.get('plan')}, since "
+                          f"{held.get('start')}); one chain at a time; nothing launched")
+        return None, (f"REFUSED: {lock} is STALE (pid {pid} is not running; plan {held.get('plan')}, since "
+                      f"{held.get('start')}); never taken over -- the lead investigates (what did that chain leave on "
+                      "record?) and removes it by hand; nothing launched")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(rec, sort_keys=True) + "\n")
+    return lock, None
+
+
+def release_chain_lock(lock: Path) -> None:
+    """Remove the chain lock only while it is still this process's."""
+    try:
+        if int(json.loads(lock.read_text(encoding="utf-8"))["pid"]) == os.getpid():
+            lock.unlink()
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
+def _poll_s(v: str) -> float:
+    x = float(v)
+    if not (math.isfinite(x) and x >= 1):
+        raise argparse.ArgumentTypeError(f"a poll is a finite number of seconds, at least 1 (m-10), not {v!r}")
+    return x
+
+
+def _wait_h(v: str) -> float:
+    x = float(v)
+    if not (math.isfinite(x) and x > 0):
+        raise argparse.ArgumentTypeError(f"the wait bound is a finite number of hours above 0 (m-10), not {v!r}")
+    return x
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--plan", type=Path, required=True, help="the plan (JSON; the module docstring)")
@@ -353,25 +459,33 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--log", type=Path, default=None, help="the chain's log (default <runs>/pc-chain.log)")
     ap.add_argument("--runs-dir", type=Path, default=RUNS, help=argparse.SUPPRESS)
     ap.add_argument("--run-clean", type=Path, default=RUN_CLEAN, help=argparse.SUPPRESS)
-    ap.add_argument("--max-wait-hours", type=float, default=MAX_WAIT_H)
-    ap.add_argument("--poll-s", type=float, default=POLL_S, help=argparse.SUPPRESS)
+    ap.add_argument("--max-wait-hours", type=_wait_h, default=MAX_WAIT_H)
+    ap.add_argument("--poll-s", type=_poll_s, default=POLL_S, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     try:
         runs = load_plan(a.plan)
     except PlanRefused as e:
         print(f"REFUSED (the plan): {e}; nothing launched", file=sys.stderr)
         return EXIT_PLAN
+    # the readings resolved now (not the dataclass's import-time defaults): run_lock's own, at the call
     env = Env(runs_dir=a.runs_dir, run_clean=a.run_clean, log=None if a.check else (a.log or a.runs_dir / "pc-chain.log"),
-              max_wait_s=a.max_wait_hours * 3600, poll_s=a.poll_s)
+              max_wait_s=a.max_wait_hours * 3600, poll_s=a.poll_s, lock_read=RL.read, free_gb=RL.available_gb)
     if a.check:
         for r in runs:
-            state = "SKIP (exists)" if exists(env, r.name) else "launch"
+            state = "on record (exists)" if exists(env, r.name) else "launch"
             if r.preflight:
                 print(json.dumps({"run": r.name, "state": state, "preflight": r.preflight_argv(env.python, env.run_clean)}))
             print(json.dumps({"run": r.name, "state": state, "argv": r.argv(env.python, env.run_clean)}))
         return 0
     env.runs_dir.mkdir(parents=True, exist_ok=True)
-    return run_chain(runs, env)
+    lock, why = take_chain_lock(env.runs_dir, a.plan)
+    if lock is None:
+        print(why, file=sys.stderr)
+        return EXIT_LOCKED
+    try:
+        return run_chain(runs, env)
+    finally:
+        release_chain_lock(lock)
 
 
 if __name__ == "__main__":

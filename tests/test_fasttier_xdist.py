@@ -769,6 +769,7 @@ def test_the_reserve_follows_the_run_lock(monkeypatch, tmp_path):
     assert X.reserve_for(False) == X.RESERVE_FREE_GB == 1.0
     import run_lock as RL
     monkeypatch.setattr(RL, "LOCK", tmp_path / "run.lock")
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: tmp_path)
     assert X.run_lock_held() is False
     (tmp_path / "run.lock").write_text("{}", encoding="utf-8")
     assert X.run_lock_held() is True
@@ -780,6 +781,30 @@ def test_the_reserve_follows_the_run_lock(monkeypatch, tmp_path):
     avail = 1.0 + 3 * X.PER_WORKER_GB
     assert X.choose_workers(avail, reserve_gb=X.reserve_for(False)) == 3
     assert X.choose_workers(avail, reserve_gb=X.reserve_for(True)) == 2
+
+
+def test_a_lock_that_cannot_be_located_counts_as_held(monkeypatch, tmp_path):
+    """m-6 (the red team): when git cannot find the main repository, run_lock falls back to the tree's own root, where
+    no run.lock is -- that reads "free". Unknown is not free: the larger reserve."""
+    import run_lock as RL
+    monkeypatch.setattr(RL, "LOCK", tmp_path / "run.lock")
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: None)              # git could not resolve the main root
+    assert not (tmp_path / "run.lock").exists() and X.run_lock_held() is True
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: tmp_path / "elsewhere")   # LOCK is not at the main root
+    assert X.run_lock_held() is True
+    monkeypatch.setattr(RL, "main_root_or_none", lambda: tmp_path)          # positive control: located and absent
+    assert X.run_lock_held() is False
+
+
+def test_run_locks_main_root_reports_a_git_failure(monkeypatch):
+    import run_lock as RL
+
+    def fail(*a, **k):
+        raise OSError("git unavailable")
+
+    monkeypatch.setattr(RL.subprocess, "run", fail)
+    assert RL.main_root_or_none() is None
+    assert RL.main_root() == RL.HERE                                         # the old fallback is unchanged
 
 
 def test_the_runner_passes_the_reserve_the_lock_state_gives():

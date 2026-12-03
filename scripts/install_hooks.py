@@ -23,8 +23,13 @@ and the workers' folders -- never a linked worktree, a clone or a clean checkout
 detached, not another branch); and `refs/heads/master` is HEAD's commit (neither behind nor ahead of it). The hooks'
 bytes are then read from that commit's blobs (`git cat-file blob <master>:scripts/<name>`), never from the work tree,
 and a work-tree copy that differs from its blob refuses too (commit it first): what is installed is exactly what master
-holds. A hook in the hooks directory that this script does not install (not in `HOOKS`, not a git `.sample`) is named
-in the output; it is neither run nor removed here.
+holds. (The third condition reads the same ref twice once HEAD is `refs/heads/master`, so it guards only a move
+between the two reads; the guard that matters is the blob against the work tree -- the red team's m-2, disclosed.)
+A hook in the hooks directory that this script does not install (not in `HOOKS`, not a git `.sample`) is named and
+never removed here; git runs it on every commit, so **the install exits 1** after installing master's hooks while one
+remains, unless `--keep-extra` says it is kept on purpose (Q-245 m-3).
+
+    python scripts/install_hooks.py --keep-extra     # an extra hook kept on purpose: named, exit 0
 
 Copies rather than symlinks, because symlinks into `.git/hooks` are unreliable on Windows without developer mode.
 **Atomically** (Q-161): a running sh reads its script as it goes, so a hook is never rewritten in place -- each is
@@ -230,7 +235,13 @@ def extra_hooks(hooks: Path) -> list[str]:
                   and not p.name.endswith(".sample") and not p.name.startswith("."))
 
 
-def main(root: Path | None = None) -> int:
+def main(root: Path | None = None, argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--keep-extra", action="store_true",
+                    help="a hook this script does not install is kept on purpose: named, and the exit stays 0")
+    a = ap.parse_args(sys.argv[1:] if argv is None and root is None else (argv or []))
     r = ROOT if root is None else Path(root)
     why, master = install_problem(r)
     if why:
@@ -250,9 +261,15 @@ def main(root: Path | None = None) -> int:
     if install_all(gd / "hooks", root=r, commit=master) != 0:
         return 1
     extra = extra_hooks(gd / "hooks")
+    if extra and not a.keep_extra:
+        print(f"REFUSED (Q-245 m-3): master's hooks are installed, but {gd / 'hooks'} also holds hooks this script does "
+              f"not install: {', '.join(extra)} -- git runs them on every commit. Remove any that master does not "
+              "hold (by hand: this script never removes one), or rerun with --keep-extra if it is kept on purpose.",
+              file=sys.stderr)
+        return 1
     if extra:
-        print(f"  NOTE: {gd / 'hooks'} also holds hooks this script does not install: {', '.join(extra)} -- git runs "
-              "them; remove any that master does not hold")
+        print(f"  NOTE: {gd / 'hooks'} also holds hooks this script does not install: {', '.join(extra)} -- kept on "
+              "purpose (--keep-extra); git runs them")
 
     print("  before every commit (main tree or worktree): `scripts/vendor_stage2.py --verify` and the fast tier "
           '(-m "not slow and not heavy"), one tree at a time under the machine-wide fast-tier lock '

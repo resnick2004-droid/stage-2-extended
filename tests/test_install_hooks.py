@@ -272,8 +272,16 @@ def test_the_hooks_come_from_masters_blobs_never_the_work_tree(lead, capsys):
     assert "hook_sources(root, commit)" in body and "read_bytes" not in body
 
 
-def test_an_extra_hook_is_named_not_removed(lead, capsys):
+def test_an_extra_hook_is_named_kept_and_fails_the_install_unless_kept_on_purpose(lead, capsys):
+    """m-3 (the red team): a hook master does not hold (wt-hook's `reference-transaction`) runs on every commit; the
+    installer names it, never removes it, and exits 1 -- after installing master's hooks -- unless `--keep-extra`."""
     hooks = Path(_g(lead, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "hooks"
     (hooks / "reference-transaction").write_bytes(b"#!/bin/sh\nexit 0\n")
-    assert I.main(lead) == 0
+    assert I.main(lead, []) == 1
+    out, err = capsys.readouterr()
+    assert "reference-transaction" in err and "--keep-extra" in err and (hooks / "reference-transaction").is_file()
+    assert _installed(lead) == HOOK_TEXT, "master's hooks installed before the refusal"
+    assert I.main(lead, ["--keep-extra"]) == 0
     assert "reference-transaction" in capsys.readouterr().out and (hooks / "reference-transaction").is_file()
+    (hooks / "reference-transaction").unlink()
+    assert I.main(lead, []) == 0                                            # nothing extra: 0

@@ -139,9 +139,14 @@ def reserve_for(run_lock_held: bool) -> float:
 
 def run_lock_held() -> bool:
     """Whether `run.lock` exists at the main repository's root (scripts/run_lock.py's LOCK). Any record counts -- a
-    stale or unreadable one too -- and a lock that cannot be checked counts as held: the larger reserve."""
+    stale or unreadable one too -- and a lock that cannot be checked counts as held: the larger reserve. So does a
+    lock that cannot be located (Q-245 m-6): git unable to name the main root (run_lock's fallback is this tree's own
+    root, where no lock is), or LOCK not at the root git names."""
     try:
         import run_lock as RL
+        root = RL.main_root_or_none()
+        if root is None or Path(RL.LOCK).resolve() != (root / "run.lock").resolve():
+            return True
         return RL.read() is not None
     except Exception:                                   # noqa: BLE001 -- unknown: the larger reserve
         return True

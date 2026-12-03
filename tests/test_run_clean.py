@@ -557,3 +557,61 @@ def test_a_run_clean_checkout_whose_code_changed_fails_the_guard(repo):
     assert RC.main(["--name", "g2", "--", sys.executable, "-c", GUARD, str(RC.RUNS), "dirty"]) == 0
     text = (RC.RUNS / "g2.log").read_text(encoding="utf-8")
     assert "GUARD the clean checkout is not clean" in text and "code.txt" in text, text
+
+
+# ------------------------------------------------------------------------------------------------ Q-245 B-1: --new
+
+
+def test_new_refuses_an_existing_checkout_or_log_and_keeps_a_failed_runs_record(repo):
+    """Q-245 B-1 (the red team): `--new`, which `scripts/pc_chain.py` always passes, never reuses a checkout and never
+    overwrites a log -- a failed run's record stays, nothing runs again under its name."""
+    assert RC.main(["--name", "n1", "--", *code("raise SystemExit(1)")]) == 1
+    log = RC.RUNS / "n1.log"
+    before = log.read_bytes()
+    assert before.decode("utf-8").rstrip().endswith("EXIT 1")
+    with pytest.raises(SystemExit, match=r"REFUSED \(--new\)"):
+        RC.main(["--name", "n1", "--new", "--", *code("print('second')")])          # checkout and log on record
+    assert log.read_bytes() == before
+    assert RC.main(["--name", "n1", "--remove", "--discard"]) == 0
+    assert log.is_file() and not (RC.RUNS / "n1").exists()
+    with pytest.raises(SystemExit, match=r"REFUSED \(--new\)"):
+        RC.main(["--name", "n1", "--new", "--", *code("print('third')")])           # the log alone on record
+    assert log.read_bytes() == before
+    # positive control: a fresh name runs under --new, and without --new the old reuse is unchanged
+    assert RC.main(["--name", "n2", "--new", "--", *code("print('fresh')")]) == 0
+    assert (RC.RUNS / "n2.log").read_text(encoding="utf-8").rstrip().endswith("EXIT 0")
+    assert RC.main(["--name", "n2", "--", *code("print('again')")]) == 0
+
+
+def test_new_refuses_before_the_lock_and_opens_its_log_exclusively(repo):
+    """The refusal comes before the run lock is taken; and a log that appears after run_clean's own check (another
+    launcher) is never overwritten: under --new the log is opened with "x"."""
+    (RC.RUNS / "n3").mkdir(parents=True)
+    with pytest.raises(SystemExit, match=r"REFUSED \(--new\)"):
+        RC.main(["--name", "n3", "--new", "--hours", "0.5", "--mem-gb", "1", "--task", "Q-245", "--",
+                 *code("print(1)")])
+    assert not RL.LOCK.exists(), "no lock taken for a refused run"
+    wt = RC.create("n4", "HEAD")
+    log = RC.RUNS / "n4.log"
+    log.write_text("another launcher's\nEXIT 1\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="exists"):
+        RC.run(wt, code("print(1)"), new=True)
+    assert log.read_text(encoding="utf-8") == "another launcher's\nEXIT 1\n"
+
+
+def test_new_never_reuses_a_checkout_that_appears_after_its_own_check(repo, monkeypatch):
+    """The window between --new's first check and the checkout (the lock's take): another launcher's checkout made
+    there is refused by `create`, never reused (found by a mutant that let --new fall back to `checkout`)."""
+    real = RL.main
+
+    def take(args):
+        if args and args[0] == "take":
+            RC.create("n5", "HEAD")                    # another launcher, between the check and the checkout
+        return real(args)
+
+    monkeypatch.setattr(RL, "main", take)
+    with pytest.raises(SystemExit, match="exists"):
+        RC.main(["--name", "n5", "--new", "--hours", "0.5", "--mem-gb", "1", "--task", "Q-245", "--",
+                 *code("print('ran')")])
+    assert not (RC.RUNS / "n5.log").exists(), "nothing ran"
+    assert not RL.LOCK.exists(), "the lock released"
