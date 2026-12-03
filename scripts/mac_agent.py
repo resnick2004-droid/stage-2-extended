@@ -82,6 +82,9 @@ never re-run. When the guard itself is fixed on master, its files need not be re
     Nothing is recomputed and no run command starts. The outcome is kept in `<state>/<run>.recheck` (with the
     origin/master commit it was made at); a refused recheck is said loudly and not tried again until origin/master
     moves (a new guard, allow-list or pair list). The failure marker is kept as the record of the first refusal.
+    Every status (h) carries `rechecks` (Q-262, `recheck_status`): for each run in `guard_recheck`, its marker as held
+    here -- the origin/master commit `at`, the outcome passed / refused / waiting, and for a refusal its reason (the
+    guard's: its REFUSED lines, names and a share only, capped) -- so the lead sees each refusal at each master.
 
 **Large files (Q-258): GitHub refuses any file over 100 MB (GH001).**
 
@@ -179,6 +182,12 @@ AGENT_CODE = ("scripts/", "extended/")
 #: the code a recheck (l) judges with: it runs only when these equal origin/master's in the agent's tree
 RECHECK_CODE = ("extended/price_levels.py", "scripts/mac_agent.py", "extended/mac_assignments.py",
                 "extended/mac_transport.py")
+#: Q-262: the recheck outcomes in the status -- the guard's REFUSED lines at most, each line's and a reason's length
+RECHECK_FINDINGS = 8
+RECHECK_TEXT = 200
+#: the marker's outcome -> the status's: passed (the guard passed), refused, or waiting (no marker: not yet tried)
+RECHECK_OUTCOMES = {"pushed": "passed", "push failed": "passed", "refused": "refused"}
+_DECIMAL = re.compile(r"\d+\.\d+")
 #: the failure reason of a compressed file over the limit (m)
 TOO_LARGE = "a compressed output is over the push limit: "
 #: (o) the keep-awake command: no system sleep while the process `pid` lives
@@ -900,17 +909,54 @@ class Agent:
             return run, at
         return None
 
-    def recheck_note(self, run: MA.Run, at: str | None, outcome: str, why: str) -> None:
-        """The recheck marker `<state>/<run>.recheck`: the outcome at origin/master's commit `at`."""
+    def recheck_note(self, run: MA.Run, at: str | None, outcome: str, why: str,
+                     guard: list[str] | None = None) -> None:
+        """The recheck marker `<state>/<run>.recheck`: the outcome at origin/master's commit `at`; `guard`: the guard's
+        problems when it was the guard that refused (Q-262: its REFUSED lines go to the status)."""
         self.state.mkdir(parents=True, exist_ok=True)
-        self.marker(run.name, "recheck").write_text(json.dumps(
-            {"run": run.name, "origin_master": at, "when": _now(), "outcome": outcome, "reason": why},
-            indent=2) + "\n", encoding="utf-8")
+        doc = {"run": run.name, "origin_master": at, "when": _now(), "outcome": outcome, "reason": why}
+        if guard is not None:
+            doc["guard"] = list(guard)
+        self.marker(run.name, "recheck").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
-    def recheck_refused(self, run: MA.Run, at: str | None, why: str) -> int:
+    def recheck_status(self) -> dict:
+        """(Q-262) Each run the lead lists in `guard_recheck`, its recheck marker as this Mac holds it: `at` (the
+        origin/master commit it was made at), `outcome` (passed / refused / waiting -- no marker: not yet tried),
+        `detail` (the marker's own outcome), `when`. A refusal by the guard: its reason and the guard's REFUSED lines
+        (file, rule and column names and a share: no cell), at most `RECHECK_FINDINGS`, each at most `RECHECK_TEXT`
+        long, the rest counted; any other refusal: its reason, every number with a decimal point masked, capped."""
+        try:
+            listed = self.assignments().guard_recheck
+        except Exception:                                      # noqa: BLE001 -- no list readable: none shown
+            return {}
+        out: dict = {}
+        for name in listed:
+            try:
+                m = json.loads(self.marker(name, "recheck").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                m = None
+            if not isinstance(m, dict):
+                out[name] = {"at": None, "outcome": "waiting", "detail": None, "when": None}
+                continue
+            detail = str(m.get("outcome"))
+            e = {"at": m.get("origin_master"), "outcome": RECHECK_OUTCOMES.get(detail, "waiting"), "detail": detail,
+                 "when": m.get("when")}
+            if e["outcome"] == "refused":
+                guard = m.get("guard")
+                if isinstance(guard, list):
+                    lines = [str(x)[:RECHECK_TEXT] for x in guard if str(x).startswith("REFUSED ")]
+                    e.update(reason=GUARD_REFUSED.rstrip(": "), findings=lines[:RECHECK_FINDINGS],
+                             findings_more=max(0, len(lines) - RECHECK_FINDINGS),
+                             other_guard_problems=len(guard) - len(lines))
+                else:
+                    e["reason"] = _DECIMAL.sub("<x>", str(m.get("reason", "")))[:RECHECK_TEXT]
+            out[name] = e
+        return out
+
+    def recheck_refused(self, run: MA.Run, at: str | None, why: str, guard: list[str] | None = None) -> int:
         """A re-checked run refused, loudly: its recheck marker says so (its failure marker, the first refusal's
         record, is never rewritten); not tried again until origin/master moves."""
-        self.recheck_note(run, at, "refused", why)
+        self.recheck_note(run, at, "refused", why, guard)
         self._reason = f"{run.name}: recheck refused: {why}"
         bar = "=" * 100
         self.say(bar)
@@ -931,8 +977,8 @@ class Agent:
         def note(outcome: str, why: str) -> None:
             self.recheck_note(run, at, outcome, why)
 
-        def refuse(why: str) -> int:
-            return self.recheck_refused(run, at, why)
+        def refuse(why: str, guard: list[str] | None = None) -> int:
+            return self.recheck_refused(run, at, why, guard)
 
         try:
             failed = json.loads(self.marker(run.name, "failed").read_text(encoding="utf-8"))
@@ -984,7 +1030,7 @@ class Agent:
                 "files_matched_marker": refused_files is not None, "files_not_newer_than_log": True}})
         bad = self.guard(run, pkg.guard_idx)
         if bad:
-            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))
+            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad), bad)
         if pkg.problems:
             return refuse("; ".join(pkg.problems))
         rc = self.commit_and_push(run, pkg, what="exit 0, re-checked by the guard (Q-243)",
@@ -1038,9 +1084,9 @@ class Agent:
         at = self._has(f"refs/remotes/{self.remote}/master")
         rechecked = self.marker(run.name, "failed").exists()     # a re-checked run's push (next_unpushed)
 
-        def refuse(why: str, record: dict | None = None) -> int:
+        def refuse(why: str, record: dict | None = None, guard: list[str] | None = None) -> int:
             if rechecked:                                         # its failure marker is the first refusal's record
-                return self.recheck_refused(run, at, why)
+                return self.recheck_refused(run, at, why, guard)
             extra = None
             if isinstance(record, dict) and isinstance(record.get("files"), dict):
                 extra = {"files": record["files"], "log_sha256": record.get("log_sha256")}
@@ -1099,7 +1145,7 @@ class Agent:
                        "its own blobs"}})
             bad = self.guard(run, pkg.guard_idx)
             if bad:
-                return refuse(GUARD_REFUSED + "; ".join(bad), record)
+                return refuse(GUARD_REFUSED + "; ".join(bad), record, bad)
             if pkg.problems:
                 return refuse("; ".join(pkg.problems), record)
             return pushed(self.commit_and_push(run, pkg, what="exit 0, rebuilt compressed from an unpushed commit "
@@ -1129,7 +1175,7 @@ class Agent:
         raw[LOG], raw[RECORD] = src / LOG, src / RECORD
         bad = self.guard(run, self.build_index(run, raw))        # the raw CSVs, decompressed, as at (e)
         if bad:
-            return refuse(GUARD_REFUSED + "; ".join(bad), record)
+            return refuse(GUARD_REFUSED + "; ".join(bad), record, bad)
         return pushed(self._push_and_mark(run, ref, commit))
 
     def _push_and_mark(self, run: MA.Run, ref: str, commit: str, done: dict | None = None) -> int:
@@ -1182,7 +1228,7 @@ class Agent:
                 "memory": {"free_gb": None if free is None else round(free, 3),
                            "run_tree_rss_gb": _gb(tree_rss_kb(self.table(), root)) if isinstance(root, int) else None,
                            "run": self.mem},
-                "lock": lock, "failed_markers": failed, "diagnostics": diagnostics}
+                "lock": lock, "failed_markers": failed, "rechecks": self.recheck_status(), "diagnostics": diagnostics}
 
     def push_status(self, doc: dict) -> str:
         """Push `doc` as `status.json`, the one file of a parentless commit, to `refs/heads/mac/status` -- forced
