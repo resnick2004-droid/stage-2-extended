@@ -70,6 +70,9 @@ def h4b_table(kind: str, n: int = N, **override) -> tuple[list[str], list[list[o
         cols["stop_ticks"] = list(st)
         cols["R"] = [2.0] * n
         cols["G"] = list(2.0 * st)                                      # G / R is the stop, 100 G / R in the band
+        q = np.array([0.37, 0.61, 0.83])[i % 3]
+        cols["L_ticks"] = list(q * st)                                  # the writer's identities: L_ticks <= stop,
+        cols["p"] = list(q * st / (q * st + 2.0 * st))                  # p = L_ticks / (L_ticks + G), G = R x stop
         cols["trade_date"] = [f"2022-05-{1 + k % 28:02d}" for k in i]
     else:
         cols["fill_failures_total"] = list(6000 + 17 * i)               # a count total in the band
@@ -422,11 +425,34 @@ def test_the_red_teams_plants_are_refused(tag, kind, file, override, target):
     assert ("pair", target) not in _labels(f for f, _ in classed)
     listed = pl.load_pairs()[("H4-B", kind)]
     if tag == "B1":
-        assert target in listed and any("breaks its writer's identity" in n for n in notes)
+        assert target in listed and any("writer's identity the sample breaks" in n for n in notes)
     else:
         assert target not in listed
     if tag == "D1":
         assert not PS.satisfies("bar", [_cells(v) for v in _levels(N) / 4.0], pl.BAND)
+
+
+#: f-1 of the fix check: Q-121's leak (points over their percentage of the level) under six listed trades pairs
+TRADES_Q121 = [("100*L_ticks/p", "L_ticks", "p"), ("100*e_cost/p", "e_cost", "p"), ("100*xf_cost/p", "xf_cost", "p"),
+               ("100*G/R", "G", "R"), ("100*L_ticks/R", "L_ticks", "R"), ("100*move_G2/R", "move_G2", "R")]
+
+
+@pytest.mark.parametrize("target,a,b", TRADES_Q121, ids=[x[0] for x in TRADES_Q121])
+def test_q121_under_a_listed_trades_pair_breaks_a_writer_identity(target, a, b):
+    """Each pair is listed (a real pair), so only the trades writer's identities can refuse the plant: `p` is
+    `L_ticks / (L_ticks + G)`, `G` at most `target_ticks(R, stop_ticks)`, `L_ticks` at most `stop_ticks`. A percentage
+    of the level planted in `p` or `R` breaks one, and every column of a broken identity is classed in nothing."""
+    header, rows = h4b_table("trades", **{a: _PTS, b: 100.0 * _PTS / _levels(N)})
+    found, classed, notes, refused = scan(TRADES, header, rows)
+    assert target in pl.load_pairs()[("H4-B", "trades")]
+    assert ("pair", target) in _labels(found) and ("pair", target) in _labels(refused)
+    assert any(f"column {c} is in a writer's identity the sample breaks" in n for n in notes for c in (a, b))
+
+
+def test_the_trades_identities_hold_on_the_synthetic_table():
+    header, rows = h4b_table("trades")
+    found, classed, notes, refused = scan(TRADES, header, rows)
+    assert ("pair", "100*G/R") in _labels(f for f, _ in classed) and notes == [] and refused == []
 
 
 def test_the_residual_a_leak_in_a_tied_column_and_its_bound_together_passes():
@@ -453,6 +479,48 @@ def test_the_writers_identity_check(cells, bound, flag, ok):
     assert PS.bounded(cells, bound, flag) is ok
 
 
+@pytest.mark.parametrize("check,cols,ok", [
+    ("race_p", {"p": ["0.2", ""], "L_ticks": ["20", "5"], "G": ["80", "9"]}, True),     # p blank: not a race
+    ("race_p", {"p": ["0.25", ""], "L_ticks": ["20", "5"], "G": ["80", "9"]}, False),
+    ("race_p", {"p": ["0.2"], "L_ticks": [""], "G": ["80"]}, False),                       # p logged, L_ticks not
+    ("target", {"G": ["160", "150.5"], "R": ["2", "2"], "stop_ticks": ["80", "80"]}, True),  # capped: below
+    ("target", {"G": ["161"], "R": ["2"], "stop_ticks": ["80"]}, False),
+    ("target", {"G": ["120"], "R": ["1.5"], "stop_ticks": ["80.5"]}, False),               # stop not whole
+    ("target", {"G": ["30"], "R": [""], "stop_ticks": ["80"]}, False),
+    ("at_most", {"L_ticks": ["80", ""], "stop_ticks": ["80", "60"]}, True),
+    ("at_most", {"L_ticks": ["80.25"], "stop_ticks": ["80"]}, False),
+])
+def test_the_trades_identity_checks(check, cols, ok):
+    ident = PS.Identity(check, tuple(cols))
+    assert PS.identity_holds(ident, cols) is ok
+
+
+def test_the_trades_identities_are_the_writers_arithmetic():
+    """The guard's `target_ticks` is the writer's (`extended/three_way_baseline.py`, not imported by the guard), and
+    the redraw computes G, L, L_ticks and p as the identities say (its source lines pinned); the trade log writes
+    those values under those names (`scripts/h4_rebaseline.py`)."""
+    from extended import three_way_baseline as TB
+    for R in (0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 1.25, 0.75, 2.2):
+        for stop in (1, 7, 40, 63, 80, 120, 201, 333):
+            assert PS.target_ticks(R, stop) == TB.target_ticks(R, stop)
+    src = (ROOT / "extended" / "three_way_baseline.py").read_text(encoding="utf-8")
+    for needle in ("G = float(target_ticks(R, f.stop_ticks))",
+                   "and (float(need) + e + xt) / d < G)",
+                   "G = (float(need) + e + xt) / d",
+                   "L = min(f.stop_ticks * d, room - e - xs)",
+                   "info.update(L=L, L_ticks=L / d)",
+                   "p = L / (L + G * d)",
+                   'info.update(law="race", p=p,'):
+        assert src.count(needle) == 1, needle
+    w = (ROOT / "scripts" / "h4_rebaseline.py").read_text(encoding="utf-8")
+    for needle in ('"stop_ticks": int(f.stop_ticks),', '"R": R_val,', 'R_val = float(r["R"])', '"G": float(r["G"]),',
+                   '"L_ticks": "" if r.get("L_ticks") is None else float(r["L_ticks"]),',
+                   '"p": "" if r.get("p") is None else float(r["p"]),'):
+        assert needle in w, needle
+    assert {i.check: i.columns for i in PS.H4B.identities["trades"]} == {
+        "race_p": ("p", "L_ticks", "G"), "target": ("G", "R", "stop_ticks"), "at_most": ("L_ticks", "stop_ticks")}
+
+
 def test_the_writers_identity_holds_by_construction():
     """The identity is the writer's arithmetic: `spent_to_event` (the cash spent to an event, censored at W) is at most
     `peak_oop` over W and equal to it when the event did not come by W -- on a deterministic path, every event close.
@@ -473,7 +541,8 @@ def test_the_writers_identity_holds_by_construction():
                    "spent_pay_252, pay_cens_252 = JM.spent_to_event(rel, fy_val, year_win)",
                    "peak252 = JM.peak_oop(rel, year_win)"):
         assert needle in src, needle
-    tied = {c for c, _, _ in PS.H4B.bounds["units"]} | {b for _, b, _ in PS.H4B.bounds["units"]}
+    assert {i.check for i in PS.H4B.identities["units"]} == {"bounded"}
+    tied = {c for i in PS.H4B.identities["units"] for c in i.columns[:2]}
     assert tied == {"cash_to_first_pass", "spent_before_first_payout", "cash_to_first_pass_252",
                     "spent_before_first_payout_252", "peak_oop_126", "peak_oop_12_months"}
 
@@ -606,3 +675,19 @@ def test_without_the_pair_list_the_hook_refuses_every_pair(repo):
     assert not any(f.rule == "pair" for f, _ in rep.classed)
     out = _hook(repo)
     assert out.returncode == 1
+
+
+def test_the_pair_lists_stale_entry_check_on_demand(tmp_path):
+    """f-4: `pair_usage` (and `check_price_levels --pair-usage`) names each listed entry no declared file in the given
+    folders used; run on synthetic folders here, never on the run folders in the fast tier."""
+    d = tmp_path / "results"
+    _write(d / Path(UNITS).name, *h4b_table("units"))
+    _write(d / "other.csv", ["a"], [[1]])
+    listed = {("H4-B", "units"): {"cash_to_first_pass/cash_to_first_pass_censored": "r", "100*obs/passed_by_21": "r",
+                                  "100*b_historical/fill_failures": "an entry no file uses"}}
+    unused, skipped, n = pl.pair_usage(sorted(d.glob("*.csv")), pairs=listed)
+    assert unused == [("H4-B", "units", "100*b_historical/fill_failures")] and n == 1 and [Path(s).name for s in skipped] == [
+        "other.csv"]
+    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "check_price_levels.py"), "--pair-usage", str(d)],
+                         capture_output=True, text=True, timeout=120, env=_clean_env())
+    assert out.returncode == 1 and "1 declared files scanned" in out.stdout and "unused pair entry: H4-B," in out.stdout

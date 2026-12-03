@@ -72,7 +72,8 @@ never re-run. When the guard itself is fixed on master, its files need not be re
     (`file_problems`, as at the first publish) and, when the failure marker recorded the files' and the log's
     sha256 (every marker written from Q-243 on), matching those too; and no output or manifest may have been modified
     after the log's last line (`EXIT 0`) was written (its modification time: the one binding a marker written before
-    Q-243, such as p6's, which recorded no sha256 -- a residual: a modification time can be set back by hand). The
+    Q-243, such as p6's, which recorded no sha256), and the log no later than the failure marker's `when` (to its
+    second, with a second's allowance) -- a residual: modification times and the marker can be forged together. The
     recheck runs only on a wake whose guard code -- `RECHECK_CODE` in this tree, working copy included -- equals
     origin/master's (`git diff`), which the self-update gives on a wake the lock is free; otherwise it waits, said,
     without spending its try. Then the guard runs again with origin/master's allow-list and reviewed pair list, and
@@ -787,6 +788,16 @@ class Agent:
         if later:
             return refuse(f"the run's files {later} were modified after its log's last line ('EXIT 0') was written: "
                           "they are not the files the run computed")
+        try:
+            marked = datetime.fromisoformat(str(failed.get("when")))
+        except ValueError:
+            marked = None
+        if marked is None or marked.tzinfo is None:
+            return refuse(f"its failure marker's time {failed.get('when')!r} cannot be read: the log cannot be dated "
+                          "against the refusal")
+        if ended > (marked.timestamp() + 1.0) * 1e9:          # `when` is to the second: one second's allowance
+            return refuse("its log was modified after the failure was marked (the marker's `when`): the log and the "
+                          "files are not dated by the run")
         computed = datetime.fromtimestamp(ended / 1e9, timezone.utc).replace(microsecond=0).isoformat()
         idx, _ = self.record_and_index(run, wt, log, extra={
             "finished": computed, "guard_recheck": {

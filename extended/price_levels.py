@@ -414,13 +414,18 @@ def apply_allowlist(findings: Sequence[Finding], allow: Sequence[Allow]) -> tupl
 #      entry a pair, each with its reason by the two columns' meaning, built from the names-only scans of the PC's
 #      finished H4-B parts and merged files and reviewed as allow-list entries are), both columns satisfying their
 #      classes (2). No pair is classed by its columns' classes alone: a pair the list does not name is refused, and a
-#      file of a schema with no list (the file missing) has every pair refused. A new pair a later part shows (P-16's
-#      parts were not in the scan) is refused until the lead lists it after review;
+#      file of a schema with no list (the file missing) has every pair refused. A new pair a later part shows (of
+#      P-16's parts only p6pc and p7pc were scanned) is refused until the lead lists it after review. Whether every
+#      entry is still used is checked on demand on the run folders (`pair_usage`, `check_price_levels --pair-usage`),
+#      never in the fast tier, which holds no H4-B file;
 #    - `timestamp`: never classed.
-# 4. **The writer's identities** (`Schema.bounds`), where the writer fixes one: a column so tied is classed in no
-#    finding unless it keeps the identity on the sample (H4-B units: the cash spent to the first pass or payout is at
-#    most the peak out-of-pocket over the same window, and equal to it on the rows the event's censored flag is 1 --
-#    so a level carried on those rows in that column alone is refused although its pair over the flag is listed).
+# 4. **The writer's identities** (`Schema.identities`, `identity_holds`), where the writer fixes one: every column of
+#    an identity the sample breaks is classed in no finding, so a price planted in one of them is refused although
+#    its pair is listed. H4-B units: the cash spent to the first pass or payout is at most the peak out-of-pocket over
+#    the same window, and equal to it on the rows the event's censored flag is 1. H4-B trades (the redraw,
+#    `extended/three_way_baseline.py` `_law`): `p = L_ticks / (L_ticks + G)` on every row `p` is logged (a race);
+#    `G <= target_ticks(R, stop_ticks) = floor(R x stop_ticks + 1e-9)` (equal unless the need caps it); and
+#    `L_ticks <= stop_ticks` (`L = min(stop_ticks x d, room - e - xs)`).
 #
 # **Where a false pass could still enter** (said so the schema is not over-trusted):
 #    - **a leak under exactly a listed pair passes**, as it would under an allow-list entry: the list says which column
@@ -482,9 +487,26 @@ class Schema:
     kinds: Mapping[str, Mapping[str, str]]
     required: Mapping[str, tuple[str, ...]]
     name_ok: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
-    #: the writer's identities a column must keep to be classed in any finding: `(column, bound, flag)` -- `column`
-    #: at most `bound` on every row where both are numbers and equal to it where `flag` is 1 (`bounded`)
-    bounds: Mapping[str, tuple[tuple[str, str, str], ...]] = field(default_factory=dict)
+    #: the writer's identities by kind (`Identity`): a column of one the sample breaks is classed in no finding
+    identities: Mapping[str, tuple["Identity", ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Identity:
+    """An identity the writer's arithmetic fixes among `columns` (`identity_holds` checks it on the sample):
+    - `bounded` (column, bound, flag): column at most bound on every row both are numbers, equal to it where flag is 1;
+    - `race_p` (p, L_ticks, G): `p = L_ticks / (L_ticks + G)` on every row where p is a number;
+    - `target` (G, R, stop_ticks): `G <= floor(R x stop_ticks + 1e-9)` on every row where G is a number;
+    - `at_most` (column, bound): column at most bound on every row where column is a number."""
+    check: str
+    columns: tuple[str, ...]
+
+    def says(self) -> str:
+        c = self.columns
+        return {"bounded": lambda: f"{c[0]} at most {c[1]} on every row, equal to it where {c[2]} is 1",
+                "race_p": lambda: f"{c[0]} = {c[1]} / ({c[1]} + {c[2]}) on every row {c[0]} is logged",
+                "target": lambda: f"{c[0]} at most floor({c[1]} x {c[2]} + 1e-9), the target in ticks",
+                "at_most": lambda: f"{c[0]} at most {c[1]} on every row"}[self.check]()
 
 
 # ----------------------------------------------------------------------------------------------- H4-B's declaration
@@ -567,15 +589,25 @@ H4B = Schema(
               "readings": ("baseline", "arm", "reading", "measure", "horizon")},
     name_ok={"trades": {"be_open": "the bar the break-even move opens at (`TradeFacts.be_open`, against `limit` and "
                                    "`entry`): `open` as a time on the session's clock, not an opening price"}},
-    # extended/h4_audit.py extract_unit_measures: the cash spent to an event is `spent_before(rel, k)`, the deepest net
-    # below zero over closes 0 .. k - 1 with k at most W + 1 (`journey_measures.spent_to_event`), so never more than
-    # the peak out-of-pocket over closes 0 .. W (`peak_oop`, the same `rel`), and equal to it when the event did not
-    # come by W (k = W + 1, the censored flag 1); W = 126 (`peak_oop_126`) and 252 (`peak_oop_12_months`)
-    bounds={"units": (("cash_to_first_pass", "peak_oop_126", "cash_to_first_pass_censored"),
-                      ("spent_before_first_payout", "peak_oop_126", "spent_before_first_payout_censored"),
-                      ("cash_to_first_pass_252", "peak_oop_12_months", "cash_to_first_pass_252_censored"),
-                      ("spent_before_first_payout_252", "peak_oop_12_months",
-                       "spent_before_first_payout_252_censored"))},
+    identities={
+        # extended/h4_audit.py extract_unit_measures: the cash spent to an event is `spent_before(rel, k)`, the deepest
+        # net below zero over closes 0 .. k - 1 with k at most W + 1 (`journey_measures.spent_to_event`), so never more
+        # than the peak out-of-pocket over closes 0 .. W (`peak_oop`, the same `rel`), and equal to it when the event
+        # did not come by W (k = W + 1, the censored flag 1); W = 126 (`peak_oop_126`) and 252 (`peak_oop_12_months`)
+        "units": (Identity("bounded", ("cash_to_first_pass", "peak_oop_126", "cash_to_first_pass_censored")),
+                  Identity("bounded", ("spent_before_first_payout", "peak_oop_126",
+                                       "spent_before_first_payout_censored")),
+                  Identity("bounded", ("cash_to_first_pass_252", "peak_oop_12_months",
+                                       "cash_to_first_pass_252_censored")),
+                  Identity("bounded", ("spent_before_first_payout_252", "peak_oop_12_months",
+                                       "spent_before_first_payout_252_censored"))),
+        # extended/three_way_baseline.py `_law` (the redraw), logged by scripts/h4_rebaseline.py
+        # `_format_sampled_trade_rows`: G = target_ticks(R, stop_ticks), or less when the need caps it; L = min(stop_ticks
+        # x d, room - e - xs) and L_ticks = L / d; a race's p = L / (L + G d) = L_ticks / (L_ticks + G)
+        "trades": (Identity("race_p", ("p", "L_ticks", "G")),
+                   Identity("target", ("G", "R", "stop_ticks")),
+                   Identity("at_most", ("L_ticks", "stop_ticks"))),
+    },
 )
 
 SCHEMAS: tuple[Schema, ...] = (H4B,)
@@ -600,8 +632,52 @@ def _num(cell: str) -> float | None:
         return None
 
 
-#: the relative tolerance of a writer's identity (`bounded`): the cells are the writer's floats, written in full
+#: the relative tolerance of a writer's identity (`bounded`, `identity_holds`): the cells are the writer's floats,
+#: written in full
 BOUND_TOL = 1e-9
+
+
+def _fin(cell: str) -> float | None:
+    """A cell as a finite number, or None."""
+    v = _num(cell.strip()) if cell.strip() else None
+    return v if v is not None and np.isfinite(v) else None
+
+
+def target_ticks(R: float, stop_ticks: float) -> int:
+    """The target in ticks at R, as the writer computes it (`extended/three_way_baseline.py` `target_ticks`, pinned by
+    a test; not imported: this module's import closure is F-13's deciding files)."""
+    return int(np.floor(float(R) * int(stop_ticks) + 1e-9))
+
+
+def identity_holds(ident: Identity, cols: Mapping[str, Sequence[str]]) -> bool:
+    """Whether the sample keeps `ident` (`cols[c]`: column c's sampled cells, rows matched by position)."""
+    c = ident.columns
+    if ident.check == "bounded":
+        return bounded(cols[c[0]], cols[c[1]], cols[c[2]])
+    for row in zip(*(cols[k] for k in c)):
+        v = [_fin(x) for x in row]
+        if ident.check == "race_p":
+            if v[0] is None:
+                continue
+            if v[1] is None or v[2] is None or not v[1] + v[2] > 0:
+                return False
+            if abs(v[0] - v[1] / (v[1] + v[2])) > BOUND_TOL:
+                return False
+        elif ident.check == "target":
+            if v[0] is None:
+                continue
+            if v[1] is None or v[2] is None or v[2] != round(v[2]):
+                return False
+            if v[0] > target_ticks(v[1], v[2]) + BOUND_TOL * max(1.0, abs(v[0])):
+                return False
+        elif ident.check == "at_most":
+            if v[0] is None:
+                continue
+            if v[1] is None or v[0] > v[1] + BOUND_TOL * max(1.0, abs(v[1])):
+                return False
+        else:
+            raise ValueError(f"no identity check {ident.check!r}")
+    return True
 
 
 def bounded(cells: Sequence[str], bound: Sequence[str], flag: Sequence[str]) -> bool:
@@ -733,6 +809,7 @@ def classify(file: str, header: Sequence[str], cells: Sequence[Sequence[str]], f
         return [], notes
     col = {h: j for j, h in enumerate(head)}
     ok: dict[str, bool] = {}
+    kept: dict[int, bool] = {}
 
     def cells_of(c: str) -> Sequence[str]:
         return cells[col[c]] if c in col and col[c] < len(cells) else []
@@ -743,12 +820,16 @@ def classify(file: str, header: Sequence[str], cells: Sequence[Sequence[str]], f
             if not ok[c]:
                 notes.append(f"{file}: column {c} fails its declared class {decl[c]} ({CLASSES[decl[c]]}): "
                              "nothing involving it is classed")
-            for c_, bound, flag in schema.bounds.get(kind, ()):
-                if ok[c] and c_ == c and not (bound in col and flag in col
-                                               and bounded(cells_of(c), cells_of(bound), cells_of(flag))):
+            for i, ident in enumerate(schema.identities.get(kind, ())):
+                if not ok[c] or c not in ident.columns:
+                    continue
+                if i not in kept:
+                    kept[i] = (all(k in col for k in ident.columns)
+                               and identity_holds(ident, {k: cells_of(k) for k in ident.columns}))
+                if not kept[i]:
                     ok[c] = False
-                    notes.append(f"{file}: column {c} breaks its writer's identity (at most {bound} on every row, "
-                                 f"equal to it where {flag} is 1): nothing involving it is classed")
+                    notes.append(f"{file}: column {c} is in a writer's identity the sample breaks "
+                                 f"({ident.says()}): nothing involving it is classed")
         return ok[c]
 
     def says(c: str) -> str:
@@ -779,6 +860,29 @@ def classify(file: str, header: Sequence[str], cells: Sequence[Sequence[str]], f
         notes.append(f"{file}: {len(unlisted)} pair(s) not on the reviewed pair list ({PAIRS_REL}, {schema.name} "
                      f"{kind}), refused until the lead lists each after review: {sorted(unlisted)[:8]}")
     return out, notes
+
+
+def pair_usage(paths: Iterable[Path | str], pairs: PairList | None = None
+               ) -> tuple[list[tuple[str, str, str]], list[str], int]:
+    """The reviewed pair list's stale-entry check (f-4 of Q-243's fix check), run on demand -- never in the fast tier,
+    which holds no H4-B file: each path a declared file (named `results/<its file name>`), scanned as the guard scans
+    it. Returns (the entries -- schema, kind, label -- no classed finding of these files used, sorted; the paths no
+    schema declares; the number of files scanned). Names only."""
+    pairs = load_pairs() if pairs is None else pairs
+    used: set[tuple[str, str, str]] = set()
+    skipped: list[str] = []
+    n = 0
+    for path in paths:
+        name = f"results/{Path(path).name}"
+        hit = schema_for(name)
+        if hit is None:
+            skipped.append(str(path))
+            continue
+        n += 1
+        _, classed, _ = scan_path_classed(path, name=name, pairs=pairs)
+        used.update((hit[0].name, hit[1], f.column) for f, _ in classed if f.rule == "pair")
+    listed = {(s, k, label) for (s, k), entries in pairs.items() for label in entries}
+    return sorted(listed - used), skipped, n
 
 
 # ---------------------------------------------------------------------------------------------------------- the tree

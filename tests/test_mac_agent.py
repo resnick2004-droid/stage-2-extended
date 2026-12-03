@@ -1346,6 +1346,25 @@ def test_a_legacy_marker_refuses_files_forged_after_the_run(world):
     assert "modified after its log's last line" in why and "results/t_units.csv" in why
 
 
+def test_a_legacy_marker_refuses_a_log_pushed_past_the_refusal(world):
+    """f-2 of the fix check (its probe `test_legacy_marker2.py`): the files reforged and the log's modification time
+    pushed forward past them -- the files are no newer than the log, but the log is newer than the failure marker's
+    `when`. Refused."""
+    _guard_refused(world)
+    _legacy_marker(world)
+    _fix_guard_on_master(world)
+    world.assign([world.entry(mode="price")], acks=("t-run",), recheck=("t-run",))
+    _reforge(world, "results/t_units.csv", b"unit,value\n0,1\n1,2\n2,3\n")
+    log = world.runs / "t-run.log"
+    later = time.time() + 5
+    os.utime(log, (later, later))
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and "push" not in a.trace and a.run_clean.calls == []
+    assert world.mac_refs_on_origin() == []
+    why = json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["reason"]
+    assert "log was modified after the failure was marked" in why
+
+
 def test_a_legacy_marker_with_the_computed_files_is_pushed_dated_by_its_log(world):
     """The positive control of m-1, with m-5: untouched files pass; `run.json` dates the computation by the log's
     `EXIT 0` write time and the recheck separately."""
