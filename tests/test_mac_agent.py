@@ -1924,3 +1924,59 @@ def test_without_caffeinate_the_run_goes_on(world):
     assert any("caffeinate could not start" in s for s in said)
     a2, said2 = agent(world, keep_awake=None)
     assert a2.keep_awake is None
+
+
+# ----------------------------------- the lead's report of 2026-12-03: the next wake after a push declined for size
+
+def _recheck_declined_for_size(world, monkeypatch):
+    """The Mac's sequence: a run computed and refused by the guard; the lead lists it for a recheck; the recheck
+    passes, commits `mac/t-run` locally and its push is declined by origin for a file's size (GH001)."""
+    world.assign([world.entry(mode="big")])
+    a0, _ = agent(world)
+    monkeypatch.setattr(a0, "guard", lambda run, idx: (a0.trace.append("guard"), ["REFUSED planted"])[1])
+    assert a0.wake() == AG.FAILED
+    monkeypatch.undo()
+    _patch(world, monkeypatch.setattr)
+    world.assign([world.entry(mode="big")], acks=("t-run",), recheck=("t-run",))
+    world.limit_push(200)                                              # even the compressed files are over it
+    a1, said1 = agent(world)
+    assert a1.wake() == AG.BAD and a1.trace == ["recheck", "guard", "push"], said1
+    assert any("declined for a file's size (GH001)" in s for s in said1)
+    assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "push failed"
+    assert world.mac_refs_on_origin() == []
+    return MW.git(world.mac, "rev-parse", REF)
+
+
+def test_the_wake_after_a_push_declined_for_size_does_not_raise(world, monkeypatch):
+    """The Mac's heartbeat (the lead, 2026-12-03): after the declined push origin/master moved, and the next wake's
+    recheck rebuilt the commit and raised on `git update-ref <ref> <new> ""` -- the ref existed locally. Here the
+    same sequence: the next wake takes the unpushed branch up instead (the guard, then the push of the same commit),
+    raises nothing and leaves the ref where it was; once the push fits it goes."""
+    local = _recheck_declined_for_size(world, monkeypatch)
+    _code_change(world, "docs_note.txt")                               # origin/master moves (no agent code)
+    a2, said2 = agent(world)
+    assert a2.wake() == AG.BAD, said2                                  # declined again: no exception
+    assert a2.trace == ["guard", "push"] and MW.git(world.mac, "rev-parse", REF) == local
+    world.limit_push(10**9)
+    a3, said3 = agent(world)
+    assert a3.wake() == AG.OK, said3
+    assert a3.trace == ["guard", "push"] and world.remote_refs()[REF] == local
+    assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "pushed"
+
+
+def test_a_recheck_over_an_unpushed_ref_moves_it_by_compare_and_swap(world, monkeypatch):
+    """The recheck itself, run with the declined ref still local (the call that raised on the Mac): the new commit
+    replaces the local ref only because origin lacks it, from exactly the commit it held."""
+    local = _recheck_declined_for_size(world, monkeypatch)
+    world.limit_push(10**9)
+    MW.git(world.mac, "fetch", "-q", "origin")
+    a, said = agent(world)
+    run = _run(world)
+    assert a.recheck(run, MW.git(world.mac, "rev-parse", "origin/master")) == AG.OK, said
+    new = MW.git(world.mac, "rev-parse", REF)
+    assert new != local and world.remote_refs()[REF] == new
+    for o in OUTS:                                     # the same compressed bytes: the gzip form is deterministic
+        assert MW.git(world.mac, "rev-parse", f"{new}:{o}.gz") == MW.git(world.mac, "rev-parse", f"{local}:{o}.gz")
+    # the mutant's view: had the ref been made only if absent, this call would have raised as on the Mac
+    with pytest.raises(RuntimeError, match="update-ref"):
+        a.git("update-ref", REF, local, "")

@@ -201,6 +201,7 @@ MUTANTS = [
     ("Q3 the run's own process not covered", AG_, [("        self._start_awake(p.pid, \"the run's own process\")", "        pass")], "caffeinate"),
     ("Q4 caffeinate without -s", AG_, [("    return [CAFFEINATE, \"-s\", \"-w\", str(int(pid))]", "    return [CAFFEINATE, \"-i\", \"-w\", str(int(pid))]")], "caffeinate"),
     ("Q5 a recheck's push not kept awake", AG_, [("                with self.awake(f\"the recheck of {recheck[0].name}\"):", "                with contextlib.nullcontext():")], "caffeinate"),
+    ("A66 a local ref made only if absent (the Mac's crash)", AG_, [('        self.git("update-ref", ref, commit, old or "")', '        self.git("update-ref", ref, commit, "")')], "compare_and_swap or declined_for_size"),
 ]
 
 
