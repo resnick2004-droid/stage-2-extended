@@ -219,10 +219,28 @@ def test_a_bea_minute_is_refused_once_declared_and_read_beside_before(tmp_path, 
     old = {"calendars": ["bls", "fomc"], "checked": 1, "violations": 0, "first": []}
     with pytest.raises(SV.SurveyRefused, match="not the declared"):
         SV.news_check(ctx, NS(news=old))                                 # BEA declared: a count without it refuses
+    with pytest.raises(SV._Refused):
+        SV.news_check(ctx, NS(news=rep))                                 # declared: the BEA minute refuses tier 1
     _root_with_bea(tmp_path / "before", monkeypatch, False, False)
     cal0 = SP.load_news()
     assert set(cal0.coverage) == {"bls", "fomc"} and not SP.news_violations(across, cal0)
-    SV.news_check(ctx, NS(news=old))                                     # before the pin row: BLS and FOMC
+    # the red team's m-2: before the pin row a Topstep run refuses (the floor cannot fire without BEA); a tests'
+    # runner reads BLS and FOMC
+    with pytest.raises(SV.SurveyRefused, match="BEA's GDP calendar is declared"):
+        SV.news_check(ctx, NS(news=old))
+    with pytest.raises(SV.SurveyRefused, match="BEA's GDP calendar is declared"):
+        SV.news_check_arms(ctx, {"worse_1": old})
+    with pytest.raises(SV.SurveyRefused, match="BEA's GDP calendar is declared"):
+        SV.check_bea_declared(ctx)                                       # at the run's start, before any reading
+    tests_ctx = NS(spec=NS(parts={"runner": {"id": "survey_world:make_runner"}}))
+    SV.news_check(tests_ctx, NS(news=old))
+    SV.check_bea_declared(tests_ctx)
+    _root_with_bea(tmp_path / "after", monkeypatch, True, True)
+    SV.check_bea_declared(ctx)                                           # declared: the run starts
+    # the guard sits in run_survey before the once record and the first draw
+    import inspect
+    src = inspect.getsource(SV.run_survey)
+    assert src.index("check_bea_declared(ctx)") < src.index("record_once(") < src.index("draw_survey(ctx)")
 
 
 # ------------------------------------------------------------------------------------------------ the reading's log
@@ -268,21 +286,34 @@ def test_the_readings_log_and_a_planted_max_size_trade_refused():
         return r
 
     log = RD.news_log(_lane(1, WK.slot(7, 20), WK.slot(7, 44) + 0.5, 5), st, dates, sizing)
-    assert log == [{"entry_ts": _ts(d, 8, 20), "exit_ts": _ts(d, 8, 45), "contracts_me": 5, "max_me": 5,
-                    "ref": f"{d}#0"}]
+    assert log == [{"entry_ts": _ts(d, 8, 19), "exit_ts": _ts(d, 8, 45), "contracts_me": 5, "max_me": 5,
+                    "ref": f"{d}#0"}]                                    # the fill bar's open (m-3)
     bad = count(_lane(1, WK.slot(7, 20), WK.slot(7, 45), 5))
     assert bad["violations"] == 1 and bad["checked"] == 1 and bad["first"][0]["ref"] == f"{d}#0"
     for lane in (_lane(1, WK.slot(9, 0), WK.slot(9, 30), 5), _lane(1, WK.slot(7, 20), WK.slot(7, 45), 4),
                  _lane(1, WK.slot(7, 0), WK.slot(7, 30), 5)):
         assert count(lane)["violations"] == 0
-    ctx = NS(spec=NS(parts={"runner": {"id": SV.TOPSTEP_RUNNER}}))
+    # the red team's m-3: a market fill at the open of the bar stamped 07:30 CT (its index the bar's end, 07:31) is
+    # in the market at 08:30:00 ET, the release instant -- counted; one filled in the next bar is not
+    assert count(_lane(1, WK.bar_of(7, 30), WK.slot(7, 45), 5))["violations"] == 1
+    assert count(_lane(1, WK.bar_of(7, 31), WK.slot(7, 45), 5))["violations"] == 0
+    ctx = NS(spec=NS(parts={"runner": {"id": "survey_world:make_runner"}}))
     with pytest.raises(SV._Refused) as e:
         SV.news_check(ctx, NS(news=bad))
     assert e.value.cls == "tier1" and e.value.reason.startswith("major news: 1 of 1")
     SV.news_check(ctx, NS(news=count(_lane(1, WK.slot(9, 0), WK.slot(9, 30), 5))))
+    SV.news_check(ctx, NS(news=None))                                    # a tests' runner may report none
+    # the stress arms' reports (m-4): a violation in any arm refuses as tier 1, a clean set passes
+    clean = count(_lane(1, WK.slot(9, 0), WK.slot(9, 30), 5))
+    with pytest.raises(SV._Refused) as e:
+        SV.news_check_arms(ctx, {"worse_1": clean, "missed_0.1": bad})
+    assert e.value.cls == "tier1" and "stress arm missed_0.1" in e.value.reason
+    SV.news_check_arms(ctx, {"worse_1": clean, "missed_0.1": clean})
+    with pytest.raises(SV.SurveyRefused):
+        SV.news_check_arms(ctx, {})
+    top = NS(spec=NS(parts={"runner": {"id": SV.TOPSTEP_RUNNER}}))
     with pytest.raises(SV.SurveyRefused, match="no major-news count"):
-        SV.news_check(ctx, NS(news=None))
-    SV.news_check(NS(spec=NS(parts={"runner": {"id": "survey_world:make_runner"}})), NS(news=None))  # a tests' runner
+        SV.news_check(top, NS(news=None))
 
 
 def test_the_maximum_and_the_join_refuse_what_they_cannot_place():
@@ -338,12 +369,31 @@ def test_the_screen_applies_the_floor_between_the_book_and_the_gate():
 
     src = inspect.getsource(SV.screen)
     assert src.index("book_check(out)") < src.index("news_check(ctx, out)") < src.index("gate_check(ctx, out)")
-    out = NS(positions={}, news={"calendars": ["bls", "fomc"], "checked": 2, "violations": 1, "first": []})
+    out = NS(positions={}, news={"calendars": ["bls", "fomc"], "checked": 2, "violations": 1, "first": []},
+             starts=("2021-01-04",) * 3)
 
     def gate(view):
         raise AssertionError("the gate was read before the floor")
 
-    ctx = NS(spec=NS(parts={"runner": {"id": SV.TOPSTEP_RUNNER}}), gate=gate, gate_keys=())
+    ctx = NS(spec=NS(parts={"runner": {"id": "survey_world:make_runner"}}), gate=gate, gate_keys=())
     with pytest.raises(SV._Refused) as e:
         SV.screen(ctx, out)
     assert e.value.cls == "tier1"
+
+
+def test_a_topstep_run_below_the_gates_fewest_starts_refuses(monkeypatch):
+    """The red team's m-5: a Topstep run on fewer starts than `REALISED_STARTS_MIN` refuses before its gate is read;
+    at the fewest it reads the gate; a tests' runner is exempt."""
+    from types import SimpleNamespace as NS
+
+    from extended import survey as SV
+
+    seen = []
+    ctx = NS(spec=NS(parts={"runner": {"id": SV.TOPSTEP_RUNNER}}), gate=lambda v: seen.append(1), gate_keys=())
+    with pytest.raises(SV.SurveyRefused, match="m-5"):
+        SV.gate_check(ctx, NS(starts=("d",) * (SP.REALISED_STARTS_MIN - 1), arms={SV.DESIGN_ARM: {}}))
+    assert not seen
+    SV.gate_check(ctx, NS(starts=("d",) * SP.REALISED_STARTS_MIN, arms={SV.DESIGN_ARM: {}}))
+    SV.gate_check(NS(spec=NS(parts={}), gate=lambda v: seen.append(2), gate_keys=()),
+                  NS(starts=("d",) * 3, arms={SV.DESIGN_ARM: {}}))
+    assert seen == [1, 2]

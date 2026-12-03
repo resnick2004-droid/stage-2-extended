@@ -40,57 +40,49 @@ table keys alone, read by the exact-bound screen before the campaign, `extended/
 the reading's units (start by seed) the runner reports: `supply` (the
 fewest scheduled trades in any search year: none in some year refuses), `unresolved_share` (the largest of the overall
 and every search year's share of trades reaching the 15:10 CT flatten: above D-212's line as D-308 raised it, read by
-`t7_forecast.admission_line` from Stage 2's vendored config, refuses), `realised_risk` (each start's pooled share
-of booked trades whose realised risk is within `REALISED_TOL` of the allowance-capped intention, reported on every
-seed index of the start; **the share of starts below `REALISED_SHARE` above `REALISED_START_LINE` refuses** -- the
-calibrated share-of-starts rule below; section 4's row, E-022 (1), E-032), `stop_band` (the scheduled trades outside
+`t7_forecast.admission_line` from Stage 2's vendored config, refuses), the path keys `realised_risk` (each unit's
+share of booked trades whose realised risk is within `REALISED_TOL` of the allowance-capped intention) and
+`realised_booked` (each unit's booked trades) -- **the reading's pooled share below `REALISED_SHARE` less
+`REALISED_Z` start-clustered standard errors refuses**, the rule below; section 4's row, E-022 (1), E-032 --,
+`stop_band` (the scheduled trades outside
 the stop band: any refuses) and `pair_share` (the largest resting component's share of fills the pair rule settled:
 above `pair_cap` refuses). The gate reads nothing else (F-10).
 
-**The realised-risk gate's share-of-starts rule (Q-246; the operator's directive E-339 (2); calibrated on starts at
-the lead's follow-up).** The rule first replaced refused a design when any one unit fell below `REALISED_SHARE`, so its
-false-refusal rate grew with the number of units read (towards one at the deciding and re-read sizes, even for a
-design well inside the contract); it is kept as the positive control (`realised_calibration`'s `old_any_unit_rule`).
-Q-246's first form, a share of units, calibrated a binomial over units -- but the seed indices of one start share its
-schedule (the history's trades, its stops, the balance they start from), so units of one start are not independent and
-that binomial understated the spread. **The unit of independence is the start**: the coin's draws are keyed by the
-start (`three_way_keys`' coin key carries it, choice 3), so given the history, two starts' paths draw apart. The rule
-now:
-- *the statistic* -- each start's **pooled** realised share: of every booked trade of every seed index at the start,
-  the share within `REALISED_TOL` of its capped intention (`survey_reading.realised_counts`, summed over the start's
-  lanes; 1.0 for a start that books no trade: never below), reported on each of the start's seed indices (so the
-  reading's start-by-seed shape holds; `realised_start_shares` refuses a view whose rows are not constant);
-- *the gate* -- **refuse when the share of the reading's starts whose pooled share is below `REALISED_SHARE` exceeds
-  `REALISED_START_LINE`**;
-- *the model of a legitimate design* -- a design at the contract's edge: each booked trade within the tolerance
-  independently with probability exactly `REALISED_SHARE` (a design inside the contract has a higher rate, which only
-  lowers a start's chance to fall below: the binomial's stochastic order), the starts independent given the history;
-- *a start's chance to fall below* with N pooled trades, q(N) = P(Bin(N, p0) / N < p0), p0 = `REALISED_SHARE`, by the
-  gate's own comparison; the least favourable q* = the largest q(N) over every N >= 1 (`realised_q_star`: computed
-  exactly to `REALISED_N_MAX`, past which Berry-Esseen's bound 1/2 + C rho / (sigma^3 sqrt(N)), C = `BERRY_ESSEEN_C`,
-  lies below the maximum found, so no N beyond can exceed it -- refused otherwise). A start whose trades repeat in
-  blocks (the same historical trade on each seed index, within the tolerance on all or on none) has the share of its
-  distinct trades, so its chance is a q(n) of fewer trades and still at most q*;
-- *the line* -- the least multiple of `REALISED_LINE_STEP` above q* at which Chernoff's bound on the share of starts
-  below, exp(-S KL(line || q*)), is at most `REALISED_ALPHA` at `REALISED_STARTS_MIN` starts (`realised_line`). The
-  bound falls as S grows, so the false-refusal rate at the model is at most `REALISED_ALPHA` **at every start count
-  from `REALISED_STARTS_MIN` up**; the exact rate is the binomial tail over starts (`realised_refusal`);
+**The realised-risk gate: the reading's pooled share, start-clustered (Q-246; the operator's directive E-339 (2);
+re-declared at the red team's B-1, the lead's remedy (a)).** History of the rule: the first refused a design when any
+one unit fell below `REALISED_SHARE`, so its false refusal grew with the units read (towards one at the deciding and
+re-read sizes); Q-246's next form counted units below, then starts below, against a line calibrated at the least
+favourable trade count -- but the share of starts below has a null mean q(N, p0) that moves with the trades N a start
+books, which the design's levers set, so the share it enforced was about 0.76 at N = 10 and 0.82 at N = 20, not 0.90
+(the red team's B-1). Both are kept as mutants a test kills (`tests/test_realised_gate.py`). The rule now:
+- *the statistic* -- **the reading's pooled realised share** P = sum W / sum B over every start and seed index, W a
+  unit's booked trades within `REALISED_TOL` of their capped intention and B its booked trades (the keys
+  `realised_risk` x `realised_booked` and `realised_booked`; `realised_start_counts` recovers W exactly and refuses a view
+  where it is not a whole count); its expectation is the history's own share of trades within, at any trade count;
+- *its standard error* -- **clustered at the start**, the unit of independence across the coin's draws (the coin key
+  carries the start, `three_way_keys`' choice 3): the ratio estimator's sandwich variance over starts,
+  se^2 = S / (S - 1) x sum_s (W_s - P B_s)^2 / (sum B)^2, W_s and B_s a start's sums over its seed indices
+  (`realised_pooled`), so any dependence among one start's seed indices and trades is inside its cluster;
+- *the gate* -- **refuse when P < `REALISED_SHARE` - `REALISED_Z` x se** (`realised_refuses`), one-sided, `REALISED_Z`
+  the standard normal's 1 - `REALISED_ALPHA` quantile declared before any reading: a design at the contract's edge
+  (P's expectation exactly 0.90) is refused at about `REALISED_ALPHA`, flat in the trades a start books and in the
+  start count, and a design below the edge with probability rising to one as the starts grow; a reading that books no
+  trade passes (supply gates an empty schedule); fewer than two starts refuse (no variance), and a Topstep run below
+  `REALISED_STARTS_MIN` starts refuses at run time (`survey.gate_check`, the red team's m-5);
 - `REALISED_STARTS_MIN`, the fewest starts a reading the gate decides on carries: E-326 (3)'s coarsest screen (every
   `survey_seeds.SCREEN_STRIDE`'s largest-th start of the pinned search calendar's sessions,
-  `results/search_calendar.csv`, at the offset that leaves the fewest: `realised_starts`) -- whatever its seed count,
-  which pools into each start's share;
-- *the power* -- `realised_power(p, trades, starts)`: the refusal chance of a design whose trades are each within the
-  tolerance at p < p0, with `trades` pooled trades a start; `realised_calibration(n_starts, sizes)` prints, for each
-  declared read size, its starts and units, the exact false-refusal rate at the model, its Chernoff bound, the old
-  any-unit rule's rate (independent units, the positive control) and the power on `REALISED_POWER_P` by
-  `REALISED_POWER_TRADES`; `scripts/f13_realised_line.py` prints it for the draft's declared sizes. **The power is
-  weak** where a shift is small or a start's trades are few and discrete (a start of N trades falls below only when
-  more than N (1 - p0) of them miss): a shift to 0.8 with exactly 10 trades a start is passed, and a shift to 0.85 is
-  refused only part of the time; `tests/test_realised_gate.py` pins both limits.
-- *what the model does not bound* -- a dependence of trades within a start beyond the block repetition above (a common
-  factor moving every trade of a start at once), and the history the starts share (overlapping starts read the same
-  historical trades; the rule calibrates the coin's spread given the history, not a history's): a design whose misses
-  follow particular historical trades is read as the history makes it, which is the gate's question.
+  `results/search_calendar.csv`, at the offset that leaves the fewest: `realised_starts`); the rate is checked from
+  there to the deciding size;
+- *the level and power, printed* -- `realised_calibration(n_starts, sizes)` gives, for each declared read size, its
+  starts and units, the rate at the edge by a seeded simulation of the gate's own statistic
+  (`realised_simulate`, `REALISED_SIM_SEED`, `REALISED_SIM_REPS`; each start's trades independent at p, the trades
+  a start books `REALISED_POWER_TRADES`), the effective line at the edge's standard error by trade count
+  (`realised_effective_line`) and the power by the normal approximation (`realised_power`) on `REALISED_POWER_P`;
+  `scripts/f13_realised_line.py` prints it for the draft's declared sizes;
+- *what it does not cover (the red team's m-1, disclosed)* -- the start-clustered variance is conditional on the
+  history: it measures the coin's spread across starts, not the dependence the starts share through the history
+  (overlapping starts read the same historical trades). The gate reads whether this history's trades were realised
+  within the tolerance at the contract's share; its level is the coin's, never a statement over histories.
 
 **The major-news floor (item 7; section 4's conduct row; wired into the reading at Q-246's follow-up).** No position at
 the full maximum position size of its account's state open across a declared release minute: `load_news` builds the
@@ -146,26 +138,25 @@ K_MAX_DECLARED = 75
 K_STEPPED_DECLARED = 44
 #: section 4's realised-risk row (E-022 (1), E-032): within this share of the allowance-capped intention ...
 REALISED_TOL = 0.10
-#: ... on at least this share of trades (a start's pooled realised share; the contract's edge, the model's p0)
+#: ... on at least this share of trades (the reading's pooled realised share; the contract's edge)
 REALISED_SHARE = 0.90
-#: Q-246 (E-339 (2); calibrated on starts, the lead's follow-up): the share-of-starts rule's calibration, declared
-#: before any reading (the module docstring): the false-refusal level at the model's least favourable legitimate
-#: design, at the fewest starts a deciding reading carries; the trade counts q(N) is computed exactly to; the line's
-#: lattice; the fewest starts (E-326 (3)'s coarsest screen on the pinned search calendar: every largest-stride-th of its
-#: sessions); and the line itself, `realised_line()` at these, pinned here and recomputed by
+#: Q-246 (E-339 (2); re-declared at the red team's B-1): the pooled rule's one-sided level and its normal quantile,
+#: declared before any reading -- a design at the contract's edge is refused about `REALISED_ALPHA` of the time
+#: (the module docstring); `REALISED_Z` is the standard normal's 1 - `REALISED_ALPHA` quantile, recomputed by
 #: `tests/test_realised_gate.py`
 REALISED_ALPHA = 0.05
-REALISED_N_MAX = 4096
-REALISED_LINE_STEP = 0.001
+REALISED_Z = 1.6448536269514722
+#: the fewest starts a reading the gate decides on carries (E-326 (3)'s coarsest screen on the pinned search calendar:
+#: every largest-stride-th of its sessions); a Topstep run below it refuses (`survey.gate_check`, m-5)
 REALISED_STARTS_MIN = 103
-REALISED_START_LINE = 0.728
-#: the power printed beside (never a line): the planted rates within the tolerance and the pooled trades a start
-REALISED_POWER_P = (0.5, 0.7, 0.8)
-REALISED_POWER_TRADES = (9, 10, 16, 32, 64, 160)
-#: Berry-Esseen's constant for sums of independent identically distributed terms (Shevtsova's bound)
-BERRY_ESSEEN_C = 0.4748
+#: printed beside, never a line: the planted rates within the tolerance, the trades a start books, and the seeded
+#: simulation of the rate at the edge (the brief's number as its seed; draws for the print and the tests only)
+REALISED_POWER_P = (0.8, 0.85, 0.88)
+REALISED_POWER_TRADES = (9, 10, 12, 16, 20, 30, 32, 160)
+REALISED_SIM_SEED = 246
+REALISED_SIM_REPS = 4000
 #: the gate's keys, exactly the survey-spec block's (F-10)
-GATE_KEYS = ("supply", "unresolved_share", "realised_risk", "stop_band", "pair_share")
+GATE_KEYS = ("supply", "unresolved_share", "realised_risk", "realised_booked", "stop_band", "pair_share")
 #: the reachability check's protocol: the search years, one seed index; the ledger is the check's own
 _REACH_BLOCKS = (("2020-01-02", "2023-12-29"),)
 
@@ -422,7 +413,7 @@ def cells(space: SS.Space, levers: Sequence[str]) -> int:
 #: Q-223: the gate's keys read on the schedule (the design's trade table, before any campaign: one value a design,
 #: every unit's), checked first and in this order, then the path's (`survey_screen.TABLE_KEYS`, `PATH_KEYS`)
 TABLE_KEYS = ("supply", "unresolved_share", "stop_band", "pair_share")
-PATH_KEYS = ("realised_risk",)
+PATH_KEYS = ("realised_risk", "realised_booked")
 
 
 def make_gate(*, pair_cap: float) -> Any:
@@ -453,12 +444,13 @@ def make_gate(*, pair_cap: float) -> Any:
             return "stop_band: a scheduled trade outside the stop band"
         if (x["pair_share"] > cap).any():
             return f"pair_share above the pair cap {cap}"
-        if "realised_risk" in x:                            # a path key: the full gate's only (Q-223)
-            # Q-246: the share of starts (the unit of independence), each start's share pooled over its seed indices
-            below = realised_below_share(realised_start_shares(x["realised_risk"]))
-            if below > REALISED_START_LINE:
-                return (f"realised_risk: {below:.4g} of starts have fewer than {REALISED_SHARE} of their pooled trades "
-                        f"within {REALISED_TOL} of the intention, above the line {REALISED_START_LINE}")
+        if "realised_risk" in x:                            # the path keys: the full gate's only (Q-223)
+            # Q-246 (B-1): the reading's pooled share against the edge less z start-clustered standard errors
+            share, se = realised_pooled(*realised_start_counts(x["realised_risk"], x["realised_booked"]))
+            if realised_refuses(share, se):
+                return (f"realised_risk: the pooled share {share:.4g} of booked trades within {REALISED_TOL} of the "
+                        f"intention is below {REALISED_SHARE} - {REALISED_Z:.4g} x its start-clustered standard error "
+                        f"{se:.3g}")
         return None
 
     def gate(view: Mapping[str, Any]) -> str | None:
@@ -477,113 +469,81 @@ def make_gate(*, pair_cap: float) -> Any:
 # ------------------------------------------------------------------------------------------------ Q-246: realised risk
 
 
-def realised_start_shares(view: Any) -> np.ndarray:
-    """The starts' pooled realised shares from the gate's start-by-seed view: each row one start, every seed index
-    carrying the start's one pooled share (`survey_reading.design_arm`). A view that is not two-dimensional, is empty or
-    not finite, or whose row is not one value refuses (a per-unit share would let the gate count dependent units)."""
-    x = np.asarray(view, float)
-    if x.ndim != 2 or x.size == 0 or not np.isfinite(x).all():
-        raise PartsRefused(f"REFUSED: the realised-risk view is a finite start-by-seed matrix, got shape {x.shape}")
-    if not (x == x[:, :1]).all():
-        raise PartsRefused("REFUSED: the realised-risk view is not one pooled share a start (its seed indices differ): "
-                           "the gate reads starts, the unit of independence")
-    return x[:, 0].copy()
+def realised_start_counts(share: Any, booked: Any) -> tuple[np.ndarray, np.ndarray]:
+    """(W_s, B_s) a start: the gate's start-by-seed views of each unit's realised share and booked trades summed over
+    the start's seed indices, W a unit's share x its booked trades. A view that is not a finite start-by-seed matrix
+    pair of one shape, a share outside [0, 1], or a booked count or a within count that is not whole, refuses."""
+    r, b = np.asarray(share, float), np.asarray(booked, float)
+    if r.ndim != 2 or r.shape != b.shape or r.size == 0 or not (np.isfinite(r).all() and np.isfinite(b).all()):
+        raise PartsRefused(f"REFUSED: the realised-risk views are one finite start-by-seed shape, got {r.shape}, "
+                           f"{b.shape}")
+    if (r < 0).any() or (r > 1).any() or (b < 0).any() or not (b == np.round(b)).all():
+        raise PartsRefused("REFUSED: a realised share outside [0, 1] or a booked count that is not whole")
+    w = r * b
+    if not (np.abs(w - np.round(w)) <= 1e-6 * np.maximum(1.0, b)).all():
+        raise PartsRefused("REFUSED: a unit's share x its booked trades is not a whole count of trades within")
+    return np.round(w).sum(axis=1), b.sum(axis=1)
 
 
-def realised_below_share(per_start: Any) -> float:
-    """The share of starts whose pooled realised share is below `REALISED_SHARE`: the gate's statistic (the module
-    docstring)."""
-    x = np.asarray(per_start, float).ravel()
-    if x.size == 0 or not np.isfinite(x).all():
-        raise PartsRefused("REFUSED: the realised-risk starts are empty or not finite")
-    return float(np.mean(x < REALISED_SHARE))
+def realised_pooled(w_s: Any, b_s: Any) -> tuple[float, float]:
+    """(P, se): the pooled share sum W / sum B and its start-clustered standard error, the ratio estimator's sandwich
+    variance S / (S - 1) sum_s (W_s - P B_s)^2 / (sum B)^2 (the module docstring). No booked trade: (1.0, 0.0). Fewer
+    than two starts refuse."""
+    w, b = np.asarray(w_s, float).ravel(), np.asarray(b_s, float).ravel()
+    S = w.size
+    if S < 2 or b.size != S:
+        raise PartsRefused(f"REFUSED: the pooled share's start-clustered error needs two starts or more, got {S}")
+    tot = float(b.sum())
+    if tot == 0.0:
+        return 1.0, 0.0
+    p = float(w.sum()) / tot
+    se = math.sqrt(S / (S - 1) * float(((w - p * b) ** 2).sum())) / tot
+    return p, se
 
 
-def _below_count(n: int, p0: float) -> int:
-    """The largest k with k / n < p0 (the gate's own comparison, in floating point), -1 when none."""
-    k = int(math.floor(p0 * n))
-    while k >= 0 and k / n >= p0:
-        k -= 1
-    while (k + 1) / n < p0:
-        k += 1
-    return k
+def realised_refuses(share: float, se: float) -> bool:
+    """The gate's comparison: the pooled share below the edge less `REALISED_Z` standard errors (one-sided)."""
+    return float(share) < REALISED_SHARE - REALISED_Z * float(se)
 
 
-def realised_q(p: float, n: int, p0: float = REALISED_SHARE) -> float:
-    """q(n): the chance a start with `n` pooled booked trades, each within the tolerance with probability `p`, has a
-    realised share below `p0` (P(Bin(n, p) / n < p0)); zero for a start with no trade."""
-    from scipy.stats import binom
-
-    n = int(n)
-    if n <= 0:
-        return 0.0
-    k = _below_count(n, float(p0))
-    return 0.0 if k < 0 else float(binom.cdf(k, n, float(p)))
+def realised_effective_line(trades: int, starts: int) -> float:
+    """The pooled share below which a reading is refused at the edge's standard error, each start booking `trades`
+    independent trades: p0 - z sqrt(p0 (1 - p0) / (S N)) -- printed by trade count beside the power."""
+    n = int(trades) * int(starts)
+    if n < 1:
+        raise PartsRefused(f"REFUSED: a read books at least one trade, got {trades} a start on {starts} starts")
+    return REALISED_SHARE - REALISED_Z * math.sqrt(REALISED_SHARE * (1 - REALISED_SHARE) / n)
 
 
-def realised_q_star(p0: float = REALISED_SHARE, n_max: int = REALISED_N_MAX) -> tuple[float, int]:
-    """(q*, its n): the largest q(n) at the model (p = p0) over every n >= 1 -- computed exactly to `n_max`, and
-    refused unless Berry-Esseen's bound on every larger n, 1/2 + C rho / (sigma^3 sqrt(n)) with rho / sigma^3 =
-    (p0^2 + (1 - p0)^2) / sqrt(p0 (1 - p0)), lies below it (P(X < n p0) <= Phi(0) + that bound)."""
-    best, arg = -1.0, 0
-    for n in range(1, int(n_max) + 1):
-        q = realised_q(p0, n, p0)
-        if q > best:
-            best, arg = q, n
-    tail = 0.5 + BERRY_ESSEEN_C * (p0 ** 2 + (1 - p0) ** 2) / math.sqrt(p0 * (1 - p0)) / math.sqrt(int(n_max) + 1)
-    if not tail < best:
-        raise PartsRefused(f"REFUSED: q(n) past n_max = {n_max} is bounded only by {tail:.4f}, not below the maximum "
-                           f"found {best:.4f}: raise n_max")
-    return best, arg
+def realised_power(p: float, trades: int, starts: int) -> float:
+    """The normal approximation's refusal chance of a design whose trades are each within the tolerance at `p`
+    independently, `trades` a start on `starts` starts: Phi((p0 - p) / sigma - z), sigma^2 = p (1 - p) / (S N)."""
+    from scipy.stats import norm
+
+    p, n = float(p), int(trades) * int(starts)
+    if not 0.0 < p < 1.0 or n < 1:
+        raise PartsRefused(f"REFUSED: a power reads a rate in (0, 1) and at least one trade, got {p}, {n}")
+    return float(norm.cdf((REALISED_SHARE - p) / math.sqrt(p * (1 - p) / n) - REALISED_Z))
 
 
-def _kl(a: float, b: float) -> float:
-    return a * math.log(a / b) + (1 - a) * math.log((1 - a) / (1 - b))
-
-
-def chernoff(starts: int, line: float, q: float) -> float:
-    """Chernoff's bound on P(Bin(S, q) >= S line) for line > q: exp(-S KL(line || q)); one at or below q."""
-    if line <= q:
-        return 1.0
-    if line >= 1.0:
-        return float(q ** int(starts))
-    return float(math.exp(-int(starts) * _kl(float(line), float(q))))
-
-
-def realised_line(alpha: float = REALISED_ALPHA, starts_min: int = REALISED_STARTS_MIN, p0: float = REALISED_SHARE,
-                  n_max: int = REALISED_N_MAX, step: float = REALISED_LINE_STEP) -> float:
-    """The line: the least multiple of `step` above q* whose Chernoff bound at `starts_min` starts is at most `alpha`
-    (the module docstring)."""
-    q, _ = realised_q_star(p0, n_max)
-    k = int(math.floor(q / step)) + 1
-    while k * step < 1.0:
-        line = round(k * step, 10)
-        if chernoff(starts_min, line, q) <= alpha:
-            return line
-        k += 1
-    raise PartsRefused(f"REFUSED: no line below one bounds the false refusal at {alpha} on {starts_min} starts")
-
-
-def realised_refusal(starts: int, q: float, line: float = REALISED_START_LINE) -> float:
-    """The exact chance the gate refuses a reading of `starts` independent starts, each below with chance `q`:
-    P(Bin(S, q) > S line), by the gate's own comparison of the share with the line."""
-    from scipy.stats import binom
-
-    u = int(starts)
-    if u < 1:
-        raise PartsRefused(f"REFUSED: a reading carries at least one start, got {starts}")
-    k = int(math.floor(line * u))
-    while k >= 0 and k / u > line:
-        k -= 1
-    while (k + 1) / u <= line:
-        k += 1
-    return float(binom.sf(k, u, float(q)))
-
-
-def realised_power(p: float, trades: int, starts: int, line: float = REALISED_START_LINE) -> float:
-    """The chance the gate refuses a design whose booked trades are each within the tolerance at `p`, `trades` pooled
-    trades a start, on `starts` starts (the model's planted shift)."""
-    return realised_refusal(starts, realised_q(p, trades), line)
+def realised_simulate(p: float, trades: int, starts: int, *, seed: int, reps: int, seeds_a_start: int = 1,
+                      block: bool = False) -> float:
+    """The gate's refusal rate on `reps` seeded readings (`np.random.default_rng(seed)`): `starts` starts of
+    `seeds_a_start` units, each unit booking `trades` trades within at `p` independently -- or, `block`, one start's
+    `trades` historical trades read alike on every seed index (the dependence inside a cluster) -- through the gate's
+    own `realised_start_counts`, `realised_pooled` and `realised_refuses` (vectorised over the readings, and equal to them
+    reading by reading: `tests/test_realised_gate.py`)."""
+    r = np.random.default_rng(int(seed))
+    S, J, N = int(starts), int(seeds_a_start), int(trades)
+    if block:
+        w = J * r.binomial(N, p, size=(int(reps), S)).astype(float)
+    else:
+        w = r.binomial(N, p, size=(int(reps), S, J)).astype(float).sum(axis=2)
+    b = np.full(w.shape, float(N * J))
+    tot = b.sum(axis=1)
+    share = w.sum(axis=1) / tot
+    se = np.sqrt(S / (S - 1) * ((w - share[:, None] * b) ** 2).sum(axis=1)) / tot
+    return float(np.mean(share < REALISED_SHARE - REALISED_Z * se))
 
 
 def realised_starts(n_starts: int, stride: int) -> int:
@@ -596,22 +556,24 @@ def realised_starts(n_starts: int, stride: int) -> int:
 
 
 def realised_calibration(n_starts: int, sizes: Mapping[str, tuple[int, int]]) -> dict[str, Any]:
-    """The calibration printed (the module docstring): the model's q*, the declared line and its recomputation, and
-    for each read size {name: (seed indices, start stride)} on `n_starts` calendar sessions its starts and units, the
-    exact false-refusal rate at the model over starts, its Chernoff bound, the old any-unit rule's rate (the positive
-    control, on independent units) and the power at each planted rate and pooled trade count."""
-    q, n = realised_q_star()
+    """The calibration printed (the module docstring): the declared level and quantile with the quantile's
+    recomputation, and for each read size {name: (seed indices, start stride)} on `n_starts` calendar sessions its
+    starts and units, the simulated rate at the edge, the effective line and the power, by trades a start."""
+    from scipy.stats import norm
+
     out: dict[str, Any] = {"p0": REALISED_SHARE, "tolerance": REALISED_TOL, "alpha": REALISED_ALPHA,
-                           "starts_min": REALISED_STARTS_MIN, "q_star": q, "q_star_trades": n,
-                           "line": REALISED_START_LINE, "line_recomputed": realised_line(), "sizes": {}}
+                           "z": REALISED_Z, "z_recomputed": float(norm.ppf(1.0 - REALISED_ALPHA)),
+                           "starts_min": REALISED_STARTS_MIN, "sim_seed": REALISED_SIM_SEED,
+                           "sim_reps": REALISED_SIM_REPS, "sizes": {}}
     for name, (seeds, stride) in sizes.items():
         st = realised_starts(n_starts, stride)
-        u = int(seeds) * st
-        out["sizes"][name] = {"starts": st, "units": u, "false_refusal": realised_refusal(st, q),
-                              "chernoff": chernoff(st, REALISED_START_LINE, q),
-                              "old_any_unit_rule": float(1.0 - (1.0 - q) ** u),
-                              "power": {str(p): {str(t): realised_power(p, t, st) for t in REALISED_POWER_TRADES}
-                                        for p in REALISED_POWER_P}}
+        out["sizes"][name] = {
+            "starts": st, "units": int(seeds) * st,
+            "rate_at_edge": {str(t): realised_simulate(REALISED_SHARE, t, st, seed=REALISED_SIM_SEED,
+                                                       reps=REALISED_SIM_REPS) for t in REALISED_POWER_TRADES},
+            "effective_line": {str(t): realised_effective_line(t, st) for t in REALISED_POWER_TRADES},
+            "power": {str(p): {str(t): realised_power(p, t, st) for t in REALISED_POWER_TRADES}
+                      for p in REALISED_POWER_P}}
     return out
 
 

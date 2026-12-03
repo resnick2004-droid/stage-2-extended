@@ -1,20 +1,20 @@
-"""Q-246 (E-339 (2); calibrated on starts at the lead's follow-up): print the realised-risk gate's share-of-starts
-calibration for F-13's declared read sizes (`extended/survey_parts.py`'s docstring, "The realised-risk gate's
-share-of-starts rule"): each size's starts and units, the exact false-refusal rate over starts at the model, its
-Chernoff bound, the old any-unit rule's rate (the positive control) and the power at the planted shifts.
+"""Q-246 (E-339 (2); re-declared at the red team's B-1): print the realised-risk gate's calibration for F-13's declared
+read sizes (`extended/survey_parts.py`'s docstring, "The realised-risk gate: the reading's pooled share,
+start-clustered"): each size's starts and units, the gate's rate at the contract's edge by a seeded simulation of its
+own statistic, the effective line and the normal approximation's power at planted shifts, by the trades a start books.
 
     python scripts/f13_realised_line.py                       # the draft's sizes on the pinned search calendar
     python scripts/f13_realised_line.py --draft <a declaration>
 
 **Light**: it reads the declaration's survey-spec block (its screen's seeds and stride, the protocol's seeds, the
 finalists' re-read seeds) and the pinned search calendar's session count (`results/search_calendar.csv`, with its
-sidecar manifest: dates only, no bar, no outcome). It reads no survey result, writes nothing, draws nothing. The
-printed figures are the model's (a design at the contract's edge), never a reading's: they are computed here each
-time and are not typed into any document.
+sidecar manifest: dates only, no bar, no outcome). It reads no survey result and writes nothing; its draws are the
+declared simulation's (`survey_parts.REALISED_SIM_SEED`). The printed figures are the model's (each trade within
+at a planted rate), never a reading's: they are computed here each time and are not typed into any document.
 
-It refuses (exit 2) unless the declared line `survey_parts.REALISED_START_LINE` equals its recomputation and the
-fewest starts any declared read carries is at least `survey_parts.REALISED_STARTS_MIN` (a sparser screen would need a
-new line). The last line printed is `EXIT <code>`.
+It refuses (exit 2) unless the declared quantile `survey_parts.REALISED_Z` equals its recomputation from
+`REALISED_ALPHA`, and the fewest starts any declared read carries is at least `survey_parts.REALISED_STARTS_MIN` (a
+sparser screen would read below the checked range). The last line printed is `EXIT <code>`.
 """
 from __future__ import annotations
 
@@ -54,8 +54,8 @@ def calibrate(raw: bytes, n_starts: int) -> dict:
     cal = SP.realised_calibration(n_starts, sz)
     cal["n_starts"] = int(n_starts)
     problems = []
-    if cal["line_recomputed"] != SP.REALISED_START_LINE:
-        problems.append(f"the declared line {SP.REALISED_START_LINE} is not its recomputation {cal['line_recomputed']}")
+    if cal["z_recomputed"] != SP.REALISED_Z:
+        problems.append(f"the declared quantile {SP.REALISED_Z} is not its recomputation {cal['z_recomputed']}")
     least = min(v["starts"] for v in cal["sizes"].values())
     if least < SP.REALISED_STARTS_MIN:
         problems.append(f"a declared read carries {least} starts, below the calibration's {SP.REALISED_STARTS_MIN}")

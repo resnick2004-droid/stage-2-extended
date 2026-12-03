@@ -246,10 +246,13 @@ def reading() -> dict:
     month = 21
     if not np.allclose(run.records.rel[:, month], np.asarray(arm["net_month_1"])[0], rtol=0, atol=1e-9):
         problems.append("net_month_1 is not the race's relative cash at session 21")
-    # Q-246: the realised share is one pooled value a start (every seed index of a start carries it)
-    rr = np.asarray(arm["realised_risk"])
-    if not (rr == rr[:, :1]).all():
-        problems.append("the realised share differs between a start's seed indices (units, not starts)")
+    # Q-246 (B-1): each unit's share and booked count, from which the gate pools the reading's share
+    rr, nb = np.asarray(arm["realised_risk"]), np.asarray(arm["realised_booked"])
+    if not ((nb == np.round(nb)).all() and (nb > 0).any() and (np.abs(rr * nb - np.round(rr * nb)) < 1e-9).all()):
+        problems.append("the realised share x booked count is not a whole count of trades within on every unit")
+    pooled = SP.realised_pooled(*SP.realised_start_counts(rr, nb))
+    if not (0.9 <= pooled[0] <= 1.0 and pooled[1] >= 0.0):
+        problems.append(f"the toy's pooled realised share {pooled}")
     news = news_floor(w, rn, sched(ds["PASS_A"]), pr, out, problems)
     # the gate's realised risk and the book: computed, and each control fails
     share = float(np.min(arm["realised_risk"]))
@@ -366,19 +369,29 @@ def news_floor(w: RD.World, rn, schedule, pr, out, problems: list[str]) -> dict:
     clean["no release that day"] = count(lane(WK.slot(7, 20), WK.slot(7, 45)) | {"_rows": [
         {"i": other, "j": 0, "fill_bar": float(WK.slot(7, 20)), "exit_bar_at_R": float(WK.slot(7, 45))}]},
         RD.Start(other, prep.dates[other], 1))
-    ctx = NS(spec=NS(parts={"runner": {"id": SV.TOPSTEP_RUNNER}}))
+    # the toy's runner stands for a tests' runner (the deciding Topstep checks of BEA's state are the unit tests'):
+    # the violation refuses as tier 1; a Topstep run refuses with no count, and before BEA is declared at all (m-2)
+    ctx = NS(spec=NS(parts={"runner": {"id": "survey_world:make_runner"}}))
+    top = NS(spec=NS(parts={"runner": {"id": SV.TOPSTEP_RUNNER}}))
     caught = {}
     try:
         SV.news_check(ctx, dataclasses.replace(out, news=planted))
         caught["violation"] = False
     except SV._Refused as e:
         caught["violation"] = e.cls == "tier1" and e.reason.startswith("major news")
-    for name, bad in {"no count": None, "other calendars": {**rep, "calendars": ["bls"]}}.items():
+    for name, bad in {"no count": None, "BEA undeclared": rep}.items():
         try:
-            SV.news_check(ctx, dataclasses.replace(out, news=bad))
+            SV.news_check(top, dataclasses.replace(out, news=bad))
             caught[name] = False
         except SV.SurveyRefused:
             caught[name] = True
+    # m-3: a full-size fill at the open of the bar stamped 07:30 CT is in the market at the release instant
+    caught["open of the release bar"] = count(lane(WK.bar_of(7, 30), WK.slot(7, 45)))["violations"] == 1
+    # m-4: the stress arms counted through the same door (`DesignRunner.stress_news`), every booked trade
+    arms = rn.stress_news(schedule, pr)
+    caught["stress arms"] = set(arms) == {a for a in RN.ARMS if a != RN.POINT} and all(
+        a["checked"] > 0 and a["violations"] == 0 and a["calendars"] == rep["calendars"] for a in arms.values())
+    SV.news_check_arms(ctx, arms)
     try:
         RD.news_log({"_rows": [], "_trades": [{**template, "historical_day": 0, "trade_index": 0}]}, st0, prep.dates,
                     sizing)
@@ -392,6 +405,7 @@ def news_floor(w: RD.World, rn, schedule, pr, out, problems: list[str]) -> dict:
     if planted["violations"] != 1 or not all(caught.values()):
         problems.append(f"the planted violation {planted} or a refusal {caught}")
     return {"report": rep, "booked": booked, "planted": planted["violations"], "caught": caught,
+            "stress_checked": {a: r["checked"] for a, r in arms.items()},
             "clean": {k: (None if c is None else c["violations"]) for k, c in clean.items()}}
 
 

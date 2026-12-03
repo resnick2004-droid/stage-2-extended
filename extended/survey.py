@@ -1615,12 +1615,35 @@ def book_check(out: RunOutput) -> None:
             raise _Refused("overlap", f"path {path}: {e}") from e
 
 
+def _topstep(ctx: Context) -> bool:
+    return ((getattr(ctx.spec, "parts", None) or {}).get("runner") or {}).get("id") == TOPSTEP_RUNNER
+
+
 def gate_check(ctx: Context, out: RunOutput) -> None:
-    """The declared gate on only its declared keys of the design's arm (F-10)."""
+    """The declared gate on only its declared keys of the design's arm (F-10). Q-246 (the red team's m-5): a Topstep
+    run on fewer starts than the realised-risk gate's declared fewest (`survey_parts.REALISED_STARTS_MIN`, where its
+    level is checked) refuses as a defect before the gate is read; the tests' worlds are exempt."""
+    if _topstep(ctx):
+        from extended import survey_parts as SP
+
+        if len(out.starts) < SP.REALISED_STARTS_MIN:
+            raise SurveyRefused(f"the Topstep run read {len(out.starts)} starts, fewer than the realised-risk gate's "
+                                f"declared fewest {SP.REALISED_STARTS_MIN} (m-5)")
     view = MappingProxyType({k: np.asarray(out.arms[DESIGN_ARM][k]) for k in ctx.gate_keys})
     why = ctx.gate(view)
     if why:
         raise _Refused("gate", str(why))
+
+
+def check_bea_declared(ctx: Context) -> None:
+    """The red team's m-2, at the run's start (`run_survey`, before any reading and before the once record): a Topstep
+    run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False; F-13's pin row lands it);
+    `_news_one` repeats the check on every count. Another runner (the tests' worlds) is exempt."""
+    from extended import survey_parts as SP
+
+    if _topstep(ctx) and not SP.BEA_DECLARED:
+        raise SurveyRefused("a Topstep run reads only once BEA's GDP calendar is declared (survey_parts.BEA_DECLARED, "
+                            "landed by F-13's pin row): the major-news floor cannot fire without it (m-2)")
 
 
 def news_check(ctx: Context, out: RunOutput) -> None:
@@ -1629,24 +1652,43 @@ def news_check(ctx: Context, out: RunOutput) -> None:
     path of the design's arm (`survey_reading.design_arm`, `survey_parts.news_report`). A violation refuses the design
     (`_Refused("tier1", ...)`, its reason recorded); the Topstep runner reporting no count, or a count on other
     calendars than the floor reads at BEA's declared state (`survey_parts.news_sources`), is a defect that refuses the
-    run -- the floor is never skipped. Another runner (the tests' worlds) may report none."""
+    run -- the floor is never skipped. Another runner (the tests' worlds) may report none. **The red team's m-2:** a
+    Topstep run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False) -- on BLS and FOMC
+    days the void calendar keeps every position out of the release minute, so BEA's is the minute the floor exists
+    for, and F-13's pin row must land it."""
+    _news_one(ctx, out.news, "")
+
+
+def news_check_arms(ctx: Context, reports: Mapping[str, Any]) -> None:
+    """The red team's m-4: the floor on the stress arms' reports (`survey_reading.stress_news`, read on finalists),
+    each as `news_check` reads the deciding arm's; a violation in any arm refuses as conduct tier 1."""
+    if not isinstance(reports, Mapping) or not reports:
+        raise SurveyRefused(f"the stress arms' major-news reports are a mapping by arm, got {reports!r}")
+    for arm, rep in sorted(reports.items()):
+        _news_one(ctx, rep, f" (stress arm {arm})")
+
+
+def _news_one(ctx: Context, rep: Any, where: str) -> None:
     from extended import survey_parts as SP
 
-    rep = out.news
-    topstep = (ctx.spec.parts.get("runner") or {}).get("id") == TOPSTEP_RUNNER
+    topstep = _topstep(ctx)
     if rep is None:
         if topstep:
-            raise SurveyRefused("the Topstep runner reports no major-news count (section 4's conduct floor): refused, "
-                                "never skipped")
+            raise SurveyRefused(f"the Topstep runner reports no major-news count{where} (section 4's conduct floor): "
+                                "refused, never skipped")
         return
     if not isinstance(rep, Mapping) or not {"calendars", "checked", "violations", "first"} <= set(rep):
-        raise SurveyRefused(f"the runner's major-news count is not survey_parts.news_report's: {rep!r}")
+        raise SurveyRefused(f"the runner's major-news count{where} is not survey_parts.news_report's: {rep!r}")
+    if topstep and not SP.BEA_DECLARED:
+        raise SurveyRefused("a Topstep run reads only once BEA's GDP calendar is declared (survey_parts.BEA_DECLARED, "
+                            "landed by F-13's pin row): the major-news floor cannot fire without it (m-2)")
     if topstep and tuple(sorted(rep["calendars"])) != tuple(sorted(SP.news_sources())):
-        raise SurveyRefused(f"the major-news count read the calendars {sorted(rep['calendars'])}, not the declared "
-                            f"{sorted(SP.news_sources())} (BEA_DECLARED {SP.BEA_DECLARED})")
+        raise SurveyRefused(f"the major-news count{where} read the calendars {sorted(rep['calendars'])}, not the "
+                            f"declared {sorted(SP.news_sources())} (BEA_DECLARED {SP.BEA_DECLARED})")
     if int(rep["violations"]) > 0:
-        raise _Refused("tier1", f"major news: {int(rep['violations'])} of {int(rep['checked'])} taken trades at the "
-                                f"full maximum position size open across a release minute, first {rep['first'][:1]}")
+        raise _Refused("tier1", f"major news{where}: {int(rep['violations'])} of {int(rep['checked'])} taken trades "
+                                f"at the full maximum position size open across a release minute, first "
+                                f"{rep['first'][:1]}")
 
 
 def screen(ctx: Context, out: RunOutput) -> None:
@@ -2456,6 +2498,7 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
                   parts["schedule_builder"], parts["runner"], parts["playbook"], new_ledger(E), protocol, limits, sha,
                   writer, variants_writer, fixture)
     ctx.screen_obj = screen_obj
+    check_bea_declared(ctx)                                 # the red team's m-2: before any reading or once record
     params = {"declaration_sha256": sha, "pin_row": pin_row, **process, "protocol_sha256": spec.protocol_sha256,
               "spec": spec.raw, "bindings": bound, "space_digest": spec.parts["space"]["digest"],
               "objective": {"values_sha256": obj.values_sha256, "values_row": spec.values_row,
@@ -2507,7 +2550,7 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
 
 
 __all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
-           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
+           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",
            "ONCE_FILE", "INVOCATION_ENV", "VALUES_NAME", "DRIVER_MODULE", "PART_NAMES",

@@ -34,13 +34,11 @@ rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identi
 **The gate's keys on the design's arm** (`survey_parts.GATE_KEYS`): the table keys (`survey_screen.TABLE_KEYS`) from
 the runner's own table, `survey_screen.route_table_keys` on the protocol's years and the world's stop band, broadcast
 over the units (the screen's S-I2 compares them unit by unit with the screen's own table, built apart); and
-`realised_risk`, a path key, **per start** (Q-246, calibrated on starts): the share of the start's booked trades,
-pooled over every seed index read at it, whose realised risk lies within `survey_parts.REALISED_TOL` of its
-allowance-capped intention (the firm path's per-trade ledger, `realised_risk` and `intended_capped_risk`;
-`realised_counts` per lane, summed over the start's lanes), 1.0 for a start that books no trade (no trade departs from
-its intention; supply gates an empty schedule) -- reported on each of the start's seed indices, so every row of the
-key is one value (the gate reads starts, the unit of independence across the coin's draws:
-`survey_parts.realised_start_shares`).
+the path keys, per unit (Q-246; the red team's B-1): `realised_risk`, the share of the unit's booked trades whose
+realised risk lies within `survey_parts.REALISED_TOL` of its allowance-capped intention (the firm path's per-trade
+ledger, `realised_risk` and `intended_capped_risk`; `realised_counts`), 1.0 for a unit that books no trade, and
+`realised_booked`, its booked trades -- from which the gate pools the reading's share and clusters its standard
+error at the start (`survey_parts.realised_start_counts`, `realised_pooled`).
 
 **The real path** (`survey.AS_TRADED`, `survey.REFLECTED`; CHARTER 3.8's exception, the no-harm floor only): the same
 units through the route's accounting at the outcomes `REAL_OUTCOMES` -- `rebooked` (each trade's historical gross at
@@ -54,14 +52,20 @@ table's (the design's trigger side) -- so an overlap across the user's accounts 
 **The major-news floor** (F-13 section 4's conduct row; wired at Q-246's follow-up; `survey.news_check`): every booked
 trade of every (start, seed) path of the design's arm as a row of `survey_parts.NEWS_LOG_KEYS` (`news_log`) -- the
 engine's ledger row (contracts above zero) joined to the race's interval of the same trade (block day = the start +
-its historical day, its trade index; a booked trade without its interval refuses), open from its fill bar's end
-(floored) to its exit bar's end at its R (ceiled), each a minute of the trading day's clock (`walker`: minutes after
+its historical day, its trade index; a booked trade without its interval refuses), open from its fill bar's **open** (the
+bar before its end, floored: a market fill's own instant, a resting fill's earliest; the red team's m-3) to its exit
+bar's end at its R (ceiled), each a minute of the trading day's clock (`walker`: minutes after
 17:00 CT of the evening before; `bar_ts`), its contracts, and **its account state's full maximum position** -- the
 engine's cap divided by the sizing's headroom (`max_size_micros`): the allowance itself at the registered headroom
 1.0, and below it never above the allowance (cap = floor(headroom x allowance)), so the floor never under-counts --
 counted against the world's major-news calendar (`World.news`, `survey_parts.load_news`) into the run's `news` report
 (`survey_parts.news_report`). A real world carries its calendar or refuses; a synthetic world without one reports no
-count (`news` None), which the survey refuses for the Topstep runner.
+count (`news` None), which the survey refuses for the Topstep runner. **The stress arms** (`survey_runner.ARMS`
+`worse_1`, `missed_0.1`; the red team's m-4) change the balances and so the contracts: `stress_news` counts the floor
+on each, through the same `run_unit` and the same log, wherever they are read (the finalists' stress reading, F-13
+section 10 (c); `DesignRunner.stress_news`). **The real path is not counted**: it re-books the design's signals at
+their historical outcomes for the no-harm floor alone (CHARTER 3.8's exception), never the user's evaluated journey,
+and its trades are the same signals the race arm's paths hold.
 
 **The world** (`World`): the bars as a `triggers.History`, the void calendar, the day kinds, the declared news windows,
 the fee by stop, a micro's dollars a tick, the market entry's ticks, the stop band, the base job, the four baselines'
@@ -281,19 +285,8 @@ def realised_counts(trades: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
 
 
 def realised_share(trades: Sequence[Mapping[str, Any]]) -> float:
-    """The realised share of a set of booked trades (`realised_counts`): within / booked, 1.0 with none. A start's
-    `realised_risk` is this on every lane's trades at the start together (`start_realised_share`)."""
+    """`realised_risk` of one unit (the module docstring, `realised_counts`): within / booked, 1.0 with none."""
     ok, n = realised_counts(trades)
-    return 1.0 if n == 0 else ok / n
-
-
-def start_realised_share(lanes: Sequence[Mapping[str, Any]]) -> float:
-    """`realised_risk` of one start (the module docstring): its lanes' booked trades pooled, within / booked, 1.0 with
-    none."""
-    ok = n = 0
-    for u in lanes:
-        a, b = realised_counts(u["_trades"])
-        ok, n = ok + a, n + b
     return 1.0 if n == 0 else ok / n
 
 
@@ -392,7 +385,7 @@ def news_log(lane: Mapping[str, Any], st: Start, dates: Sequence[str], sizing: A
             raise ReadingRefused(f"REFUSED: the booked trade {k} at start {st.date} has no interval in the race's log: "
                                  "the major-news floor cannot place it")
         day = dates[k[0]]
-        out.append({"entry_ts": bar_ts(day, math.floor(float(r["fill_bar"]))),
+        out.append({"entry_ts": bar_ts(day, math.floor(float(r["fill_bar"])) - 1),        # the fill bar's open (m-3)
                     "exit_ts": bar_ts(day, math.ceil(float(r["exit_bar_at_R"]))),
                     "contracts_me": int(t["contracts"]), "max_me": max_size_micros(t, sizing),
                     "ref": f"{day}#{k[1]}"})
@@ -461,14 +454,16 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     lat = design_latency(prep)
     sides = table_sides(prep.table, prep.dates)
     table = SCR.route_table_keys(prep.table, years=SCR.search_years(protocol.blocks), band=tuple(world.band))
-    per, pos, real = [], {}, []
+    per, pos, real, nbook = [], {}, [], []
     for st in starts:
         run = RN.run_unit(prep, st.index, list(seeds), st.horizon, arm=RN.POINT, seed=seed, part=part, history=0,
                           calendar=cal)
         lanes = unit_rows(run.records, st, seeds, name="design", arm=RN.POINT, blocks=prep.blocks,
                           facts=prep.facts, latency=lat, lag=lag)
         per.append(lanes)
-        real.append([start_realised_share(lanes)] * len(lanes))     # Q-246: one pooled share a start
+        counts = [realised_counts(u["_trades"]) for u in lanes]       # Q-246 (B-1): per unit, pooled by the gate
+        real.append([1.0 if n == 0 else ok / n for ok, n in counts])
+        nbook.append([float(n) for _, n in counts])
         for c, u in zip(seeds, lanes):
             pos[f"{st.date}|{int(c)}"] = positions_of(u["_rows"], sides, prep.dates)
             if news is not None:                    # Q-246: the major-news floor on every path, as it is read
@@ -481,10 +476,55 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     for k in SCR.TABLE_KEYS:
         arm[k] = np.full(shape, float(table[k]))
     arm["realised_risk"] = np.asarray(real, dtype=float).reshape(shape)
+    arm["realised_booked"] = np.asarray(nbook, dtype=float).reshape(shape)
     missing = [k for k in SP.GATE_KEYS if k not in arm]
     if missing:
         raise ReadingRefused(f"REFUSED: the design's arm lacks the gate's keys {missing}")
     return arm, pos, news
+
+
+def stress_news(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
+                arms: Sequence[str] | None = None) -> dict[str, dict[str, Any]]:
+    """The red team's m-4: the major-news floor's report on each stress arm (`survey_runner.ARMS` but the deciding
+    `off`, unless `arms` names them), every path through `survey_runner.run_unit` at that arm and the same log as the
+    deciding arm's (`news_log`). A world without a calendar refuses (the floor is never skipped here)."""
+    from extended import survey_parts as SP
+
+    check_news(world)
+    if world.news is None:
+        raise ReadingRefused("REFUSED: the stress arms' major-news count needs the world's calendar")
+    names = [a for a in RN.ARMS if a != RN.POINT] if arms is None else list(arms)
+    bad = [a for a in names if a not in RN.ARMS or a == RN.POINT]
+    if bad:
+        raise ReadingRefused(f"REFUSED: the stress arms are {sorted(set(RN.ARMS) - {RN.POINT})}, got {bad}")
+    seed, part = world.coin()
+    cal = calendar_set(prep.dates)
+    lag = int(prep.args["path"]["payout_lag_days"])
+    lat = design_latency(prep)
+    sizing = prep.args["draws"]["sizing"]
+    out = {}
+    for a in names:
+        rep = SP.news_report(world.news)
+        for st in starts:
+            run = RN.run_unit(prep, st.index, list(seeds), st.horizon, arm=a, seed=seed, part=part, history=0,
+                              calendar=cal)
+            for c, u in zip(seeds, unit_rows(run.records, st, seeds, name="design", arm=a, blocks=prep.blocks,
+                                             facts=prep.facts, latency=lat, lag=lag)):
+                try:
+                    SP.news_add(rep, news_log(u, st, prep.dates, sizing), world.news, f"{a}|{st.date}|{int(c)}")
+                except SP.NewsRefused as e:
+                    raise ReadingRefused(f"REFUSED (the major-news floor, arm {a}): {e}") from e
+        out[a] = rep
+    return out
+
+
+def stress_news_output(runner: Any, schedule: Mapping[str, Any], protocol: Any) -> dict[str, dict[str, Any]]:
+    """`DesignRunner.stress_news`: the stress arms' major-news reports of the design on the protocol's starts and
+    seeds (the finalists' stress reading calls it and `survey.news_check_arms` on the result)."""
+    check_protocol(protocol)
+    w = runner.world
+    prep = prepared(runner, schedule)
+    return stress_news(prep, starts_of(prep.dates, protocol), tuple(int(c) for c in protocol.seeds), world=w)
 
 
 def design_latency(prep: Any) -> float:
@@ -739,7 +779,7 @@ def load_world(root: Path | None = None) -> World:
 __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
            "max_size_micros", "news_log", "Start", "starts_of", "calendar_set",
-           "required_keys", "realised_counts", "realised_share", "start_realised_share", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
+           "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
            "raw_sha", "load_world"]

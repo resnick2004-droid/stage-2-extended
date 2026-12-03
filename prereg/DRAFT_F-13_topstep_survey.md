@@ -147,7 +147,11 @@ reading, and the red team checks the diff (section 14 step 1).
      (`survey.news_check`, its reason recorded); a Topstep run reporting no count, or a count on other calendars than
      BEA's declared state reads, refuses the run as a defect. **Until the pin's row the floor reads BLS and FOMC** and
      its report names them; `survey_parts.load_news` refuses either half of BEA's landing alone (the file present and
-     undeclared, or declared and absent), so once declared a BEA minute is never silently passed;
+     undeclared, or declared and absent), so once declared a BEA minute is never silently passed; and **until then a
+     Topstep run refuses** (the red team's m-2 of `docs/reviews/Q246_REDTEAM_2026-12-03.md`): at its start, before any
+     reading or once record (`survey.check_bea_declared` in `survey.run_survey`), and on every count
+     (`survey._news_one`) -- on BLS and FOMC days the void calendar already keeps every entry before the release minute,
+     so BEA's is the minute the floor exists for -- so **the pin's row must land BEA** (section 14 step 2);
   8. **this search's seed block** in its own module, `extended/survey_seeds.py` (E-313 (1): `extended/three_way_seeds.py`
      is one of H3's frozen build files, `h3a_report.H3_BUILD_FILES`; section 12); **status: done** (E-324);
   9. **the power gate's whole-pipeline simulation** (section 9), running the plateau function as built (E-325 (3));
@@ -263,13 +267,17 @@ declaration citing this one.
   **Every data file a listed module or script reads by path** (the fix check's m-3) is on the line, bound by a part's
   `data` sha256, vendored under `vendor/MANIFEST_stage2.sha256`, or named beside with why it binds no reading (the read
   ledger and the variant log, which a run writes; W42-R1's and W42-R2's pin records, held by their own sha256 and
-  pinning commit; BEA's derived calendar, which joins the line with the pin's row, the head's item 7):
+  pinning commit; BEA's derived calendar, which joins the line with the pin's row, the head's item 7; the licence
+  guard's name pattern for H4-B's result files in `extended/price_levels.py`, Q-243, E-342, which matches the names
+  of files the guard scans and is no reading's input; a comment line is no read):
   `tests/test_f13_draft.py` scans every listed module and script for a `results/` or `config/` path and refuses one
   that is none of these (a planted read, and a line without the early-close calendar or the flags file, its positive
   controls). **Q-246's changes add no module to the line** (`extended/plateau.py` and `extended/survey_parts.py`
-  import nothing new; the follow-up's realised-risk gate by starts and the major-news floor's wiring change
-  `extended/survey_parts.py`, `extended/survey_reading.py` and `extended/survey.py`, each on the line, and import no
-  module off it; `scripts/f13_realised_line.py`, which prints the realised-risk gate's calibration, and
+  import nothing new; the follow-up's and the fix round's realised-risk gate (the reading's pooled share,
+  start-clustered) and the major-news floor's wiring and its stress-arm count change `extended/survey_parts.py`,
+  `extended/survey_reading.py`, `extended/survey.py`, `extended/survey_runner.py` and `extended/survey_screen.py`, each
+  on the line, and import no module off it; `scripts/f13_realised_line.py`, which prints the realised-risk gate's
+  calibration, and
   `scripts/bea_gdp_derive.py`, which derives BEA's calendar, are read by no reading). **An option, not adopted
   (Q-246; E-336 (1)): the fast evaluator.** Were a later row to adopt the stage-1 screen's fast evaluator
   (`extended/survey_fast.py`, Q-238: the runner part's `evaluator` `fast` with its `audit_spec`), it would do so only
@@ -664,10 +672,10 @@ data not yet read (a purchase or the operator's setup).
   | at least L minutes from alert to order, by hand; a resting ticket live L minutes after it is published | T4 for `p14` (5, 3 or 2 minutes); RL3's tickets published at 08:30 CT and live at 09:00 CT; the schedule builder refuses an order earlier than its alert plus L |
   | one position at a time per firm, five minutes flat between trades | Stage 2 D-429's strict rule through the router (`extended/router.py`) and the firm path; the per-unit overlap count on the taken-trade log must be zero, refusing |
   | every trade resolving: at most 5 % reach the 15:10 CT flatten (D-212 as D-308 raised it); no time stops | the gate's resolution check (section 6) on every design, overall and in every search year; S6 dropped |
-  | realised risk within 10 % on at least 90 % of trades, in its allowance-capped form (E-022 (1), E-032) | the gate's realised-risk check on every design, **by the share of starts** (Q-246, the operator's directive E-339 (2), calibrated on starts at the lead's follow-up): each start's share of its booked trades within 10 % of its capped intention, pooled over every seed index read at the start; the design refused when **the share of its starts below 90 % exceeds the calibrated line** `survey_parts.REALISED_START_LINE`, never on one start or one unit (section 6) |
+  | realised risk within 10 % on at least 90 % of trades, in its allowance-capped form (E-022 (1), E-032) | the gate's realised-risk check on every design, **by the reading's pooled share, start-clustered** (Q-246, the operator's directive E-339 (2); re-declared at the red team's B-1, the lead's remedy (a)): every booked trade of every start and seed index of the reading, within 10 % of its capped intention or not, pooled; the design refused when **the pooled share falls below 90 % less `survey_parts.REALISED_Z` start-clustered standard errors**, one-sided at the level `survey_parts.REALISED_ALPHA` declared before any reading, never on one start or one unit (section 6) |
   | no entry before 07:35:00 CT on a BLS 08:30 release day; FOMC days out | the void calendar, `extended/day_calendar.py` (Q-166), in the schedule builder, from the BLS 08:30 ET release days (`vendor/stage2/data/release_days_0830_2009_2025.csv`, `vendor/stage2/data/release_days_0830_2026.csv`) and the scheduled FOMC statement days (`vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv`, `vendor/stage2/config/sources/fomc_statements_2026q3.csv`) -- the five files `features.load_calendars` reads, for the search and held-out years alike --; **the schedule builder reads `day_calendar.day_context` for designs and baselines alike**, pairing with H4's coin source, and the share of offers removed for a research-only reason (`day_calendar.RESEARCH_ONLY`, known only after the alert) is reported beside per reading class; the playbook's live alerts use `alert_context` |
   | no entry and no fill inside a verified news window; a position open at its start flattened (E-202 (2)(a), E-200 R-1); limits cancelled at its start; the closed 08:30-08:59 window for every source (E-223 M-8); **the one news-flatten convention** (E-223 M-4), every source: the flatten books at the adverse extreme of the window's first bar less two ticks, or at the position's resting stop instead if that extreme reaches it (as a stop exit) -- the as-walked and as-traded readings' convention; the deciding reading takes R-10's stopped walk to the window's start | **no verified news window reaches Topstep's accounts** (`tier1_news_events_restriction` and `economic_releases_list` are `changed`, `extended/modes_news.py` reaches no Topstep account), so R-10's news-window row arises for none; what holds is the BLS and FOMC exclusions of the row above, the house's enforcement for Topstep's accounts (no ledger key holds them; they are not a Topstep rule), the closed window `triggers.CLOSED_FIRST` to `CLOSED_LAST` refused at sampling (`Space.check`'s `session` class), and E-223 M-4's convention in the walk; the deciding reading by R-10 (section 5) |
-  | **conduct tier 1** (no hedging across accounts or firms, no simulator-fill exploitation, no maximum size into major news, no trade copied across accounts, nothing that conceals a pattern) | one firm; one position at a time, each trade on one account, so none is copied and no two are open at once; the space's fixed `overlap` (`refused`) and `firms` (one); S7 dropped; no flip trade is in the space (A1 and A2 held at `steady`); nothing in any design conceals a pattern. **No maximum size into major news** (`prohibited_strategy_max_size_into_major_news`, whose page names no list): **the declared reading of "a scheduled major news event"** is every BLS 08:30 ET release in `vendor/stage2/data/release_days_0830_2009_2025.csv` and `vendor/stage2/data/release_days_0830_2026.csv` at its release minute (a stricter reading than `features.BLS_MAJOR_RELEASES`), every scheduled FOMC statement in `vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv` and `vendor/stage2/config/sources/fomc_statements_2026q3.csv` at its statement minute -- the files `features.load_calendars` reads, for the search years and the held-out years alike -- and BEA's GDP releases, whose calendar exists in neither this repository nor the vendored tree and is a build item before the pin covering 2020-01-02 to the end of the development window and nothing later (the head's item 7), never invented here; the count refuses any day its calendars do not cover; **its check** is a refusing count on the taken-trade log -- no position at the full maximum position size of its account's state open across any declared release minute, computed from the calendars, not from the accounts a rule reaches -- built with a planted violation that fails it, **applied to every path of every design read** (Q-246, the lead's follow-up: `survey_reading.news_log` and `survey.news_check`, a design with any violation refused as conduct tier 1 with its reason recorded; the head's item 7) |
+  | **conduct tier 1** (no hedging across accounts or firms, no simulator-fill exploitation, no maximum size into major news, no trade copied across accounts, nothing that conceals a pattern) | one firm; one position at a time, each trade on one account, so none is copied and no two are open at once; the space's fixed `overlap` (`refused`) and `firms` (one); S7 dropped; no flip trade is in the space (A1 and A2 held at `steady`); nothing in any design conceals a pattern. **No maximum size into major news** (`prohibited_strategy_max_size_into_major_news`, whose page names no list): **the declared reading of "a scheduled major news event"** is every BLS 08:30 ET release in `vendor/stage2/data/release_days_0830_2009_2025.csv` and `vendor/stage2/data/release_days_0830_2026.csv` at its release minute (a stricter reading than `features.BLS_MAJOR_RELEASES`), every scheduled FOMC statement in `vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv` and `vendor/stage2/config/sources/fomc_statements_2026q3.csv` at its statement minute -- the files `features.load_calendars` reads, for the search years and the held-out years alike -- and BEA's GDP releases, whose calendar exists in neither this repository nor the vendored tree and is a build item before the pin covering 2020-01-02 to the end of the development window and nothing later (the head's item 7), never invented here; the count refuses any day its calendars do not cover; **its check** is a refusing count on the taken-trade log -- no position at the full maximum position size of its account's state open across any declared release minute, computed from the calendars, not from the accounts a rule reaches -- built with a planted violation that fails it, **applied to every path of every design read** (Q-246, the lead's follow-up: `survey_reading.news_log` and `survey.news_check`, a design with any violation refused as conduct tier 1 with its reason recorded; the head's item 7), **each entry at its fill bar's open** (a market fill's own instant, a resting fill's earliest; the red team's m-3), **and on the stress arms** `worse_1` and `missed_0.1` wherever they are read (`survey_reading.stress_news` and `survey.news_check_arms`, called at the finalists' stress reading, section 10 (c), the head's item 5; the red team's m-4), **not on the real path**, which re-books the design's signals at their historical outcomes for the no-harm floor alone (CHARTER 3.8's exception), never the user's evaluated journey; until BEA's calendar is declared every Topstep run refuses at its start (`survey.check_bea_declared`; the red team's m-2; the head's item 7) |
   | conduct tier 2 modelled and off in the base case (D-289); tier 3 priced, 0 % denial in the verdict | the verdict settings `wave42.VERDICT` (0 % denial, the placement off, the Focused Trader Program off); the denial ladder beside (section 11) |
   | firm rules only verified (section 1) | every key in section 1's table through the loader, which refuses any key not `verified` |
   | no automated or API order entry; designs for one user's own accounts | the output is a hand-executable playbook; nothing here places an order |
@@ -752,27 +760,44 @@ data not yet read (a purchase or the operator's setup).
   cannot be read there and fails; the supply floor that ranks is W42-R2's `taken_mean_p10` limit), resolution (the
   unresolved share at most 5 % overall and in every year, D-212), the stop band (section 4), and the pair rule's cap
   (section 5) -- then **the path key**, realised risk (D-212, D-308; `survey_parts.PATH_KEYS`), which moves with the
-  room on the path and is read only after the campaign, **refused by the share of starts** (Q-246, the operator's
-  directive E-339 (2), calibrated on starts at the lead's follow-up): the rule it replaces refused a design when any
-  one unit fell below 90 %, a false-refusal rate that grows with the units read, and Q-246's first form counted units,
-  whose seed indices at one start share its schedule, so a binomial over units understated the spread; **the start is
-  the unit of independence** (the coin's draws are keyed by the start), so each start's share is pooled over every
-  seed index read at it (`survey_reading.start_realised_share`, reported on each of the start's seed indices; a view
-  whose seed indices differ at a start refuses) and a design is refused when the share of the reading's starts below
-  90 % exceeds `survey_parts.REALISED_START_LINE` (0.728), **the line calibrated before any reading from a declared
-  model of a legitimate design** -- each booked trade within the tolerance independently at exactly the contract's
-  90 %, the starts independent given the history; a start's chance to fall below taken at its largest over every
-  pooled trade count (`survey_parts.realised_q_star`: exact to a declared count, bounded past it); the line the least
-  multiple of 0.001 at which Chernoff's bound on the share's tail over starts is at most 0.05 at the fewest starts a
-  reading the gate decides on carries (`survey_parts.REALISED_STARTS_MIN`: E-326 (3)'s coarsest screen on the pinned
-  search calendar), so at the model the false refusal is at most 0.05 at every start count from there up;
-  `scripts/f13_realised_line.py` prints the exact rate over starts, its bound, the old any-unit rule's rate (the
-  positive control) and the power at planted shifts for this block's screen, deciding and re-read sizes, and
-  `tests/test_realised_gate.py` holds the rate at most 0.05 from the fewest starts to the deciding size and the
-  planted shifts refused; **the power is weak** where a shift is small or a start's trades are few (a shift to 0.8 at
-  exactly 10 trades a start passes; a shift to 0.85 is refused only part of the time), and a dependence of a start's
-  trades beyond repetition across its seed indices, or a history the starts share, is not bounded by the model (both
-  stated in `extended/survey_parts.py`'s docstring); the first failing key is the recorded reason, so a design
+  room on the path and is read only after the campaign, **refused by the reading's pooled share, start-clustered**
+  (Q-246, the operator's directive E-339 (2); re-declared at the red team's B-1 of
+  `docs/reviews/Q246_REDTEAM_2026-12-03.md`, the lead's remedy (a)). Its history: the rule before Q-246 refused a design
+  when any one unit fell below 90 %, a false-refusal rate that grows with the units read; Q-246's first form counted
+  units, whose seed indices at one start share its schedule; its follow-up refused when the share of starts below 90 %
+  exceeded a line, **whose rate at the contract's edge moved with the trades a start books** -- which the levers set --
+  so a design well under the contract with few trades a start passed (B-1). **The statistic**: the path keys are per
+  unit (`survey_parts.PATH_KEYS`), `realised_risk` (the unit's share of booked trades within the tolerance) and
+  `realised_booked` (its booked trades); the gate pools **every booked trade of the reading**, P the trades within over
+  the trades booked across every start and seed index (`survey_parts.realised_start_counts`, which refuses a view that
+  is not a whole-count start-by-seed pair; a reading with no booked trade reads 1.0), and **clusters its standard error
+  at the start**: the ratio estimator's sandwich variance over the S starts, S / (S - 1) times the sum over starts of
+  (W_s - P B_s) squared over the total booked squared, W_s and B_s a start's trades within and booked
+  (`survey_parts.realised_pooled`; fewer than two starts refuse); **the start is the cluster** (the coin's draws are
+  keyed by the start), so any dependence among one start's seed indices and trades is inside its cluster. **The gate
+  refuses when P < 0.90 - z x se** (`survey_parts.realised_refuses`), **one-sided, z = `survey_parts.REALISED_Z`, the
+  standard normal's quantile at one less the level, the level `survey_parts.REALISED_ALPHA` = 0.05, declared before any
+  reading**; **why this level**: it is the chance the gate refuses a design exactly at the contract's edge -- the false
+  refusal the follow-up's line also held to 0.05 -- one-sided because only a share below the contract refuses; a smaller
+  level would pass more designs truly below the contract at the screen's starts, a larger one refuse more legitimate
+  ones, and at this level the power at the planted shifts below stays near one. **The level is checked, not assumed**:
+  the gate's own statistic is simulated on seeded readings (`survey_parts.realised_simulate`, the seed
+  `survey_parts.REALISED_SIM_SEED`, `REALISED_SIM_REPS` readings, equal reading by reading to the gate), and
+  `tests/test_realised_gate.py` holds its rate at the edge about the level **and flat across the trades a start books
+  (9, 10, 16, 32 and 160) and the start counts (103 to 1034)**, with one start's trades read alike on its seed indices
+  too; refuses designs at 0.85 and 0.80 with power at least 0.99 at every trade count from 9 to 160 a start (the red
+  team's 10 to 12 among them) and every start count from the fewest; and kills the share-of-starts rule (at 10 trades a
+  start and 0.80 it passes, the gate refuses), the any-unit rule and an unclustered standard error as mutants. A Topstep
+  run reading fewer starts than `survey_parts.REALISED_STARTS_MIN` (E-326 (3)'s coarsest screen on the pinned search
+  calendar, the fewest at which the level is checked) refuses before the gate is read (`survey.gate_check`; the red
+  team's m-5); `scripts/f13_realised_line.py` prints, for this block's screen, deciding and re-read sizes, each size's
+  starts, the simulated rate at the edge, the effective line and the normal approximation's power at
+  `survey_parts.REALISED_POWER_P`, by the trades a start books (the model's figures, never a reading's). **What the
+  standard error does not cover** (the red team's m-1, disclosed, not fixed): it is conditional on the history -- the
+  coin's spread over starts on this one history -- so it bounds coin luck, not a dependence the starts share through the
+  history (overlapping starts read the same historical trades); the gate asks whether this history's trades were
+  realised as intended, and a shift smaller than the planted ones, or few trades on few starts, is refused with less
+  power (stated in `extended/survey_parts.py`'s docstring); the first failing key is the recorded reason, so a design
   failing both a table key and realised risk is recorded under the table key. **The table gate before the campaign**
   (Q-223's exact-bound screen, `extended/survey_screen.py`, item 12 of the head; not the screen size below, which is a
   reading size): the gate's table stage (`gate.table`, the same checks on the table keys alone) reads the design's
@@ -958,7 +983,7 @@ data not yet read (a purchase or the operator's setup).
               "data": "<...> the build's: results/s1_range.csv and results/t7_forecast.csv by sha256",
               "sha256": "<...> the build's", "digest": "<...> the build's"},
     "gate": {"id": "extended.survey_parts:make_gate", "params": {"pair_cap": 0.05},
-             "keys": ["supply", "unresolved_share", "stop_band", "pair_share", "realised_risk"],
+             "keys": ["supply", "unresolved_share", "stop_band", "pair_share", "realised_risk", "realised_booked"],
              "data": "<...> the build's: vendor/stage2/results/stop_band.csv by sha256", "sha256": "<...> the build's"},
     "schedule_builder": {"id": "extended.survey_parts:make_schedule", "params": {},
                          "data": "<...> the build's", "sha256": "<...> the build's"},
@@ -1315,7 +1340,10 @@ martingale-outcome reading for the finalist and every baseline alike.*
    **A search pinned after the membership event is never a member of this F-HT** (H-1';
    E-257). **At most one member search per firm:** a second hash row for a firm before the membership event is
    refused at its pin, whether or not the first is closed (R-1; E-259); after the event a further search of the firm
-   may pin, outside this F-HT, unless the no-new-pin bar holds. Refusing before it:
+   may pin, outside this F-HT, unless the no-new-pin bar holds. **The pin's row lands BEA's derived calendar** (the
+   head's item 7; the red team's m-2): it adds `config/calendar_bea_gdp.csv` to the deciding-files line and flips
+   `survey_parts.BEA_DECLARED`; until it does every Topstep run refuses at its start (`survey.check_bea_declared`).
+   Refusing before it:
    the identities on record as holding (`identity/stage2_identity.py`, every baseline's runner identity B-I1 to B-I3,
    the search runner's own, the screen's identity `identity/screen_identity.py` and the stop-column check
    `identity/stop_column_check.py`, each heavy, under the lock, before the first screen read, section 12), each held
@@ -1445,7 +1473,7 @@ is taken from it.** Every choice it could touch, dated against it:
 | the build's fills: S5 held at the mix, A10 and A12 on the lever path and their cross refused, the crosses' tests, A3's reading, A18 active under A5 `standard` only, the sizing as the evaluation's `TierSizedDraw` and no daily-loss-limit state, the causal out-of-room end, the inert plateau neighbours, the lifted joint cap, the runner's other readings, the seed module | the lead's rulings on the build's conflicts of draft and code, E-313, E-315, E-317, E-321, E-322, E-323 and E-324 (2026-11-29 to 2026-11-30), after the look | no | **yes: made after the look, each from a conflict of draft and code or a build review's finding, none using the look's figures** |
 | the fills' fix round: a lever unsteppable for the candidate (every step refused or every neighbour inert) asking no reads and a candidate with none steppable refused as unreadable, the inert reading's consequence, the power gate running the plateau function as built, B-I3 an identity at `survey_replay.VENDORED_D318`, the head list's done and owed statuses, the close when every promoted cell is refused at the deciding size, the seed search's known hits, the joint cap's direction and its bound | the red team's read of the fills (`docs/reviews/F13_DRAFT_REDTEAM_2026-12-01.md`) and the lead's rulings E-325 (2), (3) (2026-12-01), after the look | no | **yes: made after the look, each answering a review finding or a ruling, none using the look's figures** |
 | the reading call's round: the screen size inside E-326 (3)'s band (16 seed indices, the coin role's next above the re-read range, on every 8th start), the screen's MDE ratio recomputed from it, the gate's order as the code applies it, the table gate and its three recorded differences, the deciding-files line with the screen's and the reading call's modules, the real-bar identities' role and their heavy checks before the first screen read, the baselines' declared stop sources, items 9 and 10 left owed with their owners | the operator's reset E-326 (3) and the lead's rulings E-329 (5), (6) on the red team's read of Q-223 and Q-234's reading call (`docs/reviews/Q223_Q234_BUILD_REDTEAM_2026-12-01.md`, 2026-12-01), after the look | no | **yes: made after the look, from compute and a review's findings, none using the look's figures** |
-| the scoring fixes and the pin round's prepared items: the plateau stepping continuous and integer levers only, the categoricals read beside and kept out of the order rule, its exact law at the tested k; the realised-risk gate by the share of starts (each start pooled over its seed indices, the unit of independence) at a line calibrated from a declared model, the old any-unit rule its positive control, its power at planted shifts stated; the major-news floor wired into the reading (every path counted, a violation refused as conduct tier 1, BEA read from the pin's row and never silently skipped once declared); the surrogate described as a local search; the fix check's m-1 to m-5; BEA's derived calendar prepared; the screen's audit spec and the fast evaluator's option, not adopted | the operator's directive E-339 (2), the external audit's P2-8 ruled at E-340 (2), the fix check (`docs/reviews/F13_DRAFT_FIXCHECK_2026-12-01.md`) and E-334 (2), E-336 (1) (2026-12-02; Q-246), after the look | no | **yes: made after the look, from a directive, an audit's and a review's findings and a model fixed before any reading, none using the look's figures or any survey reading** |
+| the scoring fixes and the pin round's prepared items: the plateau stepping continuous and integer levers only, the categoricals read beside and kept out of the order rule, its exact law at the tested k; the realised-risk gate on the reading's pooled share, start-clustered (refused below 0.90 less z start-clustered standard errors, one-sided at a level declared before any reading, its rate at the edge checked flat across the trades a start books and the start counts, the share-of-starts and any-unit rules and an unclustered error its killed mutants, a Topstep run below its fewest starts refused, the history-conditional error disclosed); the major-news floor wired into the reading (every path counted, each entry at its fill bar's open, the stress arms counted where read and the real path not, a violation refused as conduct tier 1, BEA read from the pin's row, never silently skipped once declared, and a Topstep run refused until it is); the surrogate described as a local search; the fix check's m-1 to m-5; BEA's derived calendar prepared; the screen's audit spec and the fast evaluator's option, not adopted | the operator's directive E-339 (2), the red team's read of Q-246 (`docs/reviews/Q246_REDTEAM_2026-12-03.md`: B-1 under the lead's remedy (a), m-1 to m-5), the external audit's P2-8 ruled at E-340 (2), the fix check (`docs/reviews/F13_DRAFT_FIXCHECK_2026-12-01.md`) and E-334 (2), E-336 (1) (2026-12-02; Q-246), after the look | no | **yes: made after the look, from a directive, an audit's and a review's findings and a model fixed before any reading, none using the look's figures or any survey reading** |
 | every other choice of this file | text 1 | yes | no |
 
 ---

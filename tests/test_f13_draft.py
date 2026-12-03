@@ -1241,9 +1241,10 @@ def _bad_view(failing: tuple[str, ...]) -> dict:
 
     from extended import survey_parts as SP
 
-    ok = {"supply": 1.0, "unresolved_share": 0.0, "stop_band": 0.0, "pair_share": 0.0, "realised_risk": 1.0}
+    ok = {"supply": 1.0, "unresolved_share": 0.0, "stop_band": 0.0, "pair_share": 0.0, "realised_risk": 1.0,
+          "realised_booked": 10.0}
     bad = {"supply": 0.0, "unresolved_share": 1.0, "stop_band": 1.0, "pair_share": 1.0,
-           "realised_risk": SP.REALISED_SHARE / 2}
+           "realised_risk": 0.5, "realised_booked": 10.0}
     return {k: np.full((2, 2), bad[k] if k in failing else ok[k]) for k in SP.GATE_KEYS}
 
 
@@ -1257,7 +1258,7 @@ def test_e329_m10_the_gate_order_the_text_states_is_the_codes(text: str) -> None
     s = _spec(text)
     order = list(SP.TABLE_KEYS + SP.PATH_KEYS)
     assert s["parts"]["gate"]["keys"] == order and set(order) == set(SP.GATE_KEYS)
-    assert SP.PATH_KEYS == ("realised_risk",)
+    assert SP.PATH_KEYS == ("realised_risk", "realised_booked")
     s6 = _flat(_section(text, 6))
     for x in ("**in the order the code applies them** (the red team's m-10", "first **the table keys**",
               "(`survey_parts.TABLE_KEYS`, in this order)", "then **the path key**, realised risk (D-212, D-308; "
@@ -1404,24 +1405,59 @@ def test_q246_the_plateau_steps_continuous_and_integer_levers_only(text: str) ->
     assert SP.k_stepped(built) + 2 * len(set(sources) - has_s1) == SP.K_STEPPED_DECLARED == 44
 
 
-def test_q246_the_realised_risk_gate_by_the_share_of_starts(text: str) -> None:
-    """The lead's follow-up: the gate counts starts (each pooled over its seed indices), the line calibrated over
-    starts; the text names the line as the code pins it, the weak power and what the model does not bound."""
+def test_q246_the_realised_risk_gate_on_the_pooled_share_start_clustered(text: str) -> None:
+    """The red team's B-1, the lead's remedy (a): the gate pools the reading's booked trades and refuses below the edge
+    less z start-clustered standard errors; the text states the statistic, the level and why, what the tests hold,
+    the fewest starts (m-5) and what the error does not cover (m-1); the share-of-starts line is gone."""
+    from scipy.stats import norm
+
     from extended import survey_parts as SP
 
     s4, s6 = _flat(_section(text, 4)), _flat(_section(text, 6))
-    assert "**the share of its starts below 90 % exceeds the calibrated line** `survey_parts.REALISED_START_LINE`" in s4
-    assert "pooled over every seed index read at the start" in s4
-    assert f"exceeds `survey_parts.REALISED_START_LINE` ({SP.REALISED_START_LINE})" in s6
-    for x in ("**refused by the share of starts**", "**the start is the unit of independence**",
-              "**the line calibrated before any reading from a declared model of a legitimate design**",
-              "`survey_parts.REALISED_STARTS_MIN`", "`scripts/f13_realised_line.py`", "`tests/test_realised_gate.py`",
-              "the old any-unit rule's rate (the positive control)", "**the power is weak**",
-              "is not bounded by the model", "`survey_reading.start_realised_share`"):
+    for x in ("**by the reading's pooled share, start-clustered**",
+              "**the pooled share falls below 90 % less `survey_parts.REALISED_Z` start-clustered standard errors**",
+              "one-sided at the level `survey_parts.REALISED_ALPHA` declared before any reading"):
+        assert x in s4, x
+    for x in ("**refused by the reading's pooled share, start-clustered**",
+              "**whose rate at the contract's edge moved with the trades a start books**",
+              "`realised_risk`", "`realised_booked`", "`survey_parts.realised_start_counts`",
+              "**clusters its standard error at the start**", "`survey_parts.realised_pooled`",
+              "**the start is the cluster**", "**The gate refuses when P < 0.90 - z x se**",
+              f"the level `survey_parts.REALISED_ALPHA` = {SP.REALISED_ALPHA}, declared before any reading**",
+              "**why this level**", "**The level is checked, not assumed**", "`survey_parts.REALISED_SIM_SEED`",
+              "**and flat across the trades a start books (9, 10, 16, 32 and 160) and the start counts (103 to 1034)**",
+              "kills the share-of-starts rule (at 10 trades a start and 0.80 it passes, the gate refuses)",
+              "`survey_parts.REALISED_STARTS_MIN`", "(`survey.gate_check`; the red team's m-5)",
+              "`scripts/f13_realised_line.py`", "`tests/test_realised_gate.py`",
+              "**What the standard error does not cover** (the red team's m-1, disclosed, not fixed)",
+              "it is conditional on the history", "so it bounds coin luck"):
         assert x in s6, x
-    assert "share of units" not in s4 + s6 and "REALISED_UNIT" not in text
-    assert SP.REALISED_START_LINE == SP.realised_line() and SP.REALISED_ALPHA == 0.05
+    for gone in ("REALISED_START_LINE", "start_realised_share", "realised_q_star", "REALISED_UNIT"):
+        assert gone not in text, gone
+    assert "**refused by the share of starts**" not in s6 and "share of units" not in s4 + s6
+    assert SP.REALISED_Z == float(norm.ppf(1.0 - SP.REALISED_ALPHA)) and SP.REALISED_ALPHA == 0.05
+    assert SP.REALISED_STARTS_MIN == 103 and SP.REALISED_SIM_SEED == 246
     assert (ROOT / "scripts" / "f13_realised_line.py").is_file()
+
+
+def test_q246_the_red_teams_minors_m2_to_m4_are_stated(text: str) -> None:
+    """m-2: a Topstep run refuses until BEA is declared and the pin's row lands it (head item 7, section 14); m-3 and
+    m-4: entries at the fill bar's open, the stress arms counted where read, the real path not and why (section 4);
+    section 1's line note names the fix round's modules; section 16's row names the review."""
+    s1, s4, s14, s16 = (_flat(_section(text, n)) for n in (1, 4, 14, 16))
+    items = _head_items(text)
+    for x in ("**until then a Topstep run refuses**", "`survey.check_bea_declared` in `survey.run_survey`",
+              "**the pin's row must land BEA** (section 14 step 2)"):
+        assert x in items[7], x
+    assert "**The pin's row lands BEA's derived calendar** (the head's item 7; the red team's m-2)" in s14
+    for x in ("**each entry at its fill bar's open**", "**and on the stress arms** `worse_1` and `missed_0.1`",
+              "`survey_reading.stress_news` and `survey.news_check_arms`", "**not on the real path**",
+              "never the user's evaluated journey", "(`survey.check_bea_declared`; the red team's m-2"):
+        assert x in s4, x
+    assert "`extended/survey_runner.py` and `extended/survey_screen.py`, each on the line" in s1
+    assert "the realised-risk gate on the reading's pooled share, start-clustered" in s16
+    assert "`docs/reviews/Q246_REDTEAM_2026-12-03.md`" in s16
+    assert (ROOT / "docs" / "reviews" / "Q246_REDTEAM_2026-12-03.md").is_file()
 
 
 def test_q246_p2_8_and_the_fix_checks_minors(text: str) -> None:
@@ -1501,6 +1537,11 @@ DATA_BESIDE = {
     "config/w42_r2_pin.json": "W42-R2's pin record, read at HEAD and held to the pinning commit (`survey.W42_PIN_FILE`)",
     "config/calendar_bea_gdp.csv": "BEA's derived calendar: lands with the pin's row, which adds it to the line "
                                    "(the head's item 7; `tests/test_survey_news.py`'s `BEA_LANDED`)",
+    # Q-243 (E-342), merged from master into Q-246's fix round: `price_levels.H4B`'s anchored name pattern, the
+    # literal head of a regular expression, never opened
+    "results/h4_(?P<kind>units|trades|readings)_(?:": "the licence guard's name pattern for H4-B's result files "
+                                                      "(`extended/price_levels.py`, Q-243): it matches the names of "
+                                                      "files the guard scans, and is no reading's input",
 }
 
 
@@ -1529,6 +1570,8 @@ def data_path_problems(files: set[str], bound: set[str], sources: dict[str, str]
     out = []
     for name, body in sources.items():
         for i, ln in enumerate(body.splitlines(), 1):
+            if ln.lstrip().startswith("#"):                 # a comment line reads nothing (Q-243's usage example)
+                continue
             for m in _DATA_PATH.finditer(ln):
                 rel = m.group("lit") or (f"{m.group('head')}/{m.group('tail')}" if m.group("head") else
                                          f"config/{m.group('cfg')}")
@@ -1571,5 +1614,9 @@ def test_q246_m3_every_data_file_read_by_path_is_bound(text: str) -> None:
                    "extended/planted.py:3 reads config/x.yaml by path"], got     # its vendored neighbour binds
     for gone in ("config/calendar_early_closes.csv", "results/h2_overnight_flags.csv"):
         assert data_path_problems(files - {gone}, bound), gone
+    # a comment line is skipped, the same text as code is caught
+    assert data_path_problems(files, bound, {"x.py": '    # X = "results/new_input.csv"\n'}) == []
+    assert data_path_problems(files, bound, {"x.py": '    X = "results/new_input.csv"  # a read\n'}) == \
+        ["x.py:1 reads results/new_input.csv by path"]
     assert data_path_problems(files, bound - {"results/search_calendar.csv"}), "a part's data unbound is caught"
     assert not (ROOT / "config" / "calendar_bea_gdp.csv").exists() or "config/calendar_bea_gdp.csv" in files

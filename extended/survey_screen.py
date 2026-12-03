@@ -83,8 +83,8 @@ import numpy as np
 TASK = "Q-223"
 #: the gate keys read on the schedule (the module docstring): one value a design, the same on every unit
 TABLE_KEYS = ("supply", "unresolved_share", "stop_band", "pair_share")
-#: the gate key read on the path, gated after the campaign only
-PATH_KEYS = ("realised_risk",)
+#: the gate keys read on the path (each unit's realised share and booked trades), gated after the campaign only
+PATH_KEYS = ("realised_risk", "realised_booked")
 
 
 class ScreenRefused(RuntimeError):
