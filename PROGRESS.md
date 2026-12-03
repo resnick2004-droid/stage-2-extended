@@ -281,3 +281,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-02: audit 001's remaining findings ruled under the operator's delegation (E-340): the data pinned on this device, the G-package adopted or kept as pinned, LEAD_ORIENTATION.md added, Q-250 to Q-256 queued.
 - 2026-12-03: Q-243 blocked by the red team (a licence false-pass gap in the new pair classes), fix round running; the Mac's P-16 part 1 done and acknowledged; Q-246 running (E-341).
 - 2026-12-03: Q-243 merged (the licence guard reads H4-B's declared columns; the Mac re-checks its held parts without recomputing); coin p6, p7 and P-16 p1-p2 listed for the recheck (E-342).
+- 2026-12-03: Q-245 merged (the commit gate, the hook installer, the pre-flights, the PC chain; red team BLOCK then PASS); Q-246 blocked once, fix round running; the Mac's push hit GitHub's 100 MB limit, Q-258 (compressed shipping) running (E-343).

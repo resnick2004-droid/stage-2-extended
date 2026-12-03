@@ -867,6 +867,42 @@ def test_this_repository_is_judged_by_its_own_git():
     assert F.is_main_worktree(ROOT) == (ROOT / ".git").is_dir()
 
 
+def test_the_leads_tree_is_the_main_worktree():
+    """Q-239's positive control: this repository's main worktree (the lead's tree, the parent of the common git
+    directory, read only) carries the mark, wherever these tests run from."""
+    out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    lead = Path(out).resolve().parent
+    assert (lead / ".git").is_dir()
+    assert F.is_main_worktree(lead)
+    assert not any(F._inside(lead, d) for d in F.not_main_dirs())
+
+
+def test_a_hand_made_clone_under_the_runs_or_workers_folder_is_not_the_main_worktree(tmp_path, monkeypatch):
+    """Q-239 (E-329 (4)): a clone placed by hand under `%LOCALAPPDATA%\\stage2-extended-runs` (Q-236's measurement
+    tree) or `...\\stage2-extended-wt` has its `.git` a directory, yet never reads as the lead's tree; the same clone
+    elsewhere still does (the rule is the folder, not the clone), as does the main tree it was cloned from."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    main = tmp_path / "main"
+    main.mkdir()
+    _git("init", "-q", cwd=main)
+    _git("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--no-verify", "--allow-empty",
+         "-m", "base", cwd=main)
+    runs_clone = tmp_path / "stage2-extended-runs" / "q236-measure"
+    wt_clone = tmp_path / "stage2-extended-wt" / "wt-clone"
+    else_clone = tmp_path / "elsewhere" / "clone"
+    for c in (runs_clone, wt_clone, else_clone):
+        c.parent.mkdir(parents=True, exist_ok=True)
+        _git("clone", "-q", str(main), str(c), cwd=tmp_path)
+        assert (c / ".git").is_dir()
+        (c / "sub").mkdir()
+    assert not F.is_main_worktree(runs_clone) and not F.is_main_worktree(runs_clone / "sub")
+    assert not F.is_main_worktree(wt_clone)
+    assert F.is_main_worktree(else_clone) and F.is_main_worktree(main)
+    assert set(F.not_main_dirs()) == {tmp_path / "stage2-extended-runs", tmp_path / "stage2-extended-wt"}
+    assert not F._inside(tmp_path / "stage2-extended-runs-other", tmp_path / "stage2-extended-runs")
+
+
 def test_a_worker_tree_cannot_produce_the_mark(repo, tmp_path, monkeypatch, lock, clock):
     main, wt = repo
     # Whatever the environment says -- git's own variables pointed at the main tree, or a flag -- a worker tree is a

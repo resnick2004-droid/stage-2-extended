@@ -3848,6 +3848,41 @@ def run_h4_audit(
 # --------------------------------------------------------------------------------------------- CLI
 
 
+def preflight_h4_b(baseline: str | None, *, start_lo: int = 0, start_hi: int | None = None, workers: int = 2,
+                   arms_filter: str = "all", root: Path = ROOT) -> dict[str, Any]:
+    """Q-245 (d), E-325 (5): H4-B's refusals that need no bars, without running any part -- `run_h4_b`'s own checks
+    in its order, the bundle's session count read from the pinned search calendar instead of the bars: the
+    preconditions (`h4_audit.assert_h4_preconditions`: the declaration's and the constants' and the calendar's pins,
+    W42's freeze, the clean run; the lock not required, since a pre-flight runs light), the disk for the trade logs
+    (rc-3), the arms filter, the worker count, and the start range against the calendar's sessions. Adds nothing to
+    and changes nothing in any part's computation: `main` calls it only under `--preflight`, before any part, and
+    returns."""
+    out: dict[str, Any] = {"preflight": "H4-B", "holds": False, "why": []}
+    if baseline not in BASELINES:
+        out["why"].append(f"REFUSED: --part H4-B requires --baseline, one of {list(BASELINES)} (got {baseline!r})")
+        return out
+    try:
+        pre = HA.assert_h4_preconditions(root, require_clean=True, require_lock=False, require_disk=True)
+        HA.check_trade_log_disk(root, len(BASELINES) * HA.H4_TRADE_ROWS_PER_BASELINE, copies=2,
+                                what="H4-B's audit-sample trade logs (four baselines, each part's copy and the merge's)")
+    except Exception as e:                                   # noqa: BLE001 -- a refusal is reported, never passed
+        out["why"].append(f"{type(e).__name__}: {e}")
+        return out
+    arms = ARM_SPECS if arms_filter == "all" else tuple(a for a in ARM_SPECS if a[0] in arms_filter.split(","))
+    if not arms:
+        out["why"].append(f"REFUSED: no matching arms for {arms_filter!r}")
+    if not 1 <= int(workers) <= H4B_MAX_WORKERS:
+        out["why"].append(f"REFUSED: H4-B's worker count is 1 .. {H4B_MAX_WORKERS}, got {workers}")
+    n_sess = int(pre["search_sessions"])
+    lo = max(0, int(start_lo))
+    hi = n_sess if start_hi is None else min(n_sess, int(start_hi))
+    if not (0 <= lo < hi <= n_sess):
+        out["why"].append(f"REFUSED: invalid start range [{lo}, {hi}) for {n_sess} sessions")
+    out.update(holds=not out["why"], baseline=baseline, starts=[lo, hi], arms=[a[0] for a in arms],
+               search_sessions=n_sess)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--part", required=True, choices=("H4-0", "H4-S", "H4-S-checks", "H4-A", "H4-B", "merge", "audit"))
@@ -3862,7 +3897,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--arms", default="all", help="'all' or comma-separated subset of arms")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--sealed-dir", type=Path, default=None)
+    ap.add_argument("--preflight", action="store_true",
+                    help="H4-B only (Q-245): the refusals that need no bars, then exit; runs no part")
     args = ap.parse_args(argv)
+
+    if args.preflight:                                     # Q-245 (d): before any part, and instead of it
+        if args.part != "H4-B":
+            ap.error("--preflight is H4-B's only")
+        res = preflight_h4_b(args.baseline, start_lo=args.start_lo, start_hi=args.start_hi, workers=args.workers,
+                             arms_filter=args.arms)
+        print(json.dumps(res, sort_keys=True, default=str), flush=True)
+        return 0 if res["holds"] else 1
 
     if args.part == "H4-0":
         res = run_h4_0(sealed_dir=args.sealed_dir)

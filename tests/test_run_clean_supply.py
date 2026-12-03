@@ -238,8 +238,8 @@ def test_the_commands_exclusion_is_what_keeps_its_result_clean(repo, monkeypatch
     a = source(repo, "slot", ("a", [4])) / "a.csv"
     real = RC.run
 
-    def unexcluded(wt, cmd, lock_job=None, extra_env=None, record=None):          # the plant: no exclusion
-        return real(wt, cmd, lock_job, extra_env={}, record=record)
+    def unexcluded(wt, cmd, lock_job=None, extra_env=None, record=None, **kw):    # the plant: no exclusion
+        return real(wt, cmd, lock_job, extra_env={}, record=record, **kw)        # (Q-245: run's `new` passed on)
     monkeypatch.setattr(RC, "run", unexcluded)
     assert RC.main(["--name", "rep", "--supply", f"{sha}={a}", "--", PY, "toy_read.py", "out", "a.csv"]) == 0
     out = manifest(RC.RUNS / "rep/results/out.csv")
