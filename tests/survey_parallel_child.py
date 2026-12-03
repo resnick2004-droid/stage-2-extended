@@ -75,6 +75,28 @@ def kill_after(SPL, n: int) -> None:
     SPL.Journal.append = append
 
 
+def kill_worker_after(SPL, n: int) -> None:
+    """The journal's `append` wrapped: after the n-th record, one pool worker killed outright (as the operating system
+    kills a process out of memory) and the run left to go on -- the survey meets the broken pool at its next call."""
+    real = SPL.Journal.append
+    seen = {"n": 0}
+
+    def append(self, key, method, value):
+        real(self, key, method, value)
+        seen["n"] += 1
+        if seen["n"] == n:
+            import multiprocessing as mp
+
+            kids = sorted(mp.active_children(), key=lambda c: c.pid)
+            (self.folder.parent / f"{self.folder.name}.killed_worker.json").write_text(
+                json.dumps([int(c.pid) for c in kids[:1]]))
+            if kids:
+                kids[0].kill()
+                kids[0].join(30)
+
+    SPL.Journal.append = append
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -83,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ckpt")
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--kill-after", type=int)
+    ap.add_argument("--kill-worker-after", type=int)
     ap.add_argument("--resume", action="store_true")
     a = ap.parse_args(argv)
     import survey_world as W
@@ -93,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.kill_after is not None:
         kill_after(SPL, a.kill_after)
+    if a.kill_worker_after is not None:
+        kill_worker_after(SPL, a.kill_worker_after)
     E = SV.Engine.default()
     decl = Path(a.decl)
     with W.world_w42_shas():

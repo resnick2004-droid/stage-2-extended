@@ -120,13 +120,15 @@ def declare(tmp: Path, parts, *, name: str = "decl", **over) -> Path:
 
 
 def child(root: Path, decl: Path, out: Path, *, ckpt: Path | None = None, workers: int = 1, kill_after: int | None = None,
-          resume: bool = False) -> tuple[int, str]:
+          resume: bool = False, kill_worker_after: int | None = None) -> tuple[int, str]:
     cmd = [sys.executable, str(CHILD), "--root", str(root), "--decl", str(decl), "--out", str(out),
            "--workers", str(workers)]
     if ckpt is not None:
         cmd += ["--ckpt", str(ckpt)]
     if kill_after is not None:
         cmd += ["--kill-after", str(kill_after)]
+    if kill_worker_after is not None:
+        cmd += ["--kill-worker-after", str(kill_worker_after)]
     if resume:
         cmd += ["--resume"]
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
@@ -202,7 +204,20 @@ def world(tmp_path_factory):
         runs["kill_ended"] = (tmp / "ck_res" / "ended.json").exists()
         runs["killed_workers"] = json.loads((tmp / "ck_res.killed_workers.json").read_text(encoding="utf-8"))
         runs["orphans"] = _left_alive(runs["killed_workers"])
+        # m-4: the killed run's hold names a dead pid -- reported, never taken over; removed by hand, then resumed
+        runs["held_by"] = json.loads((tmp / "ck_res" / SPL.RUNNING).read_text(encoding="utf-8"))
+        runs["held"] = child(root, decl, tmp / "res", ckpt=tmp / "ck_res", workers=1, resume=True)
+        (tmp / "ck_res" / SPL.RUNNING).unlink()
         runs["resume"] = child(root, decl, tmp / "res", ckpt=tmp / "ck_res", workers=1, resume=True)
+        runs["resume_once"] = sorted((tmp / "ck_res").glob("*"))
+        runs["resume_marks"] = {p.name: json.loads(p.read_text(encoding="utf-8"))
+                                for p in (tmp / "ck_res").glob("*.json") if p.name != SPL.PROGRESS}
+        # the lead's ruling (the fix round): a worker killed mid-round is a crash, resumable
+        runs["wcrash"] = child(root, decl, tmp / "wres", ckpt=tmp / "ck_w", workers=2,
+                               kill_worker_after=runs["kill_at"][2])
+        runs["wcrash_wrote"] = sorted(p.name for p in (tmp / "wres").glob("*")) if (tmp / "wres").exists() else []
+        runs["wcrash_ended"] = (tmp / "ck_w" / "ended.json").exists()
+        runs["wresume"] = child(root, decl, tmp / "wres", ckpt=tmp / "ck_w", workers=2, resume=True)
         yield runs
 
 
@@ -228,6 +243,55 @@ def test_the_parallel_run_is_the_serial_run_byte_for_byte(world):
     assert r["counts"] == p["counts"] and r["list_sha256"] == p["list_sha256"]
 
 
+def test_a_dead_worker_is_a_resumable_crash_never_a_refusal(world):
+    """The lead's ruling (the Q-247 fix round): a pool worker killed mid-round -- the survey meets the broken pool --
+    is a crash: `survey-crashed:` printed, no output and no failure record written, no ended marker; the run resumed
+    (two workers again) gives the uninterrupted run's bytes."""
+    code, log = world["wcrash"]
+    assert code not in (0, 3), log[-3000:]                    # neither a finish nor a refusal
+    assert "survey-crashed:" in log and "BrokenProcessPool" in log, log[-3000:]
+    assert world["wcrash_wrote"] == [] and not world["wcrash_ended"], (world["wcrash_wrote"], world["wcrash_ended"])
+    assert json.loads((world["tmp"] / "ck_w.killed_worker.json").read_text(encoding="utf-8")), "no worker was killed"
+    code, log = world["wresume"]
+    assert code == 0, log[-3000:]
+    assert "survey-resume:" in log
+    ref, res = outputs(world["tmp"] / "ref"), outputs(world["tmp"] / "wres")
+    for key in ref:
+        assert res[key] == ref[key], key
+    assert json.loads((world["tmp"] / "ck_w" / "ended.json").read_text(encoding="utf-8"))["how"] == "done"
+
+
+def test_a_workers_memory_error_or_broken_pool_is_a_crash_and_any_other_error_is_the_runs():
+    """The unit of the ruling: a worker's `MemoryError` and a broken pool raise `WorkerCrashed` (a `BaseException`:
+    no `except Exception` of the survey takes it for a refusal); a worker's other exception is raised as itself."""
+    from concurrent.futures import Future
+    from concurrent.futures.process import BrokenProcessPool
+
+    from extended import search_space as SS
+
+    class Inner:
+        def table_keys(self, schedule, protocol):
+            return "computed"
+
+    p = SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (1, 2), 0)
+    assert issubclass(SPL.WorkerCrashed, BaseException) and not issubclass(SPL.WorkerCrashed, Exception)
+    for i, (got, exc) in enumerate((
+            (("err", MemoryError("worker out of memory")), SPL.WorkerCrashed),
+            (("err", ValueError("the run's own")), ValueError))):
+        cr = SPL.CachedRunner(Inner())
+        s = {"d": i}
+        cr._pending[SPL.call_key("table_keys", s, p)] = got
+        with pytest.raises(exc):
+            cr.table_keys(s, p)
+    fut = Future()
+    fut.set_exception(BrokenProcessPool("a worker died"))
+    cr = SPL.CachedRunner(Inner())
+    cr._pending[SPL.call_key("table_keys", {"d": 9}, p)] = SPL._First(fut)
+    with pytest.raises(SPL.WorkerCrashed):
+        cr.table_keys({"d": 9}, p)
+    assert cr.table_keys({"d": 10}, p) == "computed"
+
+
 def test_a_run_killed_mid_round_resumes_to_the_uninterrupted_bytes(world):
     a, b, k = world["kill_at"]
     assert a < k < b, "the kill falls strictly inside a round"
@@ -236,13 +300,56 @@ def test_a_run_killed_mid_round_resumes_to_the_uninterrupted_bytes(world):
     # the workers the kill left behind leave by themselves (survey_parallel._watch_parent), never holding a world
     assert world["killed_workers"] and world["orphans"] == [], (world["killed_workers"], world["orphans"])
     assert world["kill_wrote"] == [] and not world["kill_ended"], (world["kill_wrote"], world["kill_ended"])
+    held = world["held_by"]
+    assert held["pid"] not in (os.getpid(),) and not SPL.pid_alive(held["pid"])
+    code, log = world["held"]
+    assert code == 3 and "RunRepeated" in log and "never taken over" in log and str(held["pid"]) in log, log[-2000:]
     code, log = world["resume"]
     assert code == 0, log[-3000:]
     assert "survey-resume:" in log and f"{k} calls replayed first" in log
+    # m-3: the replayed prefix's sha256 in the log and the result's parameters, the final journal's beside its end
+    marks = world["resume_marks"]
+    assert SPL.RUNNING not in marks, "the hold released at the end"
+    assert marks["ended.json"]["how"] == "done" and marks["ended.json"]["journal_sha256"] ==         SPL.file_sha256(world["tmp"] / "ck_res" / SPL.JOURNAL) == marks[SPL.EMITTING]["sha256"]
+    man = json.loads((world["tmp"] / "res" / "F-99_survey_readings.csv.manifest.json").read_text(encoding="utf-8"))
+    pre = man["parameters"]["resume"]["replay_sha256"]
+    assert pre and pre in log and man["parameters"]["journal"]["sha256"] == marks["ended.json"]["journal_sha256"]
+    assert man["parameters"]["resume"]["replay_records"] == k
     ref, res = outputs(world["tmp"] / "ref"), outputs(world["tmp"] / "res")
     for key in ref:
         assert res[key] == ref[key], key
     assert json.loads((world["tmp"] / "ck_res" / "ended.json").read_text(encoding="utf-8"))["how"] == "done"
+
+
+def test_a_held_checkpoint_refuses_a_second_opener_and_an_emit_begun_is_never_resumed(world, tmp_path):
+    """m-4: a live hold refuses a second opener (create or open), a dead one is reported and kept; released at close.
+    m-5: a checkpoint marked as emitting refuses a resume."""
+    folder = tmp_path / "ck"
+    j = SPL.Journal.create(folder, {"declaration_sha256": "a" * 64})
+    assert json.loads((folder / SPL.RUNNING).read_text(encoding="utf-8"))["pid"] == os.getpid()
+    with pytest.raises(SPL.CheckpointHeld, match="live run"):
+        SPL.Journal.open(folder)
+    j.close()
+    assert not (folder / SPL.RUNNING).exists()
+    p = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+    dead = int(p.stdout.strip())
+    (folder / SPL.RUNNING).write_text(json.dumps({"pid": dead, "host": "h", "start": "s"}), encoding="utf-8")
+    with pytest.raises(SPL.CheckpointHeld, match="never taken over"):
+        SPL.Journal.open(folder)
+    assert json.loads((folder / SPL.RUNNING).read_text(encoding="utf-8"))["pid"] == dead       # kept as found
+    (folder / SPL.RUNNING).unlink()
+    j = SPL.Journal.open(folder)
+    assert j.prefix_sha256 == SPL.file_sha256(folder / SPL.JOURNAL)
+    j.close()
+    # m-5: the parallel run's finished checkpoint, its emit mark removed from a copy of it: still refused by the mark
+    import shutil
+
+    ck = tmp_path / "ck_emit"
+    shutil.copytree(world["tmp"] / "ck_par", ck)
+    (ck / "ended.json").unlink()
+    assert (ck / SPL.EMITTING).exists()
+    code, log = child(world["root"], world["decl"], tmp_path / "out", ckpt=ck, resume=True)
+    assert code == 3 and "RunRepeated" in log and SPL.EMITTING in log, log[-2000:]
 
 
 def test_an_ended_run_is_never_resumed(world):
@@ -258,6 +365,7 @@ def test_a_resume_under_a_changed_seed_is_refused(world, tmp_path):
         assert code == 9, log[-2000:]
         rounds = dict(W.SPEC["rounds"], seed=W.SPEC["rounds"]["seed"] + 1)
         other = declare(tmp_path, PW.parts_of("plateau"), name="other", rounds=rounds)
+    (tmp_path / "ck" / SPL.RUNNING).unlink()                 # the dead holder removed by hand (m-4)
     code, log = child(world["root"], other, tmp_path / "out", ckpt=tmp_path / "ck", resume=True)
     assert code != 0 and "RunRepeated" in log and "differs from its checkpoint" in log
     for field in ("declaration_sha256", "seeds", "spec_digest"):

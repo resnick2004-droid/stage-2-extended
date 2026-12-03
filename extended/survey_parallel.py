@@ -41,9 +41,27 @@ A torn last record (a kill inside a write) is cut before the run appends. A run 
 wrote its failure record and is never resumed (`survey.check_once` refuses it); only a run killed before any output
 was written can be.
 
+**A dead worker is a crash, never a refusal** (the lead's ruling on the Q-247 fix round): a worker process that dies
+(the pool broken, `BrokenProcessPool`) or runs out of memory (a worker's `MemoryError`) raises `WorkerCrashed` at the
+survey's call -- a `BaseException`, so no `except Exception` of the survey turns it into a refused cell, and
+`survey.run_survey` writes neither its ended marker nor a failure record: the run is resumable, exactly as when the
+survey's own process dies, and its once-record is not spent. A refusal the survey itself decides (a gate, a check, a
+defect, a `MemoryError` of the survey's own process) still spends the run.
+
 **What the journal does not bound**: it lies outside the checkout, beside the once-record, at the once-record's trust
 (its records' sha256s detect damage, not a deliberate rewrite); the resumed run prints `survey-resume:` and appends a
-resume line to the once-log, so a resume is visible on record.
+resume line to the once-log, so a resume is visible on record. **What ties a result to it** (the red team's m-3): a
+resume writes the replayed prefix's sha256 (`Journal.prefix_sha256`) into its once-log line, its log and the result's
+parameters (`resume`); every checkpointed run writes the final journal's sha256 into the result's parameters
+(`journal`), its emit mark and its end mark -- so an auditor re-derives a resumed result from the commit and the
+journal named by its sha256. **The checkpoint folder is kept until the run's audit** (nothing here removes it).
+
+**One run on a checkpoint** (m-4): `hold` creates `RUNNING` (exclusive: pid, host, start) before a journal is created or
+opened -- before a torn tail is cut -- and `Journal.close` releases it at every exit of a live process (finished,
+refused, a worker's crash). A hold on record refuses a second opener (`CheckpointHeld`): a live holder is named; a dead
+one (a killed run) is reported and **never taken over** -- the lead checks the run is dead and removes the file by
+hand, then resumes. **An emit begun is never resumed** (m-5): `survey.run_survey` marks `EMITTING` (exclusive) before it
+writes any output, and a resume refuses a checkpoint carrying it or its end mark.
 """
 from __future__ import annotations
 
@@ -68,6 +86,10 @@ RESUME_ENV = "S2X_SURVEY_RESUME"
 CHECKPOINTS = "survey_checkpoints"
 HEADER = "header.json"
 JOURNAL = "journal.bin"
+#: the red team's m-4: the live run's exclusive hold on its checkpoint (holder pid, host, start)
+RUNNING = "running.json"
+#: the red team's m-5: written (exclusive) before the outputs are emitted: an emit begun is never resumed
+EMITTING = "emitting.json"
 PROGRESS = "progress.json"
 MAGIC = b"S2XJ"
 #: E-320 (4): the memory left to the machine, and the unmeasured job's limit
@@ -82,6 +104,101 @@ DESIGN_REAL = "design_run+real_path"
 
 class ParallelRefused(RuntimeError):
     """A parallel or resumed run this module cannot stand behind (a defect: the run stops)."""
+
+
+class CheckpointHeld(ParallelRefused):
+    """The red team's m-4: the checkpoint is held (`RUNNING`) -- by a live run, or by a dead one, which is reported
+    and never taken over (its holder checked dead and the file removed by hand)."""
+
+
+def pid_alive(pid: int) -> bool:
+    """Whether a process runs (Windows: its exit code STILL_ACTIVE; elsewhere signal 0). A reused pid reads alive:
+    the conservative side (a held checkpoint)."""
+    if os.name != "nt":
+        try:
+            os.kill(int(pid), 0)
+        except OSError:
+            return False
+        return True
+    import ctypes
+
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, int(pid))            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+    finally:
+        k32.CloseHandle(h)
+
+
+def hold(folder: Path) -> dict[str, Any]:
+    """Take the checkpoint's exclusive hold (`RUNNING`, created `O_EXCL`) before its journal is opened or truncated;
+    a hold on record refuses (`CheckpointHeld`): a live holder named, a dead one reported -- never taken over."""
+    import socket
+    from datetime import datetime, timezone
+
+    p = Path(folder) / RUNNING
+    me = {"pid": os.getpid(), "host": socket.gethostname(),
+          "start": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0))
+    except FileExistsError:
+        try:
+            got = json.loads(p.read_text(encoding="utf-8"))
+            pid = int(got["pid"])
+        except Exception as e:                              # noqa: BLE001 -- unreadable: held, reported as such
+            raise CheckpointHeld(f"REFUSED: the checkpoint {folder} is held by an unreadable {RUNNING} ({e}): "
+                                 "investigated and removed by hand, never taken over") from e
+        if pid_alive(pid):
+            raise CheckpointHeld(f"REFUSED: the checkpoint {folder} is held by a live run (pid {pid}, "
+                                 f"{got.get('host')}, since {got.get('start')}): one run on a checkpoint at a time")
+        raise CheckpointHeld(f"REFUSED: the checkpoint {folder} is held by pid {pid} ({got.get('host')}, since "
+                             f"{got.get('start')}), not running: a dead holder is reported, never taken over -- "
+                             f"check that its run is dead, then remove {p} by hand and resume")
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(json.dumps(me, sort_keys=True).encode("utf-8"))
+        fh.flush()
+        os.fsync(fh.fileno())
+    return me
+
+
+def release(folder: Path) -> None:
+    """The hold removed, when it is this process's own."""
+    p = Path(folder) / RUNNING
+    try:
+        if int(json.loads(p.read_text(encoding="utf-8"))["pid"]) == os.getpid():
+            p.unlink()
+    except (OSError, ValueError, KeyError):
+        pass
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class WorkerCrashed(BaseException):
+    """A worker died or ran out of memory (the module docstring): a resumable crash, never a refusal."""
+
+
+def _crashed(exc: BaseException) -> WorkerCrashed:
+    return WorkerCrashed(f"a survey worker crashed ({type(exc).__name__}: {exc}); the run is resumable, never "
+                         f"spent: rerun it with {RESUME_ENV} set to the declaration's sha256")
+
+
+def _result(fut: Any) -> Any:
+    """A worker future's result; a broken pool (a worker died) is `WorkerCrashed`."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    try:
+        return fut.result()
+    except BrokenProcessPool as e:
+        raise _crashed(e) from e
 
 
 # ------------------------------------------------------------------------------------------------ the worker count
@@ -256,8 +373,10 @@ class Journal:
     """The append-only journal of one run (the module docstring): `create` before the first cell, `open` to resume."""
 
     def __init__(self, folder: Path, header: Mapping[str, Any], records: list[tuple[str, str, bytes]],
-                 length: int) -> None:
+                 length: int, prefix_sha256: str | None = None) -> None:
         self.folder, self.header = Path(folder), dict(header)
+        #: the red team's m-3: the replayed prefix's sha256 (the journal's complete records when opened), or None
+        self.prefix_sha256 = prefix_sha256
         self._replay = records                              # (key, method, payload) not yet consumed, in order
         self._at = 0
         self.history: list[dict[str, Any]] = []
@@ -274,6 +393,7 @@ class Journal:
             raise ParallelRefused(f"REFUSED: a checkpoint of this run exists at {folder}: a run is resumed, never "
                                   "begun again over its checkpoint")
         folder.mkdir(parents=True)
+        hold(folder)                                        # m-4: held while this run lives
         (folder / HEADER).write_text(json.dumps(dict(header), sort_keys=True, indent=1), encoding="utf-8")
         (folder / JOURNAL).write_bytes(b"")
         return cls(folder, header, [], 0)
@@ -283,9 +403,21 @@ class Journal:
         folder = Path(folder)
         if not (folder / HEADER).is_file() or not (folder / JOURNAL).is_file():
             raise ParallelRefused(f"REFUSED: no checkpoint to resume at {folder}")
-        header = json.loads((folder / HEADER).read_text(encoding="utf-8"))
-        records, length = read_records((folder / JOURNAL).read_bytes())
-        return cls(folder, header, records, length)
+        hold(folder)                                        # m-4: before anything is read or truncated
+        try:
+            header = json.loads((folder / HEADER).read_text(encoding="utf-8"))
+            data = (folder / JOURNAL).read_bytes()
+            records, length = read_records(data)
+            return cls(folder, header, records, length, hashlib.sha256(data[:length]).hexdigest())
+        except BaseException:
+            release(folder)
+            raise
+
+    def sha256(self) -> str:
+        """The journal file's sha256 now (flushed first while open; read as closed after): the red team's m-3."""
+        if not self._fh.closed:
+            self._fh.flush()
+        return file_sha256(self.folder / JOURNAL)
 
     @property
     def records(self) -> int:
@@ -331,11 +463,15 @@ class Journal:
         os.replace(tmp, self.folder / PROGRESS)
 
     def close(self) -> None:
+        """Synced and closed, and the hold released (m-4): every exit of a live process -- finished, refused, a
+        worker's crash; only a killed process leaves its hold, reported to the next opener."""
         try:
-            self._fh.flush()
-            os.fsync(self._fh.fileno())
+            if not self._fh.closed:
+                self._fh.flush()
+                os.fsync(self._fh.fileno())
         finally:
             self._fh.close()
+            release(self.folder)
 
 
 def read_records(data: bytes) -> tuple[list[tuple[str, str, bytes]], int]:
@@ -419,6 +555,8 @@ class CachedRunner:
             else:
                 status, value = got.result() if isinstance(got, _First) else got
             if status == "err":
+                if isinstance(value, MemoryError):          # the worker ran out of memory: a crash, resumable
+                    raise _crashed(value) from value
                 raise value
             self.counts["prefetched"] += 1
             if method == "real_path":
@@ -510,11 +648,16 @@ class CachedRunner:
         return self._pool
 
     def _submit(self, batches: Sequence[Sequence[tuple[str, tuple]]]) -> list[Any]:
+        from concurrent.futures.process import BrokenProcessPool
+
         pool = self._pool_()
-        return [pool.submit(_work, list(b)) for b in batches]
+        try:
+            return [pool.submit(_work, list(b)) for b in batches]
+        except BrokenProcessPool as e:
+            raise _crashed(e) from e
 
     def _map(self, batches: Sequence[Sequence[tuple[str, tuple]]]) -> list[list[tuple[str, Any]]]:
-        return [f.result() for f in self._submit(batches)]
+        return [_result(f) for f in self._submit(batches)]
 
     def checkpoint(self, label: str) -> None:
         """A round's end (the survey calls it): the real paths computed ahead and never asked for dropped (memory), and
@@ -543,7 +686,7 @@ class _First:
         self._f = fut
 
     def result(self) -> tuple[str, Any]:
-        return self._f.result()[0]
+        return _result(self._f)[0]
 
 
 class _Both:
@@ -553,7 +696,7 @@ class _Both:
         self._f = fut
 
     def result(self) -> tuple[str, Any, Any]:
-        status, value = self._f.result()[0]
+        status, value = _result(self._f)[0]
         if status != "ok":
             return status, value, None
         run, real = value
@@ -561,5 +704,6 @@ class _Both:
 
 
 __all__ = ["TASK", "WORKERS_ENV", "RESUME_ENV", "CHECKPOINTS", "HEADER", "JOURNAL", "MARGIN_GB", "UNMEASURED_WORKERS",
-           "WORKER_CALLS", "JOURNALED", "DESIGN_REAL", "ParallelRefused", "worker_count", "workers_from_env", "call_key",
+           "WORKER_CALLS", "JOURNALED", "DESIGN_REAL", "ParallelRefused", "CheckpointHeld", "RUNNING", "EMITTING", "pid_alive", "hold", "release",
+           "file_sha256", "WorkerCrashed", "worker_count", "workers_from_env", "call_key",
            "REAL_REF", "header_of", "resume_problems", "Journal", "read_records", "CachedRunner"]

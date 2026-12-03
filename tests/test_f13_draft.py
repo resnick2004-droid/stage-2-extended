@@ -1533,7 +1533,10 @@ _DATA_PATH = re.compile(r'''(?x)
     \b(?:[rR]?[fF]|[fF][rR])["'](?P<flit>(?:results|config|tests)/(?:\{[^{}]*\}|[^"'\s{}])+)["']
   | ["'](?P<lit>(?:results|config|tests)/[^"'\s{}]+)["']
   | ["'](?P<head>results|config|tests)["']\s*/\s*["'](?P<tail>[^"'{}]+)["']
-  | \b(?:RESULTS_DIR|CONFIG_DIR)\s*/\s*["'](?P<cfg>[^"'{}]+)["']''')
+  | ["'](?P<nhead>results|config|tests)["']\s*/\s*
+      (?P<ntail>(?:[rR]?[fF]|[fF][rR])["'][^"']*["'] | (?![rRbBuU]{0,2}["'])[A-Za-z_][\w.]*)
+  | \b(?P<dir>RESULTS_DIR|CONFIG_DIR)\s*/\s*["'](?P<cfg>[^"'{}]+)["']
+  | \b(?P<fdir>RESULTS_DIR|CONFIG_DIR)\s*/\s*(?:[rR]?[fF]|[fF][rR])["'](?P<fcfg>[^"']*)["']''')
 #: a path expression building on the vendored tree (`VENDOR_STAGE2`, propedge's `CONFIG_DIR`, or `"vendor" / "stage2"`)
 _VENDOR_BASE = re.compile(r'''VENDOR_STAGE2|\bCONFIG_DIR\b|["']vendor["']\s*/\s*["']stage2["']''')
 #: by-path reads that are neither inputs on the line nor a part's data, each with why it binds nothing a reading uses
@@ -1558,6 +1561,11 @@ DATA_BESIDE = {
                                  "name), never opened",
     "results/{e['name']}": "`run_clean.py`'s supply plan: the destination of a supplied file inside the clean "
                            "checkout (each named and hashed in the plan), never a reading's own path",
+    # the red team's m-6 on Q-247: the widened scan's name-tail hits, each resolved and bound (the test checks the names)
+    "results/W.OUTPUT_NAME": "W42-R2's values file (`wave42_r2.OUTPUT_NAME`): bound by its verified application row "
+                             "(`survey.check_rows` on its raw sha256, `values_provenance_problems` on its manifest)",
+    "results/W.SEARCH_CALENDAR": "Q-197's search calendar (`wave42.SEARCH_CALENDAR`, `results/search_calendar.csv`): "
+                                 "in the runner part's declared data and held to `wave42.SEARCH_CALENDAR_SHA256`",
 }
 
 
@@ -1589,8 +1597,16 @@ def data_path_problems(files: set[str], bound: set[str], sources: dict[str, str]
             if ln.lstrip().startswith("#"):                 # a comment line reads nothing (Q-243's usage example)
                 continue
             for m in _DATA_PATH.finditer(ln):
-                rel = m.group("lit") or m.group("flit") or (
-                    f"{m.group('head')}/{m.group('tail')}" if m.group("head") else f"config/{m.group('cfg')}")
+                if m.group("lit") or m.group("flit"):
+                    rel = m.group("lit") or m.group("flit")
+                elif m.group("head"):
+                    rel = f"{m.group('head')}/{m.group('tail')}"
+                elif m.group("nhead"):                      # the red team's m-6: a name or an f-string tail
+                    tail = re.sub(r"""^(?:[rR]?[fF]|[fF][rR])["']|["']$""", "", m.group("ntail"))
+                    rel = f"{m.group('nhead')}/{tail}"
+                else:                                       # RESULTS_DIR or CONFIG_DIR, a literal or an f-string
+                    d = m.group("dir") or m.group("fdir")
+                    rel = f"{'results' if d == 'RESULTS_DIR' else 'config'}/{m.group('cfg') or m.group('fcfg')}"
                 rel = rel.rstrip("/")
 
                 def ok(p: str) -> bool:
@@ -1640,6 +1656,15 @@ def test_q246_m3_every_data_file_read_by_path_is_bound(text: str) -> None:
                                                     'Z = ROOT / "tests" / "other.csv"\nV = rf"config/{k}.yaml"\n'})
     assert got == ["y.py:1 reads results/{name}.csv by path", "y.py:2 reads tests/new_list.csv by path",
                    "y.py:3 reads tests/other.csv by path", "y.py:4 reads config/{k}.yaml by path"], got
+    # the red team's m-6 on Q-247: a literal head with a name or an f-string tail, a directory joined to an f-string
+    got = data_path_problems(files, bound, {"z.py": 'A = ROOT / "results" / NEW_NAME\nB = ROOT / "config" / f"{k}.yaml"\n'
+                                                    'C = RESULTS_DIR / f"{name}.csv"\nD = CONFIG_DIR / rf"x/{k}.json"\n'
+                                                    'E = ROOT / "results" / mod.OTHER\n'})
+    assert got == ["z.py:1 reads results/NEW_NAME by path", "z.py:2 reads config/{k}.yaml by path",
+                   "z.py:3 reads results/{name}.csv by path", "z.py:4 reads config/x/{k}.json by path",
+                   "z.py:5 reads results/mod.OTHER by path"], got
+    from extended import wave42 as W42, wave42_r2 as W42R2                     # the beside names resolve as listed
+    assert f"results/{W42.SEARCH_CALENDAR}" in bound and W42R2.OUTPUT_NAME.endswith(".csv")
     assert not (ROOT / "config" / "calendar_bea_gdp.csv").exists() or "config/calendar_bea_gdp.csv" in files
 
 

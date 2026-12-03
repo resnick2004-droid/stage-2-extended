@@ -161,13 +161,24 @@ class Runner:
     def prune_report(self, sch, p):
         self.calls.append(("prune_report", sch["i"]))
 
+    lie = False
+
+    def _real(self):
+        return {"as_traded": {"k": np.arange(6.0).reshape(2, 3)}, "reflected": {"k": np.zeros((2, 3))}}
+
     def design_run(self, sch, p):
+        from extended import survey_screen as SCR
+
         self.calls.append(("design_run", sch["i"], len(p.seeds)))
-        return Out("h", {f"d|{i}": list(range(50)) for i in range(20)})
+        return Out("h", {f"d|{i}": list(range(50)) for i in range(20)}, SCR.Deferred(self._real))
 
     def real_path(self, sch, p, h):
         assert h == "h"
         self.calls.append(("real_path", sch["i"]))
+        v = self._real()
+        if self.lie:                                        # the positive control: another real path
+            v["reflected"]["k"] = v["reflected"]["k"] + 1.0
+        return v
 
     def baseline_arms(self, p):
         self.calls.append(("baseline_arms", len(p.seeds)))
@@ -180,14 +191,15 @@ class Gate:
         return "refused" if float(np.asarray(keys["supply"])[0]) > 0 else None
 
 
-def test_the_measurement_reads_the_first_candidate_passing_the_table_gate():
+def test_the_measurement_reads_the_first_candidate_passing_the_table_gate(tmp_path):
     b = PI.block()
     prot = PI.protocols(b)
     cands = [{"i": i} for i in range(5)]
     rn = Runner(passing={2, 4})
     rows, info = PI.measure(rn, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
-                            timers=PI.Timers())
+                            timers=PI.Timers(), scratch=tmp_path / "a")
     assert info["design_index"] == 2
+    assert {(r["label"], r["value"]) for r in rows if r["kind"] == "check"} == {("wrapped_identity", 1.0)}
     assert [c for c in rn.calls if c[0] == "table_keys"] == [("table_keys", 0), ("table_keys", 1), ("table_keys", 2)]
     assert ("design_run", 4) not in [c[:2] for c in rn.calls]
     labels = {r["label"] for r in rows}
@@ -201,7 +213,36 @@ def test_the_measurement_reads_the_first_candidate_passing_the_table_gate():
     assert by[("with_positions", "pickled")] > by[("without_positions", "pickled")] > 0
     with pytest.raises(PI.PilotRefused):
         PI.measure(Runner(passing=()), lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7,
-                   peak=lambda: 1.0, timers=PI.Timers())
+                   peak=lambda: 1.0, timers=PI.Timers(), scratch=tmp_path / "b")
+    liar = Runner(passing={0})
+    liar.lie = True
+    with pytest.raises(PI.PilotRefused, match="m-2"):         # the positive control: a real path not the deferral's
+        PI.measure(liar, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
+                   timers=PI.Timers(), scratch=tmp_path / "c")
+
+
+class Lossy:
+    """A value whose pickle comes back changed (the m-2 check's second positive control)."""
+
+    def __init__(self, v):
+        self.v = v
+
+    def __eq__(self, other):
+        return isinstance(other, Lossy) and other.v == self.v
+
+    def __reduce__(self):
+        return (Lossy, (self.v + 1,))
+
+
+def test_the_diff_is_byte_for_byte_and_a_lossy_pickle_is_caught():
+    import pickle
+
+    a = {"x": np.array([1.0, np.nan]), "y": [1, (2.0, float("nan"))], "z": Out("h", {"p": [1]})}
+    assert PI.diff(a, pickle.loads(pickle.dumps(a))) == []
+    assert PI.diff(np.array([1.0]), np.array([1.0], dtype=np.float32))                 # dtype differs
+    assert PI.diff({"x": 1}, {"x": 1, "y": 2}) and PI.diff([1, 2], (1, 2)) and PI.diff(1.0, 1.0 + 1e-15)
+    lossy = Out("h", {"p": Lossy(1)})
+    assert PI.diff(pickle.loads(pickle.dumps(lossy)), lossy)
 
 
 def test_the_preflight_refuses_cheaply_without_s1_and_holds_with_it():

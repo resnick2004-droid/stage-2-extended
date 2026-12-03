@@ -759,6 +759,48 @@ def raw_sha(p: Path) -> str:
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
+#: the name H4's runner is registered under when loaded by path (`h4_runner`): of this module's own, shadowing nothing
+H4_RUNNER_MODULE = "_s2x_survey_reading_h4_rebaseline"
+
+
+def load_script(path: Path, name: str) -> Any:
+    """A script loaded by its path as the module `name`, **registered in `sys.modules` before it runs** (Q-247 fix
+    round: Python 3.12's `dataclasses` reads `sys.modules[cls.__module__]` while a `@dataclass` is built, so a script
+    with a dataclass loaded unregistered raises at import -- `load_world` never ran on the bars until this); a name
+    already registered from the same file is that module; one registered from another file, or a failed load, refuses
+    (the registration removed)."""
+    import importlib.util
+    import sys
+
+    path = Path(path).resolve()
+    have = sys.modules.get(name)
+    if have is not None:
+        if Path(getattr(have, "__file__", "") or "").resolve() != path:
+            raise ReadingRefused(f"REFUSED: the module name {name!r} is registered from another file "
+                                 f"({getattr(have, '__file__', None)!r}, not {str(path)!r})")
+        return have
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ReadingRefused(f"REFUSED: cannot load {path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return mod
+
+
+def h4_runner(root: Path | None = None) -> Any:
+    """H4's runner (`scripts/h4_rebaseline.py`), as `load_world` loads it: the vendored tree on the path, then the
+    script by path (`load_script`). Light: it reads no bar."""
+    from extended import ROOT, use_vendored_stage2
+
+    use_vendored_stage2()
+    return load_script(Path(root or ROOT) / "scripts" / "h4_rebaseline.py", H4_RUNNER_MODULE)
+
+
 def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> World:
     """**Heavy**: the real world on the search years -- the bars inside `extended.search_cut` (as
     `identity/screen_identity.py` reads them), the void calendar, the day kinds, the fee by stop and the stop band (as
@@ -768,8 +810,6 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> Worl
     each inside its own search cut, I-1's sub-hash verified). The base job's bankroll is the registered jobs' one
     bankroll (refused when they differ). The data report: the search calendar and H4's registered constants, by raw
     sha256 (F-13's runner part's declared data). Built for the lead's clean run under the lock; never run by a test."""
-    import importlib.util
-
     from extended import ROOT, VENDOR_STAGE2, use_vendored_stage2
     from extended import day_calendar as DC
     from extended import design_trades as DT
@@ -783,9 +823,7 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> Worl
     import atlas_a3 as A
     import rc_screen as RS
 
-    spec = importlib.util.spec_from_file_location("h4_rebaseline_for_survey", root / "scripts" / "h4_rebaseline.py")
-    h4 = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(h4)
+    h4 = h4_runner(root)
     last = SEARCH_BLOCK[1]
     cal = DC.load_sources(flags=root / "results" / "h2_overnight_flags.csv", manifest=TF.MANIFEST,
                           calendar=root / "config" / "calendar_early_closes.csv")
@@ -841,5 +879,5 @@ __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
-           "real_output", "check_evaluator", "prune_report",
+           "real_output", "check_evaluator", "prune_report", "H4_RUNNER_MODULE", "load_script", "h4_runner",
            "raw_sha", "load_world"]

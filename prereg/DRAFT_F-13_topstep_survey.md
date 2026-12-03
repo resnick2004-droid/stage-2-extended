@@ -1002,7 +1002,14 @@ data not yet read (a purchase or the operator's setup).
   the journal's next refuses: the run diverged), then computes on -- the uninterrupted run's bytes, the once-record
   kept (`survey-resume:` printed, a resume line appended to the once-log). A resume refuses any change of commit, entry
   script, spec, seed, protocol, parts, engine, name or folder; a run that ended -- finished or refused -- is never
-  resumed (its checkpoint marked ended).
+  resumed (its checkpoint marked ended). **A dead worker is a crash, never a refusal** (the lead's ruling, the Q-247
+  fix round): a worker that dies (the pool broken) or runs out of memory raises `survey_parallel.WorkerCrashed`, and the
+  run writes no ended marker and no failure record -- resumable like the survey's own process dying, its once-record
+  not spent; a refusal the survey itself decides still spends the run. **One run on a checkpoint** (the red team's m-4
+  on Q-247): an exclusive hold (`survey_parallel.RUNNING`) while the run lives, a dead holder reported and never taken
+  over; **an emit begun is never resumed** (m-5, `survey_parallel.EMITTING`); **a resumed result names its journal**
+  (m-3): the replayed prefix's sha256 in the once-log and the result's parameters, the final journal's sha256 in the
+  parameters and the end mark, the checkpoint folder kept until the run's audit.
 - **The warm start: none** (Q-247 item 6, the operator's warm start, declared before the pin). The first round may
   start near a registered plan only if that plan was chosen on information ending by 2023-12-29. **Each of P-14, P-15
   and P-16 was chosen on development data reaching into 2024-2026** (Stage 2's decision log under `vendor/stage2/`):

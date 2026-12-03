@@ -1233,10 +1233,12 @@ def _w42_apply() -> Any:
     if not p.is_file():
         raise PartRefused(f"REFUSED: {W42_SCRIPT} is not in this checkout: the values' provenance is checked by its "
                           "own commit rule")
-    spec = importlib.util.spec_from_file_location("_survey_wave42_r2_apply", p)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from extended import survey_reading as RD
+
+    try:                    # Q-247 fix round: registered before it runs (its dataclasses read sys.modules)
+        return RD.load_script(p, "_survey_wave42_r2_apply")
+    except RD.ReadingRefused as e:
+        raise PartRefused(str(e)) from e
 
 
 def _verify_result(p: Path) -> tuple[bool, str]:
@@ -2631,17 +2633,42 @@ def resume_once_problems(saved_line: Any, once: Path | None, sha: str) -> list[s
     return []
 
 
-def _ended(ckpt: Path | None, journal: Any, how: str, exc: BaseException | None) -> None:
-    """Q-247 item 5: the checkpoint marked ended (`ended.json`, exclusive) -- a run that finished or raised is never
-    resumed; only a run killed (no end written) can be."""
-    if ckpt is None or journal is None:
-        return
-    fd = os.open(ckpt / "ended.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0))
+def _journal_sha(journal: Any) -> str | None:
+    try:
+        return journal.sha256()
+    except Exception:                                       # noqa: BLE001 -- beside, never a check
+        return None
+
+
+def _mark(ckpt: Path, fname: str, body: Mapping[str, Any]) -> None:
+    fd = os.open(ckpt / fname, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0))
     with os.fdopen(fd, "wb") as fh:
-        fh.write(json.dumps({"how": how, "exception": None if exc is None else type(exc).__name__,
-                             "message": None if exc is None else str(exc)[:500]}, sort_keys=True).encode("utf-8"))
+        fh.write(json.dumps(dict(body), sort_keys=True).encode("utf-8"))
         fh.flush()
         os.fsync(fh.fileno())
+
+
+def _ended(ckpt: Path | None, journal: Any, how: str, exc: BaseException | None) -> None:
+    """Q-247 item 5: the checkpoint marked ended (`ended.json`, exclusive) -- a run that finished or raised is never
+    resumed; only a run killed (no end written) can be. The final journal's sha256 beside (the red team's m-3)."""
+    if ckpt is None or journal is None:
+        return
+    _mark(ckpt, "ended.json", {"how": how, "exception": None if exc is None else type(exc).__name__,
+                               "message": None if exc is None else str(exc)[:500],
+                               "journal_sha256": _journal_sha(journal)})
+
+
+def _emitting(ckpt: Path | None, journal: Any, params: dict[str, Any]) -> None:
+    """The red team's m-5: before the outputs are written, the journal's sha256 and record count put into the
+    result's parameters (m-3) and the checkpoint marked `survey_parallel.EMITTING` (exclusive) -- a run killed between
+    its emit and its end is never resumed into a second emission (an emit begun is spent)."""
+    from extended import survey_parallel as SPL
+
+    if ckpt is None or journal is None:
+        return
+    params["journal"] = {"sha256": _journal_sha(journal), "records": int(journal._at + journal.appended),
+                         "replayed_prefix_sha256": journal.prefix_sha256}
+    _mark(ckpt, SPL.EMITTING, params["journal"])
 
 
 def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, pin_fixture: str | None = None,
@@ -2687,9 +2714,10 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
         raise PartRefused(f"REFUSED: at least one worker, got {nworkers}")
     if resuming and ckpt is None:
         raise PartRefused("REFUSED: a resume reads its checkpoint: none named")
-    if resuming and os.path.lexists(ckpt / "ended.json"):            # Q-247 item 5: only a killed run resumes
-        raise RunRepeated(f"REFUSED: the checkpoint {ckpt} records an ended run ("
-                          f"{(ckpt / 'ended.json').read_text(encoding='utf-8')[:200]}): only a killed run resumes")
+    for mark in ("ended.json", SPL.EMITTING):                # Q-247 item 5, m-5: only a run killed before its emit
+        if resuming and os.path.lexists(ckpt / mark):
+            raise RunRepeated(f"REFUSED: the checkpoint {ckpt} records an ended run or an emit begun ({mark}: "
+                              f"{(ckpt / mark).read_text(encoding='utf-8')[:200]}): only a killed run resumes")
     E = engine or Engine.default()
     E.check()
     bound = check_bindings(spec, E)
@@ -2736,7 +2764,10 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
     limits = tuple(E.P.Limit(lim["name"], lim["bound"], lim["direction"]) for lim in obj.limits)
     journal, saved = None, None
     if resuming:                                            # Q-247 item 5: every binding the same, or refused
-        journal = SPL.Journal.open(ckpt)
+        try:
+            journal = SPL.Journal.open(ckpt)
+        except SPL.CheckpointHeld as e:                     # the red team's m-4: one run on a checkpoint
+            raise RunRepeated(str(e)) from e
         saved = journal.header.get("once_line")
         bad = SPL.resume_problems(journal.header, checkpoint_header(sha, spec, process, bound, name, out_dir, fixture,
                                                                     saved)) + resume_once_problems(saved, once, sha)
@@ -2767,10 +2798,12 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
             params["once_record"] = str(once)
             with open(once, "a", encoding="utf-8", newline="\n") as fh:
                 fh.write(json.dumps({"declaration_sha256": sha, "resume": True, "run_id": os.environ.get(RUN_ID_ENV),
-                                     "replay_records": journal.records,
+                                     "replay_records": journal.records, "replay_sha256": journal.prefix_sha256,
                                      "when": datetime.now(timezone.utc).isoformat(timespec="seconds")},
                                     sort_keys=True) + "\n")
-        print(f"survey-resume: {once_line} (checkpoint {ckpt}, {journal.records} calls replayed first)", flush=True)
+        params["resume"] = {"replay_records": journal.records, "replay_sha256": journal.prefix_sha256}   # m-3
+        print(f"survey-resume: {once_line} (checkpoint {ckpt}, {journal.records} calls replayed first, their sha256 "
+              f"{journal.prefix_sha256})", flush=True)
     elif once is not None:                                  # m-5: recorded before the first cell, never rewritten
         once_line = record_once(sha, once, {"prereg_id": spec.prereg_id, "declaration": path.as_posix(), "pin_row": pin_row,
                                 "commit": process["commit"], "run_id": os.environ.get(RUN_ID_ENV),
@@ -2779,8 +2812,11 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
         params["once_record"] = str(once)
         print(f"survey-once: {once_line}", flush=True)       # Q-186c: in the clean run's log, whatever follows
     if ckpt is not None and journal is None:                # Q-247 item 5: begun before the first cell
-        journal = SPL.Journal.create(ckpt, checkpoint_header(sha, spec, process, bound, name, out_dir, fixture,
-                                                             once_line))
+        try:
+            journal = SPL.Journal.create(ckpt, checkpoint_header(sha, spec, process, bound, name, out_dir, fixture,
+                                                                 once_line))
+        except SPL.CheckpointHeld as e:
+            raise RunRepeated(str(e)) from e
         runner.journal = journal
     if nworkers > 1:
         print(f"survey-parallel: {nworkers} workers (E-320 (4); the count changes no byte)", flush=True)
@@ -2796,7 +2832,11 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
         _checkpoint(ctx, "survey")
         run_rounds(ctx)
         finalists = choose_finalists(ctx)
+        _emitting(ckpt, journal, params)                    # m-5: an emit begun is never resumed
         em = emit(ctx, finalists, params=params, results_dir=out_dir, name=name)
+    except SPL.WorkerCrashed as exc:                        # Q-247 fix round, the lead's ruling: a dead worker is a
+        print(f"survey-crashed: {exc}", flush=True)         # crash -- no ended marker, no failure record, resumable
+        raise
     except Exception as exc:
         try:
             _ended(ckpt, journal, "refused", exc)                # a run that raised is spent: never resumed

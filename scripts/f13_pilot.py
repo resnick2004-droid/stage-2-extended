@@ -26,7 +26,11 @@ loaded); the pickled and compressed size of one design run, with and without its
 record); and **the projected wall-clock T** (`project`) of the screen, the deciding reads, the re-reads, the plateau
 and the finalists' stress arms at 1 and 2 workers, at E-320 (4)'s count (`survey_parallel.worker_count`) and at that
 count less one (the survey's own process holds a world too). It reads no outcome: no composite, no lift, no pass rate,
-no limit -- only seconds, bytes and counts. It writes `results/f13_pilot_cost.csv` with its manifest
+no limit -- only seconds, bytes and counts. **It checks the wrapped path first** (the red team's m-2, `wrapped_identity`):
+under a pin every survey run goes through `survey_parallel.CachedRunner` and its journal, so on the declared design at
+the screen size the inner deferral forced, the stripped run's pickle, the wrapped run and its deferral, and the same
+replayed from a journal (in a temporary folder) must equal the inner runner's values byte for byte; any difference
+refuses (exit 1, nothing written). It writes `results/f13_pilot_cost.csv` with its manifest
 (`extended.results.write_result`, which refuses outside a clean run) and **no survey result**.
 
 **The declared design** (fixed here, before any run): the first, in order, of `PILOT_DESIGNS` Sobol points of F-13's
@@ -282,13 +286,11 @@ def preflight(root: Path = ROOT) -> dict[str, Any]:
 def machine() -> dict[str, Any]:
     """The machine's cores and available memory (`scripts/run_lock.py`'s own reading), None where unreadable -- read
     here, never by the survey's modules (which load no script by path)."""
-    import importlib.util
+    from extended import survey_reading as RD
 
     avail = None
-    try:
-        spec = importlib.util.spec_from_file_location("run_lock_for_pilot", ROOT / "scripts" / "run_lock.py")
-        rl = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(rl)
+    try:                    # registered before it runs (RD.load_script; the Q-247 fix round)
+        rl = RD.load_script(ROOT / "scripts" / "run_lock.py", "_s2x_f13_pilot_run_lock")
         avail = rl.available_gb()
     except Exception:                                       # noqa: BLE001 -- unreadable memory: one worker
         avail = None
@@ -368,12 +370,94 @@ def sizes_of_run(out: Any) -> list[dict[str, Any]]:
     return rows
 
 
+# ------------------------------------------------------------------------------------------------ m-2: the wrapped path
+
+
+def diff(a: Any, b: Any, where: str = "") -> list[str]:
+    """Where `a` and `b` differ, byte for byte: arrays by dtype, shape and bytes; mappings by keys; dataclasses by
+    fields; sequences by items; floats equal or both NaN; anything else by equality."""
+    import dataclasses
+
+    import numpy as np
+
+    if dataclasses.is_dataclass(a) and not isinstance(a, type):
+        if type(a) is not type(b):
+            return [f"{where}: {type(a).__name__} against {type(b).__name__}"]
+        out = []
+        for fl in dataclasses.fields(a):
+            out += diff(getattr(a, fl.name), getattr(b, fl.name), f"{where}.{fl.name}")
+        return out
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        a2, b2 = np.asarray(a), np.asarray(b)
+        same = a2.dtype == b2.dtype and a2.shape == b2.shape and a2.tobytes() == b2.tobytes()
+        return [] if same else [f"{where}: arrays differ"]
+    if isinstance(a, Mapping) and isinstance(b, Mapping):
+        if set(a) != set(b):
+            return [f"{where}: keys {sorted(map(str, set(a) ^ set(b)))[:5]} on one side only"]
+        out = []
+        for k in a:
+            out += diff(a[k], b[k], f"{where}[{k!r}]")
+        return out
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if type(a) is not type(b) or len(a) != len(b):
+            return [f"{where}: {type(a).__name__}[{len(a)}] against {type(b).__name__}[{len(b)}]"]
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            out += diff(x, y, f"{where}[{i}]")
+        return out
+    if isinstance(a, float) and isinstance(b, float):
+        return [] if (a == b or (math.isnan(a) and math.isnan(b))) else [f"{where}: {a!r} against {b!r}"]
+    try:
+        return [] if (type(a) is type(b) and a == b) else [f"{where}: {a!r:.80} against {b!r:.80}"]
+    except Exception as e:                                   # noqa: BLE001 -- an incomparable value is a difference
+        return [f"{where}: not comparable ({type(e).__name__})"]
+
+
+def wrapped_identity(runner: Any, sch: Any, p: Any, got: Any, direct: Any, folder: Path) -> list[str]:
+    """The red team's m-2, on the pilot's real design: under a pin every run is wrapped (`survey_parallel.
+    CachedRunner`, its journal), so the wrapped path must give the inner runner's values byte for byte -- the inner
+    deferral forced against `runner.real_path`; the stripped run against its pickle; the wrapped run and its deferral
+    against the inner ones; and the same once more replayed from the journal. Every difference is listed (none: [])."""
+    import pickle as _p
+
+    from extended import survey_parallel as SPL
+    from extended import survey_screen as SCR
+
+    out: list[str] = []
+    inner_real = got.real_path.thunk() if isinstance(got.real_path, SCR.Deferred) else got.real_path
+    out += diff(inner_real, direct, "the inner deferral against runner.real_path")
+    stripped = SPL._strip("design_run", got)
+    out += diff(_p.loads(_p.dumps(stripped, protocol=_p.HIGHEST_PROTOCOL)), stripped, "the stripped run's pickle")
+    j = SPL.Journal.create(folder, {"pilot": TASK})
+    try:
+        w = SPL.CachedRunner(runner, workers=1, journal=j, checkpointed=True)
+        wout = w.design_run(sch, p)
+        wreal = wout.real_path.thunk()
+    finally:
+        j.close()
+    out += diff(SPL._strip("design_run", wout), stripped, "the wrapped run")
+    out += diff(wreal, direct, "the wrapped deferral")
+    j = SPL.Journal.open(folder)
+    try:
+        w = SPL.CachedRunner(runner, workers=1, journal=j, checkpointed=True)
+        rout = w.design_run(sch, p)
+        rreal = rout.real_path.thunk()
+        replayed = w.counts["replayed"]
+    finally:
+        j.close()
+    out += diff(SPL._strip("design_run", rout), stripped, "the replayed run")
+    out += diff(rreal, direct, "the replayed deferral")
+    if replayed != 2:
+        out.append(f"the replay served {replayed} calls from the journal, not 2")
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ the measurement
 
 
 def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Sequence[Mapping[str, Any]], gate: Any,
             prot: Mapping[str, Any], *, starts_of: Callable[[Any], int], peak: Callable[[], float],
-            timers: Timers) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            timers: Timers, scratch: Path | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The measured calls (the module docstring) on one runner, in a fixed order: the world, each candidate's table
     report until one passes the gate's table check (the declared design), its prune report, its design arm and real
     path and the baselines at the screen size, then the same at the deciding size; the run's record size."""
@@ -411,9 +495,18 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
         got, r = timed_call(timers, lambda: runner.design_run(sch, p), label=f"design:{size}", units=n_st * n_se,
                             seeds=n_se, starts=n_st, peak=peak)
         rows += r
-        _, r = timed_call(timers, lambda: runner.real_path(sch, p, got.trades_hash), label=f"real:{size}",
-                          units=n_st * n_se, seeds=n_se, starts=n_st, peak=peak)
+        direct, r = timed_call(timers, lambda: runner.real_path(sch, p, got.trades_hash), label=f"real:{size}",
+                               units=n_st * n_se, seeds=n_se, starts=n_st, peak=peak)
         rows += r
+        if size == "screen":                                # m-2: the wrapped path, before any figure is written
+            import tempfile
+
+            base = Path(scratch) if scratch is not None else Path(tempfile.mkdtemp(prefix="s2x_f13_pilot_"))
+            bad = wrapped_identity(runner, sch, p, got, direct, base / "wrapped_check")
+            if bad:
+                raise PilotRefused(f"REFUSED (m-2): the wrapped runner is not the inner runner on the real design: "
+                                   f"{bad[:10]}")
+            rows.append(dict(kind="check", label="wrapped_identity", metric="holds", value=1.0))
         _, r = timed_call(timers, lambda: runner.baseline_arms(p), label=f"baselines:{size}", units=n_st * n_se,
                           seeds=n_se, starts=n_st, peak=peak)
         rows += r
