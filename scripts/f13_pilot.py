@@ -33,12 +33,25 @@ replayed from a journal (in a temporary folder) must equal the inner runner's va
 refuses (exit 1, nothing written). It writes `results/f13_pilot_cost.csv` with its manifest
 (`extended.results.write_result`, which refuses outside a clean run) and **no survey result**.
 
-**The declared design** (fixed here, before any run): the first, in order, of `PILOT_DESIGNS` Sobol points of F-13's
-declared space (the block's `parts.space.params`) drawn by `search_space.Sampler` at the pilot's own seed
+**The declared design** (fixed here, before any run): the first, in order, of the Sobol points of F-13's declared
+space (the block's `parts.space.params`) drawn by `search_space.Sampler` at the pilot's own seed
 (`survey_seeds.pilot_coin`, role `survey_topstep_pilot`, part SV-P, its value in `survey_seeds.ROLES`) on a ledger of
 its own, whose table report passes the declared gate's table check (`survey_parts.make_gate` at the block's pair cap)
--- a design the survey would read, not one it drops at the table. Each earlier point's table report is timed too
-(the screen's per-design table cost). None passing: the pilot refuses (exit 1), writing nothing.
+-- a design the survey would read, not one it drops at the table. **The candidate list grows by one declared rule**
+(Q-263 (5)): `PILOT_DESIGNS_MAX` points are drawn at once and read in their order, in blocks of `PILOT_DESIGNS`, the
+next block read only when no point of the earlier ones passes, the first passing point the design; nothing else adds
+or skips a candidate. Each point read is timed (the screen's per-design table cost) and **its table refusal printed
+and recorded** (`table_reasons`: the gate's reason text, which carries counts and shares only, or None when it
+passes): one JSON line a candidate in the log (`pilot-table:`), and the list in the result's parameters. None of the
+`PILOT_DESIGNS_MAX` passing: the pilot refuses (exit 1), writing nothing, its refusal counting the reasons.
+
+**The m-2 check runs after every timed call** (the Q-247 fix check's f-6): the process's peak memory is a high-water
+mark, so a check run between the timed calls would raise every later call's reported peak (and E-320 (4)'s worker
+count read from it); it runs once all are timed, before anything is written, its own peak before and after recorded
+beside (`check`, `wrapped_identity`, `peak_mb_before` / `peak_mb_after`), never in a `peak_mb` row. **It also checks the
+journal record's classes** (f-5): every class the stripped run's pickle names must import by its module name in a
+fresh interpreter with the vendored tree on its path (as a resumed survey unpickles a record before its world loads),
+and none may live in a script loaded by its path (`_s2x_*`, `_survey_*`).
 
 **Its draws** are the pilot role's (`survey_seeds.pilot_coin`): never the survey's coin role, never a held-out year;
 the protocol's seed indices are the block's (the screen's and the deciding size's), read under the pilot's seed.
@@ -69,8 +82,12 @@ if str(ROOT) not in sys.path:
 TASK = "Q-247"
 RESULT = "f13_pilot_cost"
 DRAFT = "prereg/DRAFT_F-13_topstep_survey.md"
-#: the declared design's candidates (the module docstring): the first passing the table gate, in this order
+#: the declared design's candidates (the module docstring): read in blocks of `PILOT_DESIGNS`, in Sobol order, at
+#: most `PILOT_DESIGNS_MAX` in all (Q-263 (5)); the first passing the table gate is the design
 PILOT_DESIGNS = 8
+PILOT_DESIGNS_MAX = 64
+#: f-5: module names of scripts loaded by their path -- never importable by name in a fresh interpreter
+BYPATH_PREFIXES = ("_s2x_", "_survey_")
 #: the inputs the run reads (no bar is opened by the pre-flight; the licensed data's junctions are run_clean's)
 INPUTS = ("results/h2_overnight_flags.csv", "config/calendar_early_closes.csv", "results/search_calendar.csv",
           "results/h4_registered_constants.csv", "vendor/stage2/results/stop_band.csv", DRAFT)
@@ -265,7 +282,7 @@ def preflight(root: Path = ROOT) -> dict[str, Any]:
         SP.make_schedule()
         SP.make_runner(coin_role=SVS.PILOT_ROLE, side_rules=side_rules, source_params=params)
         seed, _ = SVS.pilot_coin()
-        cands = designs(space, int(seed))
+        cands = designs(space, int(seed), PILOT_DESIGNS_MAX)
         base = RN.base_job(seed=int(seed), bankroll=1e6)
     except Exception as e:                                   # noqa: BLE001
         out["why"].append(f"REFUSED: the space, the gate, the runner, the seed or the designs: {type(e).__name__}: {e}")
@@ -413,7 +430,60 @@ def diff(a: Any, b: Any, where: str = "") -> list[str]:
         return [f"{where}: not comparable ({type(e).__name__})"]
 
 
-def wrapped_identity(runner: Any, sch: Any, p: Any, got: Any, direct: Any, folder: Path) -> list[str]:
+def pickle_globals(raw: bytes) -> set[tuple[str, str]]:
+    """Every (module, name) a pickle names (`find_class`, which sees GLOBAL and STACK_GLOBAL alike), read by loading
+    it in this process."""
+    import io
+
+    seen: set[tuple[str, str]] = set()
+
+    class Seeing(pickle.Unpickler):
+        def find_class(self, module: str, name: str) -> Any:
+            seen.add((module, name))
+            return super().find_class(module, name)
+
+    Seeing(io.BytesIO(raw)).load()
+    return seen
+
+
+FRESH = r"""
+import importlib, json, sys
+sys.path.insert(0, sys.argv[1])
+from extended import use_vendored_stage2
+use_vendored_stage2()
+sys.path.extend(json.loads(sys.argv[3]))
+bad = []
+for m in json.loads(sys.argv[2]):
+    try:
+        importlib.import_module(m)
+    except Exception as e:
+        bad.append(f"{m}: {type(e).__name__}: {e}")
+print(json.dumps(bad))
+"""
+
+
+def pickle_module_problems(raw: bytes, root: Path = ROOT, extra_paths: Sequence[str] = ()) -> list[str]:
+    """f-5: every module a record's pickle names must import by name in a fresh interpreter (this checkout and the
+    vendored tree on its path, as a resumed survey's process before its world loads); one of a script loaded by its
+    path (`BYPATH_PREFIXES`) never does. `extra_paths` (a test's own folder) are appended to its path. Empty when
+    all hold."""
+    import subprocess
+
+    mods = sorted({m for m, _ in pickle_globals(raw)})
+    out = [f"{m}: a script loaded by its path" for m in mods if m.startswith(BYPATH_PREFIXES)]
+    rest = [m for m in mods if not m.startswith(BYPATH_PREFIXES)]
+    if rest:
+        p = subprocess.run([sys.executable, "-c", FRESH, str(root), json.dumps(rest), json.dumps(list(extra_paths))],
+                           capture_output=True, text=True, timeout=600, cwd=str(root))
+        if p.returncode != 0:
+            out.append(f"the fresh interpreter failed: {p.stderr.strip()[-500:]}")
+        else:
+            out += json.loads(p.stdout.strip().splitlines()[-1])
+    return [f"the stripped run's pickle names {x}" for x in out]
+
+
+def wrapped_identity(runner: Any, sch: Any, p: Any, got: Any, direct: Any, folder: Path,
+                     fresh_paths: Sequence[str] = ()) -> list[str]:
     """The red team's m-2, on the pilot's real design: under a pin every run is wrapped (`survey_parallel.
     CachedRunner`, its journal), so the wrapped path must give the inner runner's values byte for byte -- the inner
     deferral forced against `runner.real_path`; the stripped run against its pickle; the wrapped run and its deferral
@@ -427,7 +497,9 @@ def wrapped_identity(runner: Any, sch: Any, p: Any, got: Any, direct: Any, folde
     inner_real = got.real_path.thunk() if isinstance(got.real_path, SCR.Deferred) else got.real_path
     out += diff(inner_real, direct, "the inner deferral against runner.real_path")
     stripped = SPL._strip("design_run", got)
-    out += diff(_p.loads(_p.dumps(stripped, protocol=_p.HIGHEST_PROTOCOL)), stripped, "the stripped run's pickle")
+    raw = _p.dumps(stripped, protocol=_p.HIGHEST_PROTOCOL)
+    out += diff(_p.loads(raw), stripped, "the stripped run's pickle")
+    out += pickle_module_problems(raw, extra_paths=fresh_paths)      # f-5: the record unpickles in a fresh process
     j = SPL.Journal.create(folder, {"pilot": TASK})
     try:
         w = SPL.CachedRunner(runner, workers=1, journal=j, checkpointed=True)
@@ -457,10 +529,14 @@ def wrapped_identity(runner: Any, sch: Any, p: Any, got: Any, direct: Any, folde
 
 def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Sequence[Mapping[str, Any]], gate: Any,
             prot: Mapping[str, Any], *, starts_of: Callable[[Any], int], peak: Callable[[], float],
-            timers: Timers, scratch: Path | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            timers: Timers, scratch: Path | None = None, fresh_paths: Sequence[str] = ()
+            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The measured calls (the module docstring) on one runner, in a fixed order: the world, each candidate's table
-    report until one passes the gate's table check (the declared design), its prune report, its design arm and real
-    path and the baselines at the screen size, then the same at the deciding size; the run's record size."""
+    report, in order and at most `PILOT_DESIGNS_MAX`, until one passes the gate's table check (the declared design;
+    each one's reason printed and kept), its prune report, its design arm and real path and the baselines at the
+    screen size, then the same at the deciding size; the m-2 check after every timed call (f-6), its peak before and
+    after beside; the run's record size. `fresh_paths` are added to the f-5 check's fresh interpreter (a test's
+    folder)."""
     import numpy as np
 
     from extended import search_space as SS
@@ -469,22 +545,32 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
     _, r = timed_call(timers, lambda: runner.world, label="world", units=0, seeds=0, starts=0, peak=peak)
     rows += r
     chosen = None
-    for i, d in enumerate(cands):
+    reasons: list[dict[str, Any]] = []
+    for i, d in enumerate(list(cands)[:PILOT_DESIGNS_MAX]):     # Q-263 (5): in order, blocks of PILOT_DESIGNS
         sch = build(dict(d))
         rep, r = timed_call(timers, lambda: runner.table_keys(sch, prot["screen"]), label=f"table:{i}", units=0,
                             seeds=0, starts=0, peak=peak)
         rows += r
         why = gate.table({k: np.array([float(rep.keys[k])]) for k in gate.table_keys})
+        reasons.append({"candidate": i, "block": i // PILOT_DESIGNS, "table": why or None})
+        print("pilot-table: " + json.dumps({"candidate": i, "block": i // PILOT_DESIGNS, "table": why or None,
+                                             "keys": {k: float(v) for k, v in dict(rep.keys).items()}},
+                                            sort_keys=True), flush=True)
         if not why:
             chosen = (i, d, sch)
             rows += [dict(row, label="table:design") for row in r]
             break
     if chosen is None:
-        raise PilotRefused(f"REFUSED: none of the {len(cands)} declared candidates passes the table gate")
+        tally: dict[str, int] = {}
+        for x in reasons:
+            tally[str(x["table"])] = tally.get(str(x["table"]), 0) + 1
+        raise PilotRefused(f"REFUSED: none of the {len(reasons)} declared candidates passes the table gate "
+                           f"(the reasons, counted: {json.dumps(tally, sort_keys=True)})")
     i, d, sch = chosen
     info = {"design_index": i, "design_id": SS.design_id(dict(d)),
-            "design": json.loads(json.dumps(dict(d), sort_keys=True, default=str))}
+            "design": json.loads(json.dumps(dict(d), sort_keys=True, default=str)), "table_reasons": reasons}
     out = None
+    check = None
     for size in ("screen", "deciding"):
         p = prot[size]
         n_st, n_se = int(starts_of(p)), len(p.seeds)
@@ -498,20 +584,23 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
         direct, r = timed_call(timers, lambda: runner.real_path(sch, p, got.trades_hash), label=f"real:{size}",
                                units=n_st * n_se, seeds=n_se, starts=n_st, peak=peak)
         rows += r
-        if size == "screen":                                # m-2: the wrapped path, before any figure is written
-            import tempfile
-
-            base = Path(scratch) if scratch is not None else Path(tempfile.mkdtemp(prefix="s2x_f13_pilot_"))
-            bad = wrapped_identity(runner, sch, p, got, direct, base / "wrapped_check")
-            if bad:
-                raise PilotRefused(f"REFUSED (m-2): the wrapped runner is not the inner runner on the real design: "
-                                   f"{bad[:10]}")
-            rows.append(dict(kind="check", label="wrapped_identity", metric="holds", value=1.0))
+        if size == "screen":
+            check = (p, got, direct)                        # m-2's inputs, checked after every timed call (f-6)
         _, r = timed_call(timers, lambda: runner.baseline_arms(p), label=f"baselines:{size}", units=n_st * n_se,
                           seeds=n_se, starts=n_st, peak=peak)
         rows += r
         if size == "screen":
             out = got
+    import tempfile
+
+    p, got, direct = check                                  # m-2: the wrapped path, before any figure is written
+    base = Path(scratch) if scratch is not None else Path(tempfile.mkdtemp(prefix="s2x_f13_pilot_"))
+    rows.append(dict(kind="check", label="wrapped_identity", metric="peak_mb_before", value=float(peak())))
+    bad = wrapped_identity(runner, sch, p, got, direct, base / "wrapped_check", fresh_paths)
+    if bad:
+        raise PilotRefused(f"REFUSED (m-2): the wrapped runner is not the inner runner on the real design: {bad[:10]}")
+    rows.append(dict(kind="check", label="wrapped_identity", metric="holds", value=1.0))
+    rows.append(dict(kind="check", label="wrapped_identity", metric="peak_mb_after", value=float(peak())))
     rows += sizes_of_run(out)
     return rows, info
 
@@ -551,7 +640,7 @@ def main(argv: list[str] | None = None) -> int:
     runner = SP.make_runner(coin_role=SVS.PILOT_ROLE, side_rules=dict(parts["runner"]["params"]["side_rules"]),
                             source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}})
     seed, _ = SVS.pilot_coin()
-    cands = designs(space, int(seed))
+    cands = designs(space, int(seed), PILOT_DESIGNS_MAX)
     timers = Timers()
     timers.wrap_named()
     t0 = time.perf_counter()
@@ -585,7 +674,8 @@ def main(argv: list[str] | None = None) -> int:
               "design": info["design"], "role": SVS.PILOT_ROLE, "pilot_designs": PILOT_DESIGNS,
               "deciding_stride": int(a.deciding_stride), "sizes": {**sz, "stress_arms": stress_arms},
               "screen_starts": screen_starts, "all_starts": all_starts, "timers": timers.wrapped,
-              "timers_missing": timers.missing}
+              "timers_missing": timers.missing, "pilot_designs_max": PILOT_DESIGNS_MAX,
+              "table_reasons": info["table_reasons"]}
     RES.write_result(df, RESULT, script="scripts/f13_pilot.py", seed=int(seed), parameters=params,
                      description="F-13's runtime pilot (Q-247 item 1): seconds by part, peak memory, record bytes and "
                                  "the projected T; no outcome read")

@@ -39,7 +39,8 @@ on its declared keys only (Q-223: its table keys first, `TABLE_KEYS`, then `real
 table keys alone, read by the exact-bound screen before the campaign, `extended/survey_screen.py`), each an array over
 the reading's units (start by seed) the runner reports: `supply` (the
 fewest scheduled trades in any search year: none in some year refuses), `unresolved_share` (the largest of the overall
-and every search year's share of trades reaching the 15:10 CT flatten: above D-212's line as D-308 raised it, read by
+and every search year's share of trades the walk flattened -- any forced flatten, the 15:10 CT one or a closed or news
+window's, Q-263 (3): above D-212's line as D-308 raised it, read by
 `t7_forecast.admission_line` from Stage 2's vendored config, refuses), the path keys `realised_risk` (each unit's
 share of booked trades whose realised risk is within `REALISED_TOL` of the allowance-capped intention) and
 `realised_booked` (each unit's booked trades) -- **the reading's pooled share below `REALISED_SHARE` less

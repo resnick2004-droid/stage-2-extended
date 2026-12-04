@@ -6,13 +6,17 @@ heavy run). On synthetic runners and a manual clock only:
 * **the sizes** come from the draft's survey-spec block, the seed indices the coin role's declared ranges;
 * **the projection** is section 6's T = c U / w by phase, its arithmetic checked on known costs;
 * **the measurement's order**: the first candidate passing the table gate is the declared design, every earlier one's
-  table timed, none passing refuses; the record's bytes with and without positions;
+  table timed and its reason kept and printed, none of `PILOT_DESIGNS_MAX` passing refuses with the reasons counted,
+  none read past the cap (Q-263 (5)); the m-2 check after every timed call, its peak beside (f-6); the record's
+  pickle naming only classes a fresh interpreter imports (f-5, a by-path and an unimportable module its positive
+  controls); the record's bytes with and without positions;
 * **the pre-flight** refuses cheaply where S1 is not supplied (this tree), and holds where it is.
 """
 from __future__ import annotations
 
 import dataclasses
 import importlib.util
+import json
 import sys
 import types
 from pathlib import Path
@@ -32,6 +36,8 @@ def _load():
 
 
 PI = _load()
+#: f-5's fresh interpreter reads this folder too: the synthetic runner's classes live in this test module
+FRESH = (str(Path(__file__).resolve().parent),)
 
 
 class Clock:
@@ -197,9 +203,18 @@ def test_the_measurement_reads_the_first_candidate_passing_the_table_gate(tmp_pa
     cands = [{"i": i} for i in range(5)]
     rn = Runner(passing={2, 4})
     rows, info = PI.measure(rn, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
-                            timers=PI.Timers(), scratch=tmp_path / "a")
+                            timers=PI.Timers(), scratch=tmp_path / "a", fresh_paths=FRESH)
     assert info["design_index"] == 2
-    assert {(r["label"], r["value"]) for r in rows if r["kind"] == "check"} == {("wrapped_identity", 1.0)}
+    assert {(r["label"], r["metric"], r["value"]) for r in rows if r["kind"] == "check"} == {
+        ("wrapped_identity", "holds", 1.0), ("wrapped_identity", "peak_mb_before", 1.0),
+        ("wrapped_identity", "peak_mb_after", 1.0)}
+    # Q-263 (5): every candidate read has its table reason kept, in order, the passing one None
+    assert info["table_reasons"] == [{"candidate": 0, "block": 0, "table": "refused"},
+                                     {"candidate": 1, "block": 0, "table": "refused"},
+                                     {"candidate": 2, "block": 0, "table": None}]
+    # f-6: the m-2 check after every timed call -- its reads of the runner come after the deciding baselines
+    last_baselines = max(i for i, c in enumerate(rn.calls) if c[0] == "baseline_arms")
+    assert any(c[0] == "real_path" for c in rn.calls[last_baselines + 1:]), rn.calls[last_baselines:]
     assert [c for c in rn.calls if c[0] == "table_keys"] == [("table_keys", 0), ("table_keys", 1), ("table_keys", 2)]
     assert ("design_run", 4) not in [c[:2] for c in rn.calls]
     labels = {r["label"] for r in rows}
@@ -211,14 +226,55 @@ def test_the_measurement_reads_the_first_candidate_passing_the_table_gate(tmp_pa
     assert units["design:deciding"] == 7 * len(prot["deciding"].seeds)
     by = {(r["label"], r["metric"]): r["value"] for r in rows if r["kind"] == "bytes"}
     assert by[("with_positions", "pickled")] > by[("without_positions", "pickled")] > 0
-    with pytest.raises(PI.PilotRefused):
+    with pytest.raises(PI.PilotRefused, match=r'reasons, counted: \{"refused": 5\}'):
         PI.measure(Runner(passing=()), lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7,
-                   peak=lambda: 1.0, timers=PI.Timers(), scratch=tmp_path / "b")
+                   peak=lambda: 1.0, timers=PI.Timers(), scratch=tmp_path / "b", fresh_paths=FRESH)
     liar = Runner(passing={0})
     liar.lie = True
     with pytest.raises(PI.PilotRefused, match="m-2"):         # the positive control: a real path not the deferral's
         PI.measure(liar, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
-                   timers=PI.Timers(), scratch=tmp_path / "c")
+                   timers=PI.Timers(), scratch=tmp_path / "c", fresh_paths=FRESH)
+
+
+def test_the_candidates_grow_only_by_the_declared_rule(tmp_path, capsys):
+    """Q-263 (5): at most `PILOT_DESIGNS_MAX` read, in their order, each one's reason printed as a `pilot-table:` line;
+    a candidate past the cap is never read."""
+    b = PI.block()
+    prot = PI.protocols(b)
+    n = PI.PILOT_DESIGNS_MAX
+    assert PI.PILOT_DESIGNS >= 1 and n % PI.PILOT_DESIGNS == 0
+    cands = [{"i": i} for i in range(n + 3)]
+    rn = Runner(passing={n + 1})                              # passing only beyond the cap
+    with pytest.raises(PI.PilotRefused, match=f"none of the {n} declared candidates"):
+        PI.measure(rn, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
+                   timers=PI.Timers(), scratch=tmp_path / "a", fresh_paths=FRESH)
+    assert [c[1] for c in rn.calls if c[0] == "table_keys"] == list(range(n))
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("pilot-table: ")]
+    got = [json.loads(ln.split(": ", 1)[1]) for ln in lines]
+    assert [g["candidate"] for g in got] == list(range(n)) and {g["table"] for g in got} == {"refused"}
+    assert [g["block"] for g in got] == [i // PI.PILOT_DESIGNS for i in range(n)]
+
+
+class Ghost:
+    """A class of a module a fresh interpreter cannot import (f-5's positive control): registered under a by-path
+    script's name, as `survey_reading.load_script` registers H4's runner."""
+
+
+def test_a_record_naming_a_by_path_or_unimportable_module_is_refused():
+    """f-5: the stripped run's pickle may name only classes a fresh interpreter imports by module name."""
+    import pickle
+
+    assert PI.pickle_module_problems(pickle.dumps({"a": np.arange(3.0), "o": Out("h", {})}), extra_paths=FRESH) == []
+    for name in ("_s2x_survey_reading_h4_rebaseline", "_q263_ghost_module"):
+        mod = types.ModuleType(name)
+        g = type("Ghost", (), {"__module__": name})
+        mod.Ghost = g
+        sys.modules[name] = mod
+        try:
+            bad = PI.pickle_module_problems(pickle.dumps({"x": g()}), extra_paths=FRESH)
+        finally:
+            sys.modules.pop(name, None)
+        assert len(bad) == 1 and name in bad[0], bad
 
 
 class Lossy:
@@ -252,7 +308,7 @@ def test_the_preflight_refuses_cheaply_without_s1_and_holds_with_it():
         from extended import survey_seeds as SVS
 
         assert pf["role"] == SVS.PILOT_ROLE and pf["seed"] == int(SVS.pilot_coin()[0])
-        assert pf["candidates"] == PI.PILOT_DESIGNS
+        assert pf["candidates"] == PI.PILOT_DESIGNS_MAX
     else:
         assert not pf["holds"] and len(pf["why"]) == 1 and "S1 does not load" in pf["why"][0], pf
     assert pf["seconds"] < 120

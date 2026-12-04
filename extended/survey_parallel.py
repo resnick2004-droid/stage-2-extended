@@ -48,6 +48,22 @@ survey's call -- a `BaseException`, so no `except Exception` of the survey turns
 survey's own process dies, and its once-record is not spent. A refusal the survey itself decides (a gate, a check, a
 defect, a `MemoryError` of the survey's own process) still spends the run.
 
+**A worker's refusal reaches the survey as a refusal** (the Q-247 fix check's f-1): a worker's exception, and its
+value, cross back to the survey's process by pickle; one that cannot round-trip (an exception whose `__init__` takes
+more than its message, as the reader's `HeldOutRefused` and `SupersededRefused` do -- the reader is frozen by W42-R1
+and W42-R2, so left as it is -- or a value that will not pickle)
+would fail to unpickle in the pool's result thread, break the pool and so read as a crash. So the worker round-trips
+every exception through pickle, and pickles every value, before it returns them (`_portable`): one that fails is
+returned as a `WorkerRefused` -- an `Exception`, carrying the original's qualified name and message -- raised at the
+survey's call, where the serial run raises the original: the run is spent and its failure record written, as serially.
+
+**A crash repeated at one call is the run's own** (f-2): a worker's crash at a call (its `MemoryError`, or the pool
+broken while the survey waits on that call) is noted in the checkpoint (`CRASHES`: the call's key and its position in
+the journal) before `WorkerCrashed` is raised. A resumed run that reaches the same call at the same position computes
+it **in the survey's own process**, never in a worker: a deterministic failure (numpy's `MemoryError` for an absurd
+array, a defect) then raises there, as the serial run raises it, and spends the run; a passing memory shortage gives
+the call's value, the same bytes (the call is a pure function).
+
 **What the journal does not bound**: it lies outside the checkout, beside the once-record, at the once-record's trust
 (its records' sha256s detect damage, not a deliberate rewrite); the resumed run prints `survey-resume:` and appends a
 resume line to the once-log, so a resume is visible on record. **What ties a result to it** (the red team's m-3): a
@@ -91,6 +107,8 @@ RUNNING = "running.json"
 #: the red team's m-5: written (exclusive) before the outputs are emitted: an emit begun is never resumed
 EMITTING = "emitting.json"
 PROGRESS = "progress.json"
+#: f-2: the calls at which a worker crashed (key, method, journal position), beside the journal
+CRASHES = "crashes.json"
 MAGIC = b"S2XJ"
 #: E-320 (4): the memory left to the machine, and the unmeasured job's limit
 MARGIN_GB = 2.0
@@ -184,6 +202,36 @@ def file_sha256(path: Path) -> str:
 
 class WorkerCrashed(BaseException):
     """A worker died or ran out of memory (the module docstring): a resumable crash, never a refusal."""
+
+
+class WorkerRefused(Exception):
+    """A worker's exception or value that cannot round-trip pickle (the module docstring, f-1), carried by its
+    qualified name and message: raised at the survey's call, it spends the run as the original would serially."""
+
+
+def _portable_err(e: BaseException) -> BaseException:
+    """`e` when it round-trips pickle as itself, else a `WorkerRefused` naming it (f-1)."""
+    try:
+        back = pickle.loads(pickle.dumps(e, protocol=pickle.HIGHEST_PROTOCOL))
+        if type(back) is type(e) and str(back) == str(e):
+            return e
+    except Exception:                                       # noqa: BLE001 -- an unpicklable exception is carried
+        pass
+    return WorkerRefused(f"{type(e).__module__}.{type(e).__qualname__}: {e}")
+
+
+def _portable(item: tuple[str, Any]) -> tuple[str, Any]:
+    """A worker's (status, value) made safe to cross back (f-1): an error through `_portable_err`; a value that will
+    not pickle replaced by a `WorkerRefused` error."""
+    status, value = item
+    if status == "err":
+        return "err", _portable_err(value)
+    try:
+        pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL)
+    except Exception as e:                                  # noqa: BLE001 -- an unpicklable value is a refusal
+        return "err", WorkerRefused(f"a worker's value of type {type(value).__module__}.{type(value).__qualname__} "
+                                    f"cannot be pickled ({type(e).__name__}: {e})")
+    return "ok", value
 
 
 def _crashed(exc: BaseException) -> WorkerCrashed:
@@ -329,9 +377,9 @@ def _work(calls: Sequence[tuple[str, tuple]]) -> list[tuple[str, Any]]:
         if method not in WORKER_CALLS:
             raise ParallelRefused(f"a worker makes only {WORKER_CALLS} and {DESIGN_REAL!r}, not {method!r}")
         try:
-            out.append(("ok", _strip(method, getattr(rn, method)(*args))))
+            out.append(_portable(("ok", _strip(method, getattr(rn, method)(*args)))))
         except Exception as e:                              # noqa: BLE001 -- raised at the survey's own call
-            out.append(("err", e))
+            out.append(_portable(("err", e)))
     return out
 
 
@@ -341,12 +389,12 @@ def _design_real(rn: Any, args: tuple) -> tuple[str, Any]:
     try:
         run = rn.design_run(*args)
     except Exception as e:                                  # noqa: BLE001 -- raised at the survey's own call
-        return ("err", e)
+        return _portable(("err", e))
     try:
-        real: tuple[str, Any] = ("ok", rn.real_path(*args, run.trades_hash))
+        real: tuple[str, Any] = _portable(("ok", rn.real_path(*args, run.trades_hash)))
     except Exception as e:                                  # noqa: BLE001 -- raised where the deferral is forced
-        real = ("err", e)
-    return ("ok", (_strip("design_run", run), real))
+        real = _portable(("err", e))
+    return _portable(("ok", (_strip("design_run", run), real)))
 
 
 # ------------------------------------------------------------------------------------------------ the journal
@@ -493,6 +541,43 @@ def read_records(data: bytes) -> tuple[list[tuple[str, str, bytes]], int]:
     return out, at
 
 
+def read_crashes(folder: Path) -> list[dict[str, Any]]:
+    """f-2: the crashes noted in a checkpoint (`CRASHES`), oldest first; none when absent."""
+    p = Path(folder) / CRASHES
+    if not p.is_file():
+        return []
+    got = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(got, list):
+        raise ParallelRefused(f"REFUSED: {p} is not a list of crashes")
+    return got
+
+
+def note_crash(folder: Path, key: str, method: str, position: int | None) -> None:
+    """f-2: a worker's crash at a call noted in the checkpoint before `WorkerCrashed` is raised (written whole: a
+    temporary file replaced)."""
+    rows = read_crashes(folder) + [{"key": str(key), "method": str(method),
+                                    "position": None if position is None else int(position)}]
+    tmp = Path(folder) / (CRASHES + ".tmp")
+    tmp.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    os.replace(tmp, Path(folder) / CRASHES)
+
+
+#: f-2: crashes at one call (the same key at the same journal position) after which it runs in the survey's process
+SERIAL_AFTER = 2
+
+
+def serial_calls(folder: Path) -> set[tuple[str, int]]:
+    """f-2: the (key, position) of every call that crashed a worker `SERIAL_AFTER` times: a resumed run computes each
+    in its own process, so a deterministic failure there spends the run as the serial run's would."""
+    seen: dict[tuple[str, int], int] = {}
+    for r in read_crashes(folder):
+        if r.get("position") is None:
+            continue
+        k = (str(r["key"]), int(r["position"]))
+        seen[k] = seen.get(k, 0) + 1
+    return {k for k, n in seen.items() if n >= SERIAL_AFTER}
+
+
 # ------------------------------------------------------------------------------------------------ the wrapper
 
 
@@ -517,7 +602,9 @@ class CachedRunner:
         self._ahead: set[str] = set()                       # real paths computed ahead, not yet asked for
         self._consumed_keys: set[str] = set()
         self._pool: Any = None
-        self.counts = {"computed": 0, "prefetched": 0, "replayed": 0, "dropped": 0, "real_ahead": 0}
+        self.counts = {"computed": 0, "prefetched": 0, "replayed": 0, "dropped": 0, "real_ahead": 0, "serial": 0}
+        #: f-2: the calls (key, position) that crashed a worker twice: computed in this process when reached
+        self._serial = serial_calls(journal.folder) if journal is not None else set()
         for m in ("table_keys", "prune_report", "design_run", "baseline_arms"):
             if callable(getattr(inner, m, None)):
                 setattr(self, m, functools.partial(self._call, m))
@@ -537,36 +624,58 @@ class CachedRunner:
         here, at the survey's own call, as the serial run raises it."""
         key = call_key(method, *args)
         self._consumed_keys.add(key)
+        pos = None
         if self.journal is not None:
+            pos = int(self.journal._at + self.journal.appended)
             have, value = self.journal.take(key, method)
             if have:
                 self.counts["replayed"] += 1
                 self._pending.pop(key, None)
                 return self._served(method, args, value)
-        if key in self._pending:
-            got = self._pending.pop(key)
+        if (key, pos) in self._serial:                      # f-2: a call that crashed a worker twice, here, once
+            self._pending.pop(key, None)
             self._ahead.discard(key)
-            if isinstance(got, _Both):
-                status, value, real = got.result()
-                if status == "ok" and real is not None:
-                    rk = call_key("real_path", *args, value.trades_hash)
-                    self._pending[rk] = real
-                    self._ahead.add(rk)
-            else:
-                status, value = got.result() if isinstance(got, _First) else got
-            if status == "err":
-                if isinstance(value, MemoryError):          # the worker ran out of memory: a crash, resumable
-                    raise _crashed(value) from value
-                raise value
-            self.counts["prefetched"] += 1
-            if method == "real_path":
-                self.counts["real_ahead"] += 1
+            self.counts["serial"] += 1
+            value = (self.inner.real_path(*args) if method == "real_path" else
+                     _strip(method, (self.inner if method == "__call__" else getattr(self.inner, method))(*args)))
+            self.counts["computed"] += 1
+        elif key in self._pending:
+            try:
+                return self._from_pending(method, args, key)
+            except WorkerCrashed:
+                if self.journal is not None:
+                    note_crash(self.journal.folder, key, method, pos)
+                raise
         elif method == "real_path":
             value = self.inner.real_path(*args)
             self.counts["computed"] += 1
         else:
             value = _strip(method, (self.inner if method == "__call__" else getattr(self.inner, method))(*args))
             self.counts["computed"] += 1
+        if self.journal is not None:
+            self.journal.append(key, method, value)
+        return self._served(method, args, value)
+
+    def _from_pending(self, method: str, args: tuple, key: str) -> Any:
+        """A prefetched value handed over (`_call`): a worker's exception raised here, at the survey's own call; its
+        `MemoryError` or a broken pool raised as `WorkerCrashed`."""
+        got = self._pending.pop(key)
+        self._ahead.discard(key)
+        if isinstance(got, _Both):
+            status, value, real = got.result()
+            if status == "ok" and real is not None:
+                rk = call_key("real_path", *args, value.trades_hash)
+                self._pending[rk] = real
+                self._ahead.add(rk)
+        else:
+            status, value = got.result() if isinstance(got, _First) else got
+        if status == "err":
+            if isinstance(value, MemoryError):              # the worker ran out of memory: a crash, resumable
+                raise _crashed(value) from value
+            raise value
+        self.counts["prefetched"] += 1
+        if method == "real_path":
+            self.counts["real_ahead"] += 1
         if self.journal is not None:
             self.journal.append(key, method, value)
         return self._served(method, args, value)
@@ -705,5 +814,6 @@ class _Both:
 
 __all__ = ["TASK", "WORKERS_ENV", "RESUME_ENV", "CHECKPOINTS", "HEADER", "JOURNAL", "MARGIN_GB", "UNMEASURED_WORKERS",
            "WORKER_CALLS", "JOURNALED", "DESIGN_REAL", "ParallelRefused", "CheckpointHeld", "RUNNING", "EMITTING", "pid_alive", "hold", "release",
-           "file_sha256", "WorkerCrashed", "worker_count", "workers_from_env", "call_key",
+           "file_sha256", "WorkerCrashed", "WorkerRefused", "CRASHES", "SERIAL_AFTER", "read_crashes", "note_crash",
+           "serial_calls", "worker_count", "workers_from_env", "call_key",
            "REAL_REF", "header_of", "resume_problems", "Journal", "read_records", "CachedRunner"]

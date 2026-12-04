@@ -112,8 +112,11 @@ def supply_key(dates: Sequence[str], years: Sequence[str]) -> int:
 
 
 def unresolved_key(dates: Sequence[str], flat: Sequence[bool], years: Sequence[str]) -> float:
-    """`unresolved_share`: the largest of the overall share and every search year's share of scheduled trades reaching
-    the 15:10 CT flatten (each trade's `flat` at its own w); a year with no trade has no share (supply gates it).
+    """`unresolved_share`: the largest of the overall share and every search year's share of scheduled trades the walk
+    flattened (each trade's `flat` at its own w) -- **any** forced flatten: the 15:10 CT one (the walk's 15:08 end) or a
+    window's (the closed 08:30-08:59 window, E-223 M-8, or a news window, E-223 M-4: the trade booked at the window's
+    first bar's adverse extreme less two ticks, at neither its stop nor its target, so not held to them as D-212 (2)
+    requires; Q-263 (3)); a year with no trade has no share (supply gates it).
 
     Proof (refuses iff above D-212's line): the flatten is the walk's, fixed by the bars and the trade's own bracket
     before any account takes it, so each share is the same on every unit; above the line, every unit's is above it."""

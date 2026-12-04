@@ -632,6 +632,46 @@ data not yet read (a purchase or the operator's setup).
   the protocol's `trades_per_day` raised to the design's own route table's busiest day (`survey_runner.prepare`), a
   slot capacity only, not a tuning (`docs/reviews/F13_BUILD_REDTEAM_2026-11-29.md`).
 - **Fixed for every design** (the table's section 5: floors, not levers): restated by reference, never searched.
+- **PROPOSAL FOR THE LEAD -- not adopted, nothing above changed by it (Q-263 (4)): a feasible S1 range by a declared
+  rule.** *Why:* the pilot's table gate refused its candidates on `unresolved_share`; Q-263 (1) found the route's walk
+  equal to an independent reference walk on the bars (no defect), and (2) traced the refusals to the space itself: S1's
+  ranges come from the stop caps (`lever_space.stop_caps`, E-240, E-245), so a large k gives a bracket no session's
+  bars resolve before its forced flatten -- for the overnight sessions the closed 08:30-08:59 window's (E-223 M-8),
+  for NY the 15:10 CT one. *The gate is unchanged* (`unresolved_share` at D-212's line as D-308 raised it, **any**
+  forced flatten counted, Q-263 (3)), and every draw the gate refuses still counts (section 13).
+  * **The rule** (`extended/resolution_range.py`, declared in its docstring before the map was computed; Stage 2 D-214's
+    resolution map its model): per session, the reference cell -- one P-14 component, market entry, L = 5, the
+    session's whole window (its earliest admissible first offset, its latest last offset), built by the runner's own
+    route -- walked at `MAP_K_POINTS` multiples geometric across the session's S1 range (both ends) and at S2's two grid
+    ends; its unresolved share read as the gate reads it (the largest of the overall and every search year's share);
+    the session's **ceiling** the largest grid k at which the share, at S2's high end, and at every smaller grid k, is at
+    or below the line. The proposed space: each slot's S1 range [its low end, min(its high end, its session's
+    ceiling)], a session with no ceiling held off (`resolution_range.narrowed`), every other dimension unchanged.
+    The share is monotone in w for a trade (the same stop, a farther target), so the ceiling read at S2's high end holds
+    at every w of the searched range; it is not monotone across designs in the entry lever, the latency or the window,
+    so the narrowed space lowers the gate's refusals without promising none.
+  * **Its inputs:** the search years' bars inside `search_cut` (`survey_reading.load_world`), `results/s1_range.csv`
+    (raw sha256 `a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6`, the S1 row's),
+    `results/search_calendar.csv` (`dfd75dadb697349eea547fc88c1bb18b50828a2e60ac6496366e0e5f4da9a3ba`),
+    `results/h4_registered_constants.csv` (`7c3884f5445f37be09a09dd838150d34ff468636775a24f96e894e76de1dc413`),
+    `results/h2_overnight_flags.csv` (`c5e44e57ab4ea8766dd57f8e097857b5583b583778caafa1b8f9e584bdc4b702`), the gate's
+    line (`t7_forecast.admission_line`), the code at the Q-263 commit.
+  * **What it read, and where its numbers are:** the worker's probe (`scripts/q263_probe.py map`) computed the map, the
+    ceilings, the share of the old space the narrowed space keeps (the old space's first `KEPT_N` Sobol points at the
+    pilot's seed, no bars) and the table gate on the narrowed space's first `GATE_N` Sobol points, into a diagnostic
+    file outside `results/` (the hand-back's figures). **None is a result:** adopting the rule means one clean run of
+    the map (`scripts/run_clean.py`) writing a registered file, the ceilings read from it, its sha256 cited here, and
+    section 16's row below kept. The map is a search-year read of resolution only (resolved against unresolved, never
+    a target-against-stop count, no coin, no account, no outcome).
+  * **What the lead decides (the worker's reading is in the hand-back, not here).** The declared rule reads each
+    session's ceiling at S2's high end over the session's whole window (its latest entries the nearest to the session's
+    forced flatten), and the gate also refuses a design with any scheduled stop outside the Combine's stop band
+    (`stop_band`, H4's band), whose floor bites at S1's low ends -- so the rule's narrowed space can be empty or
+    nearly so. Variants, each a new rule written before its own map is read and labelled in section 16 as chosen after
+    this read: (a) the ceiling read at a lowered S2 high end, S2's range narrowed with it (design-wide); (b) the overnight
+    sessions' entry windows ended earlier (the reference cell's latest entry moved back from the closed window); (c) S1's
+    low end raised to where the stop band's refusals stop, by the same map (the band counted per k, a resolution-only
+    read). Ending a window early does not bound k on its own: a large k still runs into the window.
 
 ## 4. The component schedule across sessions, and the contract fit
 
@@ -1556,6 +1596,7 @@ is taken from it.** Every choice it could touch, dated against it:
 | the fills' fix round: a lever unsteppable for the candidate (every step refused or every neighbour inert) asking no reads and a candidate with none steppable refused as unreadable, the inert reading's consequence, the power gate running the plateau function as built, B-I3 an identity at `survey_replay.VENDORED_D318`, the head list's done and owed statuses, the close when every promoted cell is refused at the deciding size, the seed search's known hits, the joint cap's direction and its bound | the red team's read of the fills (`docs/reviews/F13_DRAFT_REDTEAM_2026-12-01.md`) and the lead's rulings E-325 (2), (3) (2026-12-01), after the look | no | **yes: made after the look, each answering a review finding or a ruling, none using the look's figures** |
 | the reading call's round: the screen size inside E-326 (3)'s band (16 seed indices, the coin role's next above the re-read range, on every 8th start), the screen's MDE ratio recomputed from it, the gate's order as the code applies it, the table gate and its three recorded differences, the deciding-files line with the screen's and the reading call's modules, the real-bar identities' role and their heavy checks before the first screen read, the baselines' declared stop sources, items 9 and 10 left owed with their owners | the operator's reset E-326 (3) and the lead's rulings E-329 (5), (6) on the red team's read of Q-223 and Q-234's reading call (`docs/reviews/Q223_Q234_BUILD_REDTEAM_2026-12-01.md`, 2026-12-01), after the look | no | **yes: made after the look, from compute and a review's findings, none using the look's figures** |
 | the scoring fixes and the pin round's prepared items: the plateau stepping continuous and integer levers only, the categoricals read beside and kept out of the order rule, its exact law at the tested k; the realised-risk gate on the reading's pooled share, start-clustered (refused below 0.90 less z start-clustered standard errors, one-sided at a level declared before any reading, its rate at the edge checked flat across the trades a start books and the start counts, the share-of-starts and any-unit rules and an unclustered error its killed mutants, a Topstep run below its fewest starts refused, the history-conditional error disclosed); the major-news floor wired into the reading (every path counted, each entry at its fill bar's open, the stress arms counted where read and the real path not, a violation refused as conduct tier 1, BEA read from the pin's row, never silently skipped once declared, and a Topstep run refused until it is); the surrogate described as a local search; the fix check's m-1 to m-5; BEA's derived calendar prepared; the screen's audit spec and the fast evaluator's option, not adopted | the operator's directive E-339 (2), the red team's read of Q-246 (`docs/reviews/Q246_REDTEAM_2026-12-03.md`: B-1 under the lead's remedy (a), m-1 to m-5), the external audit's P2-8 ruled at E-340 (2), the fix check (`docs/reviews/F13_DRAFT_FIXCHECK_2026-12-01.md`) and E-334 (2), E-336 (1) (2026-12-02; Q-246), after the look | no | **yes: made after the look, from a directive, an audit's and a review's findings and a model fixed before any reading, none using the look's figures or any survey reading** |
+| **PROPOSED (Q-263, for the lead):** S1's high ends lowered to the resolution map's ceilings (section 3's proposal) | `extended/resolution_range.py`'s rule, declared before the map was computed; the map a search-year read of resolution only, after the pilot's table gate refused | no | **yes: chosen after the pilot's table-gate refusals and the map's read** |
 | every other choice of this file | text 1 | yes | no |
 
 ---
