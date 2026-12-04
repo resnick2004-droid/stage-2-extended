@@ -58,6 +58,9 @@ import ast
 import re
 import warnings
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 GUARDED = ("extended.topstep_fast", "extended.topstep_kernel")

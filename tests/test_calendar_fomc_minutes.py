@@ -30,6 +30,8 @@ import pytest
 from extended import ROOT, VENDOR_STAGE2
 from extended import calendar_fomc_minutes as M
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 NOTE = ROOT / "docs" / "research" / "fomc_minutes_dates_2026-11-16.md"
 RESEARCH = ROOT / "docs" / "research" / "fomc_minutes_dates_2026-11-16.csv"
 SCRIPT = ROOT / "scripts" / "build_calendar_fomc_minutes.py"

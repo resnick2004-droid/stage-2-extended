@@ -105,6 +105,8 @@ from extended import three_way_s1 as S1
 from extended import three_way_seeds as SE
 from extended import three_way_stats as ST
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 #: the provenance marker classes (`three_way_keys.Key`, `three_way_fastkeys.KeyMatrix`): bound to the real module's
 #: like its exception classes, so a mutant's keys are the real readers' (the red team's 805978a finding 1)

@@ -61,6 +61,12 @@ verdict of its own runs the whole `-m "not heavy"` suite here as before.
   master..wt/<name>` exits 0; a listed commit (`--no-verify`, a rebase, a killed hook, or one made before the hooks of
   a3db3aa were installed) is covered by a verdict at the branch tip or rerun through the fast tier there, and named in
   the row -- otherwise the branch is not merged
+- [ ] **the tier of each verdict** (Q-240): `python scripts/check_verdicts.py --tiers master..wt/<name>` prints `full`,
+  `records` or `merge` beside each commit. A `records` commit ran only the tests marked `records`: its diff from its one
+  parent touches only the records (DECISIONS.md, STATUS.md, TASK_QUEUE.md, PROGRESS.md, config/mac_assignments.json,
+  docs/**/*.md) and its code is its parent's. A records verdict never counts for a commit that touches code or for a
+  merge (the hooks and this script refuse it there). "The tip's verdict" in the line above means its nearest commit
+  with a `full` verdict whose descendants up to the tip are all `records`; anything else runs the fast part here
 - [ ] **the identities hold** on the branch (E-002's gate rows at 4 paths in the suite; U1's start rows once Q-05
       lands); a branch that touches anything the engine or a walker uses runs them again
 - [ ] **the reader holds against the real log** (E-273): on the merge result, before it is committed,
@@ -124,7 +130,9 @@ git merge --no-ff $B -m "Q-xx: <what> (E-nnn)"
 python -m pytest -q -o addopts= -m "not slow and not heavy"
 ```
 
-**One hook run per merge (E-274).** A conflicted merge runs the fast tier, and so does a records commit. When a
+**One hook run per merge (E-274).** A conflicted merge runs the fast tier, and so does any merge commit concluded
+through the hook (MERGE_HEAD present: always the full tier, whatever it touches, Q-240); a records-only commit outside
+a merge runs only the records tier. When a
 branch merges with its own decision row, resolve the conflict and add the row, STATUS, queue and progress lines in the
 same merge commit, so the hook runs once. Never ask a worker to commit a conflicted merge of master only to stay current.
 A worker merges master once, just before its single commit, and resolves the conflict there.

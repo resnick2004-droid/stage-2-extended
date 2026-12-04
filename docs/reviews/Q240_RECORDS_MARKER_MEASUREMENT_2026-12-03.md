@@ -1,0 +1,109 @@
+# Q-240: the `records` marker, measured (wt/wt-verify, at 6eb432b and c363d4d, 2026-12-03)
+
+The brief (`docs/briefs/Q-240_2026-12-03.md`, goal (2)): the marker set is settled by measurement, not by guess -- a
+static scan for tests that read a records file, then every records file mutated (a decoy that breaks its form, and a
+valid new row) with the fast tier run against each mutation, the marker covering every test that failed under any
+mutation. This note records how it was done and what it named. It holds names only: the measured list itself is
+`tests/records_marker_measured.txt`, the scan is `scripts/records_scan.py`, the tool `scripts/records_measure.py`.
+
+## The records
+
+The allow-list of the pre-commit hook's records tier (`scripts/pre-commit`, `is_record_path`): `DECISIONS.md`,
+`STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`, `config/mac_assignments.json` and every `docs/**/*.md`. Nothing else was
+added (the brief allowed it only with a reason; none was found). A `.py` or a `.csv` under `docs/` is not a record.
+
+## The procedure
+
+On the worktree at 6eb432b, clean, with its data junctions as every worktree has them:
+
+1. `python scripts/records_measure.py apply --kind decoy`: every tracked records file mutated at once -- a line of
+   invalid UTF-8 inserted after its first line and a table row of the wrong form appended (the assignment file: an
+   invalid JSON tail) -- and one decoy note added to each docs/ folder; all of it staged, as a records commit's hook
+   sees it.
+2. The fast tier through the machine-wide fast-tier lock, serially, with a junit report:
+   `python scripts/fasttier_lock.py run -- python -m pytest -o addopts= -q -p no:cacheprovider -m "not slow and not heavy" --junitxml=<scratch> --durations=60`.
+3. `restore` (refuses unless `git status` is empty afterwards), then the same with `--kind row`: a valid decision row,
+   queue row, progress line, a paragraph in every other note, one more run in the assignment file, one valid new note
+   in each docs/ folder.
+4. `outcomes` and `changed`: every test module with a test that failed or errored under a mutation, or whose outcome
+   differed between the runs, is named. A failure for another reason (a baseline failure) is told apart by the
+   clean tree's own full fast tier (below, Baseline failures).
+
+**How the files were grouped** (the lead's instruction: about six hours in all, docs/ in a few classes, not a run per
+file). One run per mutation kind, every records file mutated in that run at once: the classes are the kinds (form
+broken; a valid new row or note), not the files. The marker is one marker for every record, so what it must cover is
+the union over files of the tests each file's mutation changes; a test that reads a record and is upset by its
+mutation is upset whichever other records are mutated beside it. The one way a combined run can hide a test -- a
+test that passes because two mutations cancel (it skips or loops over nothing when one file is broken, and so never
+reads the other) -- is covered three ways: a skip counts as a changed outcome, the second run keeps every file
+well-formed (so such a test runs whole there), and the static scan marks every module that names a record in its own
+code whatever the runs show. The second run covered only the modules the first run and the scan had not already put
+in the marker set: a module already marked cannot leave it, so running it again could not change the set.
+
+## The decoy control
+
+`tests/test_records_marker.py::test_the_decoy_control_a_test_the_scan_misses_is_caught_by_the_measurement`: a module
+that reads DECISIONS.md under a computed name is invisible to the scan; the measurement's decoy turns its passing test
+into a failing one and `records_measure.changed` names it. The real runs found modules of exactly this kind (below):
+they are in the measured list, so the marker covers them although the scan does not see them.
+
+## The second, targeted pass (at c363d4d)
+
+Master moved during the build (6eb432b to c363d4d). A second pass, the same two mutations, ran on the worktree at
+c363d4d with this build's own uncommitted modules in place (`apply --allow-dirty`: no staged change, no changed record,
+the tree's state checked equal after `restore`), over the modules the first pass had not already put in the marker set
+by its outcome: every module the scan names but the first runs left unchanged, this build's two new test modules, and
+every test module added or changed on master since 6eb432b. Its only failures were the same three tests in both runs,
+failing for this build's unfinished state at the time (the guard, before `--fix`; and `test_git_scan`'s refusal of a
+raw `subprocess.run([... "grep" ...])` line in a planted-module string of `test_records_marker.py`, since rewritten):
+no outcome differed between the runs, so the measured list gained no module.
+
+## What it named
+
+- **The measured list** (`tests/records_marker_measured.txt`): every module with an outcome changed by a mutation.
+  All of them failed or errored under the decoy; the row run changed none outside them.
+- **Named by the measurement, missed by the scan** -- the decoy control's case, found in the real suite. Each reads a
+  record through package code (the reader's held-out rows and pins, the identity tokens, the declared lever spaces, a
+  script in a child process): `test_cl_build.py`, `test_components.py`, `test_h3a_run.py`, `test_h4_build.py`,
+  `test_h4_fixes.py`, `test_lever_space.py`, `test_lever_space_declared.py`, `test_lever_space_firms.py`,
+  `test_place_records.py`, `test_plateau_classes.py`, `test_pp_run.py`, `test_preflights.py`, `test_rd01_reading.py`,
+  `test_rd05_runners.py`, `test_rd05_terms.py`, `test_replay_records.py`, `test_router.py`, `test_search_space.py`,
+  `test_seed_literal_boundary.py`, `test_survey_parts.py`, `test_survey_playbook.py`, `test_survey_reading.py`,
+  `test_survey_replay.py`, `test_survey_route_identity.py`, `test_survey_runner.py`, `test_three_way_mutations.py`,
+  `test_three_way_runner.py`, `test_triggers.py`.
+- **Named by the scan, unchanged under both mutations**: marked all the same, because the mutations only insert and
+  append, and a whole-tree guard (the seed-block greps of `test_early_look.py` and `test_breakeven_fidelity_2.py`, the
+  price-level and identity-token scans) fails on what a records commit *types* -- a seed number or a price in a note
+  -- which no generic mutation can stand for. The exception, `tests/records_marker_exempt.txt`: a module read by hand
+  to touch records only in a temporary tree or through a non-record path (`test_records_tier.py`,
+  `test_family_o_states.py`, `test_family_stats.py`, `test_run_clean.py`, `test_run_clean_supply.py`,
+  `test_vol_descriptive_authorised.py`), each line bound to the digest of the module and its tests/ helpers, so an
+  edit voids it.
+- **Neither**: a module the scan does not name and the runs left unchanged needs no marker (most of the suite).
+
+## Baseline failures
+
+None: master's tree at 6eb432b passed the whole fast tier in the main tree before the first pass, so every failure
+under a mutation was the mutation's. Two modules (`test_decl_lint.py`, `test_family_o_runner.py`) read DECISIONS.md at
+import: under the decoy they fail to collect (the run used `--continue-on-collection-errors`), and a collection error
+counts as a changed outcome of the module.
+
+## The durations clean-up
+
+`--durations=60` on the clean full tier: the slowest tests are end-to-end synthetic runs in child processes, already on
+module-scoped fixtures; none was found slow for no reason, so none was changed. One pattern costs time only when
+failing: a `functools.lru_cache` does not cache an exception, so a cached subprocess helper that raises re-runs for
+every test that calls it (`test_rd01_reading.py`'s reading under the decoy) -- harmless on a passing tree.
+
+## What neither the scan nor the measurement can see
+
+A test module added after this measurement that reads a record only through package code (extended/, scripts/,
+identity/, a script run in a child process). The hook cannot be wrong about code under a records verdict -- a records
+verdict's commit changes no code, and every code commit and every merge runs the full fast tier -- but such a test
+could fail on master after a records commit until the next full tier runs. The remedy is to re-run this procedure when
+such a test is added (`scripts/records_measure.py`; light, two fast-tier runs).
+
+The same holds for a module the measurement left unchanged and the scan does not name, if a records commit *edits*
+content it depends on in a way neither mutation imitates (the mutations insert and append; they rewrite no existing
+row). The scan marks every module whose own code names a record or scans the whole tree, which is where such a
+dependence is written; the residue is a test reaching a record's existing content only through package code.

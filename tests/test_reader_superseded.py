@@ -32,6 +32,8 @@ if str(ROOT) not in sys.path:
 from extended import reader as R  # noqa: E402
 import test_rd_search_years_drafts as DR  # noqa: E402  (the drafts' map of what each O-7 pin supersedes)
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 PARENTS = sorted(path for path, _ in DR.SUPERSEDED.values() if path is not None)
 RD05 = "prereg/RD-05_firm_modes.md"
 PART_F = DR.SUPERSEDED["RD-09"][1]                     # RD-09's delta supersedes RD-05's part F (E-271)

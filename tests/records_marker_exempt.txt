@@ -1,0 +1,10 @@
+# Q-240: test modules the static scan names that are exempt from the records marker (scripts/records_scan.py).
+# Each was measured unchanged under both mutations (decoy and row) AND, read by hand, touches records only in a
+# temporary tree or through a non-record path. <module> TAB <digest of it and its tests/ helpers> TAB <why>.
+# An edit to the module or a helper voids its line (tests/test_records_marker.py) until re-measured.
+tests/test_family_o_states.py	46aee25e8ed1259291aa9a1c30d80ddec8bfe332896c5e4a8f26a0bc81679587	its Markdown glob is prereg/F-*.md, not a record
+tests/test_family_stats.py	fa6532d8be353281ea98f854ff7709de9709a6230a6e9ed44544cab85488fe87	its Markdown globs are patterns read out of tests/*.py; it reads prereg/, no record
+tests/test_records_tier.py	9e67869b081710d8da6ef34ce4e825b05671acefcac373f6f8aa77018790434f	every record it names is written into a throwaway repository; it reads the hooks
+tests/test_run_clean.py	4af6655d88519ab3f6a39ed995450fa5daf7bc6be85a658eb40c5273a5ca34a9	its git ls-tree reads a synthetic repository
+tests/test_run_clean_supply.py	eaf11e6d66fb6cfdf9cac363bae0fe07fbaa1adada648d0620cf39709bc13220	its rglob walks a temporary checkout; it copies code files only
+tests/test_vol_descriptive_authorised.py	361a909f52bd8970b0e613f241a031c739cd74ea8419f39fc81662c1e9821765	its DECISIONS.md is a synthetic tree's (tmp), never this tree's

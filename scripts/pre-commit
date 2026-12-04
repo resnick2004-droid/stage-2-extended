@@ -6,8 +6,9 @@
 # against vendor/MANIFEST_stage2.sha256 and, where the bars and atlas are present (a copy here, junctions in a
 # worktree), the data against vendor/DATA_MANIFEST_stage2.sha256 (E-002) --, (2) the licence check on the commit's own
 # index -- `python scripts/check_price_levels.py --index`: no tracked or staged CSV outside vendor/ holds or reveals an
-# NQ price level (Q-131) -- and (3) the suite's FAST tier (-m "not slow and not heavy"). A commit that breaks either is refused: a broken foundation committed is a broken
-# foundation someone later trusts. The fast tier runs one at a time on the machine (Q-155): through
+# NQ price level (Q-131) -- and (3) the suite's FAST tier (-m "not slow and not heavy"), or, for a commit that touches
+# only the records, only its tests marked `records` (THE RECORDS TIER, Q-240, below). A commit that breaks either is
+# refused: a broken foundation committed is a broken foundation someone later trusts. The fast tier runs one at a time on the machine (Q-155): through
 # `scripts/fasttier_lock.py run`, which takes the machine-wide lock %LOCALAPPDATA%\stage2-extended-fasttier.lock (waiting
 # for a live holder, taking over a dead or 2-hour-old one), waits until 1.5 GB of physical memory is free, and fails the
 # hook after 3 hours of waiting -- never a silent pass. The identity (`slow`), anything `heavy` and the vendored stage-one suite run in
@@ -250,6 +251,162 @@ if [ ! -f scripts/check_price_levels.py ]; then
     exit 1
 fi
 run_child "$PYTHON" scripts/check_price_levels.py --index "$COMMIT_INDEX" || price_level_failed
+
+# ------------------------------------------------------------------------------------------------ the tier (Q-240)
+# THE RECORDS TIER (Q-240; E-339 (1), E-340 (5)). A commit whose staged diff touches only the records runs, after the
+# two checks above, only the tests marked `records` (pyproject.toml; tests/test_records_marker.py holds the marker on
+# every test that reads a record, by a static scan and by Q-240's mutation measurement) -- never the whole fast tier.
+# The decision is made HERE, in the installed hook, never by a script of the committing tree. It is records only when
+# every one of these holds, and full otherwise (the full fast tier below, exactly as before):
+#   * no merge or sequencer operation is in progress (MERGE_HEAD, CHERRY_PICK_HEAD, REVERT_HEAD, rebase-merge,
+#     rebase-apply in this tree's git directory): a merge always runs the full tier, whatever it touches (E-274: its
+#     records ride in that one run);
+#   * HEAD exists, and the commit's index differs from HEAD's tree by at least one path, each of them an addition (A)
+#     or a modification (M) of a regular, non-executable file (mode 100644 before and after) whose path is on the
+#     allow-list (is_record_path): DECISIONS.md, STATUS.md, TASK_QUEUE.md, PROGRESS.md, config/mac_assignments.json
+#     and docs/**/*.md. A deletion, a type or mode change, a path git quotes (unusual characters) or any other path
+#     (a .py anywhere, docs/ included; tests/, prereg/, extended/, scripts/, vendor/, results/, a hook) is full;
+#   * HEAD's tree has a verdict (full, or records over a tree that had one): the code under the records was passed;
+#   * the work tree is exactly the commit's index: no unstaged change to a tracked path and no untracked, unignored
+#     file anywhere (Q-236's fix check F2: the tests read the work tree, so a file the commit does not record -- a
+#     declaration left untracked beside its pin row -- must not be there to read). It is checked again after the run.
+# Its verdict line carries `tier=records base=<HEAD's tree>` before the pass line; a full verdict is unmarked. The
+# commit-msg gate, the post-commit check and scripts/check_verdicts.py accept a records verdict only for a commit with
+# one parent whose tree is that base, never for a merge: a records verdict never stands for a commit that touches code.
+TAB=$(printf '\t')
+# git on the commit's own index, with replace refs off (a `git replace` must not change the tree read as HEAD's)
+index_git() {
+    if [ -n "$COMMIT_INDEX" ]; then
+        GIT_NO_REPLACE_OBJECTS=1 GIT_INDEX_FILE="$COMMIT_INDEX" git "$@"
+    else
+        GIT_NO_REPLACE_OBJECTS=1 git "$@"
+    fi
+}
+is_record_path() {
+    case "$1" in
+        DECISIONS.md | STATUS.md | TASK_QUEUE.md | PROGRESS.md | config/mac_assignments.json) return 0 ;;
+        \"*) return 1 ;;
+        docs/*.md) return 0 ;;
+    esac
+    return 1
+}
+# the work tree is the commit's index: nothing unstaged, nothing untracked (ignored files excepted)
+worktree_is_index() {
+    if ! index_git diff --quiet --no-ext-diff --no-textconv --ignore-submodules=none; then
+        WT_WHY="the work tree differs from the commit's index (an unstaged change: git diff --name-only)"
+        return 1
+    fi
+    _untracked=$(index_git ls-files --others --exclude-standard) || { WT_WHY="git ls-files failed"; return 1; }
+    if [ -n "$_untracked" ]; then
+        WT_WHY="an untracked file the commit does not record: $(printf '%s\n' "$_untracked" | head -n 1)"
+        return 1
+    fi
+    return 0
+}
+records_only() {
+    for _st in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
+        if [ -e "$GITDIR/$_st" ]; then
+            TIER_WHY="$_st is present: a merge or sequencer commit runs the full tier"
+            return 1
+        fi
+    done
+    HEAD_TREE=$(index_git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) || HEAD_TREE=
+    if [ -z "$HEAD_TREE" ]; then
+        TIER_WHY="no HEAD (a first commit)"
+        return 1
+    fi
+    _raw=$(index_git diff-index --cached --raw --no-renames --no-abbrev HEAD --) || {
+        TIER_WHY="git diff-index failed"
+        return 1
+    }
+    if [ -z "$_raw" ]; then
+        TIER_WHY="nothing staged against HEAD"
+        return 1
+    fi
+    while IFS= read -r _ln; do
+        [ -n "$_ln" ] || continue
+        _meta=${_ln%%"$TAB"*}
+        _path=${_ln#*"$TAB"}
+        # shellcheck disable=SC2086
+        set -- $_meta
+        _om=${1#:}
+        _nm=${2:-}
+        _status=${5:-}
+        case "$_status" in
+            M) _want_old=100644 ;;
+            A) _want_old=000000 ;;
+            *)
+                TIER_WHY="status $_status (a deletion, a type change or another) of $_path"
+                return 1
+                ;;
+        esac
+        if [ "$_om" != "$_want_old" ] || [ "$_nm" != 100644 ]; then
+            TIER_WHY="mode $_om -> $_nm of $_path (only a regular, non-executable file is a record)"
+            return 1
+        fi
+        if ! is_record_path "$_path"; then
+            TIER_WHY="$_path is not a records file"
+            return 1
+        fi
+    done <<EOF_RAW
+$_raw
+EOF_RAW
+    if ! grep -q "^$HEAD_TREE$TAB" "$COMMON/fasttier-verdicts.log" 2>/dev/null; then
+        TIER_WHY="HEAD's tree $HEAD_TREE has no verdict: the code under these records was never passed"
+        return 1
+    fi
+    if ! worktree_is_index; then
+        TIER_WHY=$WT_WHY
+        return 1
+    fi
+    TIER_WHY="every staged path is a record, HEAD's tree has a verdict, the work tree is the commit's index"
+    return 0
+}
+
+TIER=full
+TIER_WHY=
+HEAD_TREE=
+WT_WHY=
+if records_only; then
+    TIER=records
+fi
+echo "--- the tier: $TIER ($TIER_WHY) ---"
+
+if [ "$TIER" = records ]; then
+    echo "--- the records tier: -m \"records and ($FAST_TIER)\" (one at a time on the machine: scripts/fasttier_lock.py) ---"
+    if [ ! -f scripts/fasttier_lock.py ] || [ ! -f scripts/fasttier_xdist.py ]; then
+        echo "pre-commit: the fast-tier lock or its parallel runner (scripts/fasttier_lock, fasttier_xdist) is missing from this tree; merge master (Q-155, Q-193) and commit again." >&2
+        exit 1
+    fi
+    RT_OUT="$GITDIR/fasttier-records.log"
+    rm -f "$RT_OUT"
+    S2X_FASTTIER_TEE=$RT_OUT
+    export S2X_FASTTIER_TEE
+    STAGE="the records tier"
+    set +e
+    # In parallel inside its slot, as the full tier (scripts/fasttier_xdist.py: the same selection, spread over n).
+    run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-records-xdist" -m "records and ($FAST_TIER)"
+    RT_RC=$?
+    set -e
+    unset S2X_FASTTIER_TEE
+    STAGE="the verdict"
+    check_index "the records tier (exit $RT_RC)"
+    if ! worktree_is_index; then
+        refuse "REFUSED -- the work tree changed while the records tier ran: $WT_WHY." \
+            "The tests read files this commit does not record; commit or remove them and commit again. No verdict is recorded."
+    fi
+    if [ "$RT_RC" -ne 0 ]; then
+        refuse "the records tier FAILED (exit $RT_RC; an empty selection, no test carrying the marker, fails too); the commit is refused. Its output: $RT_OUT"
+    fi
+    SUMMARY=$(grep -E '[0-9]+ passed' "$RT_OUT" 2>/dev/null | tail -n 1 | tr -d '\r' | tr '\t' ' ') || SUMMARY=
+    [ -n "$SUMMARY" ] || SUMMARY="-"
+    NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    printf '%s\t%s\t%s\ttier=records base=%s %s\n' "$TREE" "$NOW" "$REPO_ROOT" "$HEAD_TREE" "$SUMMARY" >> "$COMMON/fasttier-verdicts.log" ||
+        refuse "the records tier passed but its verdict could not be recorded in $COMMON/fasttier-verdicts.log; the commit is refused."
+    echo "pre-commit: OK (the records tier: a records-only commit over a tree with a verdict)"
+    echo "pre-commit: verdict recorded for tree $TREE (tier=records base=$HEAD_TREE; $SUMMARY) in $COMMON/fasttier-verdicts.log; full output $RT_OUT"
+    exit 0
+fi
 
 echo "--- preflight: the guard and scan tests first, stopping at the first failure (scripts/hook_preflight.py) ---"
 # Q-231: through the same lock wrapper and selection as the fast tier, its output in this tree's own git directory. A

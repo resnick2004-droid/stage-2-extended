@@ -29,6 +29,8 @@ from extended import modes_terms as M
 from extended import router as R
 from extended.firm_terms import UnverifiedTerm
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 BASE = "3cf17d4"                                        # master before this item: the levers' outputs to keep
 NEW = ("T2b", "A15", "A16", "A17")

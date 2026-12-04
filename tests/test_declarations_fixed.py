@@ -18,6 +18,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from extended import reader as R  # noqa: E402  (importing the reader touches no sys.path, imports no engine)
+import pytest
+
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 #: a pinned declaration: a family (`F-nn`), from E-025 a described reading (`RD-nn`, E-023 (1): declared and pinned,
 #: never carried), and a heavy-queue declaration (`H<n>_<name>`, H3's text on, the gatekeeper's pin condition)

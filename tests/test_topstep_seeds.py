@@ -19,6 +19,8 @@ from extended import three_way_seeds as S
 from extended import topstep_audit as TA
 from extended import topstep_seeds as TS
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 OWN = "extended/topstep_seeds.py"
 

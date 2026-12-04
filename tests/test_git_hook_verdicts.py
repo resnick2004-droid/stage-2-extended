@@ -662,11 +662,20 @@ def test_commit_all_and_a_worktree_commit_pass_the_index_guard_when_nothing_chan
 def test_the_hook_checks_the_index_after_each_stage_and_runs_the_preflight_first():
     text = (SCRIPTS / "pre-commit").read_text(encoding="utf-8")
     pf = text.index('scripts/hook_preflight.py -m "$FAST_TIER"')
-    ft = text.index("scripts/fasttier_xdist.py --work")
-    verdict = text.index('>> "$COMMON/fasttier-verdicts.log"')
+    ft = text.index('scripts/fasttier_xdist.py --work "$GITDIR/fasttier-xdist"')
+    verdict = text.rindex('>> "$COMMON/fasttier-verdicts.log"')               # the full tier's (the last)
     assert pf < text.index('check_index "the preflight"') < ft
     assert ft < text.index('check_index "the fast tier') < verdict
     assert text.index("TREE=$(git write-tree)") < text.index("index_tree() {")
+    # Q-240: the records tier runs before the preflight and exits after its own verdict; its run is followed by the
+    # index check, then the work-tree check, then its exit code, then its verdict
+    rt = text.index('-m "records and ($FAST_TIER)"')
+    rv = text.index('>> "$COMMON/fasttier-verdicts.log"')
+    recheck = text.index('refuse "REFUSED -- the work tree changed while the records tier ran')
+    assert rt < text.index('check_index "the records tier') < recheck < text.index('if [ "$RT_RC" -ne 0 ]') < rv < pf
+    # ... in parallel through the same runner as the full tier, the same selection (serial only without the runner)
+    assert ('scripts/fasttier_xdist.py --work "$GITDIR/fasttier-records-xdist" -m "records and ($FAST_TIER)"'
+            in text[:rv])
 
 
 # ------------------------------------------------------------------------------------------------ after the commit

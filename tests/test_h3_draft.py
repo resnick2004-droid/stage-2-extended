@@ -35,6 +35,8 @@ import pytest
 
 from extended import three_way_seeds as S
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 DECL = ROOT / "prereg" / "H3_three_way.md"
 NOTE = ROOT / "docs" / "plans" / "THREE_WAY_TEST_design.md"

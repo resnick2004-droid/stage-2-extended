@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ("CHARTER.md", "DIRECTIVE.md", "CLAUDE.md", "docs/MEASURES.md", "docs/plans/RESTART_PLAN_journey_objective.md",
          "docs/plans/THREE_WAY_TEST_design.md", "prereg/TEMPLATE_family.md")

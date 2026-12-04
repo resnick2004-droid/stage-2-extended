@@ -40,6 +40,8 @@ from extended import modes_rules as MR
 from extended import modes_terms as M
 from extended.firm_terms import UnverifiedTerm
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "extended" / "lever_space_firms.py"
 GOLDEN = ROOT / "tests" / "data" / "lever_space_topstep_golden.json"
