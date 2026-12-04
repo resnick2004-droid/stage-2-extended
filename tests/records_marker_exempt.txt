@@ -1,10 +1,10 @@
 # Q-240: test modules the static scan names that are exempt from the records marker (scripts/records_scan.py).
-# Each was measured unchanged under both mutations (decoy and row) AND, read by hand, touches records only in a
-# temporary tree or through a non-record path. <module> TAB <digest of it and its tests/ helpers> TAB <why>.
+# Each was measured unchanged under all three mutations (decoy, row, rewrite) AND, read by hand, touches records only in a
+# temporary tree or through a non-record path. <module> TAB <digest of it, its tests/ helpers and the package code they use> TAB <why>.
 # An edit to the module or a helper voids its line (tests/test_records_marker.py) until re-measured.
-tests/test_family_o_states.py	46aee25e8ed1259291aa9a1c30d80ddec8bfe332896c5e4a8f26a0bc81679587	its Markdown glob is prereg/F-*.md, not a record
-tests/test_family_stats.py	fa6532d8be353281ea98f854ff7709de9709a6230a6e9ed44544cab85488fe87	its Markdown globs are patterns read out of tests/*.py; it reads prereg/, no record
-tests/test_records_tier.py	9e67869b081710d8da6ef34ce4e825b05671acefcac373f6f8aa77018790434f	every record it names is written into a throwaway repository; it reads the hooks
-tests/test_run_clean.py	4af6655d88519ab3f6a39ed995450fa5daf7bc6be85a658eb40c5273a5ca34a9	its git ls-tree reads a synthetic repository
-tests/test_run_clean_supply.py	eaf11e6d66fb6cfdf9cac363bae0fe07fbaa1adada648d0620cf39709bc13220	its rglob walks a temporary checkout; it copies code files only
-tests/test_vol_descriptive_authorised.py	361a909f52bd8970b0e613f241a031c739cd74ea8419f39fc81662c1e9821765	its DECISIONS.md is a synthetic tree's (tmp), never this tree's
+tests/test_family_o_states.py	d918f2f2729c625fc48511dd5260fe32dba7ed2e6bdd47a6b5f2381493d85b28	its Markdown glob is prereg/F-*.md, not a record
+tests/test_family_stats.py	3b07001ffad976005fb069fb983c5ed3bc022243794d5b25f8a86b84907489ac	its Markdown globs are patterns read out of tests/*.py; it reads prereg/, no record
+tests/test_records_tier.py	2f3836709f97dfd70895c1fd7d88207f16ec2b831b53bf0a5d1105cba6b3f550	every record it names is written into a throwaway repository; it reads the hooks
+tests/test_run_clean.py	3ffa178b01c06c950157164629fca776fa8b0b4ebc59fdb999ab6fba5ae7e5ad	its git ls-tree reads a synthetic repository
+tests/test_run_clean_supply.py	06753ed4f655918002c33ac8549df0ed4c7e5eabe8a769cb899fcb1989240316	its rglob walks a temporary checkout; it copies code files only
+tests/test_vol_descriptive_authorised.py	9eab32875873b92f65db2a7b355b2d60461613a33c2d69a577db675fcd3ab0d8	its DECISIONS.md is a synthetic tree's (tmp), never this tree's

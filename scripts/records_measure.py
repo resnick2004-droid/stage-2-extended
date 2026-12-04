@@ -1,7 +1,7 @@
 """Q-240's measurement of the `records` marker: mutate every records file of a worktree, stage the mutation as a
 records commit's hook would see it, run the fast tier against it, read each test's outcome, restore.
 
-    python scripts/records_measure.py apply   --tree <worktree> --kind decoy|row --manifest <file.json>
+    python scripts/records_measure.py apply   --tree <worktree> --kind decoy|row|rewrite --manifest <file.json>
     python scripts/records_measure.py restore --tree <worktree> --manifest <file.json>
     python scripts/records_measure.py outcomes <junit.xml> <out.tsv>
     python scripts/records_measure.py changed <out.tsv> [<out.tsv> ...] [--clean <out.tsv>]
@@ -12,7 +12,11 @@ STATUS.md, TASK_QUEUE.md, PROGRESS.md, config/mac_assignments.json and every tra
 its form -- a line of invalid UTF-8 after its first line and a table row of the wrong form at its end (invalid JSON for
 the assignment file) -- and adds one decoy note to each docs/ folder; `apply --kind row` gives each a valid new row
 (a decision row, a queue row, a progress line, a paragraph; one more run in the assignment file) and one valid new note
-a folder. Both stage everything (`git add`), as the hook sees a records commit. The fast tier is then run once,
+a folder; `apply --kind rewrite` (the red team's B-1 (2)) rewrites each file's existing content and adds nothing --
+every digit rotated (d -> d + 1 mod 10) and one existing row deleted (the assignment file: every string's digits
+rotated, every integer plus one) -- which a tolerant reader (`errors="replace"`, a search for a number already on the
+page) sees where an insert or an append does not. Each kind stages everything (`git add`), as the hook sees a records
+commit. The fast tier is then run once,
 through the fast-tier lock, with `--junitxml`; `outcomes` reads each test's outcome; `restore` puts the tree back and
 refuses unless `git status` is empty. `changed` prints the test modules with a test that failed, errored, or whose
 outcome differs between the runs (or from the `--clean` run): the modules the marker must cover.
@@ -33,7 +37,7 @@ from pathlib import Path
 TOP = ("DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md")
 MAC = "config/mac_assignments.json"
 PROBE = "Q240_PROBE_2026-12-03.md"
-KINDS = ("decoy", "row")
+KINDS = ("decoy", "row", "rewrite")
 BAD = ("failed", "error")
 
 
@@ -53,10 +57,29 @@ def records(tree: Path) -> list[str]:
     return sorted(f for f in git(tree, "ls-files", "-z").split("\0") if f and is_record(f))
 
 
+ROTATE = bytes.maketrans(b"0123456789", b"1234567890")
+
+
+def rewrite_md(data: bytes, nl: bytes) -> bytes:
+    """The third kind (the red team's B-1 (2)): the existing content rewritten, nothing inserted -- every digit rotated
+    (d -> d + 1 mod 10: every number, date, id and hash on the page changes) and one existing row deleted (the last
+    table row that is not a header rule; a file without a table loses its last non-empty line)."""
+    lines = data.translate(ROTATE).split(nl)
+    rows = [i for i, ln in enumerate(lines) if ln.lstrip().startswith(b"|") and not set(ln.strip()) <= set(b"|-: ")]
+    body = [i for i, ln in enumerate(lines) if ln.strip()]
+    drop = rows[-1] if rows else (body[-1] if body else None)
+    if drop is not None:
+        del lines[drop]
+    return nl.join(lines)
+
+
 def mutate_md(data: bytes, kind: str, name: str) -> bytes:
     """A Markdown record mutated: `decoy` breaks its form (invalid UTF-8 after its first line, a malformed row at its
-    end); `row` adds a valid row or paragraph of the file's kind. Line endings follow the file's."""
+    end); `row` adds a valid row or paragraph of the file's kind; `rewrite` alters its existing content
+    (`rewrite_md`). Line endings follow the file's."""
     nl = b"\r\n" if b"\r\n" in data[:4096] else b"\n"
+    if kind == "rewrite":
+        return rewrite_md(data, nl)
     if kind == "decoy":
         lines = data.split(nl)
         lines.insert(1, b"\xff\xfe\xfa decoy line (Q-240) \xc3\x28")
@@ -80,9 +103,24 @@ def mutate_md(data: bytes, kind: str, name: str) -> bytes:
     return data + row + nl
 
 
+def _rewrite_json(v):
+    """Every existing value changed, the form kept: a string's digits rotated, an integer plus one."""
+    if isinstance(v, dict):
+        return {k: _rewrite_json(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_rewrite_json(x) for x in v]
+    if isinstance(v, str):
+        return v.translate(str.maketrans("0123456789", "1234567890"))
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v + 1
+    return v
+
+
 def mutate_mac(data: bytes, kind: str) -> bytes:
     if kind == "decoy":
         return data + b"}{ decoy (Q-240)\n"
+    if kind == "rewrite":
+        return (json.dumps(_rewrite_json(json.loads(data.decode("utf-8"))), indent=2) + "\n").encode("utf-8")
     doc = json.loads(data.decode("utf-8"))
     run = dict(doc["runs"][-1]) if doc.get("runs") else {}
     run.update(name="q240-probe", task="Q-240", outputs=["results/q240_probe.csv"], command="python scripts/status.py")
@@ -112,7 +150,7 @@ def apply(tree: Path, kind: str, manifest: Path, allow_dirty: bool = False) -> d
         data = p.read_bytes()
         p.write_bytes(mutate_mac(data, kind) if rel == MAC else mutate_md(data, kind, rel))
         changed.append(rel)
-    for d in sorted({r.rsplit("/", 1)[0] for r in recs if r.startswith("docs/")}):
+    for d in [] if kind == "rewrite" else sorted({r.rsplit("/", 1)[0] for r in recs if r.startswith("docs/")}):
         rel = f"{d}/{PROBE}"
         body = (b"# \xff\xfe decoy\n| E-0 | not a date | a decoy row of the wrong form\n" if kind == "decoy" else
                 b"# A probe note (Q-240)\n\nA probe note for Q-240's measurement; it says nothing new.\n")

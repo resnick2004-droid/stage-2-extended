@@ -1,4 +1,4 @@
-# Q-240: the `records` marker, measured (wt/wt-verify, at 6eb432b and c363d4d, 2026-12-03)
+# Q-240: the `records` marker, measured (wt/wt-verify, at 6eb432b, c363d4d and e731bf8, 2026-12-03 and 2026-12-04)
 
 The brief (`docs/briefs/Q-240_2026-12-03.md`, goal (2)): the marker set is settled by measurement, not by guess -- a
 static scan for tests that read a records file, then every records file mutated (a decoy that breaks its form, and a
@@ -71,14 +71,14 @@ no outcome differed between the runs, so the measured list gained no module.
   `test_seed_literal_boundary.py`, `test_survey_parts.py`, `test_survey_playbook.py`, `test_survey_reading.py`,
   `test_survey_replay.py`, `test_survey_route_identity.py`, `test_survey_runner.py`, `test_three_way_mutations.py`,
   `test_three_way_runner.py`, `test_triggers.py`.
-- **Named by the scan, unchanged under both mutations**: marked all the same, because the mutations only insert and
-  append, and a whole-tree guard (the seed-block greps of `test_early_look.py` and `test_breakeven_fidelity_2.py`, the
+- **Named by the scan, unchanged under the mutations**: marked all the same, because the first two mutations only
+  insert and append, and a whole-tree guard (the seed-block greps of `test_early_look.py` and `test_breakeven_fidelity_2.py`, the
   price-level and identity-token scans) fails on what a records commit *types* -- a seed number or a price in a note
   -- which no generic mutation can stand for. The exception, `tests/records_marker_exempt.txt`: a module read by hand
   to touch records only in a temporary tree or through a non-record path (`test_records_tier.py`,
   `test_family_o_states.py`, `test_family_stats.py`, `test_run_clean.py`, `test_run_clean_supply.py`,
-  `test_vol_descriptive_authorised.py`), each line bound to the digest of the module and its tests/ helpers, so an
-  edit voids it.
+  `test_vol_descriptive_authorised.py`), each line bound to the digest of the module, its tests/ helpers and the
+  package code they use, so an edit voids it. Re-measured under the third kind (below): unchanged.
 - **Neither**: a module the scan does not name and the runs left unchanged needs no marker (most of the suite).
 
 ## Baseline failures
@@ -95,15 +95,47 @@ module-scoped fixtures; none was found slow for no reason, so none was changed. 
 failing: a `functools.lru_cache` does not cache an exception, so a cached subprocess helper that raises re-runs for
 every test that calls it (`test_rd01_reading.py`'s reading under the decoy) -- harmless on a passing tree.
 
+## The third pass: the rewrite mutation (the red team's B-1, 2026-12-04)
+
+The red team (`docs/reviews/Q240_REDTEAM_2026-12-04.md`, B-1) found a live test the two passes could not see:
+`test_trace_check.py` traces every registered number of the report pages (`docs/report/**`) through package code, and
+the vendored trace reads with `errors="replace"`, so a decoy line is tolerated and an appended row leaves every
+existing number in place. A records commit that edits a number on such a page broke it under a records verdict.
+
+**The method.** A third mutation kind, `rewrite` (`scripts/records_measure.py`), changes existing content and adds
+nothing: every digit of every Markdown record rotated (d -> d + 1 mod 10: every number, date, id and hash moves), and
+one existing row deleted (the last table row that is not a header rule; a file with no table loses its last non-empty
+line); in the assignment file, every string's digits rotated and every integer plus one, the JSON kept valid. All of
+it staged, as before. One fast-tier run through the fast-tier lock, on the worktree at the merge of master e731bf8
+(with this fix's uncommitted code in place, `--allow-dirty`), over every test module not already carrying the marker --
+the six exemptions among them, so they were re-measured under the new kind. Restored after, the tree's state checked.
+
+**What it named.** One module: `test_trace_check.py` (the registry's numbers no longer found on the rewritten pages).
+No other outcome changed; the six exempted modules passed unchanged, so their exemptions stand under all three kinds
+(their digests recomputed under the wider digest, below).
+
+**And the guard so it cannot recur silently (B-1 (4)).** The scan now also names a test that imports or names a
+records reader of the package -- `extended.trace`, `extended.report`, `scripts/trace_check.py`,
+`scripts/build_report.py` (`records_scan.RECORD_READERS`) -- which marks `test_trace_check.py`, `test_report.py` and
+`test_journey_page.py` (the two latter read the same registry through the report builder; they passed under the
+rewrite, and are marked by the scan all the same). The rewrite control (`tests/test_records_marker.py`) shows the
+new kind catching a tolerant reader that the decoy and the row both miss.
+
+**The exemption digest (m-3)** now covers the package modules each exempt test and its helpers use directly (imported,
+or named by file as a script it runs), so an edit to the code an exempt test drives voids the exemption.
+
 ## What neither the scan nor the measurement can see
 
 A test module added after this measurement that reads a record only through package code (extended/, scripts/,
-identity/, a script run in a child process). The hook cannot be wrong about code under a records verdict -- a records
-verdict's commit changes no code, and every code commit and every merge runs the full fast tier -- but such a test
-could fail on master after a records commit until the next full tier runs. The remedy is to re-run this procedure when
-such a test is added (`scripts/records_measure.py`; light, two fast-tier runs).
+identity/, a script run in a child process) not on the scan's list of records readers. Its failure on a records commit
+shows at the next full fast tier. **Where that is** (corrected after the red team's B-1 (3)): every code commit runs
+it; every merge commit the lead concludes runs it (the lead merges with `git merge --no-commit` and commits with
+MERGE_HEAD present, which always takes the full tier); and a branch that holds any records-tier commit runs the fast
+part at its merge (`python scripts/check_verdicts.py --merge-gate master..<branch>`; the merge checklist's E-274
+shortcut needs a full verdict at the tip and no records commit in the range). What is not covered is a records commit
+made on master itself between merges: there the next full tier is the next code commit or merge. The remedy is to
+re-run this procedure when such a test is added (`scripts/records_measure.py`; light, three fast-tier runs).
 
-The same holds for a module the measurement left unchanged and the scan does not name, if a records commit *edits*
-content it depends on in a way neither mutation imitates (the mutations insert and append; they rewrite no existing
-row). The scan marks every module whose own code names a record or scans the whole tree, which is where such a
-dependence is written; the residue is a test reaching a record's existing content only through package code.
+The three kinds insert, append and rewrite; a dependence on a record's content that none of them disturbs (a test that
+reads one particular row's wording, through package code) is the residue. The scan marks every module whose own code
+names a record, scans the whole tree or drives a known records reader, which is where such a dependence is written.

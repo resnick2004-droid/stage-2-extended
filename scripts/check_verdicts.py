@@ -22,6 +22,9 @@ only the records (`scripts/pre-commit`, THE RECORDS TIER), over a base tree that
 marked `records`. A records verdict makes a commit clean only when the commit has exactly one parent and that parent's
 tree is the verdict's base -- so the commit's own diff is records-only and its code is its parent's; it never counts
 for a merge, nor for a commit that touches code. `--tiers` prints every commit's tier (`full`, `records`, `merge`).
+`--merge-gate master..wt/x` is the merge checklist's E-274 shortcut (the red team's B-1 (3)): exit 0 -- the fast part
+may be skipped at the merge -- only when the tip's own commit has a FULL verdict and no commit of the range is
+records-tier or unclean; otherwise 1, and the merge runs the fast tier (a records commit ran only the marked tests).
 
 Exit 0 when every commit in the range is clean, 1 when any is listed, 2 when the range or the repository cannot be
 read. Prints one line per listed commit: `<sha> <subject>` and, indented, why.
@@ -29,6 +32,7 @@ read. Prints one line per listed commit: `<sha> <subject>` and, indented, why.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -40,7 +44,9 @@ LIMIT_S = 300
 
 
 def _git(args: list[str], cwd: Path | None = None) -> str:
-    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=LIMIT_S)
+    # m-4 (Q-240 red team): replace refs are not honoured, as in the hooks -- a commit's tree and parents are its own
+    env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1")
+    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=LIMIT_S, env=env)
     if p.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip() or p.stdout.strip()}")
     return p.stdout
@@ -126,6 +132,24 @@ def classify(rev_args: list[str], cwd: Path | None = None, log: Path | None = No
     return result
 
 
+def merge_gate(rows: list[tuple[str, str, str, str]], tip: str) -> tuple[bool, str]:
+    """(may the merge skip the fast part, why) -- the merge checklist's E-274 shortcut under Q-240 (the red team's B-1
+    (3)): only when the branch tip's own commit has a FULL verdict and no commit of the range is records-tier or
+    unclean. A records commit ran only the marked tests, so a branch holding one runs the fast tier at the merge."""
+    tiers = {sha: tier for sha, _, tier, _ in rows}
+    if tip not in tiers:
+        return False, f"the tip {tip[:10]} is not in the range"
+    if tiers[tip] != "full":
+        return False, f"the tip {tip[:10]} has no full verdict of its own (its tier: {tiers[tip]})"
+    rec = [sha for sha, t in tiers.items() if t == "records"]
+    if rec:
+        return False, f"{len(rec)} records-tier commit(s) in the range (first {rec[0][:10]}): they ran only the marked tests"
+    bad = [sha for sha, t in tiers.items() if t == "none"]
+    if bad:
+        return False, f"{len(bad)} commit(s) without a verdict (first {bad[0][:10]})"
+    return True, f"the tip {tip[:10]} has a full verdict and every commit of the range is full or merge-covered"
+
+
 def unverified(rev_args: list[str], cwd: Path | None = None, log: Path | None = None) -> list[tuple[str, str, str]]:
     """The commits in the range that are not clean, oldest first: (sha, subject, why)."""
     return [(sha, subject, why) for sha, subject, tier, why in classify(rev_args, cwd, log) if tier == "none"]
@@ -136,12 +160,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("revs", nargs="+", help="a rev-list range, e.g. master..wt/wt-levels")
     ap.add_argument("--log", type=Path, default=None, help=f"the verdict log (default <git-common-dir>/{LOG_NAME})")
     ap.add_argument("--tiers", action="store_true", help="print every commit's tier (full, records, merge, none)")
+    ap.add_argument("--merge-gate", action="store_true",
+                    help="for one range `<base>..<branch>`: exit 0 only when the merge may skip the fast part "
+                         "(the tip has a full verdict, no commit is records-tier or unclean), else 1")
     a = ap.parse_args(argv)
     try:
         rows = classify(a.revs, log=a.log)
+        tip = None
+        if a.merge_gate:
+            if len(a.revs) != 1 or ".." not in a.revs[0] or "..." in a.revs[0]:
+                raise RuntimeError("--merge-gate takes one range <base>..<branch>")
+            tip = _git(["rev-parse", "--verify", a.revs[0].split("..", 1)[1] + "^{commit}"]).strip()
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
         print(f"check_verdicts: {e}", file=sys.stderr)
         return 2
+    if a.merge_gate:
+        ok, why = merge_gate(rows, tip)
+        print(f"{'SKIP the fast part' if ok else 'RUN the fast tier at the merge'}: {why}")
+        return 0 if ok else 1
     listed = [r for r in rows if r[2] == "none"]
     if a.tiers:
         for sha, subject, tier, _ in rows:

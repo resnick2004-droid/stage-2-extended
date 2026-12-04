@@ -552,6 +552,120 @@ def test_check_verdicts_tells_a_records_verdict_from_a_full_one_and_never_counts
     assert rev(repo, names["rec"] + "^{tree}") not in full and rev(repo, names["rec"] + "^{tree}") in recs
 
 
+def _gate(r: Path, rng: str, script: Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(script or SCRIPTS / "check_verdicts.py"), "--merge-gate", rng], cwd=r,
+                          capture_output=True, text=True, timeout=LIMIT, env=clean_env())
+
+
+def gate_scenario(r: Path) -> list[str]:
+    """Three ranges the gate must send to the fast tier: a tip that is a merge with no verdict of its own (its
+    parents clean), a records commit under a full tip, an unverified commit under a full tip."""
+    base = rev(r)
+    git(r, "checkout", "-q", "-b", "side")
+    _plain_commit(r, "extended/m.py", "side")
+    record_full(r)
+    git(r, "checkout", "-q", "main")
+    _plain_commit(r, "code.py", "main")
+    record_full(r)
+    git(r, "merge", "-q", "--no-ff", "--no-verify", "-m", "merge side", "side")
+    out = [f"{base}..{rev(r)}"]                                    # fixed tips: HEAD moves on
+    base = rev(r)
+    c = _plain_commit(r, "code.py", "full")
+    record_full(r)
+    _plain_commit(r, "docs/a.md", "records")
+    _add_line(r, rev(r, "HEAD^{tree}"), f"tier=records base={rev(r, c + '^{tree}')} 1 passed")
+    _plain_commit(r, "code.py", "full tip")
+    record_full(r)
+    out.append(f"{base}..{rev(r)}")
+    base = rev(r)
+    _plain_commit(r, "code.py", "unverified")
+    _plain_commit(r, "code.py", "full tip")
+    record_full(r)
+    out.append(f"{base}..{rev(r)}")
+    return out
+
+
+GATE_MUTANTS = [
+    ("G1", "a tip without its own full verdict", ('    if tiers[tip] != "full":', "    if False:")),
+    ("G2", "a records commit in the range", ("    if rec:", "    if False:")),
+    ("G3", "an unclean commit in the range", ("    if bad:", "    if False:")),
+]
+
+
+def test_the_merge_gate_sends_each_scenario_to_the_fast_tier(repo):
+    for rng in gate_scenario(repo):
+        assert _gate(repo, rng).returncode == 1, rng
+
+
+@pytest.mark.parametrize("mid,what,edit_", GATE_MUTANTS, ids=[m[0] for m in GATE_MUTANTS])
+def test_each_merge_gate_rule_is_caught(tmp_path, mid, what, edit_):
+    text = (SCRIPTS / "check_verdicts.py").read_text(encoding="utf-8")
+    assert text.count(edit_[0]) == 1, edit_[0]
+    script = tmp_path / "check_verdicts_mutant.py"
+    script.write_text(text.replace(edit_[0], edit_[1]), encoding="utf-8")
+    r = make_repo(tmp_path / "m")
+    codes = [_gate(r, rng, script).returncode for rng in gate_scenario(r)]
+    assert 0 in codes, f"{mid} ({what}) SURVIVED: {codes}"
+
+
+def test_the_merge_gate_skips_the_fast_part_only_for_a_full_tip_and_no_records_commit_in_the_range(repo):
+    """The red team's B-1 (3): the merge checklist's E-274 shortcut needs a FULL verdict at the tip; a branch holding
+    any records-tier commit (it ran only the marked tests) or an unclean one runs the fast tier at the merge."""
+    base = rev(repo)
+    _plain_commit(repo, "code.py", "code")
+    record_full(repo)
+    p = _gate(repo, f"{base}..HEAD")
+    assert p.returncode == 0 and p.stdout.startswith("SKIP"), p.stdout + p.stderr
+    c_full = rev(repo)
+    _plain_commit(repo, "docs/a.md", "a records commit at the tip")
+    _add_line(repo, rev(repo, "HEAD^{tree}"), f"tier=records base={rev(repo, c_full + '^{tree}')} 1 passed")
+    assert _tiers(_check(repo, f"{base}..HEAD").stdout)[rev(repo)] == "records"
+    p = _gate(repo, f"{base}..HEAD")
+    assert p.returncode == 1 and "no full verdict" in p.stdout and "its tier: records" in p.stdout, p.stdout
+    _plain_commit(repo, "code.py", "code above the records commit")
+    record_full(repo)                                                     # a full tip above a records commit
+    p = _gate(repo, f"{base}..HEAD")
+    assert p.returncode == 1 and "records-tier" in p.stdout, p.stdout
+    p = _gate(repo, f"{c_full}~1..{c_full}")                              # the full commit alone: may skip
+    assert p.returncode == 0, p.stdout
+    _plain_commit(repo, "code.py", "an unverified tip")
+    p = _gate(repo, f"{rev(repo, 'HEAD~1')}..HEAD")
+    assert p.returncode == 1 and "no full verdict" in p.stdout, p.stdout
+    assert _gate(repo, "HEAD").returncode == 2                            # one range, always
+
+
+def test_check_verdicts_ignores_replace_refs(repo):
+    """m-4: a replace ref cannot lend an unverified commit another commit's tree (GIT_NO_REPLACE_OBJECTS)."""
+    base = rev(repo)
+    c_ok = _plain_commit(repo, "code.py", "verified")
+    record_full(repo)
+    c_bad = _plain_commit(repo, "extended/m.py", "unverified")
+    git(repo, "replace", c_bad, c_ok)                                     # c_bad now reads as c_ok's tree
+    assert rev(repo, c_bad + "^{tree}") == rev(repo, c_ok + "^{tree}")    # git honours it by default
+    assert _tiers(_check(repo, f"{base}..{c_bad}").stdout)[c_bad] == "none"
+
+
+@pytest.mark.parametrize("side_touches", [["docs/a.md"], ["code.py"]])
+def test_the_leads_merge_with_its_own_rows_never_takes_the_records_tier(repo, tmp_path, side_touches):
+    """The lead's practice: `git merge --no-commit` of a branch, its decision row and STATUS lines added in the merge
+    commit, the commit concluded with MERGE_HEAD present -- always the full tier, even when the branch and the lead's
+    lines touch only records."""
+    git(repo, "checkout", "-q", "-b", "wt/x")
+    for rel in side_touches:
+        edit(repo, rel, "the branch's change\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--no-verify", "-m", "the branch")
+    record_full(repo)
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--no-ff", "--no-commit", "wt/x", env=env(tmp_path))
+    for rel in ("DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md"):
+        edit(repo, rel, "the lead's line\n")
+        git(repo, "add", rel)
+    p = git(repo, "commit", "-q", "-m", "E-999: merged", env=env(tmp_path), check=False)
+    assert_full(repo, tmp_path, p)
+    assert len(git(repo, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()) == 3
+
+
 # ------------------------------------------------------------------------------------------------ mutants
 
 def _scenario_merge(tmp: Path, hooks: Path) -> bool:

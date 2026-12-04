@@ -16,23 +16,30 @@ carry the marker. Two sources name them, and the marker must cover both (tests/t
    - a path into docs/ (the constant `docs`, or one starting `docs/` or holding `/docs/` or `\\docs\\`);
    - a Markdown glob (`*.md`);
    - a whole-tree scan: a git listing or search (`ls-files`, `ls-tree`, `grep`) or a recursive walk (`.rglob`,
-     `os.walk`).
+     `os.walk`);
+   - a records reader of the package (`RECORD_READERS`: `extended.trace`, `extended.report`, `scripts/trace_check.py`,
+     `scripts/build_report.py`, which read every number of the registered report pages), imported or named in a
+     string (a child process's code, a script's path) -- the red team's B-1: such a test reads the records' existing
+     content through package code, tolerantly, where neither a name nor an insert/append mutation shows it.
    It is conservative on purpose: a test that writes `DECISIONS.md` into a temporary folder is named too (it costs the
    records tier a little time, never a missed test).
 2. **The measurement** (`MEASURED`, the file `tests/records_marker_measured.txt`): the test modules whose outcome
-   changed when the records were mutated (Q-240: every records file given a decoy that breaks its form, then a valid
-   new row, each staged, and the whole fast tier run once against each). It catches what the scan cannot see: a test
+   changed when the records were mutated (Q-240: every records file given a decoy that breaks its form, a valid new
+   row, and a rewrite of its existing content -- digits altered, a row deleted -- each staged, and the fast tier run
+   against each). It catches what the scan cannot see: a test
    that reads a record through code of extended/, scripts/ or identity/ (the reader's held-out rows, the identity
    tokens, a script run in a child process).
 
 **Exemptions** (`EXEMPT`, the file `tests/records_marker_exempt.txt`): a module the scan names but the measurement
 showed unchanged under both mutations may be exempted, one line `<module>\t<digest>\t<reason>`. The digest is the
-sha256 of the module and every tests/ helper it imports (`closure`); an edit to any of them voids the exemption and the
-guard names the module again until it is marked or re-measured. A measured module can never be exempted.
+sha256 of the module, every tests/ helper it imports (`closure`) and the package modules each uses directly
+(`code_imports`, m-3); an edit to any of them voids the exemption and the guard names the module again until it is
+marked or re-measured. A measured module can never be exempted.
 
 **What neither can see** (said, not hidden): a test module added after the measurement that reads a record only through
-package code. Its failure on a records commit shows at the next full fast tier (every code commit and every merge runs
-it), never as a code defect under a records verdict -- a records verdict's commit changes no code. Re-measure
+package code. Its failure on a records commit shows at the next full fast tier -- every code commit runs it, and a
+merge whose branch holds a records-tier commit runs it at the merge (the merge checklist, Q-240 B-1 (3)) -- never as a
+code defect under a records verdict: a records verdict's commit changes no code. Re-measure
 (`docs/reviews/Q240_RECORDS_MARKER_MEASUREMENT_2026-12-03.md` names the procedure) when such tests are added.
 
 Light: the standard library only; reads the test files, never runs them.
@@ -61,6 +68,12 @@ GIT_SCANS = ("ls-files", "ls-tree", "grep")
 WALKS = ("rglob",)
 #: a file a docs/ path may end in that is not a record (a plan's script, a research table): such a path names no record
 NOT_RECORD_SUFFIXES = (".py", ".csv", ".json", ".txt", ".yaml", ".yml", ".parquet", ".pdf", ".png")
+#: package code known to read records' existing content, often tolerantly (Q-240 red team B-1): the trace registry
+#: and the report builder read every number of the registered report pages (docs/report/**). A test that imports one,
+#: or names it in a string (a child process's code, a script's path), reads the records through it.
+RECORD_READERS = ("extended.trace", "extended.report", "trace_check", "build_report")
+#: the package folders whose modules a test may import (the exemption digest covers them, m-3)
+CODE_DIRS = ("extended", "identity", "scripts")
 
 
 def _docstrings(tree: ast.AST) -> set[int]:
@@ -88,6 +101,30 @@ def constant_reasons(s: str) -> set[str]:
         out.add("a Markdown glob")
     if s in GIT_SCANS:
         out.add(f"git {s}")
+    out |= {f"a records reader: {r}" for r in RECORD_READERS if r in s}
+    return out
+
+
+def _imported(tree: ast.AST) -> set[str]:
+    """Every dotted module name a module imports (`from a import b` gives `a` and `a.b`), at any depth of its code."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names.add(node.module)
+            names |= {f"{node.module}.{a.name}" for a in node.names}
+    return names
+
+
+def import_reasons(tree: ast.AST) -> set[str]:
+    """A records reader imported (`import extended.trace`, `from extended import report`, `import trace_check` with
+    scripts/ on the path)."""
+    out = set()
+    for name in _imported(tree):
+        for r in RECORD_READERS:
+            if name == r or name.startswith(r + ".") or name.split(".")[-1] == r:
+                out.add(f"a records reader: {r}")
     return out
 
 
@@ -106,7 +143,7 @@ def direct_reasons(path: Path) -> set[str]:
     if tree is None:
         return {"unparsable"}
     skip = _docstrings(tree)
-    out: set[str] = set()
+    out: set[str] = import_reasons(tree)
     # a path built with `/` whose last part is a non-Markdown file (`ROOT / "docs" / "plans" / "x.py"`): its `docs`
     # names no record
     inner = {id(n.left) for n in ast.walk(tree) if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div)}
@@ -211,12 +248,52 @@ def closure(path: Path) -> list[Path]:
     return [seen[k] for k in sorted(seen)]
 
 
+def code_imports(path: Path) -> list[Path]:
+    """The package modules (extended/, identity/, scripts/) a module uses directly: those it imports (`extended.x`,
+    `from extended import x`, a bare `x` found as scripts/x.py or identity/x.py) and those it names by file
+    (`"run_clean.py"`, `"scripts/run_clean.py"`, as a script run in a child process). Direct only: the code they import
+    in turn is not followed (m-3: the re-measure trigger names what an exempt test drives, not the whole package)."""
+    tree = _parse(path)
+    if tree is None:
+        return []
+    found: set[Path] = set()
+    for name in _imported(tree):
+        parts = name.split(".")
+        if parts[0] in CODE_DIRS and len(parts) > 1:
+            for k in range(len(parts), 1, -1):
+                p = ROOT.joinpath(*parts[:k]).with_suffix(".py")
+                if p.is_file():
+                    found.add(p)
+                    break
+        elif len(parts) == 1:
+            for d in ("scripts", "identity"):
+                p = ROOT / d / f"{name}.py"
+                if p.is_file():
+                    found.add(p)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith(".py") \
+                and "\n" not in node.value and len(node.value) < 200:
+            rel = node.value.replace("\\", "/")
+            base = rel.rsplit("/", 1)[-1]
+            cands = [ROOT / rel] if "/" in rel else [ROOT / d / base for d in CODE_DIRS]
+            found |= {p for p in cands if p.is_file() and p.resolve().parent.name in CODE_DIRS}
+    return sorted(found)
+
+
 def digest(path: Path) -> str:
-    """sha256 over the module and its tests/ helpers (each file's name and bytes, CRLF read as LF): an exemption holds
-    only while none of them has changed since it was measured."""
+    """sha256 over the module, its tests/ helpers and the package modules each of them uses directly (`code_imports`;
+    each file's path and bytes, CRLF read as LF): an exemption holds only while none of them has changed since it was
+    measured."""
+    files = {p.resolve(): p for p in closure(path)}
+    for p in list(files.values()):
+        for c in code_imports(p):
+            files.setdefault(c.resolve(), c)
     h = hashlib.sha256()
-    for p in closure(path):
-        h.update(p.name.encode("utf-8") + b"\0" + p.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    for key in sorted(files, key=lambda q: str(q).lower()):
+        p = files[key]
+        name = p.resolve().relative_to(ROOT.resolve()).as_posix() if p.resolve().is_relative_to(ROOT.resolve()) \
+            else p.name
+        h.update(name.encode("utf-8") + b"\0" + p.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return h.hexdigest()
 
 

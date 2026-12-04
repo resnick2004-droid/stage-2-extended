@@ -1,6 +1,7 @@
 # Q-240: the test modules whose outcome changed when the records were mutated (scripts/records_measure.py; the
 # procedure: docs/reviews/Q240_RECORDS_MARKER_MEASUREMENT_2026-12-03.md). Each must carry the records marker
 # (tests/test_records_marker.py). Sorted, one a line; names only.
+# The rewrite pass (the red team's B-1 (2)) added its module below as well.
 tests/test_archive_queue.py
 tests/test_bon_draft.py
 tests/test_calendar_fomc_minutes.py
@@ -67,6 +68,7 @@ tests/test_survey_screen.py
 tests/test_three_way_design.py
 tests/test_three_way_mutations.py
 tests/test_three_way_runner.py
+tests/test_trace_check.py
 tests/test_triggers.py
 tests/test_user_spend.py
 tests/test_w42_freeze_on_disk.py

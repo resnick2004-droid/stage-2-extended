@@ -5,13 +5,17 @@
   (`scripts/records_scan.py`) re-run over every test module, and the measured list (`tests/records_marker_measured.txt`,
   Q-240's mutation measurement), together; a module named by either without the marker fails here, naming it.
 - **The scan can fail** (positive controls on planted modules): a records file's name, a docs/ path, a Markdown glob, a
-  git listing or a recursive walk is caught, in the module or in a tests/ helper it imports; a planted unmarked reader
-  is named missing, and marking it clears it.
+  git listing, a recursive walk or a records reader of the package (`extended.trace`, `extended.report`,
+  `scripts/trace_check.py`, `scripts/build_report.py`; the red team's B-1 (4)) is caught, in the module or in a tests/
+  helper it imports; a planted unmarked reader is named missing, and marking it clears it.
+- **The rewrite control** (B-1 (2)): a tolerant reader of a number already on the page passes the decoy and the valid
+  row and fails only under the rewrite mutation (existing digits altered, a row deleted).
 - **The decoy control**: a module that reads DECISIONS.md under a computed name is missed by the scan, yet the
   measurement's decoy (`scripts/records_measure.py`) turns its passing test into a failing one -- the reason the
   measured list exists beside the scan.
 - **Exemptions** (`tests/records_marker_exempt.txt`): a module the scan names but the measurement showed unchanged is
-  let off only while its digest (the module and its tests/ helpers) is the one measured and it is not in the measured
+  let off only while its digest (the module, its tests/ helpers and the package code they use, m-3) is the one
+  measured and it is not in the measured
   list; an edit to it or a helper voids the exemption, and a stale or impossible line fails the guard.
 - **The marker** is registered, and `has_marker` reads a module-level `pytestmark` alone or in a list, never a mark on
   one function.
@@ -112,6 +116,13 @@ def _module(tmp: Path, name: str, body: str) -> Path:
     ('import subprocess\ndef test_a():\n    subprocess.check_output(["git", "grep", "-l", "x"])\n', "git grep"),
     ('from pathlib import Path\ndef test_a():\n    list(Path(".").rglob("x"))\n', ".rglob"),
     ('import os\ndef test_a():\n    list(os.walk("."))\n', ".walk"),
+    # the red team's B-1 (4): a records reader of the package, imported or named (the trace check's own test's forms)
+    ('import extended.trace as T\ndef test_a():\n    T\n', "a records reader: extended.trace"),
+    ('from extended import report\ndef test_a():\n    report\n', "a records reader: extended.report"),
+    ('from extended.report import build\ndef test_a():\n    build\n', "a records reader: extended.report"),
+    ('from pathlib import Path\ndef test_a():\n    Path("scripts") / "trace_check.py"\n', "a records reader: trace_check"),
+    ('CODE = f"import extended.trace as T\\nT.run({1})"\ndef test_a():\n    CODE\n', "a records reader: extended.trace"),
+    ('import build_report\ndef test_a():\n    build_report\n', "a records reader: build_report"),
 ])
 def test_the_scan_catches_each_kind_of_read(tmp_path, body, why):
     p = _module(tmp_path, "test_planted.py", body)
@@ -124,6 +135,7 @@ def test_the_scan_catches_each_kind_of_read(tmp_path, body, why):
     'PLAN = "docs/research/dates.csv"\n',
     "import ast\ndef test_a():\n    list(ast.walk(ast.parse('x')))\n",
     "def test_a(walker):\n    walker.walk(1, 2)\n",
+    "from extended import h3a_report\nimport extended.fasttier_report\ndef test_a():\n    h3a_report\n",
 ])
 def test_the_scan_names_no_record_where_none_is_read(tmp_path, body):
     """A docs/ path to a plan's script or a table is no record; `ast.walk` and a walker's `.walk` walk no files."""
@@ -238,6 +250,76 @@ def test_the_decoy_control_a_test_the_scan_misses_is_caught_by_the_measurement(t
     decoy = run("decoy")
     assert set(decoy.values()) == {"failed"}, decoy
     assert list(RM.changed([decoy], clean)) == ["tests/test_decoy_control.py"]
+
+
+TOLERANT_MODULE = '''from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+NAME = "".join(["DECI", "SIONS"]) + ".md"            # a computed name: the static scan cannot see it
+
+
+def test_the_traced_number_is_still_on_the_page():
+    text = (ROOT / NAME).read_text(encoding="utf-8", errors="replace")      # tolerant, as the vendored trace reads
+    assert "| 41.7 |" in text
+'''
+
+
+def test_the_rewrite_control_a_tolerant_reader_is_caught_only_by_the_rewrite(tmp_path):
+    """The red team's B-1 (2): a reader that tolerates bad bytes and checks a number already on the page passes the
+    decoy and the valid row (they insert and append), and fails only when existing content is rewritten -- the reason
+    for the third mutation kind."""
+    log = tmp_path / "DECISIONS.md"
+    original = b"| id | date | value | basis |\n|---|---|---|---|\n| E-1 | 2026-12-03 | 41.7 | x |\n"
+    mod = _module(tmp_path, "test_tolerant_control.py", TOLERANT_MODULE)
+    assert RS.reasons(mod) == {}, "the planted module is meant to be invisible to the scan"
+
+    def run(tag: str, kind: str | None) -> dict[str, str]:
+        log.write_bytes(original if kind is None else RM.mutate_md(original, kind, "DECISIONS.md"))
+        junit = tmp_path / f"{tag}.xml"
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-o", "addopts=",
+                        f"--junitxml={junit}", str(mod)], cwd=tmp_path, capture_output=True, text=True, timeout=300)
+        return RM.outcomes(junit)
+
+    clean = run("clean", None)
+    assert set(clean.values()) == {"passed"}, clean
+    assert RM.changed([run("decoy", "decoy"), run("row", "row")], clean) == {}      # insert and append miss it
+    rewrite = run("rewrite", "rewrite")
+    assert set(rewrite.values()) == {"failed"}, rewrite
+    assert list(RM.changed([rewrite], clean)) == ["tests/test_tolerant_control.py"]
+
+
+def test_the_rewrite_mutation_alters_existing_content_and_adds_nothing():
+    lf = b"# t 2026\n\n| id | v |\n|---|---|\n| E-1 | 19 |\n| E-2 | 90 |\n\ntext 5\n"
+    w = RM.mutate_md(lf, "rewrite", "DECISIONS.md")
+    assert w == b"# t 3137\n\n| id | v |\n|---|---|\n| E-2 | 20 |\n\ntext 6\n"   # digits rotated, the last row gone
+    crlf = RM.mutate_md(lf.replace(b"\n", b"\r\n"), "rewrite", "STATUS.md")
+    assert crlf == w.replace(b"\n", b"\r\n")
+    assert RM.mutate_md(b"one 1\n\ntwo 2\n", "rewrite", "docs/a.md") == b"one 2\n\n"       # no table: a paragraph
+    import json
+    m = json.loads(RM.mutate_mac(b'{"version": 1, "runs": [{"name": "r9", "on": true, "x": 2.5}]}', "rewrite"))
+    assert m == {"version": 2, "runs": [{"name": "r0", "on": True, "x": 2.5}]}
+
+
+def test_an_exemption_digest_covers_the_package_code_the_test_drives(tmp_path, monkeypatch):
+    """m-3: an exempt module's digest covers the package modules it imports or runs by file, so an edit to the script
+    it drives voids the exemption."""
+    monkeypatch.setattr(RS, "ROOT", tmp_path)
+    monkeypatch.setattr(RS, "TESTS", tmp_path / "tests")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "extended").mkdir()
+    script = tmp_path / "scripts" / "driven.py"
+    script.write_text("print(1)\n", encoding="utf-8")
+    lib = tmp_path / "extended" / "lib.py"
+    lib.write_text("X = 1\n", encoding="utf-8")
+    p = _module(tmp_path, "test_drives.py", 'from pathlib import Path\nfrom extended import lib\n\n\n'
+                'def test_a():\n    assert (Path("scripts") / "driven.py") and lib.X\n')
+    RS._parse.cache_clear()
+    assert {q.name for q in RS.code_imports(p)} == {"driven.py", "lib.py"}
+    d0 = RS.digest(p)
+    script.write_text("print(2)\n", encoding="utf-8")
+    d1 = RS.digest(p)
+    lib.write_text("X = 2\n", encoding="utf-8")
+    assert len({d0, d1, RS.digest(p)}) == 3
 
 
 def test_the_measurement_mutations_are_well_formed():
