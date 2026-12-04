@@ -306,6 +306,92 @@ def stop_caps() -> dict[str, Any]:
             "source": sa["source"]}
 
 
+#: Q-264, the lead's rulings: the stop band the route stands aside outside and the gate refuses outside
+#: (`survey_screen.stop_band_key`) is D-212 (1)'s arithmetic, read from Stage 2's vendored file (`stop_band.csv`,
+#: `propedge/research/stop_band.py` `band_rows`). Round 2: **at the design's own state risks** -- per state the design
+#: trades, the narrow edge max(the state's `cost_drag_floor_ticks`, ceil(risk / (the state's `cap_micros` x tick
+#: value))) and the wide edge floor(risk / tick value); the design's band the intersection over its states
+#: (`design_band`). The file's rows are the same arithmetic at Stage 2's fixed risks (`stop_band`: the Combine's row)
+STOP_BAND_REL = "vendor/stage2/results/stop_band.csv"
+STOP_BAND_MARKET, STOP_BAND_STATE = "NQ", "combine"
+#: the states a design trades and the lever setting each one's dollar risk (S3 the evaluation's, S4 the funded
+#: account's in both of the file's funded tiers)
+STOP_BAND_STATES = (("combine", "S3"), ("funded_below_2000", "S4"), ("funded_at_or_above_2000", "S4"))
+
+
+def _stop_band_file() -> tuple[list[dict[str, str]], str]:
+    import csv
+    import hashlib
+
+    p = ROOT / STOP_BAND_REL
+    if not p.is_file():
+        raise LeverRefused(f"the stop band's file {STOP_BAND_REL} is absent")
+    raw = p.read_bytes()
+    rows = [r for r in csv.DictReader(raw.decode("utf-8").splitlines()) if r.get("market") == STOP_BAND_MARKET]
+    return rows, hashlib.sha256(raw).hexdigest()
+
+
+def _whole(x: str, what: str) -> int:
+    v = float(x)
+    if not (v.is_integer() and v >= 1):
+        raise LeverRefused(f"{STOP_BAND_REL}: {what} {x!r} is not a whole number of at least one")
+    return int(v)
+
+
+def stop_band_rows() -> dict[str, Any]:
+    """The file's NQ rows of the states a design trades (`STOP_BAND_STATES`): {"rows": {state: {"risk", "tick_value",
+    "cap_micros", "cost_drag_floor_ticks", "cap_stop_ticks", "narrow_ticks", "wide_ticks"}}, "source", "sha256"}.
+    Refused unless each state has exactly one row, of whole ticks and micros, at a micro's tick value."""
+    rows, sha = _stop_band_file()
+    tv = float(stop_caps()["tick_value_mnq"])
+    out: dict[str, dict[str, Any]] = {}
+    for state, _ in STOP_BAND_STATES:
+        got = [r for r in rows if r.get("state") == state]
+        if len(got) != 1:
+            raise LeverRefused(f"{STOP_BAND_REL}: {len(got)} rows for {STOP_BAND_MARKET} {state}, not one")
+        r = got[0]
+        row = {"risk": float(r["risk"]), "tick_value": float(r["tick_value"]),
+               **{k: _whole(r[k], k) for k in ("cap_micros", "cost_drag_floor_ticks", "cap_stop_ticks",
+                                                "narrow_ticks", "wide_ticks")}}
+        if row["tick_value"] != tv:
+            raise LeverRefused(f"{STOP_BAND_REL}: {state}'s tick value {row['tick_value']} is not a micro's {tv}")
+        out[state] = row
+    return {"rows": out, "source": STOP_BAND_REL, "sha256": sha}
+
+
+def band_at_risk(row: Any, risk: float) -> tuple[int, int]:
+    """D-212 (1)'s band of one state at dollar risk `risk` (Stage 2's `band_rows` arithmetic, unchanged): (narrow,
+    wide) = (max(cost_drag_floor_ticks, ceil(risk / (cap_micros x tick_value))), floor(risk / tick_value))."""
+    r = float(risk)
+    if not (math.isfinite(r) and r > 0):
+        raise LeverRefused(f"a state's dollar risk is {risk!r}, not a positive amount")
+    tv, cap = float(row["tick_value"]), int(row["cap_micros"])
+    return max(int(row["cost_drag_floor_ticks"]), math.ceil(r / (cap * tv))), math.floor(r / tv)
+
+
+def design_band(s3: float, s4: float) -> dict[str, Any]:
+    """The design's stop band (Q-264 round 2): each traded state's `band_at_risk` at the design's risk for it (S3 the
+    evaluation's, S4 the funded account's), intersected: {"lo_ticks", "hi_ticks", "states": {state: [lo, hi]},
+    "risks": {"S3", "S4"}, "source", "sha256"}. The intersection may be empty (lo above hi): the route then stands
+    every day aside and the gate's `supply` drops the design."""
+    f = stop_band_rows()
+    risk = {"S3": float(s3), "S4": float(s4)}
+    states = {st: band_at_risk(f["rows"][st], risk[lever]) for st, lever in STOP_BAND_STATES}
+    return {"lo_ticks": max(lo for lo, _ in states.values()), "hi_ticks": min(hi for _, hi in states.values()),
+            "states": {k: list(v) for k, v in states.items()}, "risks": risk, "source": f["source"],
+            "sha256": f["sha256"]}
+
+
+def stop_band() -> dict[str, Any]:
+    """The Combine's NQ row of the file in whole ticks, both edges inside: {"lo_ticks", "hi_ticks", "source", "sha256"}
+    (D-212 (1) at Stage 2's fixed $1,500, the H4 gate's band; Q-264 round 2 reads each design's own, `design_band`)."""
+    f = stop_band_rows()
+    r = f["rows"][STOP_BAND_STATE]
+    if not r["narrow_ticks"] <= r["wide_ticks"]:
+        raise LeverRefused(f"{STOP_BAND_REL}: the band [{r['narrow_ticks']}, {r['wide_ticks']}] is not ordered")
+    return {"lo_ticks": r["narrow_ticks"], "hi_ticks": r["wide_ticks"], "source": f["source"], "sha256": f["sha256"]}
+
+
 #: S1's search-year reading (Q-171): the result file the lever space loads S1's range from, once it exists
 S1_RESULT = "results/s1_range.csv"
 S1_PATH = ROOT / S1_RESULT
@@ -913,7 +999,8 @@ def load(firm: str = "topstep") -> dict[str, Range]:
 
 __all__ = ["TABLE", "LAYERS", "CLASSES", "SOURCES", "LeverRefused", "NotComputed", "NotDeclared", "DroppedLever",
            "Declared", "DECLARED", "declared", "rule", "rule_status", "trading_day", "session_windows",
-           "trading_dates", "session_window_range", "Range", "stop_caps", "Lever", "LEVERS", "bounds", "space",
+           "trading_dates", "session_window_range", "Range", "stop_caps", "STOP_BAND_REL", "STOP_BAND_STATES", "stop_band_rows",
+           "band_at_risk", "design_band", "stop_band", "Lever", "LEVERS", "bounds", "space",
            "refusals", "latency_cells", "check_design", "counts", "S1_RESULT", "S1_PATH", "stop_width", "load",
            "T7_RESULT", "T7_PATH", "ny_boundary", "check_ny_boundary", "deal_pools", "state_risk", "FIRMS",
            "require_declared", "HELD_UNTIL_WIRED", "held_value"]

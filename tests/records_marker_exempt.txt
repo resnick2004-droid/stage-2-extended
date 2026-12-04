@@ -5,6 +5,4 @@
 tests/test_family_o_states.py	d918f2f2729c625fc48511dd5260fe32dba7ed2e6bdd47a6b5f2381493d85b28	its Markdown glob is prereg/F-*.md, not a record
 tests/test_family_stats.py	3b07001ffad976005fb069fb983c5ed3bc022243794d5b25f8a86b84907489ac	its Markdown globs are patterns read out of tests/*.py; it reads prereg/, no record
 tests/test_records_tier.py	2f3836709f97dfd70895c1fd7d88207f16ec2b831b53bf0a5d1105cba6b3f550	every record it names is written into a throwaway repository; it reads the hooks
-tests/test_run_clean.py	3ffa178b01c06c950157164629fca776fa8b0b4ebc59fdb999ab6fba5ae7e5ad	its git ls-tree reads a synthetic repository
-tests/test_run_clean_supply.py	06753ed4f655918002c33ac8549df0ed4c7e5eabe8a769cb899fcb1989240316	its rglob walks a temporary checkout; it copies code files only
 tests/test_vol_descriptive_authorised.py	9eab32875873b92f65db2a7b355b2d60461613a33c2d69a577db675fcd3ab0d8	its DECISIONS.md is a synthetic tree's (tmp), never this tree's

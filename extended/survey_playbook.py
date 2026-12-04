@@ -17,9 +17,11 @@ sends, schedules or formats an order for a machine, and nothing here reads a fil
 **The stop** (S1, the route's rule, `survey_route.stop_on`): the day's trailing range T(d) -- `trail20_range_pts`
 over the 20 prior walked sessions, read per session as `s1_range.LEVER_SESSIONS` maps it (`ny` for both NY AM and NY
 PM, each overnight session its own), from bars closed before the alert -- times the component's k, checked against the
-caps unrounded (both edges inclusive), then whole ticks half up, at least one. **The three stand-aside reasons are
-exactly `survey_route.STAND_ASIDE`**: `no_trail` (T(d) undefined), `below_floor`, `above_cap`. The playbook states the
-rule and its parameters (k, the caps in ticks, the tick) and computes it from them, never by calling the route.
+caps unrounded (both edges inclusive), then whole ticks half up, at least one, then the rounded stop against the
+design's stop band (both edges inclusive; Q-264: D-212 (1) at its S3 and S4). **The stand-aside reasons are exactly
+`survey_route.STAND_ASIDE`**: `no_trail` (T(d) undefined), `below_floor`, `above_cap`, `below_band`, `above_band`. The
+playbook states the rule and its parameters (k, the caps and the band in ticks, the tick) and computes it from them,
+never by calling the route.
 
 **The size, the routing and the end** (E-313 (2): the sizing the evaluation applies, the firm path's `TierSizedDraw`
 under the registered rule; E-321 rulings 1 and 2: the engine's own routing and the causal end):
@@ -77,13 +79,16 @@ class PlaybookRefused(ValueError):
 
 @dataclass(frozen=True)
 class StopRule:
-    """S1's translation for one component: k times the session's trailing range, the caps in ticks, the tick."""
+    """S1's translation for one component: k times the session's trailing range, the caps in ticks, the tick, and the
+    design's stop band in ticks (Q-264: the rounded stop stands aside outside it)."""
 
     k: float
     session: str
     floor_ticks: int
     cap_ticks: int
     tick: float
+    band_lo_ticks: int
+    band_hi_ticks: int
 
     def stop(self, trail_pts: float) -> tuple[int | None, str]:
         if not math.isfinite(float(trail_pts)):
@@ -93,7 +98,12 @@ class StopRule:
             return None, "below_floor"
         if x > int(self.cap_ticks) * float(self.tick):
             return None, "above_cap"
-        return max(1, int(math.floor(x / float(self.tick) + 0.5))), ""
+        s = max(1, int(math.floor(x / float(self.tick) + 0.5)))
+        if s < int(self.band_lo_ticks):
+            return None, "below_band"
+        if s > int(self.band_hi_ticks):
+            return None, "above_band"
+        return s, ""
 
 
 @dataclass(frozen=True)
@@ -299,17 +309,17 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
 def write(job: Any) -> Playbook:
     """The design's playbook from the runner's job: each component's trigger, side, window, entry, w, stop rule and
     parameters (the route's), the size, routing and end (the evaluation's), every lever's value (the job's)."""
-    from extended import lever_space as LS
     from extended import triggers as T
     from extended import walker as W
 
-    caps = LS.stop_caps()
+    caps = SR.limits(job.route)
     comps = []
     for sl in job.route.slots:
         comps.append(Component(sl.name, sl.session, sl.source, sl.side_rule, (int(sl.first), int(sl.last)),
                                sl.latency, sl.entry, float(sl.w),
                                StopRule(float(sl.k), S1R.LEVER_SESSIONS[sl.session], int(caps["floor_ticks"]),
-                                        int(caps["cap_ticks"]), float(W.TICK)), dict(sl.params)))
+                                        int(caps["cap_ticks"]), float(W.TICK), int(caps["band_lo_ticks"]),
+                                        int(caps["band_hi_ticks"])), dict(sl.params)))
     gap = job.args["draws"].get("one_at_a_time")
     if gap is None:
         raise PlaybookRefused("REFUSED: the job's draws hold no one-position-at-a-time rule (D-429)")
@@ -333,7 +343,8 @@ def component_lines(c: Component) -> list[str]:
         out.append(f"  Parameter {key} = {shown}.")
     out.append(f"  Stop: {c.stop.k:g} x the {c.stop.session} trailing range (20 prior walked sessions), in whole "
                f"ticks half up; stand aside when the range is undefined, below {c.stop.floor_ticks} ticks or above "
-               f"{c.stop.cap_ticks} ticks.")
+               f"{c.stop.cap_ticks} ticks, or when the stop in ticks is below {c.stop.band_lo_ticks} or above "
+               f"{c.stop.band_hi_ticks} (the stop band at this design's risks).")
     return out
 
 

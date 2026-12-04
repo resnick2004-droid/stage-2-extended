@@ -11,7 +11,8 @@ import and `load_world` had never run on the bars. Light, no bar read:
 * `survey_reading.load_script`: the same file twice is one module; a name registered from another file refuses; a
   failed load leaves no registration;
 * **the static guard**: every `exec_module` on the deciding path (`extended/`, `identity/`, the pilot, the survey's
-  entry script) follows a `sys.modules[...]` registration, or is `load_script`'s own; its positive control flags an
+  entry script, and every `.py` file on the draft's deciding-files line, read from the draft -- Q-263, the fix
+  check's f-4) follows a `sys.modules[...]` registration, or is `load_script`'s own; its positive control flags an
   unregistered load.
 """
 from __future__ import annotations
@@ -86,6 +87,17 @@ def test_load_script_is_one_module_refuses_another_file_and_cleans_a_failed_load
 
 DECIDING = ("extended", "identity")
 EXTRA = ("scripts/f13_pilot.py", "scripts/survey_run.py")
+#: Q-263 (the Q-247 fix check's f-4): the draft's own deciding-files line, read from it, is scanned too
+DRAFT = "prereg/DRAFT_F-13_topstep_survey.md"
+DECIDING_LINE = "- **The deciding files:**"
+
+
+def deciding_line_files(text: str) -> list[str]:
+    """The `.py` files the draft's deciding-files line names (section 1), in its order."""
+    line = next((ln for ln in text.splitlines() if ln.startswith(DECIDING_LINE)), None)
+    if line is None:
+        raise AssertionError(f"the draft has no line beginning {DECIDING_LINE!r}")
+    return [m for m in re.findall(r"`([^`]+)`", line) if m.endswith(".py")]
 #: files that name `exec_module` only in text (a scanner's vocabulary), never a load
 TEXT_ONLY = {"extended/identity_cover.py"}
 
@@ -112,8 +124,13 @@ def test_every_by_path_load_on_the_deciding_path_is_registered():
             rel = p.relative_to(ROOT).as_posix()
             if rel not in TEXT_ONLY:
                 files[rel] = p.read_text(encoding="utf-8")
-    for rel in EXTRA:
-        if (ROOT / rel).is_file():
+    line = deciding_line_files((ROOT / DRAFT).read_text(encoding="utf-8"))
+    assert {"scripts/wave42_r2_apply.py", "scripts/wave42_apply.py", "scripts/h4_rebaseline.py",
+            "scripts/run_clean.py"} <= set(line), line             # f-4: the scripts the earlier scan missed
+    missing = [rel for rel in line if not (ROOT / rel).is_file()]
+    assert missing == [], f"the deciding-files line names files absent here: {missing}"
+    for rel in tuple(EXTRA) + tuple(line):
+        if (ROOT / rel).is_file() and rel not in TEXT_ONLY:
             files[rel] = (ROOT / rel).read_text(encoding="utf-8")
     assert unregistered(files) == []
     control = {"x.py": "spec = importlib.util.spec_from_file_location(n, p)\nmod = importlib.util.module_from_spec(spec)"

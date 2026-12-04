@@ -427,3 +427,143 @@ def test_a_lie_in_the_prune_report_is_refused_by_the_audit(world, tmp_path):
         decl = declare(tmp_path, PW.parts_of("plateau", defect="lie"))
     code, log = child(world["root"], decl, tmp_path / "out")
     assert code == 3 and "the prune's bound is broken" in log, log[-2000:]
+
+
+# ------------------------------------------------------------------------------------------------ Q-263: the fix check
+
+
+def test_an_unpicklable_worker_refusal_spends_the_run_as_the_serial_run_does(world, tmp_path):
+    """f-1 (the Q-247 fix check), through a real process pool, with a three-argument exception
+    (`survey_parallel_world.ThreeArg`, shaped as the reader's held-out guard) raised by the
+    real path. (The child exits 3 only on a `SurveyRefused`; any other exception leaves it by 1.)
+
+    * raised everywhere (`unpicklable`): the serial run raises it where its deferral is forced -- spent, its failure
+      record written, never `survey-crashed:` -- and the run with two workers ends the same way (the same exit, the
+      same exception, its end marked `refused`);
+    * raised in a worker only (`unpicklable_worker`) -- where it crossed back by pickle and broke the pool, a resumable
+      crash -- the worker returns it as a `WorkerRefused` carrying its name and message: the run is spent (never
+      `survey-crashed:`, no broken pool), its end marked `refused`, its failure record holding the guard's message;
+      the serial run of the same declaration, which never meets it, completes."""
+    with W.world_w42_shas():
+        decl = declare(tmp_path / "a", PW.parts_of("plateau", defect="unpicklable"))
+    code_s, log = child(world["root"], decl, tmp_path / "ser")
+    assert code_s != 0 and "survey-crashed:" not in log, log[-2000:]
+    assert "ThreeArg" in log and PW.UNPICKLABLE_TEXT in log, log[-2000:]
+    fail = pd.read_csv(tmp_path / "ser" / "F-99_survey_failure.csv", dtype=str, keep_default_na=False)
+    assert list(fail["exception"]) == ["ThreeArg"] and PW.UNPICKLABLE_TEXT in fail["message"].iloc[0]
+    code, log = child(world["root"], decl, tmp_path / "par", ckpt=tmp_path / "ck", workers=2)
+    assert code == code_s and "survey-crashed:" not in log, (code, code_s, log[-3000:])
+    ended = json.loads((tmp_path / "ck" / "ended.json").read_text(encoding="utf-8"))
+    assert ended["how"] == "refused" and PW.UNPICKLABLE_TEXT in ended["message"], ended
+
+    with W.world_w42_shas():
+        decl = declare(tmp_path / "w", PW.parts_of("plateau", defect="unpicklable_worker"))
+    code, log = child(world["root"], decl, tmp_path / "wpar", ckpt=tmp_path / "wck", workers=2)
+    assert code == code_s, (code, log[-3000:])
+    assert "survey-crashed:" not in log and "BrokenProcessPool" not in log, log[-3000:]
+    ended = json.loads((tmp_path / "wck" / "ended.json").read_text(encoding="utf-8"))
+    assert ended["how"] == "refused" and ended["exception"] == "WorkerRefused", ended
+    assert "survey_parallel_world.ThreeArg" in ended["message"] and PW.UNPICKLABLE_TEXT in ended["message"], ended
+    fail = pd.read_csv(tmp_path / "wpar" / "F-99_survey_failure.csv", dtype=str, keep_default_na=False)
+    assert list(fail["exception"]) == ["WorkerRefused"] and PW.UNPICKLABLE_TEXT in fail["message"].iloc[0]
+    assert not (tmp_path / "ck" / SPL.RUNNING).exists() and not (tmp_path / "wck" / SPL.RUNNING).exists()
+    code, log = child(world["root"], decl, tmp_path / "wser")
+    assert code == 0, log[-2000:]
+
+
+def test_a_worker_value_or_exception_that_cannot_cross_back_is_a_refusal():
+    """f-1's unit: the hazard is real (the three-argument exception fails to unpickle), `_portable` returns a
+    `WorkerRefused` for it and for a value that will not pickle, and passes a picklable one through as itself; the
+    reader's two refusals (the same shape, the reader frozen by W42-R1 and W42-R2) cross as `WorkerRefused` carrying
+    their class and message."""
+    import pickle
+
+    from extended import reader as RDR
+
+    e = PW.ThreeArg(3, "what", "why")
+    with pytest.raises(TypeError):
+        pickle.loads(pickle.dumps(e))
+    st, got = SPL._portable(("err", e))
+    assert st == "err" and type(got) is SPL.WorkerRefused and "survey_parallel_world.ThreeArg" in str(got)
+    assert pickle.loads(pickle.dumps(got)).args == got.args
+    st, got = SPL._portable(("ok", lambda: 1))
+    assert st == "err" and type(got) is SPL.WorkerRefused and "cannot be pickled" in str(got)
+    v = ValueError("plain")
+    assert SPL._portable(("err", v)) == ("err", v) and SPL._portable(("ok", {"a": 1})) == ("ok", {"a": 1})
+    for x in (RDR.HeldOutRefused(min(RDR.RULES), "a read", "the held-out years"),
+              RDR.SupersededRefused("a read", "superseded")):
+        with pytest.raises(TypeError):                      # the reader is frozen (W42-R1, W42-R2): left as it is
+            pickle.loads(pickle.dumps(x))
+        st, got = SPL._portable(("err", x))
+        assert st == "err" and type(got) is SPL.WorkerRefused
+        assert f"extended.reader.{type(x).__name__}" in str(got) and str(x) in str(got)
+        assert str(pickle.loads(pickle.dumps(got))) == str(got)
+
+
+def test_a_crash_repeated_at_one_call_runs_it_in_the_surveys_process(tmp_path):
+    """f-2: a worker's crash at a call is noted in the checkpoint (key, position); after two at the same call and
+    position, a resumed run computes it in its own process -- a deterministic `MemoryError` there is the run's own
+    (raised as itself, spending the run), and a passing one gives the call's value, journaled as any other."""
+    from extended import search_space as SS
+
+    p = SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (1, 2), 0)
+    s = {"d": 1}
+    key = SPL.call_key("table_keys", s, p)
+
+    class Inner:
+        def __init__(self, fail):
+            self.fail = fail
+
+        def table_keys(self, schedule, protocol):
+            if self.fail:
+                raise MemoryError("an absurd array")
+            return "computed"
+
+    folder = tmp_path / "ck"
+    SPL.Journal.create(folder, {"declaration_sha256": "a" * 64}).close()
+    for n in (1, 2):
+        j = SPL.Journal.open(folder)
+        cr = SPL.CachedRunner(Inner(False), journal=j, checkpointed=True)
+        assert cr._serial == set()
+        cr._pending[key] = ("err", MemoryError("in a worker"))
+        with pytest.raises(SPL.WorkerCrashed):
+            cr.table_keys(s, p)
+        j.close()
+        assert [(r["key"], r["position"]) for r in SPL.read_crashes(folder)] == [(key, 0)] * n
+    assert SPL.serial_calls(folder) == {(key, 0)}
+    j = SPL.Journal.open(folder)
+    cr = SPL.CachedRunner(Inner(True), journal=j, checkpointed=True)
+    cr._pending[key] = ("ok", "never handed over")
+    with pytest.raises(MemoryError):
+        cr.table_keys(s, p)
+    j.close()
+    j = SPL.Journal.open(folder)
+    cr = SPL.CachedRunner(Inner(False), journal=j, checkpointed=True)
+    assert cr.table_keys(s, p) == "computed" and cr.counts["serial"] == 1 and j.appended == 1
+    j.close()
+
+
+def test_a_resume_reads_the_marks_again_under_its_hold(tmp_path, monkeypatch):
+    """f-3: the run being resumed ends (or begins its emit) between the first read of the marks and the hold -- the
+    marks are read again under the hold: refused (`RunRepeated`), the hold released, nothing written."""
+    for mark in ("ended.json", SPL.EMITTING):
+        folder = tmp_path / mark.replace(".", "_")
+        SPL.Journal.create(folder, {"declaration_sha256": "a" * 64}).close()
+        real = SPL.hold
+
+        def hold(f, mark=mark, real=real):
+            got = real(f)
+            (Path(f) / mark).write_text("{}", encoding="utf-8")     # the original run's end, landing in the race
+            return got
+
+        monkeypatch.setattr(SPL, "hold", hold)
+        with pytest.raises(SV.RunRepeated, match="read again under the hold"):
+            SV.open_checkpoint(folder)
+        monkeypatch.setattr(SPL, "hold", real)
+        assert not (folder / SPL.RUNNING).exists()
+        assert sorted(p.name for p in folder.iterdir()) == sorted([SPL.HEADER, SPL.JOURNAL, mark])
+    folder = tmp_path / "clean"
+    SPL.Journal.create(folder, {"declaration_sha256": "a" * 64}).close()
+    j = SV.open_checkpoint(folder)
+    assert (folder / SPL.RUNNING).exists()
+    j.close()

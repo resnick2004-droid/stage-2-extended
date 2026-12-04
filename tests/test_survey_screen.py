@@ -512,3 +512,26 @@ def test_the_real_bar_identity_on_synthetic_bars():
     assert out["fired"]["dropped"] and out["fired"]["s_i3"] is True and out["fired"]["units"] > 0
     assert out["fired"]["keys"]["stop_band"] > 0 and out["near"]["keys"]["stop_band"] == 0
     assert out["near"]["s_i1"] and out["fired"]["s_i1"] and out["planted_s_i1"] is False
+
+
+def test_the_screen_identitys_space_is_the_draft_blocks_and_refuses_while_the_map_is_not_cited():
+    """The Q-264 red team's m-4: `SPACE_PARAMS` is exactly the draft block's `parts.space.params` (the resolution map
+    and the stop reference cited), so the identity draws from the declared, bounded space; with the placeholders the
+    space refuses before any design is drawn."""
+    import sys
+
+    root = Path(__file__).resolve().parent.parent
+    if str(root / "scripts") not in sys.path:
+        sys.path.insert(0, str(root / "scripts"))
+    import f13_pilot as FP
+
+    from extended import survey_parts as SP
+
+    ID = _identity_module()
+    assert ID.SPACE_PARAMS == FP.block()["parts"]["space"]["params"]
+    assert {"resolution", "stops"} <= set(ID.SPACE_PARAMS)
+    import survey_route_world as RW
+
+    with RW.s1_loaded():
+        with pytest.raises(SP.PartsRefused, match="not cited"):
+            SP.make_space(**ID.SPACE_PARAMS)

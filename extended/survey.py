@@ -2671,6 +2671,25 @@ def _emitting(ckpt: Path | None, journal: Any, params: dict[str, Any]) -> None:
     _mark(ckpt, SPL.EMITTING, params["journal"])
 
 
+def open_checkpoint(ckpt: Path) -> Any:
+    """A resume's checkpoint opened (`survey_parallel.Journal.open`, its hold taken) and **its marks read again under
+    the hold** (Q-263, the Q-247 fix check's f-3): the run being resumed may have ended or begun its emit between the
+    first read of the marks and the hold -- either refuses here (`RunRepeated`), the hold released, nothing replayed
+    and no failure record written."""
+    from extended import survey_parallel as SPL
+
+    try:
+        journal = SPL.Journal.open(ckpt)
+    except SPL.CheckpointHeld as e:                         # the red team's m-4: one run on a checkpoint
+        raise RunRepeated(str(e)) from e
+    for mark in ("ended.json", SPL.EMITTING):
+        if os.path.lexists(Path(ckpt) / mark):
+            journal.close()
+            raise RunRepeated(f"REFUSED: the checkpoint {ckpt} records an ended run or an emit begun ({mark}), read "
+                              "again under the hold: only a killed run resumes")
+    return journal
+
+
 def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, pin_fixture: str | None = None,
                engine: Engine | None = None, writer: Callable[..., Any] | None = None,
                variants_writer: Callable[..., Path] | None = None, once_file: Path | str | None = None,
@@ -2764,10 +2783,7 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
     limits = tuple(E.P.Limit(lim["name"], lim["bound"], lim["direction"]) for lim in obj.limits)
     journal, saved = None, None
     if resuming:                                            # Q-247 item 5: every binding the same, or refused
-        try:
-            journal = SPL.Journal.open(ckpt)
-        except SPL.CheckpointHeld as e:                     # the red team's m-4: one run on a checkpoint
-            raise RunRepeated(str(e)) from e
+        journal = open_checkpoint(ckpt)
         saved = journal.header.get("once_line")
         bad = SPL.resume_problems(journal.header, checkpoint_header(sha, spec, process, bound, name, out_dir, fixture,
                                                                     saved)) + resume_once_problems(saved, once, sha)
@@ -2888,4 +2904,4 @@ __all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_r
            "read_design", "read_all", "draw_survey", "check_engine_rereads", "record_baselines", "run_rounds",
            "beats_baselines", "limits_inside", "no_harm", "do_nothing_floor", "not_paid_floor", "passes_floors",
            "finalist_candidates", "plateau_step", "choose_finalists", "heldout_problems",
-           "vendored_variants_writer", "variant_rows", "finalists_token", "emit", "emit_failure", "run_survey", "declare_parts"]
+           "vendored_variants_writer", "variant_rows", "finalists_token", "emit", "emit_failure", "open_checkpoint", "run_survey", "declare_parts"]

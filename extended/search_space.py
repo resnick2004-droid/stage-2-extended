@@ -52,8 +52,26 @@ legitimately excluded from a fixed design: a design means the same local window 
    window holds that slot on every date; and a window whose first mark falls inside the closed 08:30-08:59 CT window
    on any date is refused, since it cannot fill there -- `triggers.CLOSED_FIRST` to `CLOSED_LAST`);
 5. ``rule`` -- a combination no verified rule settles (`lever_space.check_design`: Back2Funded under the No
-   Activation Fee path, a latency off its source's cells), read from the record each time.
+   Activation Fee path, a latency off its source's cells), read from the record each time;
+6. ``resolution`` -- (Q-264, the lead's ruling) a component whose stop multiple k lies above its session's resolution
+   ceiling k*(w) at the design's w, or in a session with no feasible k at that w (`resolution_range.resolved_space`'s
+   constraint, present only on a space the resolution map narrowed). Since Q-264 round 3 the resolved space **draws
+   inside the region** (a dependent bound, below) and this class is a guard: it never fires on a drawn design and
+   still refuses a hand-built one outside;
+7. ``risk_room`` -- (Q-264 round 4, the lead's ruling) a design whose risk bound (S3's or S4's: the risk its own stops
+   can carry, `resolution_range.risk_bounds`) falls below the risk's lower bound, or whose on components have no stop
+   on any search-year day: counted, as every refused draw is;
+8. ``risk_bound`` -- a guard: a design whose S3 or S4 lies above its risk bound (never fires on a drawn design, whose
+   S3 and S4 are drawn under the bound; refuses a hand-built one).
 A refused cell is recorded in the ledger with its class and reason and is never returned as a design.
+
+**A dependent bound** (Q-264 round 3, the lead's ruling): a real or integer dimension may carry `lo_of` / `hi_of`,
+callables of the design decoded so far (reading only the earlier dimensions it names in `bound_on`), whose bounds
+always lie inside its static `lo`..`hi` (refused otherwise). The unit coordinate keeps its meaning -- a fraction of
+the dimension's span **at that design** (`Dim.bounds`): decoding, `unit_of` and the centre read the dependent bounds,
+so a Sobol point's balance holds on the region they draw. `_invalid` reads the **static** bounds only: the region a
+dependent bound draws is held, for a design built by hand, by the declared constraint that defines it (on the resolved
+space, the ``resolution`` class).
 
 **The sampler** (`Sampler`) is seeded explicitly (no default seed) and reproducible: a scrambled Sobol sequence
 (`method="sobol"`, drawn in power-of-two blocks and used in order) or a Latin hypercube (`"lhs"`, one block of the
@@ -160,7 +178,7 @@ OFF, ON = "off", "on"
 METHODS = ("sobol", "lhs")
 SEARCH_TAG = "search"
 #: the refusal classes, in the order `Space.check` applies them
-REFUSAL_CLASSES = ("tier1", "invalid", "collision", "session", "rule")
+REFUSAL_CLASSES = ("tier1", "invalid", "collision", "session", "rule", "resolution", "risk_room", "risk_bound")
 #: settings that are conduct tier 1 by definition (CHARTER 4; Stage 2 D-145): never sampled, whatever a space holds
 TIER_ONE = frozenset({
     "hedge_across_accounts", "hedge_across_firms", "opposite_positions", "copy_trade_across_accounts",
@@ -294,7 +312,8 @@ def searched(role: str) -> bool:
 class Dim:
     """One coordinate of the space. `values`: a categorical's static cells; `cells`: a dependent categorical's cells
     from the design so far, `labels` every value it can take; `after`: an integer starting at another's value;
-    `active_if`: (name, value) the dimension is active under; `lever`: the lever table's id; `slot`: its slot."""
+    `active_if`: (name, value) the dimension is active under; `lever`: the lever table's id; `slot`: its slot;
+    `lo_of` / `hi_of`: a dependent bound from the design so far (the module docstring), reading only `bound_on`."""
 
     name: str
     kind: str
@@ -308,10 +327,22 @@ class Dim:
     active_if: tuple[str, Any] | None = None
     lever: str = ""
     slot: str | None = None
+    lo_of: Callable[[Mapping[str, Any]], float] | None = None
+    hi_of: Callable[[Mapping[str, Any]], float] | None = None
+    bound_on: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
             raise SpaceRefused(f"dimension {self.name}: unknown kind {self.kind!r}")
+        if self.lo_of is not None or self.hi_of is not None:
+            if self.kind == CAT:
+                raise SpaceRefused(f"dimension {self.name}: a categorical's dependence is its cells, not a bound")
+            if self.after is not None:
+                raise SpaceRefused(f"dimension {self.name}: a dependent bound and `after` are not combined")
+            if not self.bound_on:
+                raise SpaceRefused(f"dimension {self.name}: a dependent bound names the dimensions it reads")
+        elif self.bound_on:
+            raise SpaceRefused(f"dimension {self.name}: `bound_on` without a dependent bound")
         if self.kind == CAT:
             if self.cells is None and not self.values:
                 raise SpaceRefused(f"dimension {self.name}: a categorical has cells")
@@ -333,9 +364,39 @@ class Dim:
     def every_value(self) -> tuple[Any, ...]:
         return tuple(self.labels) if self.cells is not None else tuple(self.values)
 
-    def lattice(self, lo: float) -> int:
-        """How many lattice points from `lo` to `hi`."""
-        return int(math.floor((float(self.hi) - lo) / float(self.step) + 1e-9)) + 1
+    def lattice(self, lo: float, hi: float | None = None) -> int:
+        """How many lattice points from `lo` to `hi` (default: the static high end)."""
+        top = float(self.hi) if hi is None else float(hi)
+        return int(math.floor((top - lo) / float(self.step) + 1e-9)) + 1
+
+    @property
+    def dependent(self) -> bool:
+        return self.lo_of is not None or self.hi_of is not None
+
+    def bounds(self, design: Mapping[str, Any]) -> tuple[float, float]:
+        """(lo, hi) of a real or integer dimension at the design so far: `after`'s value or the static low end, the
+        static high end, each replaced by its dependent bound when one is given -- refused unless finite, lo <= hi,
+        inside the static bounds and, on a lattice, on the static lattice."""
+        lo = float(design[self.after]) if self.after else float(self.lo)
+        hi = float(self.hi)
+        if not self.dependent:
+            return lo, hi
+        if self.lo_of is not None:
+            lo = float(self.lo_of(design))
+        if self.hi_of is not None:
+            hi = float(self.hi_of(design))
+        eps = 1e-9 * max(1.0, abs(float(self.lo)), abs(float(self.hi)))
+        if not (math.isfinite(lo) and math.isfinite(hi)) or hi < lo - eps:
+            raise SpaceRefused(f"dimension {self.name}: its dependent bounds [{lo}, {hi}] are not an interval")
+        if lo < float(self.lo) - eps or hi > float(self.hi) + eps:
+            raise SpaceRefused(f"dimension {self.name}: its dependent bounds [{lo}, {hi}] leave its static "
+                               f"[{self.lo}, {self.hi}]")
+        if self.step is not None:
+            for x in (lo, hi):
+                k = (x - float(self.lo)) / float(self.step)
+                if abs(k - round(k)) > 1e-6:
+                    raise SpaceRefused(f"dimension {self.name}: its dependent bound {x} is off its lattice")
+        return max(lo, float(self.lo)), min(max(hi, lo), float(self.hi))
 
 
 @dataclass(frozen=True)
@@ -398,7 +459,7 @@ class Space:
             raise SpaceRefused(f"dimension names repeat: {names}")
         seen: set[str] = set()
         for d in self.dims:
-            for ref in ([d.after] if d.after else []) + ([d.active_if[0]] if d.active_if else []):
+            for ref in ([d.after] if d.after else []) + ([d.active_if[0]] if d.active_if else []) + list(d.bound_on):
                 if ref not in seen:
                     raise SpaceRefused(f"dimension {d.name} refers to {ref!r}, which is not an earlier dimension")
             seen.add(d.name)
@@ -448,11 +509,11 @@ class Space:
                 cells = d.cells_of(out)
                 out[d.name] = cells[min(int(x * len(cells)), len(cells) - 1)]
             else:
-                lo = float(out[d.after]) if d.after else float(d.lo)
+                lo, hi = d.bounds(out)
                 if d.step is None:
-                    out[d.name] = lo + x * (float(d.hi) - lo)
+                    out[d.name] = lo + x * (hi - lo)
                 else:
-                    n = d.lattice(lo)
+                    n = d.lattice(lo, hi)
                     v = lo + min(int(x * n), n - 1) * float(d.step)
                     out[d.name] = int(round(v)) if d.kind == INT else v
         return out
@@ -468,11 +529,11 @@ class Space:
                 cells = d.cells_of(design)
                 u[j] = (cells.index(v) + 0.5) / len(cells)
             else:
-                lo = float(design[d.after]) if d.after else float(d.lo)
+                lo, hi = d.bounds(design)
                 if d.step is None:
-                    u[j] = 0.5 if d.hi == lo else (float(v) - lo) / (float(d.hi) - lo)
+                    u[j] = 0.5 if hi == lo else (float(v) - lo) / (hi - lo)
                 else:
-                    n = d.lattice(lo)
+                    n = d.lattice(lo, hi)
                     u[j] = (round((float(v) - lo) / float(d.step)) + 0.5) / n
         return np.clip(u, 0.0, np.nextafter(1.0, 0.0))
 
@@ -497,10 +558,10 @@ class Space:
         if dim.kind == CAT:
             cells = dim.cells_of(design)
             return cells[len(cells) // 2]
-        lo = float(design[dim.after]) if dim.after else float(dim.lo)
+        lo, hi = dim.bounds(design)
         if dim.step is None:
-            return lo + 0.5 * (float(dim.hi) - lo)
-        n = dim.lattice(lo)
+            return lo + 0.5 * (hi - lo)
+        n = dim.lattice(lo, hi)
         v = lo + (n // 2) * float(dim.step)
         return int(round(v)) if dim.kind == INT else v
 

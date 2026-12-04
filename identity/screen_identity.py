@@ -13,7 +13,8 @@ there either way.
 **The designs** (declared here, before any run): `SAMPLE` points of F-13's declared space (`survey_parts.make_space`
 at the draft's space parameters, `SPACE_PARAMS`) drawn by `search_space.Sampler` (Sobol) at the real-bar identities'
 seed (`survey_seeds`' `survey_topstep_identity`, on a ledger of its own), and two **built to fire** from the first of them
-(`fired_variants`): `wide_stops` (every on slot's S1 at its upper end: stops at the caps, outside the stop band) and
+(`fired_variants`): `wide_stops` (every on slot's S1 at its upper end: the widest stops, which since Q-264 (1) stand
+aside above the stop band rather than trade outside it) and
 `far_targets` (S2 at its upper end: targets far, trades reaching the 15:10 CT flatten). Nothing is chosen after a look.
 
 **Per design** (`design_identity`), tolerance zero:
@@ -63,11 +64,15 @@ if str(ROOT) not in sys.path:
 
 LAST = "2023-12-29"
 BLOCKS = (("2020-01-02", LAST),)
-#: F-13's draft space parameters (its survey-spec block's `parts.space.params`)
+#: F-13's draft space parameters -- exactly its survey-spec block's `parts.space.params`, the resolution map and the stop
+#: reference cited (the Q-264 red team's m-4; `tests/test_survey_screen.py` binds the two): so the identity draws from
+#: the declared, bounded space, and refuses while the map's clean run is not cited
 SPACE_PARAMS = {"slots": {"evening": 1, "asia": 1, "london": 1, "ny_am": 1, "ny_pm": 1},
                 "sources": {"evening": ["p14"], "asia": ["p14"], "london": ["p14"], "ny_am": ["p14", "rl3"],
                             "ny_pm": ["p14"]},
-                "held": {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}, "design_wide": ["S2"]}
+                "held": {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}, "design_wide": ["S2"],
+                "resolution": {"result": "results/f13_resolution_map.csv", "sha256": "<...> the map's clean run"},
+                "stops": {"result": "results/f13_stop_reference.csv", "sha256": "<...> the map's clean run"}}
 SIDE_RULES = {"p14": "with_breakout", "rl3": "fade"}
 PAIR_CAP = 0.05                                       # the draft's gate part parameter
 SAMPLE = 16
@@ -126,7 +131,7 @@ def taken_in_table(taken: Sequence[Mapping[str, Any]], table_keys: set[tuple[int
 def design_identity(name: str, design: Mapping[str, Any], *, rspace: Any, hist: Any, cal: Any,
                     kinds: Mapping[str, str], news_windows: Callable[[int], Sequence[Any]],
                     fee_for_stop: Callable[[int], float], tick_value: float, market_entry_ticks: float,
-                    base: Any, gate: Any, band: tuple[float, float], blocks: Sequence[Sequence[str]] = BLOCKS,
+                    base: Any, gate: Any, band: tuple[float, float] | None, blocks: Sequence[Sequence[str]] = BLOCKS,
                     source_params: Mapping[str, Mapping[str, Any]], side_rules: Mapping[str, Any] = SIDE_RULES,
                     stride: int = STRIDE, seed_indices: Sequence[int] = SEED_INDICES, horizon: int | None = None,
                     seed: int, part: int, screen_route: Callable[..., Any] | None = None) -> dict[str, Any]:
@@ -143,7 +148,10 @@ def design_identity(name: str, design: Mapping[str, Any], *, rspace: Any, hist: 
                                     source_params=source_params)
     table = SR.build(rt, hist, cal=cal, day_kinds=kinds, news_windows=news_windows, fee_for_stop=fee_for_stop,
                      tick_value=tick_value, market_entry_ticks=market_entry_ticks)
-    rep = SCR.route_report(table, blocks, band=band)
+    from extended import survey_reading as RD
+
+    own = RD.table_band(table, rt) if band is None else band      # None: the design's own, checked apart (Q-264 m-3)
+    rep = SCR.route_report(table, blocks, band=own)
     why = gate.table({k: np.array([float(rep.keys[k])]) for k in gate.table_keys})
     out: dict[str, Any] = {"design": name, "keys": dict(rep.keys), "dropped": bool(why), "reason": why or "",
                            "screen_trades": int(len(table.trades))}
@@ -183,15 +191,15 @@ def design_identity(name: str, design: Mapping[str, Any], *, rspace: Any, hist: 
     return out
 
 
-def sample_designs(space: Any, n: int, seed: int) -> list[dict[str, Any]]:
+def sample_designs(space: Any, n: int, seed: int, *, ledger: Any = None) -> list[dict[str, Any]]:
     """`n` Sobol points of the declared space at `seed`, on a ledger of their own (`survey_parts.reachability`'s
-    draw)."""
+    draw); `ledger` a fresh `CellLedger` the caller keeps to count the draw's refusals (the same draw)."""
     from extended import search_space as SS
 
     proto = SS.Protocol("composite", BLOCKS, (0,), 0)
     reread = tuple(range(1, 1 + SS.MIN_REREAD_SEEDS))
     return SS.Sampler(space, seed=int(seed), method="sobol").survey(
-        int(n), ledger=SS.CellLedger(), protocol=proto, reread_seeds=reread,
+        int(n), ledger=SS.CellLedger() if ledger is None else ledger, protocol=proto, reread_seeds=reread,
         declaration_sha256=SS.protocol_sha256(proto, reread))
 
 
@@ -326,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
 
     base = RN.base_job(seed=int(seed), bankroll=1e6)
     gate = SP.make_gate(pair_cap=PAIR_CAP)
-    band = stop_band(ROOT)
+    band = None                                             # each design's own band (Q-264 round 2)
     rows = []
     for name, d in designs.items():
         rspace = SP.route_space(SP.slots_of(d))
@@ -336,7 +344,8 @@ def main(argv: list[str] | None = None) -> int:
                                     source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
                                     seed=int(seed), part=int(part)))
     v = verdict(rows)
-    print(json.dumps({"identity": "Q-223 exact-bound screen", **v, "designs": rows, "band": band,
+    print(json.dumps({"identity": "Q-223 exact-bound screen", **v, "designs": rows,
+                      "band": "each design's own (Q-264 round 2)",
                       "seconds": round(time.perf_counter() - t0, 1), "tolerance": 0}, sort_keys=True, default=str))
     return 0 if v["holds"] else 1
 

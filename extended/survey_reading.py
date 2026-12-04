@@ -32,7 +32,7 @@ path bit for bit, `levers_path`'s (0)), at `survey_runner.arm_min_rpc(name)`, th
 rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identity names.
 
 **The gate's keys on the design's arm** (`survey_parts.GATE_KEYS`): the table keys (`survey_screen.TABLE_KEYS`) from
-the runner's own table, `survey_screen.route_table_keys` on the protocol's years and the world's stop band, broadcast
+the runner's own table, `survey_screen.route_table_keys` on the protocol's years and the design's stop band (`table_band`), broadcast
 over the units (the screen's S-I2 compares them unit by unit with the screen's own table, built apart); and
 the path keys, per unit (Q-246; the red team's B-1): `realised_risk`, the share of the unit's booked trades whose
 realised risk lies within `survey_parts.REALISED_TOL` of its allowance-capped intention (the firm path's per-trade
@@ -432,6 +432,28 @@ def unit_rows(rec: Any, st: Start, seeds: Sequence[int], *, name: str, arm: str,
     return out
 
 
+def table_band(rt_trades: Any, route: Any) -> tuple[float, float]:
+    """The band the gate's `stop_band` key reads (Q-264 round 2): the one the design's route stood aside outside, at its
+    own state risks (`survey_route.RouteTrades.band`, set by `survey_route.build`) -- never the world's fixed one.
+    **Checked apart** (the Q-264 red team's m-3): refused when the table or the route was built at the caps alone
+    (`survey_route.at_caps`: the map's and the route identity's, never a reading's), and when the table's band is not
+    `lever_space.design_band` recomputed at the route's own S3 and S4 (its firm levers, `survey_route.risks`)."""
+    from extended import lever_space as LS
+    from extended import survey_route as SR
+
+    b = getattr(rt_trades, "band", None)
+    if b is None:
+        raise ReadingRefused("REFUSED: the route table carries no stop band (survey_route.build sets it, Q-264)")
+    if getattr(rt_trades, "at_caps", False) or getattr(route, "at_caps", False):
+        raise ReadingRefused("REFUSED: a route table built at the caps alone (survey_route.at_caps) is never gated: "
+                             "its band is not the design's (Q-264)")
+    want = LS.design_band(*SR.risks(route))
+    if (float(b[0]), float(b[1])) != (float(want["lo_ticks"]), float(want["hi_ticks"])):
+        raise ReadingRefused("REFUSED: the route table's stop band is not lever_space.design_band at the route's "
+                             "own S3 and S4 (Q-264, the red team's m-3)")
+    return float(b[0]), float(b[1])
+
+
 def matrices(per_start: Sequence[Sequence[Mapping[str, Any]]], keys: Sequence[str]) -> dict[str, np.ndarray]:
     """{key: start-by-seed matrix} of the units' rows."""
     return {k: np.array([[float(u[k]) for u in lanes] for lanes in per_start], dtype=float) for k in keys}
@@ -455,7 +477,8 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     lag = int(prep.args["path"]["payout_lag_days"])
     lat = design_latency(prep)
     sides = table_sides(prep.table, prep.dates)
-    table = SCR.route_table_keys(prep.table, years=SCR.search_years(protocol.blocks), band=tuple(world.band))
+    table = SCR.route_table_keys(prep.table, years=SCR.search_years(protocol.blocks),
+                                 band=table_band(prep.table, prep.job.route))
     per, pos, real, nbook = [], {}, [], []
     for st in starts:
         run = RN.run_unit(prep, st.index, list(seeds), st.horizon, arm=RN.POINT, seed=seed, part=part, history=0,
@@ -620,11 +643,11 @@ def design_id(schedule: Mapping[str, Any]) -> str:
 
 def table_report(runner: Any, schedule: Mapping[str, Any], protocol: Any) -> Any:
     """The screen's table keys (`survey_screen.route_report`): the design's route table built from the bars, no
-    campaign, on the protocol's blocks and the world's stop band."""
+    campaign, on the protocol's blocks and the design's stop band (`table_band`, Q-264 round 2)."""
     check_protocol(protocol)
     w = runner.world
     table = _built_table(runner, schedule)              # Q-247: kept for the prune's report
-    return SCR.route_report(table, protocol.blocks, band=tuple(w.band))
+    return SCR.route_report(table, protocol.blocks, band=table_band(table, runner.job(schedule, w.base).route))
 
 
 def prepared(runner: Any, schedule: Mapping[str, Any]) -> Any:
@@ -860,7 +883,8 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> Worl
             fees[s] = float(A.fee_by_stop(fcfg, (int(s),), tv)[int(s)])
         return fees[s]
 
-    sb = h4._load_nq_stop_band(root)                     # the Combine band, as H4's gate and the screen's identity
+    sb = h4._load_nq_stop_band(root)                     # the Combine band, as H4's gate (F-13's gate reads each
+                                                         # design's own, `table_band`; Q-264 round 2)
     band = (float(sb["combine_lo"]), float(sb["combine_hi"]))
     base = RN.base_job(seed=SVS.issue(coin_role), bankroll=banks.pop())
     data = {rel: raw_sha(root / rel) for rel in (HA.H4_SEARCH_CALENDAR_REL, HA.H4_REG_CONSTANTS_REL)}
@@ -877,7 +901,7 @@ __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
            "max_size_micros", "news_log", "Start", "starts_of", "calendar_set",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
-           "unit_rows", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
+           "unit_rows", "table_band", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
            "real_output", "check_evaluator", "prune_report", "H4_RUNNER_MODULE", "load_script", "h4_runner",
            "raw_sha", "load_world"]

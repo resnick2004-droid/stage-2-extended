@@ -38,6 +38,12 @@ results/q121_vol_descriptive_a1.csv
 results/q121_vol_descriptive_a1.csv.manifest.json
 results/s1_range.csv
 results/s1_range.csv.manifest.json
+# F-13's stop reference (per S1 session and search-year day, the trailing range in ticks) and resolution map (its k
+# columns are s1_range's k bounds), both on E-245's rule (Q-264 round 6, n-1): supplied to a run, never committed
+results/f13_stop_reference.csv
+results/f13_stop_reference.csv.manifest.json
+results/f13_resolution_map.csv
+results/f13_resolution_map.csv.manifest.json
 
 # A worker's commit-message file, written in its own worktree (E-210; skill worker-protocol): never staged
 .commit_msg_*

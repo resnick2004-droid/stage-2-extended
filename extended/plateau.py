@@ -368,6 +368,12 @@ class PlateauVerdict:
     categoricals: str = TESTED
     beside: list[dict[str, Any]] = field(default_factory=list)
 
+    @property
+    def steppable(self) -> list[str]:
+        """Q-264 round 6 (n-3): the levers steppable for this candidate -- those counting live reads (`per_lever`),
+        in the space's order; every other stepped lever is in `unsteppable` with its reason."""
+        return list(self.per_lever)
+
 
 def _moved(space: SS.Space, design: Mapping[str, Any], name: str, k: int, step: Any) -> dict[str, Any] | None:
     d = space.dim(name)
@@ -502,6 +508,20 @@ def lever_reads(stepped: list[str], structural: list[str], generated: list[tuple
             continue
         per_lever[name] = live
     return per_lever, why
+
+
+def steppable(space: SS.Space, design: Mapping[str, Any], rule: PlateauRule, *, seed: int | None = None
+              ) -> dict[str, Any]:
+    """Q-264 round 6 (the fix check's n-3): which tested levers of `design` are steppable under `rule` **by the space
+    alone**, before any read -- {"steppable": [lever, ...], "unsteppable": {lever: why}} with `check`'s own reasons:
+    `NO_STEP` (no step generated), `ALL_REFUSED` (every step outside the bounds or refused by the space, e.g. S1 under
+    the resolution region). The same `neighbours`, `space.check` and `lever_reads` as `check`, every admitted neighbour
+    taken as read and live: a lever steppable here may still prove `ALL_INERT` once read; one unsteppable here is so in
+    `check` too. Reads nothing, draws nothing under the axes neighbourhood."""
+    nbs, _, structural = neighbours(space, design, rule, seed=seed)
+    rows = [{"levers": list(lv), "inert": False} for nb, _, lv in nbs if space.check(nb) is None]
+    per_lever, why = lever_reads(_tested(space, rule, design), list(structural), [lv for _, _, lv in nbs], rows)
+    return {"steppable": list(per_lever), "unsteppable": {**{n: NO_STEP for n in structural}, **why}}
 
 
 def holds(z: float, rule: PlateauRule) -> bool:
@@ -696,6 +716,6 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
 
 __all__ = ["TASK", "SIDES", "NEIGHBOURHOODS", "CELLS", "FORM", "RHO", "PlateauRefused", "p_all_hold",
            "critical_value", "critical_z", "size_bound",
-           "PlateauRule", "PlateauVerdict", "neighbours", "beside_neighbours", "lever_reads", "holds", "zscore",
+           "PlateauRule", "PlateauVerdict", "neighbours", "beside_neighbours", "lever_reads", "steppable", "holds", "zscore",
            "echoes", "paired", "check", "NO_STEP", "ALL_REFUSED", "ALL_INERT", "UNREADABLE", "TESTED", "BESIDE",
            "CATEGORICAL_MODES"]

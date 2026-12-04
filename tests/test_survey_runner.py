@@ -50,6 +50,14 @@ def test_an_evaluation_at_zero_contracts_with_room_left_ends():
     assert out["ended_out_of_room"] > 0 and out["sat"] > 0
 
 
+def test_no_account_ceiling_binds_under_the_band():
+    """Q-264 round 2: at every risk the band's narrow edge buys at most each state's cap (the control above it)."""
+    out = _child("ceiling-under-band")
+    assert out["ok"], out["problems"]
+    assert all(v["most"] <= v["file_cap"] <= v["registered_cap"] for v in out["states"].values())
+    assert out["before"] > out["states"]["combine"]["registered_cap"]
+
+
 def test_the_out_of_room_threshold_is_causal():
     """E-321 ruling 1: (a) fixed-stop jobs equal the vendored path; (b) the threshold unmoved by later days' stops;
     (c) the log minimum restored is killed on a range-scaled toy."""

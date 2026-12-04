@@ -15,7 +15,9 @@ The seeds here are small literals of these tests' own; none is a declared block.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
+import multiprocessing
 from typing import Any, Mapping
 
 import survey_screen_world as SW
@@ -28,19 +30,50 @@ TARGET = 3000.0
 CALLS: list[tuple[str, str]] = []
 
 
+class ThreeArg(RuntimeError):
+    """Q-263 (the Q-247 fix check's f-1): a refusal shaped as the reader's `HeldOutRefused` -- an `__init__` of three
+    arguments passing one message on, so pickle cannot rebuild it."""
+
+    def __init__(self, rule: int, what: str, why: str):
+        self.rule = rule
+        super().__init__(f"REFUSED (rule {rule}): {what}: {why}")
+
+
+UNPICKLABLE_TEXT = "a planted held-out guard in the real path"
+
+
 class Runner(SW.Runner):
-    """Q-223's runner with `real_path` and `prune_report` (the module docstring)."""
+    """Q-223's runner with `real_path` and `prune_report` (the module docstring); its planted defect `unpicklable`
+    (Q-263, f-1) raises a `ThreeArg` from every real path -- the worker's `real_path` and the serial run's deferral
+    (`design_run`'s thunk) alike, so the two runs force the same failure at the same call; `unpicklable_worker` raises
+    it only in a worker process (`multiprocessing.parent_process()`), so the only failure the run can meet is one that
+    crossed back from a worker."""
 
     def __init__(self, kind: str = "plateau", defect: str | None = None, base_q: float = 0.0, prune: str = "on"):
-        super().__init__(kind=kind, defect=defect if defect != "lie" else None, base_q=base_q)
+        super().__init__(kind=kind, defect=defect if defect not in ("lie", "unpicklable", "unpicklable_worker") else None, base_q=base_q)
         self.lie = defect == "lie"
+        self.unpicklable = defect == "unpicklable"
+        self.unpicklable_worker = defect == "unpicklable_worker"
         self.prune = prune
         if prune == "off":                                     # no prune offered: the survey takes none
             self.prune_report = None                          # type: ignore[assignment]
 
+    def design_run(self, schedule, protocol):
+        out = super().design_run(schedule, protocol)
+        if not self.unpicklable:
+            return out
+        from extended import survey_screen as SCR
+
+        def thunk():
+            raise ThreeArg(3, "the real path", UNPICKLABLE_TEXT)
+
+        return dataclasses.replace(out, real_path=SCR.Deferred(thunk))
+
     def real_path(self, schedule, protocol, trades_hash):
         from extended import survey_screen as SCR
 
+        if self.unpicklable or (self.unpicklable_worker and multiprocessing.parent_process() is not None):
+            raise ThreeArg(3, "the real path", UNPICKLABLE_TEXT)
         design = json.loads(schedule[1])
         if trades_hash != SW.trades_hash(design):
             raise ValueError("the real path's table is not the one the design's arm read")

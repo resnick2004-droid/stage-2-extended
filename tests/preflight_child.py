@@ -54,6 +54,10 @@ def _load(which: str):
     if which == "stop_columns":
         mod.baselines_part = _stub
         mod.designs_part = _stub
+    if which == "screen":                              # the Q-264 red team's m-4: the identity's space cites the map
+        # and the stop reference, which only the map's clean run writes; on the toys the box stands in for them, as
+        # `s1_loaded` stands in for S1 (the uncited refusal: tests/test_survey_screen.py)
+        mod.SPACE_PARAMS = {k: v for k, v in mod.SPACE_PARAMS.items() if k not in ("resolution", "stops")}
     return mod
 
 

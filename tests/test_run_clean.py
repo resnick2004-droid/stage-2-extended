@@ -33,6 +33,8 @@ if str(SCRIPTS) not in sys.path:
 import run_lock as RL  # noqa: E402
 import worktrees as W  # noqa: E402
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 def _load():
     """This repository's run_clean.py by its path (the vendored tree has a run_clean.py too)."""

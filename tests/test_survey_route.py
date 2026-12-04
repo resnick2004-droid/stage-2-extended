@@ -733,14 +733,15 @@ def test_the_survey_never_learns_a_route_refusal_as_an_infeasible_cell(sp):
 
 def test_the_tick_the_overrides_and_a_missing_s2_refuse(sp, world, built):
     """m-8: a tick other than the one `band_ticks` rounds on, a trailing range of another history's length or
-    sessions, caps other than `lever_space.stop_caps()`, a space without S2, and a held-out day under `decisions` with
-    a trailing range passed: each refuses by name, each with its mutant."""
+    sessions, limits other than `survey_route.limits(route)` (the caps and, Q-264, the design's band), a space without
+    S2, and a held-out day under `decisions` with a trailing range passed: each refuses by name, each with its
+    mutant."""
     rt, _ = built
     hist, kw = world["hist"], RW.build_kw(world["hist"], world["cal"])
     with pytest.raises(SR.RouteRefused, match="band_ticks rounds on"):
-        SR.stop_on(0.2, 80.0, LS.stop_caps(), tick=0.5)
+        SR.stop_on(0.2, 80.0, SR.limits(rt), tick=0.5)
     m = _edit("stop_on", "if float(tick) != float(V.TICK):", "if False:")
-    assert m(0.2, 200.0, LS.stop_caps(), tick=0.5)[0] is not None
+    assert m(0.2, 200.0, SR.limits(rt), tick=0.5)[0] is not None
     with pytest.raises(SR.RouteRefused, match="band_ticks rounds on"):
         SR.build(rt, hist, **kw, tick=0.5)                                  # build hands its tick to the stops
     trail = SR.trailing(hist, day_kinds=kw["day_kinds"], cal=world["cal"])
@@ -752,11 +753,11 @@ def test_the_tick_the_overrides_and_a_missing_s2_refuse(sp, world, built):
                      trail={k: v for k, v in trail.items() if k != "asia"})
     mt = _edit("check_trail", "if bad:", "if False:")
     assert mt(short, hist) is short
-    caps = dict(LS.stop_caps(), floor_ticks=LS.stop_caps()["floor_ticks"] - 1)
-    with pytest.raises(SR.RouteRefused, match="not lever_space.stop_caps"):
+    caps = dict(SR.limits(rt), floor_ticks=LS.stop_caps()["floor_ticks"] - 1)
+    with pytest.raises(SR.RouteRefused, match="not survey_route.limits"):
         SR.stops(rt, trail, caps)
-    mc = _edit("check_caps", "if any(k not in caps or caps[k] != real[k] for k in keys):", "if False:")
-    assert mc(caps) is caps
+    mc = _edit("check_caps", "if any(k not in caps or caps[k] != real[k] for k in LIMIT_KEYS):", "if False:")
+    assert mc(caps, rt) is caps
     d = RW.point(sp)
     nos2 = dataclasses.replace(sp, dims=tuple(x for x in sp.dims if x.lever != "S2"))
     d2 = {k: v for k, v in d.items() if not k.endswith(".S2")}

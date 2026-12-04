@@ -112,8 +112,11 @@ def supply_key(dates: Sequence[str], years: Sequence[str]) -> int:
 
 
 def unresolved_key(dates: Sequence[str], flat: Sequence[bool], years: Sequence[str]) -> float:
-    """`unresolved_share`: the largest of the overall share and every search year's share of scheduled trades reaching
-    the 15:10 CT flatten (each trade's `flat` at its own w); a year with no trade has no share (supply gates it).
+    """`unresolved_share`: the largest of the overall share and every search year's share of scheduled trades the walk
+    flattened (each trade's `flat` at its own w) -- **any** forced flatten: the 15:10 CT one (the walk's 15:08 end) or a
+    window's (the closed 08:30-08:59 window, E-223 M-8, or a news window, E-223 M-4: the trade booked at the window's
+    first bar's adverse extreme less two ticks, at neither its stop nor its target, so not held to them as D-212 (2)
+    requires; Q-263 (3)); a year with no trade has no share (supply gates it).
 
     Proof (refuses iff above D-212's line): the flatten is the walk's, fixed by the bars and the trade's own bracket
     before any account takes it, so each share is the same on every unit; above the line, every unit's is above it."""
@@ -132,7 +135,10 @@ def unresolved_key(dates: Sequence[str], flat: Sequence[bool], years: Sequence[s
 
 
 def stop_band_key(stops: Sequence[int], lo: float, hi: float) -> int:
-    """`stop_band`: the scheduled trades whose stop (ticks) lies outside the band [lo, hi], both edges inside.
+    """`stop_band`: the scheduled trades whose stop (ticks) lies outside the band [lo, hi], both edges inside. Since
+    Q-264 the route stands a day aside outside its design's band (`survey_route.limits`: D-212 (1) at the design's S3
+    and S4), so on a table read against that band (`survey_route.RouteTrades.band`, `survey_reading.table_band`) the key
+    is structurally 0: above 0 it refuses a defect.
 
     Proof (refuses iff above 0): a trade's stop is S1's k x T(d) on its day, set before the session from earlier days
     (`survey_route.stops`), the same on every unit; one outside the band is outside on every unit."""
