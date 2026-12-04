@@ -1,0 +1,71 @@
+{
+  "agent_head": "33ea5c5e135a569c015685b93c723e19bd2a0977",
+  "assignment": {
+    "command": "python scripts/h4_rebaseline.py --part H4-B --baseline p16 --start-lo 0 --start-hi 150 --part-tag p1 --workers 2",
+    "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
+    "hours": 6.0,
+    "mem_gb": 3.0,
+    "name": "h4-b-p16-p1",
+    "outputs": [
+      "results/h4_units_p16_p1.csv",
+      "results/h4_trades_p16_p1.csv",
+      "results/h4_readings_p16_p1.csv"
+    ],
+    "task": "Q-188b"
+  },
+  "compressed": {
+    "results/h4_readings_p16_p1.csv": {
+      "gz_bytes": 16515,
+      "gz_sha256": "812366999874a0f249f31f9aa5d07bbb2da02d920a67bbc58dde57bbae0b356f",
+      "path": "results/h4_readings_p16_p1.csv.gz",
+      "raw_bytes": 90771,
+      "raw_sha256": "3deaab6f4bd73cf1e359a8679beaf5e9f9ef57cb61783acfe8824569907b0493"
+    },
+    "results/h4_trades_p16_p1.csv": {
+      "gz_bytes": 22222355,
+      "gz_sha256": "3ec59cb2d3c85a183684b3325a6b135b173a4db2cdaf8c8e7a019b0715039284",
+      "path": "results/h4_trades_p16_p1.csv.gz",
+      "raw_bytes": 139943193,
+      "raw_sha256": "9717746b0b7a79513b52fad5c9be2b5362efed5cc6f1c7bfc13cbbf971b50a47"
+    },
+    "results/h4_units_p16_p1.csv": {
+      "gz_bytes": 23630863,
+      "gz_sha256": "e3b00fab133bad4980913918235fb5c43a03780fc9dfa68daced117328be27c9",
+      "path": "results/h4_units_p16_p1.csv.gz",
+      "raw_bytes": 96134890,
+      "raw_sha256": "1c4426e4012c7986a70f579310eb4dfcd20c8ff43bf765ca767e62e408422b52"
+    }
+  },
+  "exit": 0,
+  "files": {
+    "results/h4_readings_p16_p1.csv": "3deaab6f4bd73cf1e359a8679beaf5e9f9ef57cb61783acfe8824569907b0493",
+    "results/h4_readings_p16_p1.csv.manifest.json": "c404524de5b3a36debf525d13221ba5f93d26adc4da824b52939e080f8d8c3cc",
+    "results/h4_trades_p16_p1.csv": "9717746b0b7a79513b52fad5c9be2b5362efed5cc6f1c7bfc13cbbf971b50a47",
+    "results/h4_trades_p16_p1.csv.manifest.json": "af70b355e4c206a1db50c9ad8498d08134b0be2de7fcec519386df7ab8143607",
+    "results/h4_units_p16_p1.csv": "1c4426e4012c7986a70f579310eb4dfcd20c8ff43bf765ca767e62e408422b52",
+    "results/h4_units_p16_p1.csv.manifest.json": "32125b57346d241cc19b70b4fdf545a6747b3b6f73375ae91a338d3d03b17f26"
+  },
+  "finished": "2026-12-03T00:41:00+00:00",
+  "guard_recheck": {
+    "failed_when": "2026-12-03T00:41:02+00:00",
+    "files_matched_marker": false,
+    "files_not_newer_than_log": true,
+    "finished_is": "the computation's end: the write time of the log's last line, 'EXIT 0'",
+    "origin_master": "33ea5c5e135a569c015685b93c723e19bd2a0977",
+    "rechecked": "2026-12-04T21:43:24+00:00"
+  },
+  "gzip": {
+    "format": "gzip",
+    "level": 9,
+    "limit_bytes": 95000000,
+    "mtime": 0,
+    "name": null
+  },
+  "host": "Mac.lan",
+  "log": "run.log",
+  "log_sha256": "269dc297de4ad8a9eb19aade7e52556624a14b3994525900ebbd5d0c78d4ee84",
+  "origin_master": "33ea5c5e135a569c015685b93c723e19bd2a0977",
+  "platform": "darwin",
+  "python": "3.12.14",
+  "run": "h4-b-p16-p1"
+}
