@@ -407,7 +407,7 @@ def test_three_waiters_are_served_in_the_order_they_arrived(lock, tmp_path):
                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
             n = len(procs)
             assert _wait_until(lambda: len(_tickets(lock)) == n), f"waiter {name} took no ticket"
-        lock.unlink()                                             # the holder finishes
+        F._unlink(lock)                                           # the holder finishes
         outs = [p.communicate(timeout=120)[0] for p in procs]
         assert all(p.returncode == 0 for p in procs), outs
     finally:
@@ -750,7 +750,7 @@ def test_two_live_processes_an_old_waiter_past_the_cap_is_served_before_a_younge
         assert _wait_until(lambda: len(_tickets(lock)) == 2), "the young waiter took no ticket"
         time.sleep(1.0)                                        # several of the young waiter's polls with both in line
         assert len(_tickets(lock)) == 2, "a live waiter's ticket was dropped"
-        lock.unlink()                                          # the holder finishes
+        F._unlink(lock)                                        # the holder finishes
         outs = [p.communicate(timeout=120)[0] for p in procs]
         assert all(p.returncode == 0 for p in procs), outs
     finally:
@@ -987,7 +987,7 @@ def test_two_live_processes_the_lead_is_served_first(repo, lock, tmp_path):
         names = [t.name for t in _tickets(lock)]                 # by name: arrival order, the worker's first
         assert not F.is_lead_ticket(names[0]) and F.is_lead_ticket(names[1])
         assert F.line(F.queue_dir(lock), names[0]) == [names[1], names[0]]
-        lock.unlink()                                            # the holder finishes
+        F._unlink(lock)                                          # the holder finishes
         outs = [p.communicate(timeout=120)[0] for p in procs]
         assert all(p.returncode == 0 for p in procs), outs
     finally:
