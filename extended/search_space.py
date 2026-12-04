@@ -57,7 +57,12 @@ legitimately excluded from a fixed design: a design means the same local window 
    ceiling k*(w) at the design's w, or in a session with no feasible k at that w (`resolution_range.resolved_space`'s
    constraint, present only on a space the resolution map narrowed). Since Q-264 round 3 the resolved space **draws
    inside the region** (a dependent bound, below) and this class is a guard: it never fires on a drawn design and
-   still refuses a hand-built one outside.
+   still refuses a hand-built one outside;
+7. ``risk_room`` -- (Q-264 round 4, the lead's ruling) a design whose risk bound (S3's or S4's: the risk its own stops
+   can carry, `resolution_range.risk_bounds`) falls below the risk's lower bound, or whose on components have no stop
+   on any search-year day: counted, as every refused draw is;
+8. ``risk_bound`` -- a guard: a design whose S3 or S4 lies above its risk bound (never fires on a drawn design, whose
+   S3 and S4 are drawn under the bound; refuses a hand-built one).
 A refused cell is recorded in the ledger with its class and reason and is never returned as a design.
 
 **A dependent bound** (Q-264 round 3, the lead's ruling): a real or integer dimension may carry `lo_of` / `hi_of`,
@@ -173,7 +178,7 @@ OFF, ON = "off", "on"
 METHODS = ("sobol", "lhs")
 SEARCH_TAG = "search"
 #: the refusal classes, in the order `Space.check` applies them
-REFUSAL_CLASSES = ("tier1", "invalid", "collision", "session", "rule", "resolution")
+REFUSAL_CLASSES = ("tier1", "invalid", "collision", "session", "rule", "resolution", "risk_room", "risk_bound")
 #: settings that are conduct tier 1 by definition (CHARTER 4; Stage 2 D-145): never sampled, whatever a space holds
 TIER_ONE = frozenset({
     "hedge_across_accounts", "hedge_across_firms", "opposite_positions", "copy_trade_across_accounts",

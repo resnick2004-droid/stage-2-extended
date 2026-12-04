@@ -197,6 +197,25 @@ def inside(space: SS.Space, narrow: SS.Space, design: Mapping[str, Any]) -> bool
 # slot's feasible span, so the Sobol balance holds on the region. **The marginal changes**: a high w is rarer (it needs
 # every on session feasible there) and a session's k span shrinks with w. The `resolution` constraint stays as a
 # guard: it never fires on a drawn design (a test) and refuses a hand-built design outside the region.
+#
+# **Round 4 (the lead's ruling; chosen after round 3's diagnostic read, the route's table keys only): the risk drawn
+# consistent with the design's own stops** -- D-212 (1)'s consistency as a sampling bound, as round 3 made the
+# resolution ceiling one (E-333). Round 3's refusals were `supply`: S3 and S4 drawn on their static ranges put the
+# design's band floor, ceil(risk / (cap_micros x tick value)), above most of the narrow stops the region allows, so its
+# days stood aside `below_band`. **s_ref** (`StopReference.s_ref`): over the search-year days, per day the smallest
+# rounded stop among the design's on components -- each k_j x T_j(d), T_j(d) the route's own trailing range of the
+# component's session (`survey_route.trailing`, from earlier days only), translated and rounded by the route's own
+# rule at the caps alone (`survey_route.stop_on`: a day whose stop leaves the caps gives none) -- and its median over
+# the days on which at least one on component has a stop, by the inverted empirical CDF (`s1_range.quantile`, Q-121's
+# rule: the lower median on an even count, whole ticks). Then S3's upper bound is min(S3's static high end, the Combine
+# row's cap_micros x a micro's tick value x s_ref), and S4's min(S4's static high end, the least cap_micros of the
+# funded rows a design can reach -- both, a funded account starting below the tier -- x tick value x s_ref)
+# (`risk_bounds`); the lower bounds are unchanged. The order: the on/off and w as in round 3, each k, then S3 and S4
+# (moved after every other dimension: they read the on/off and the k only), every other dimension in its order. A
+# design whose bound falls below its lower bound (or with no stop on any day) is refused under `risk_room`, counted; the
+# guard `risk_bound` refuses a hand-built design above its bound and never fires on a drawn one. s_ref reads the
+# pinned S1 box's k draws, the slots and the trailing ranges of the search years only (`StopReference` refuses any day
+# after 2023-12-29): no outcome, no coin, no held-out day; cached by (session, k).
 
 #: w points across S2's range, both ends (the ruling: at least 5)
 W_POINTS = 5
@@ -460,7 +479,7 @@ def _k_hi(session: str, region: Region) -> Callable[[Mapping[str, Any]], float]:
     return fn
 
 
-def resolved_space(space: SS.Space, region: Region) -> SS.Space:
+def resolved_space(space: SS.Space, region: Region, stops: "StopReference | None" = None) -> SS.Space:
     """`space` drawn inside the region (round 3, the block above): each slot's S1 box the region's (lowered to it,
     never widened) with its high end k*(w) at the design's w; each session with no feasible k at any w held off; the
     slots' on/off moved ahead of the design's one w, whose high end is the least w_max of the on slots' sessions; and
@@ -509,7 +528,169 @@ def resolved_space(space: SS.Space, region: Region) -> SS.Space:
     cons = tuple(space.constraints) + tuple(
         SS.Constraint(f"{sl.name} resolution", REFUSAL_CLASS, _resolution(sl.name, sl.session, region))
         for sl in space.slots if region.feasible(sl.session))
-    return dataclasses.replace(space, dims=tuple(dims), constraints=cons)
+    out = dataclasses.replace(space, dims=tuple(dims), constraints=cons)
+    return out if stops is None else risk_bounded(out, stops)       # round 4: the risk after the stops
+
+
+# -------------------------------------------------------------------------------------------- round 4: the risk bound
+
+#: the risk dimensions bounded by the design's own stops, and their refusal classes (`search_space.REFUSAL_CLASSES`)
+RISK_DIMS = ("S3", "S4")
+ROOM_CLASS, BOUND_CLASS = "risk_room", "risk_bound"
+
+
+class StopReference:
+    """The search-year days' trailing ranges per S1 session (`survey_route.trailing`'s arrays, aligned on `days`) and
+    the caps: the stops a design's components set on each day and their s_ref (the block above). Refused when a day
+    lies after the search years' last day (E-208) or in the confirmation window, or an array is not one a day."""
+
+    def __init__(self, days: Sequence[Any], trail: Mapping[str, Any], caps: Mapping[str, Any] | None = None):
+        from extended import lever_space as LS
+        from extended import s1_range as S1R
+
+        days = tuple(str(d)[:10] for d in days)
+        DT.check_search_days(days, "the stop reference")
+        S1R.check_days(days)
+        bad = [x for x in S1R.SESSIONS if x not in trail or np.asarray(trail[x]).shape != (len(days),)]
+        if bad or not days:
+            raise RangeRefused(f"REFUSED: the stop reference has no trailing range of its {len(days)} days for {bad}")
+        self.days = days
+        self.trail = {x: np.array(trail[x], dtype=float) for x in S1R.SESSIONS}
+        for a in self.trail.values():
+            a.setflags(write=False)
+        c = dict(LS.stop_caps() if caps is None else caps)
+        self.caps = {**c, "band_lo_ticks": int(c["floor_ticks"]), "band_hi_ticks": int(c["cap_ticks"])}
+        self._stops: dict[tuple[str, float], np.ndarray] = {}
+        self._ref: dict[tuple[tuple[str, float], ...], float | None] = {}
+
+    def stops(self, session: str, k: float) -> np.ndarray:
+        """A lever session's component at multiple k: its stop in ticks on each day, NaN where it gives none --
+        `survey_route.stop_on`'s rule at the caps alone, vectorised (held equal to it by a test)."""
+        from extended import s1_range as S1R
+        from extended import vol_descriptive as V
+
+        key = (S1R.LEVER_SESSIONS[session], float(k))
+        got = self._stops.get(key)
+        if got is None:
+            t = self.trail[key[0]]
+            x = key[1] * t
+            tick = float(V.TICK)
+            lo, hi = int(self.caps["floor_ticks"]) * tick, int(self.caps["cap_ticks"]) * tick
+            ok = np.isfinite(t) & (x >= lo) & (x <= hi)
+            s = np.full(t.shape, np.nan)
+            s[ok] = np.maximum(1.0, np.floor(x[ok] / tick + 0.5))
+            s.setflags(write=False)
+            got = self._stops[key] = s
+        return got
+
+    def s_ref(self, components: Sequence[tuple[str, float]]) -> float | None:
+        """The median, over the days on which at least one component has a stop, of the day's smallest stop among
+        `components` ((lever session, k) pairs) -- the inverted empirical CDF at one half; None with no such day."""
+        from extended import s1_range as S1R
+
+        key = tuple(sorted((str(sn), float(k)) for sn, k in components))
+        if key not in self._ref:
+            if not key:
+                self._ref[key] = None
+            else:
+                m = np.vstack([self.stops(sn, k) for sn, k in key])
+                has = np.isfinite(m).any(axis=0)
+                low = np.where(np.isfinite(m), m, np.inf).min(axis=0)[has]
+                self._ref[key] = float(S1R.quantile(low, 0.5)) if low.size else None
+        return self._ref[key]
+
+
+def risk_caps() -> dict[str, float]:
+    """The micros a stop can carry per state: S3 the Combine row's `cap_micros`, S4 the least of the funded rows'
+    (`lever_space.STOP_BAND_STATES`), and a micro's tick value (`lever_space.stop_band_rows`)."""
+    from extended import lever_space as LS
+
+    rows = LS.stop_band_rows()["rows"]
+    by = {lever: [int(rows[st]["cap_micros"]) for st, lv in LS.STOP_BAND_STATES if lv == lever] for lever in RISK_DIMS}
+    tvs = {float(r["tick_value"]) for r in rows.values()}
+    if any(not v for v in by.values()) or len(tvs) != 1:
+        raise RangeRefused(f"REFUSED: the stop band's rows give no cap for {by} or more than one tick value {tvs}")
+    return {"S3": float(min(by["S3"])), "S4": float(min(by["S4"])), "tick_value": tvs.pop()}
+
+
+def _components(slots: Sequence[tuple[str, str, str]], design: Mapping[str, Any]) -> tuple[tuple[str, float], ...]:
+    return tuple((sess, float(design[k1])) for on, sess, k1 in slots
+                 if design.get(on) == SS.ON and design.get(k1) is not None)
+
+
+def risk_bounds(ref: StopReference, slots: Sequence[tuple[str, str, str]], design: Mapping[str, Any],
+                static: Mapping[str, tuple[float, float]], caps: Mapping[str, float]) -> dict[str, float] | None:
+    """{S3, S4: the bound} at the design's on components ((on dim, session, S1 dim) per slot): min(the static high
+    end, cap micros x tick value x s_ref); None when no component is on or s_ref is undefined."""
+    comps = _components(slots, design)
+    if not comps:
+        return None
+    s = ref.s_ref(comps)
+    if s is None:
+        return None
+    return {d: min(float(static[d][1]), float(caps[d]) * float(caps["tick_value"]) * float(s)) for d in RISK_DIMS}
+
+
+def _risk_hi(dim: str, ref: StopReference, slots: Sequence[tuple[str, str, str]],
+             static: Mapping[str, tuple[float, float]], caps: Mapping[str, float]
+             ) -> Callable[[Mapping[str, Any]], float]:
+    lo = float(static[dim][0])
+
+    def fn(design: Mapping[str, Any]) -> float:
+        b = risk_bounds(ref, slots, design, static, caps)
+        return lo if b is None else max(lo, b[dim])       # below the lower bound: drawn at it, refused as risk_room
+    return fn
+
+
+def _risk_room(ref: StopReference, slots: Sequence[tuple[str, str, str]], static: Mapping[str, tuple[float, float]],
+               caps: Mapping[str, float]) -> Callable[[Mapping[str, Any]], str | None]:
+    def fn(design: Mapping[str, Any]) -> str | None:
+        comps = _components(slots, design)
+        if not comps:
+            return None                                     # no component on: `invalid` has refused it
+        b = risk_bounds(ref, slots, design, static, caps)
+        if b is None:
+            return "no on component has a stop on any search-year day: no risk fits (Q-264 round 4)"
+        low = [f"{d} bound {b[d]:g} below its low end {static[d][0]:g}" for d in RISK_DIMS
+               if b[d] < float(static[d][0]) - 1e-9 * max(1.0, float(static[d][0]))]
+        return "; ".join(low) + " (Q-264 round 4)" if low else None
+    return fn
+
+
+def _risk_guard(ref: StopReference, slots: Sequence[tuple[str, str, str]], static: Mapping[str, tuple[float, float]],
+                caps: Mapping[str, float]) -> Callable[[Mapping[str, Any]], str | None]:
+    def fn(design: Mapping[str, Any]) -> str | None:
+        b = risk_bounds(ref, slots, design, static, caps)
+        if b is None:
+            return None                                     # refused earlier (invalid or risk_room)
+        high = [f"{d} {float(design[d]):g} above the risk its stops carry {b[d]:g}" for d in RISK_DIMS
+                if design.get(d) is not None and float(design[d]) > b[d] + 1e-9 * max(1.0, b[d])]
+        return "; ".join(high) + " (Q-264 round 4)" if high else None
+    return fn
+
+
+def risk_bounded(space: SS.Space, ref: StopReference) -> SS.Space:
+    """`space` (the resolved space) with S3 and S4 drawn after every other dimension, each bounded above by the risk
+    the design's own stops carry (`risk_bounds`), and the classes `risk_room` (counted) and `risk_bound` (the guard)."""
+    names = space.names()
+    for d in RISK_DIMS:
+        if d not in names or space.dim(d).slot is not None or space.dim(d).kind == SS.CAT:
+            raise RangeRefused(f"REFUSED: the risk bound draws the design-wide {d}; this space has none")
+        if space.dim(d).dependent or space.dim(d).active_if is not None or space.dim(d).after is not None:
+            raise RangeRefused(f"REFUSED: {d} is already conditioned")
+    slots = tuple((SS.slot_dim(sl.name, "on"), sl.session, SS.slot_dim(sl.name, "S1")) for sl in space.slots
+                  if SS.slot_dim(sl.name, "S1") in names)
+    if not slots:
+        raise RangeRefused("REFUSED: the risk bound reads each slot's k; this space has no S1")
+    static = {d: (float(space.dim(d).lo), float(space.dim(d).hi)) for d in RISK_DIMS}
+    caps = risk_caps()
+    reads = tuple(n for on, _, k1 in slots for n in (on, k1))
+    rest = [d for d in space.dims if d.name not in RISK_DIMS]
+    moved = [dataclasses.replace(space.dim(d), hi_of=_risk_hi(d, ref, slots, static, caps), bound_on=reads)
+             for d in RISK_DIMS]
+    cons = tuple(space.constraints) + (SS.Constraint("risk room", ROOM_CLASS, _risk_room(ref, slots, static, caps)),
+                                       SS.Constraint("risk bound", BOUND_CLASS, _risk_guard(ref, slots, static, caps)))
+    return dataclasses.replace(space, dims=tuple(rest + moved), constraints=cons)
 
 
 def kept_share(old: SS.Space, new: SS.Space, designs: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
@@ -557,4 +738,5 @@ __all__ = ["TASK", "MAP_K_POINTS", "MAP_SOURCE", "MAP_ENTRY", "MAP_LATENCY", "Ra
            "session_counts", "unresolved_share", "k_ceiling", "narrowed", "inside", "W_POINTS", "RESULT", "SCRIPT",
            "SECTIONS", "COLUMNS", "REFUSAL_CLASS", "w_grid", "population_trails", "caps_ranges", "box", "envelope",
            "reference_design", "Region", "map_frame", "region_of", "compute_map", "W_DIM", "resolved_space",
+           "RISK_DIMS", "ROOM_CLASS", "BOUND_CLASS", "StopReference", "risk_caps", "risk_bounds", "risk_bounded",
            "kept_share", "load_map"]

@@ -39,7 +39,9 @@ is drawn directly (the resolved space's dependent bounds), and the draw's own le
 its refusal class counted (`sampling`), the `resolution` guard's count beside (it must be 0) -- and each design's
 table-gate reason. **`--region-from M`** (a diagnostic only) reads the region from a map file already written by this
 script (`resolution_range.region_of` recomputes its ceilings and refuses a frame that disagrees; its raw sha256 is
-logged and recorded) instead of computing it again, and writes no map.
+logged and recorded) instead of computing it again, and writes no map. Round 4: the region's space carries the risk
+bound (`resolution_range.StopReference` of the world's search-year trailing ranges); each design records its S3, S4
+and s_ref, the guard `risk_bound`'s count is recorded beside, and `above_band` stand-asides are counted apart.
 """
 from __future__ import annotations
 
@@ -166,7 +168,8 @@ def gate(env: dict, region, n: int, out: Path, deadline: float | None = None) ->
     from extended import survey_screen as SCR
 
     w, rn = env["world"], env["runner"]
-    old, nar = env["space"], RES.resolved_space(env["space"], region)
+    ref = RES.StopReference(w.hist.days, env["trail"])                     # round 4: the search years' trailing ranges
+    old, nar = env["space"], RES.resolved_space(env["space"], region, ref)
     kept, of = RES.kept_share(old, nar, FP.designs(old, env["seed"], KEPT_N))
     _log(stage="kept", kept=kept, of=of)
     g = SP.make_gate(pair_cap=float(env["block"]["parts"]["gate"]["params"]["pair_cap"]))
@@ -198,14 +201,20 @@ def gate(env: dict, region, n: int, out: Path, deadline: float | None = None) ->
         why = g.table({k: np.array([float(keys[k])]) for k in g.table_keys})
         tally[(why or "PASS").split(":")[0].split(" ")[0]] += 1
         rec.append({"i": i, "design_id": SS.design_id(dict(d)), "keys": keys, "why": why, "band": list(rt.band),
-                    "w": d.get("S2"),
+                    "w": d.get("S2"), "S3": d.get("S3"), "S4": d.get("S4"),
+                    "s_ref": ref.s_ref(RES._components(
+                        [(SS.slot_dim(sl.name, "on"), sl.session, SS.slot_dim(sl.name, "S1")) for sl in nar.slots],
+                        d)),
                     "on": [sl.session for sl in nar.slots if d.get(SS.slot_dim(sl.name, "on")) == SS.ON],
                     "aside": {r: sum(c["stand_aside"][r] for c in rt.counts.values()) for r in SR.STAND_ASIDE},
                     "build_s": round(time.perf_counter() - t0, 1)})
         _log(stage="gate", i=i, why=why, keys=keys, band=list(rt.band))
     res = {"task": TASK, "kept": kept, "kept_of": of, "gate_n": n, "read": len(rec), "stopped_at_deadline": stopped,
            "sampling_error": err, "sampling": sampling,
-           "resolution_fired": int(sampling["by_class"].get(RES.REFUSAL_CLASS, 0)), "tally": dict(tally),
+           "resolution_fired": int(sampling["by_class"].get(RES.REFUSAL_CLASS, 0)),
+           "risk_bound_fired": int(sampling["by_class"].get(RES.BOUND_CLASS, 0)), "tally": dict(tally),
+           "above_band": {"days": sum(r["aside"].get("above_band", 0) for r in rec),
+                          "designs": sum(r["aside"].get("above_band", 0) > 0 for r in rec)},
            "passed": int(tally.get("PASS", 0)), "gate": rec,
            "feasible": {s: region.feasible(s) for s in region.boxes}}
     (out / "q264_gate.json").write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")

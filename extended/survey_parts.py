@@ -26,7 +26,8 @@ space is the map's (`resolution_range.load_map`, then `resolved_space`): each sl
 k range, round 2), a session with no feasible k at any w held off, and the region drawn directly (round 3): the slots'
 on/off first, then the design's w up to the least w_max of its on sessions, then each on slot's k up to k*(w) (dependent
 bounds), the joint constraint k <= k*(w) a slot kept as a guard under the class `resolution` that never fires on a
-drawn design; a sha256 not cited, a file not the map's clean run, or a line other
+drawn design; with `stops` (round 4) S3 and S4 drawn last, each under the risk the design's own stops carry
+(`resolution_range.risk_bounded`: the classes `risk_room`, counted, and `risk_bound`, a guard); a sha256 not cited, a file not the map's clean run, or a line other
 than the gate's refuses (`PartsRefused`). Without it the space is the box above (the tests' and the map's own).
 `k_max(space)` is the plateau's largest axes neighbourhood on the built space, every lever's neighbours counted, the
 categoricals' read beside included (section 13's bound on the plateau's cells: refused above `K_MAX_DECLARED`);
@@ -263,12 +264,16 @@ def uncrossed(design: Mapping[str, Any]) -> str | None:
 
 
 def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]], held: Mapping[str, str],
-               design_wide: Sequence[str], resolution: Mapping[str, Any] | None = None) -> SS.Space:
+               design_wide: Sequence[str], resolution: Mapping[str, Any] | None = None,
+               stops: Any = None) -> SS.Space:
     """The survey's space (the module docstring): the loader's, S1 required, narrowed by the declaration, and by the
-    resolution map when one is cited (Q-264)."""
+    resolution map when one is cited (Q-264); with `stops` (a `resolution_range.StopReference` of the search years'
+    trailing ranges, Q-264 round 4) its S3 and S4 drawn under the risk the design's own stops carry."""
     require_s1()
     space = _narrow(SS.from_lever_space(slots=dict(slots)), sources, held, design_wide)
     if resolution is None:
+        if stops is not None:
+            raise PartsRefused("REFUSED (Q-264 round 4): the risk bound is drawn inside a resolution map's region")
         return space
     from extended import resolution_range as RES
     from extended import t7_forecast as T7
@@ -279,7 +284,7 @@ def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]]
     try:
         region = RES.load_map(Path(LS.ROOT) / str(resolution["result"]), sha256=str(resolution["sha256"]),
                               line=float(line))
-        return RES.resolved_space(space, region)
+        return RES.resolved_space(space, region, stops)
     except RES.RangeRefused as e:
         raise PartsRefused(str(e)) from None
 

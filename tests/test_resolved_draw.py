@@ -90,10 +90,13 @@ def test_a_unit_point_decodes_inside_its_dependent_bounds_and_unit_of_inverts_it
 # ------------------------------------------------------------------------------------------------ the resolved space
 
 
-@pytest.fixture(scope="module")
-def spaces():
+def five_slot_space() -> SS.Space:
     with RW.s1_loaded():
-        sp = SP.make_space(slots=SLOTS5, sources=SOURCES5, held=SP.HELD, design_wide=["S2"])
+        return SP.make_space(slots=SLOTS5, sources=SOURCES5, held=SP.HELD, design_wide=["S2"])
+
+
+def hand_region(sp: SS.Space) -> RES.Region:
+    """A region shaped like the real map's: a sliver, and one session held off."""
     s2 = sp.dim("S2")
     ws = RES.w_grid(float(s2.lo), float(s2.hi))
     boxes, envs = {}, {}
@@ -105,7 +108,13 @@ def spaces():
         lo, hi = float(d1.lo), float(d1.hi)
         boxes[sl.session] = (lo, hi)
         envs[sl.session] = tuple(None if f is None else lo + f * (hi - lo) for f in shapes[sl.session])
-    region = RES.Region(boxes, tuple(ws), envs)
+    return RES.Region(boxes, tuple(ws), envs)
+
+
+@pytest.fixture(scope="module")
+def spaces():
+    sp = five_slot_space()
+    region = hand_region(sp)
     return {"sp": sp, "nar": RES.resolved_space(sp, region), "region": region}
 
 
