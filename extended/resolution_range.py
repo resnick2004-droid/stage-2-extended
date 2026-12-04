@@ -167,15 +167,17 @@ def inside(space: SS.Space, narrow: SS.Space, design: Mapping[str, Any]) -> bool
 
 # ------------------------------------------------------------------------------------------------ Q-264: the joint rule
 #
-# **The lead's ruling (Q-264 (1), (2); chosen after Q-263's diagnostic read of the route's table on the search years,
-# no coin, no evaluation outcome).** S1's box, a session: `results/s1_range.csv`'s range (the caps' k bounds at the
-# declared share) intersected with the Combine band's k bounds -- `s1_range.k_bounds`' own rule at the band's ticks
-# (`survey_route.limits`), `s1_range.k_range` at the same share, on the same population of days (`population_trails`:
-# walked, not void, a defined trailing range); the same function at the caps' ticks must give the file's range
-# (`band_ranges`' identity, refusing). **The joint region**: per session, on `W_POINTS` w spaced evenly across S2's
+# **The lead's rulings (Q-264 (1), (2), round 2; chosen after Q-263's and Q-264's diagnostic reads of the route's
+# table on the search years only, no coin, no evaluation outcome).** S1's box, a session: `results/s1_range.csv`'s
+# range -- the caps' k range (`s1_range.k_bounds` at the caps' ticks, `s1_range.k_range` at the declared share), which
+# the same function on the route's own population of days must reproduce (`population_trails`: walked, not void, a
+# defined trailing range; `caps_ranges`' identity, refusing). Round 2: the stop band is each design's own (D-212 (1) at
+# its S3 and S4, `lever_space.design_band`), so the map reads the reference cell's route **at the caps alone**
+# (`survey_route.at_caps`): the unresolved share depends on k and w only, never on risk; a design's band binds through
+# its own stand-asides, gated by `supply`. **The joint region**: per session, on `W_POINTS` w spaced evenly across S2's
 # range (both ends) and `MAP_K_POINTS` k geometric across the session's box (both ends), the reference cell's share
 # (above); the ceiling at a grid w the largest grid k at which this k and every smaller grid k are at or below the
-# gate's line (`k_ceiling`, the band's stand-asides inside the route); the **envelope** the running minimum of the
+# gate's line (`k_ceiling`, the caps' stand-asides inside the route); the **envelope** the running minimum of the
 # ceilings in w (none once a ceiling is none) -- monotone non-increasing; and **k*(w)** the envelope at the least grid
 # w at or above w (`Region.ceiling`): rounded down to the grid in both k and w. Why it holds at every w between grid
 # points: a trade unresolved at a nearer target is unresolved at a farther one (the same stop), so on a session's table
@@ -188,7 +190,7 @@ W_POINTS = 5
 #: the result the map's clean run writes, and the script that writes it
 RESULT = "results/f13_resolution_map.csv"
 SCRIPT = "scripts/f13_resolution_map.py"
-SECTIONS = ("band_k", "range_k", "grid", "ceiling")
+SECTIONS = ("caps_k", "range_k", "grid", "ceiling")
 COLUMNS = ("section", "session", "w", "k", "trades", "flat", "share", "k_lo", "k_hi", "ceiling", "envelope")
 #: the refusal class a draw outside the joint region takes (`search_space.REFUSAL_CLASSES`)
 REFUSAL_CLASS = "resolution"
@@ -218,32 +220,30 @@ def population_trails(hist: T.History, *, day_kinds: Mapping[str, str], cal: Any
             for s in S1R.SESSIONS}
 
 
-def band_ranges(pop: Mapping[str, np.ndarray], *, limits: Mapping[str, Any], file_ranges: Mapping[str, tuple[float, float]],
+def caps_ranges(pop: Mapping[str, np.ndarray], *, caps: Mapping[str, Any], file_ranges: Mapping[str, tuple[float, float]],
                 share: float, rel: float = 1e-9) -> dict[str, tuple[float, float]]:
-    """Per S1 session, the band's k range (`s1_range.k_bounds` at the band's ticks, `k_range` at `share`), after the
-    identity: the same at the caps' ticks is `file_ranges`' (the loaded `results/s1_range.csv`) within `rel`, refused
-    otherwise -- the population is the reading's."""
+    """Per S1 session, the caps' k range (`s1_range.k_bounds` at the caps' ticks, `k_range` at `share`) on the route's
+    population, refused unless it is `file_ranges`' (the loaded `results/s1_range.csv`) within `rel` -- the population
+    is the reading's (the identity)."""
     from extended import s1_range as S1R
 
     out = {}
     for s, T_ in pop.items():
         if not len(T_):
             raise RangeRefused(f"{s}: no population day")
-        caps = S1R.k_range(*S1R.k_bounds(T_, int(limits["floor_ticks"]), int(limits["cap_ticks"])), share)
+        got = S1R.k_range(*S1R.k_bounds(T_, int(caps["floor_ticks"]), int(caps["cap_ticks"])), share)
         lo, hi = file_ranges[s]
-        if not (math.isclose(caps["k_lo"], lo, rel_tol=rel) and math.isclose(caps["k_hi"], hi, rel_tol=rel)):
+        if not (math.isclose(got["k_lo"], lo, rel_tol=rel) and math.isclose(got["k_hi"], hi, rel_tol=rel)):
             raise RangeRefused(f"REFUSED: {s}: the caps' k range on the route's population is not results/s1_range.csv's "
                                "(the populations differ)")
-        band = S1R.k_range(*S1R.k_bounds(T_, int(limits["band_lo_ticks"]), int(limits["band_hi_ticks"])), share)
-        if not (math.isfinite(band["k_lo"]) and math.isfinite(band["k_hi"])) or not band["contiguous"]:
-            raise RangeRefused(f"REFUSED: {s}: the band's k range at share {share} is blank or gapped")
-        out[s] = (float(band["k_lo"]), float(band["k_hi"]))
+        out[s] = (float(got["k_lo"]), float(got["k_hi"]))
     return out
 
 
-def box(file_range: tuple[float, float], band_range: tuple[float, float]) -> tuple[float, float] | None:
-    """A session's S1 box: the file's range intersected with the band's (None when they do not meet)."""
-    lo, hi = max(file_range[0], band_range[0]), min(file_range[1], band_range[1])
+def box(file_range: tuple[float, float], caps_range: tuple[float, float]) -> tuple[float, float] | None:
+    """A session's S1 box: the file's range intersected with the caps' range on the route's population (the same,
+    within the identity's tolerance; None when they do not meet)."""
+    lo, hi = max(file_range[0], caps_range[0]), min(file_range[1], caps_range[1])
     return (float(lo), float(hi)) if lo < hi else None
 
 
@@ -309,13 +309,13 @@ class Region:
         return self.boxes.get(session) is not None and any(c is not None for c in self.envelopes.get(session, ()))
 
 
-def map_frame(*, band: Mapping[str, tuple[float, float]], boxes: Mapping[str, tuple[float, float] | None],
+def map_frame(*, caps: Mapping[str, tuple[float, float]], boxes: Mapping[str, tuple[float, float] | None],
               grid: Sequence[Mapping[str, Any]], ws: Sequence[float], line: float) -> tuple[pd.DataFrame, Region]:
-    """The result's rows (`COLUMNS`, sections `SECTIONS`) and the region they declare, from the band's ranges, the
+    """The result's rows (`COLUMNS`, sections `SECTIONS`) and the region they declare, from the caps' ranges, the
     boxes and the grid's rows ({session, w, k, trades, flat, share})."""
     rows: list[dict[str, Any]] = []
-    for s, (lo, hi) in band.items():
-        rows.append({"section": "band_k", "session": s, "k_lo": lo, "k_hi": hi})
+    for s, (lo, hi) in caps.items():
+        rows.append({"section": "caps_k", "session": s, "k_lo": lo, "k_hi": hi})
     for s, bx in boxes.items():
         rows.append({"section": "range_k", "session": s, "k_lo": None if bx is None else bx[0],
                      "k_hi": None if bx is None else bx[1]})
@@ -339,14 +339,14 @@ def region_of(frame: pd.DataFrame, line: float) -> Region:
         return None if x is None or (isinstance(x, float) and math.isnan(x)) or x == "" else float(x)
 
     f = frame
-    band = {str(r.session): (float(r.k_lo), float(r.k_hi)) for r in f[f["section"] == "band_k"].itertuples()}
+    caps = {str(r.session): (float(r.k_lo), float(r.k_hi)) for r in f[f["section"] == "caps_k"].itertuples()}
     boxes = {str(r.session): (None if num(r.k_lo) is None else (float(r.k_lo), float(r.k_hi)))
              for r in f[f["section"] == "range_k"].itertuples()}
     grid = [{"session": str(r.session), "w": float(r.w), "k": float(r.k), "trades": int(float(r.trades)),
              "flat": int(float(r.flat)), "share": num(r.share)} for r in f[f["section"] == "grid"].itertuples()]
     ce = f[f["section"] == "ceiling"]
     ws = tuple(sorted({float(x) for x in ce["w"]}))
-    _, region = map_frame(band=band, boxes=boxes, grid=grid, ws=ws, line=line)
+    _, region = map_frame(caps=caps, boxes=boxes, grid=grid, ws=ws, line=line)
     for r in ce.itertuples():
         want = region.envelopes[str(r.session)][ws.index(float(r.w))]
         got = num(r.envelope)
@@ -361,14 +361,15 @@ def compute_map(space: SS.Space, *, route_of: Callable[[Mapping[str, Any]], Any]
                 trail: Mapping[str, np.ndarray], file_ranges: Mapping[str, tuple[float, float]], share: float,
                 line: float, years: Sequence[str], log: Callable[..., None] = lambda **kw: None
                 ) -> tuple[pd.DataFrame, Region]:
-    """The map (the block above): the band's ranges after their identity, each space session's box, its grid of
+    """The map (the block above): the caps' ranges after their identity, each space session's box, its grid of
     shares on the search `years` (the gate's key), the ceilings and envelopes. `route_of(design)` is the runner's
-    route of a survey design; `file_ranges` the loaded S1 range per S1 session."""
+    route of a survey design, read here at the caps alone (`survey_route.at_caps`); `file_ranges` the loaded S1 range
+    per S1 session."""
+    from extended import lever_space as LS
     from extended import s1_range as S1R
 
-    lim = SR.limits()
     pop = population_trails(hist, day_kinds=day_kinds, cal=cal, trail=trail)
-    band = band_ranges(pop, limits=lim, file_ranges=file_ranges, share=share)
+    caps = caps_ranges(pop, caps=LS.stop_caps(), file_ranges=file_ranges, share=share)
     s2 = space.dim("S2")
     ws = w_grid(float(s2.lo), float(s2.hi))
     boxes: dict[str, tuple[float, float] | None] = {}
@@ -378,12 +379,12 @@ def compute_map(space: SS.Space, *, route_of: Callable[[Mapping[str, Any]], Any]
         if sess in boxes:
             continue
         d1 = space.dim(SS.slot_dim(sl.name, "S1"))
-        boxes[sess] = box((float(d1.lo), float(d1.hi)), band[S1R.LEVER_SESSIONS[sess]])
+        boxes[sess] = box((float(d1.lo), float(d1.hi)), caps[S1R.LEVER_SESSIONS[sess]])
         log(stage="box", session=sess, box=boxes[sess])
         if boxes[sess] is None:
             continue
         for k in k_grid(*boxes[sess]):
-            rt = route_of(reference_design(space, base, sess, k, ws[0]))
+            rt = SR.at_caps(route_of(reference_design(space, base, sess, k, ws[0])))
             if [s.source for s in rt.slots] != [MAP_SOURCE]:
                 raise RangeRefused(f"REFUSED: the reference cell for {sess} is not one {MAP_SOURCE} component")
             c = session_counts(rt, hist, cal=cal, day_kinds=day_kinds, news_windows=news_windows,
@@ -395,7 +396,7 @@ def compute_map(space: SS.Space, *, route_of: Callable[[Mapping[str, Any]], Any]
                              "trades": int(sum(v[0] for v in by.values())),
                              "flat": int(sum(v[1] for v in by.values())), "share": unresolved_share(by, years)})
             log(stage="grid", session=sess, k=k)
-    return map_frame(band=band, boxes=boxes, grid=grid, ws=ws, line=line)
+    return map_frame(caps=caps, boxes=boxes, grid=grid, ws=ws, line=line)
 
 
 def _resolution(slot: str, session: str, region: Region) -> Callable[[Mapping[str, Any]], str | None]:
@@ -478,6 +479,6 @@ def load_map(path: Path | str, *, sha256: str, line: float) -> Region:
 
 __all__ = ["TASK", "MAP_K_POINTS", "MAP_SOURCE", "MAP_ENTRY", "MAP_LATENCY", "RangeRefused", "k_grid",
            "session_counts", "unresolved_share", "k_ceiling", "narrowed", "inside", "W_POINTS", "RESULT", "SCRIPT",
-           "SECTIONS", "COLUMNS", "REFUSAL_CLASS", "w_grid", "population_trails", "band_ranges", "box", "envelope",
+           "SECTIONS", "COLUMNS", "REFUSAL_CLASS", "w_grid", "population_trails", "caps_ranges", "box", "envelope",
            "reference_design", "Region", "map_frame", "region_of", "compute_map", "resolved_space", "kept_share",
            "load_map"]

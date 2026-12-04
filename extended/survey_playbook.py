@@ -18,7 +18,7 @@ sends, schedules or formats an order for a machine, and nothing here reads a fil
 over the 20 prior walked sessions, read per session as `s1_range.LEVER_SESSIONS` maps it (`ny` for both NY AM and NY
 PM, each overnight session its own), from bars closed before the alert -- times the component's k, checked against the
 caps unrounded (both edges inclusive), then whole ticks half up, at least one, then the rounded stop against the
-Combine's stop band (both edges inclusive; Q-264 (1)). **The stand-aside reasons are exactly
+design's stop band (both edges inclusive; Q-264: D-212 (1) at its S3 and S4). **The stand-aside reasons are exactly
 `survey_route.STAND_ASIDE`**: `no_trail` (T(d) undefined), `below_floor`, `above_cap`, `below_band`, `above_band`. The
 playbook states the rule and its parameters (k, the caps and the band in ticks, the tick) and computes it from them,
 never by calling the route.
@@ -80,7 +80,7 @@ class PlaybookRefused(ValueError):
 @dataclass(frozen=True)
 class StopRule:
     """S1's translation for one component: k times the session's trailing range, the caps in ticks, the tick, and the
-    Combine's stop band in ticks (Q-264 (1): the rounded stop stands aside outside it)."""
+    design's stop band in ticks (Q-264: the rounded stop stands aside outside it)."""
 
     k: float
     session: str
@@ -312,7 +312,7 @@ def write(job: Any) -> Playbook:
     from extended import triggers as T
     from extended import walker as W
 
-    caps = SR.limits()
+    caps = SR.limits(job.route)
     comps = []
     for sl in job.route.slots:
         comps.append(Component(sl.name, sl.session, sl.source, sl.side_rule, (int(sl.first), int(sl.last)),
@@ -344,7 +344,7 @@ def component_lines(c: Component) -> list[str]:
     out.append(f"  Stop: {c.stop.k:g} x the {c.stop.session} trailing range (20 prior walked sessions), in whole "
                f"ticks half up; stand aside when the range is undefined, below {c.stop.floor_ticks} ticks or above "
                f"{c.stop.cap_ticks} ticks, or when the stop in ticks is below {c.stop.band_lo_ticks} or above "
-               f"{c.stop.band_hi_ticks} (the Combine's stop band).")
+               f"{c.stop.band_hi_ticks} (the stop band at this design's risks).")
     return out
 
 

@@ -48,11 +48,12 @@ def test_an_evaluation_at_zero_contracts_with_room_left_ends():
     assert out["ended_out_of_room"] > 0 and out["sat"] > 0
 
 
-def test_the_evaluation_ceiling_cannot_bind_under_the_band():
-    """Q-264: the evaluation's ceiling is unreachable at the band's least stop at S3's top (the control above it)."""
+def test_no_account_ceiling_binds_under_the_band():
+    """Q-264 round 2: at every risk the band's narrow edge buys at most each state's cap (the control above it)."""
     out = _child("ceiling-under-band")
     assert out["ok"], out["problems"]
-    assert out["most"] < out["cap"] < out["before"]
+    assert all(v["most"] <= v["file_cap"] <= v["registered_cap"] for v in out["states"].values())
+    assert out["before"] > out["states"]["combine"]["registered_cap"]
 
 
 def test_the_out_of_room_threshold_is_causal():

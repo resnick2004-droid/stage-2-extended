@@ -15,7 +15,7 @@ apart from the route's walker arrays, while the trailing mean is the one functio
 `s1_range.trailing_ranges`, read to use earlier days only -- the red team's m-11): each row's stop is `survey_route.stop_on(k, T(d), caps)` of its component's k and its session's
 T(d) on its day, and no row lies on a day the rule stands aside (`survey_route.STAND_ASIDE`: `no_trail`,
 `below_floor`, `above_cap`, `below_band`, `above_band`); every stop is at least the route's least stop
-(`survey_route.limits()`'s `lo_ticks`: the caps' floor and the Combine band's, Q-264 (1)), the design's threshold.
+(`survey_route.limits(rt)`'s `lo_ticks`: the caps' floor and the design's band's, Q-264), the design's threshold.
 
 Both refuse a row dated outside the search years. Each returns its problems (empty when it holds). The real-bar run is
 `identity/stop_column_check.py` (heavy, the lead's). Nothing here reads a file or draws randomness.
@@ -117,7 +117,7 @@ def route_problems(rt: Any, rt_trades: Any, trail: Mapping[str, Mapping[str, flo
     """A design's route table against S1's rule on the reference trailing range `trail` (the module docstring)."""
     from extended import survey_route as SR
 
-    caps = SR.check_caps(caps)
+    caps = SR.check_caps(caps, rt)
     t, a = rt_trades.trades, rt_trades.aux
     out: list[str] = []
     if not len(t):
@@ -149,7 +149,7 @@ def route_problems(rt: Any, rt_trades: Any, trail: Mapping[str, Mapping[str, flo
     if off:
         out.append(f"{len(off)} trades' stop differs from k x T(d) rounded (date, component, got, rule), first "
                    f"{off[:SHOW]}")
-    floor = int(caps["lo_ticks"]) if "lo_ticks" in caps else int(SR.limits()["lo_ticks"])
+    floor = int(caps["lo_ticks"])
     low = [s for s in aux_s if s is None or s < floor]
     if low:
         out.append(f"{len(low)} stops below the route's least stop {floor} (the design's threshold)")

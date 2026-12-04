@@ -13,10 +13,14 @@
     python tests/survey_runner_child.py threshold     # E-321 ruling 1: the causal out-of-room threshold, (a) to (c)
     python tests/survey_runner_child.py a3-refusals   # m-2, m-3, m-8: A3 as run; A9, A19, outcomes refused
     python tests/survey_runner_child.py seed-inert    # m-7: the path's seed inert on the replay
-    python tests/survey_runner_child.py ceiling-under-band   # Q-264: the evaluation's ceiling unreachable under the
-                                                      # band at S3's top (the caps' floor its control)
+    python tests/survey_runner_child.py ceiling-under-band   # Q-264: the evaluation's ceiling and the funded tiers
+                                                      # unreachable at the band's floor, at every risk
 
 The race's coin field is the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T); the draws are none.
+**The band** (Q-264 round 2): the toys' large risks (`TOY`, so the room, the evaluation's ceiling and the funded tiers
+bind) put their designs' own bands above the toys' stops, and under the band those ceilings cannot bind at all
+(`ceiling-under-band`); every other section runs with the route's band stood in at the caps
+(`survey_route_world.band_at_caps`), the engine's checks being their subject, not the band.
 """
 from __future__ import annotations
 
@@ -51,6 +55,9 @@ from extended import triggers as T  # noqa: E402
 
 import survey_parts_world as PW  # noqa: E402
 import survey_route_world as RW  # noqa: E402
+
+_BAND = RW.band_at_caps()
+_BAND.__enter__()                    # Q-264 round 2 (the module docstring's band)
 
 SEEDS = (0, 1, 2)
 #: the declared space's slots and sources (F-13's survey-spec block, the space part's parameters)
@@ -89,9 +96,9 @@ def toy_design(sp, **over) -> dict:
         else:
             d[dim.name] = int(dim.lo) if dim.kind == SS.INT else float(dim.lo)
     d.update(TOY)
-    d = RW.with_slot(sp, d, "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120, S1=0.4)
-    d = RW.with_slot(sp, d, "london.0", T1="p14", T4=5, T5="market", first=60, last=300, S1=0.9)
-    d = RW.with_slot(sp, d, "ny_pm.0", T1="p14", T4=2, T5="market", first=0, last=120, S1=0.3)
+    d = RW.with_slot(sp, d, "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120, S1=0.2)
+    d = RW.with_slot(sp, d, "london.0", T1="p14", T4=5, T5="market", first=60, last=300, S1=0.5)
+    d = RW.with_slot(sp, d, "ny_pm.0", T1="p14", T4=2, T5="market", first=0, last=120, S1=0.15)
     d.update(over)
     for n in sp.names():
         d.setdefault(n, None)
@@ -390,12 +397,8 @@ def _fixed_stop_job(stop_ticks: int):
 
 #: this child's stream of the tests' role for the fixed-stop toys' bars
 THRESH = 3
-#: Q-264: the playbook check's toy as it was before the band (its k, with the route's band stood in at the caps): under
-#: the band the evaluation's ceiling cannot bind on the $50K (`test_one_band`), so the check's three states need it
-PRE_BAND = {"london.0.S1": 0.5, "ny_am.0.S1": 0.2, "ny_pm.0.S1": 0.15}
 #: the range-scaled toy of (b) and (c): each component's k raised so the window's narrowest stop is above S1's floor
-#: (Q-264: the route's least stop, the band's floor)
-WIDE = {"london.0.S1": 1.2, "ny_am.0.S1": 0.55, "ny_pm.0.S1": 0.5}
+WIDE = {"london.0.S1": 0.8, "ny_am.0.S1": 0.3, "ny_pm.0.S1": 0.25}
 
 
 def threshold() -> dict:
@@ -656,12 +659,6 @@ def _checked(prep, pb_fn=None, args=None):
 
 
 def playbook() -> dict:
-    """`_playbook` with the route's band stood in at the caps (Q-264, `PRE_BAND`)."""
-    with RW.band_at_caps():
-        return _playbook()
-
-
-def _playbook() -> dict:
     """E-321 ruling 2: the playbook's stop equals the route's per component and day; its routing, end and size equal
     the engine's on every offered trade, every session's end check and every sizing call, and its contracts the booked
     ledger's, each of the three account states present; each mutant writer fails -- the state-, room-, tier- and
@@ -669,7 +666,7 @@ def _playbook() -> dict:
     one on a variant job whose stand-aside binds (on the registered sizing it cannot: its cost floor is S1's stop
     floor). Ruling 3: every lever's value, the components' parameters and T6 on the page, a page dropping one caught."""
     sp, rsp = toy_space()
-    prep = prepared(sp, rsp, **PRE_BAND)
+    prep = prepared(sp, rsp)
     job = dataclasses.replace(prep.job, args=prep.args)
     pb = PBW.write(job)
     rec, taken, start, trail = _checked(prep)
@@ -958,24 +955,43 @@ def calls() -> dict:
 
 
 def ceiling_under_band() -> dict:
-    """Q-264: under the route's band the evaluation's ceiling cannot bind on the $50K -- the most micros the top of the
-    evaluation risk (S3's bound in the real space) buys at the band's least stop is below the registered sizing's
-    ceiling (its headroom times the Combine's micros); the control, the route's least stop at the caps' floor (before
-    Q-264), buys more than the ceiling."""
+    """Q-264: under the design's own band no account ceiling binds: at every risk of S3's (S4's) range on a grid, the
+    contracts one risk buys at its state's narrow edge (`lever_space.band_at_risk`, the real arithmetic, not the stand-in)
+    are at most the file's `cap_micros` for that state, and the registered sizing's own cap for the state is at least
+    that -- so the evaluation's ceiling (`eval_ceiling`) and the funded tiers (`lower_tier`) never bind on a trade the
+    route issues. The control: at the caps' floor (the route before Q-264) the top risk buys more than the ceiling."""
+    from extended import lever_space as LS
+
     sp, _ = toy_space()
-    top = float(next(x for x in sp.dims if x.name == "S3").hi)
     tv = RN.micro_tick_value()
     sz = RN.registered_sizing(tv)
-    cap = int(math.floor(float(sz.headroom_frac) * int(sz.combine_limit_micros)))
-    lim = SR.limits()
-    most = int(math.floor(top / (int(lim["lo_ticks"]) * tv)))
-    before = int(math.floor(top / (int(lim["floor_ticks"]) * tv)))
-    problems = []
-    if not most < cap:
-        problems.append(f"the band's least stop buys {most} micros at S3's top, not below the ceiling {cap}")
-    if not before > cap:
-        problems.append(f"the control: the caps' floor buys {before} micros, not above the ceiling {cap}")
-    return {"ok": not problems, "problems": problems, "cap": cap, "most": most, "before": before}
+    rows = LS.stop_band_rows()["rows"]
+    problems, most = [], {}
+    for state, lever in LS.STOP_BAND_STATES:
+        dim = next(x for x in sp.dims if x.name == lever)
+        kind, bal = ("combine", 0.0) if state == "combine" else ("funded", 0.0 if "below" in state else 2000.0)
+        cap = sz.cap_micros(kind, bal)                    # the file's family: (kind, balance) as Stage 2 built it
+        if cap is None:
+            return {"ok": False, "problems": ["the registered sizing has no cap (fixed risk)"]}
+        reg = int(cap)
+        top = 0
+        for j in range(65):
+            risk = float(dim.lo) + (float(dim.hi) - float(dim.lo)) * j / 64
+            lo, hi = LS.band_at_risk(rows[state], risk)
+            if lo > hi:
+                continue
+            n = int(math.floor(risk / (lo * tv)))
+            top = max(top, n)
+            if n > int(rows[state]["cap_micros"]):
+                problems.append(f"{state} at {risk:g}: {n} micros at the narrow edge, above the file's cap")
+        if int(rows[state]["cap_micros"]) > reg:
+            problems.append(f"{state}: the file's cap {rows[state]['cap_micros']} is above the registered {reg}")
+        most[state] = {"most": top, "file_cap": int(rows[state]["cap_micros"]), "registered_cap": reg}
+    s3 = next(x for x in sp.dims if x.name == "S3")
+    before = int(math.floor(float(s3.hi) / (int(LS.stop_caps()["floor_ticks"]) * tv)))
+    if not before > most["combine"]["registered_cap"]:
+        problems.append(f"the control: the caps' floor buys {before} micros, not above the ceiling")
+    return {"ok": not problems, "problems": problems[:8], "states": most, "before": before}
 
 
 SECTIONS = {"mapping": mapping, "out-of-room": out_of_room, "crossed-identity": crossed_identity, "arms": arms,

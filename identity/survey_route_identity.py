@@ -14,7 +14,8 @@ sources disagree on no day's walked status (part of `holds`).
 lever space (`search_space.from_lever_space(slots={"ny_am": 1})`: `ny_am.0` on, `rl3`, the window holding 09:00, S1
 the midpoint of `lever_space.stop_width("ny_am")`, S2 the midpoint of S2's range, every design-wide lever at its first
 cell or low end, T7 off) routed with the early look's declared kind, cutoff and side rule (`scripts/early_look.py`'s
-`KIND`, `CUTOFF`, `RULE`). Three comparisons, each at tolerance zero:
+`KIND`, `CUTOFF`, `RULE`), its band the caps alone (`survey_route.at_caps`, Q-264 round 2: the band at a design's
+risks is D-212 (1)'s arithmetic, held apart by `tests/test_one_band.py`). Three comparisons, each at tolerance zero:
 - **the fills**: on every day the route trades, its fills -- date, alert, fill bar, side, the alert's volatility --
   equal those of the early look itself, rebuilt by **`early_look.build`** (its spec at its 50-tick stop, its A3 grid
   `A.rrs(cfg)`, its own facts and job blocks), row for row (a fill and its side do not depend on the stop);
@@ -175,13 +176,15 @@ def record_problems(early: Mapping[str, Any], record: Mapping[str, Any] | None) 
     return out
 
 
-def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls: Sequence[int], tick: float
-                      ) -> list[str]:
+def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls: Sequence[int], tick: float,
+                      band: tuple[int, int] | None = None) -> list[str]:
     """The NY AM slot's stand-aside reason on every day ('' where it trades), computed apart from
     `survey_route.stops`: Q-171's own trailing range (`s1_range.add_trailing` of `s1_range.day_table` on the
     history's arrays, its day kinds by `vol_descriptive.day_kind` with `fomc` and `bls`), `ny`'s times k, against
-    `lever_space.stop_caps()`, edges inclusive, then the stop in whole ticks half up against the Combine band
-    (`lever_space.stop_band()`, edges inclusive; Q-264 (1))."""
+    `lever_space.stop_caps()`, edges inclusive, then (with `band`, whole ticks (lo, hi)) the stop in whole ticks half up
+    against that band, edges inclusive. The identity's route is `survey_route.at_caps` (Q-264 round 2: the band at the
+    design's risks is D-212 (1)'s arithmetic, held by `tests/test_one_band.py`; this identity's subject is the walk), so
+    it passes no band."""
     from extended import lever_space as LS
     from extended import s1_range as S1R
 
@@ -189,7 +192,7 @@ def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls
     arrays = {d: hist.day(i) for i, d in enumerate(days)}
     ref = S1R.add_trailing(S1R.day_table(pd.DataFrame({"day": days}), fomc=fomc, bls=bls, src=cal,
                                          day_arrays=lambda g: arrays[str(g["day"].iloc[0])]))
-    caps, band = LS.stop_caps(), LS.stop_band()
+    caps = LS.stop_caps()
     out = []
     for t in ref["trail_ny"].to_numpy(float):
         if not np.isfinite(t):
@@ -198,9 +201,9 @@ def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls
             out.append("below_floor")
         elif float(k) * t > int(caps["cap_ticks"]) * tick:
             out.append("above_cap")
-        elif int(np.floor(float(k) * t / tick + 0.5)) < band["lo_ticks"]:
+        elif band is not None and int(np.floor(float(k) * t / tick + 0.5)) < band[0]:
             out.append("below_band")
-        elif int(np.floor(float(k) * t / tick + 0.5)) > band["hi_ticks"]:
+        elif band is not None and int(np.floor(float(k) * t / tick + 0.5)) > band[1]:
             out.append("above_band")
         else:
             out.append("")
@@ -229,8 +232,8 @@ def route_identity(sp: Any, hist: Any, kinds: Mapping[str, str], cal: Any, *, ki
     side = "fade" if set(rule.values()) == {"fade"} else None
     if side is None:
         raise ValueError(f"the early look's rule {rule!r} is not one word for every level")
-    rt = SR.route(sp, rl3_point(sp), side_rules={"rl3": route_side or side},
-                  source_params={"rl3": {"kind": kind, "cutoff": cutoff}})
+    rt = SR.at_caps(SR.route(sp, rl3_point(sp), side_rules={"rl3": route_side or side},
+                             source_params={"rl3": {"kind": kind, "cutoff": cutoff}}))     # Q-264 round 2
     trail = SR.trailing(hist, day_kinds=kinds, cal=cal)
     out = SR.build(rt, hist, cal=cal, day_kinds=kinds, news_windows=None, fee_for_stop=fee_for_stop,
                    tick_value=tick_value, market_entry_ticks=market_entry_ticks, trail=trail, tick=tick)

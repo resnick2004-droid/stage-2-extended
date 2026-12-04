@@ -396,15 +396,15 @@ def is_declared_threshold(v: Any) -> bool:
 
 def causal_min_rpc(rt: Any, tick_value: float) -> float:
     """The smallest risk a micro the design's own rule can ever issue (E-321 ruling 1): every component's stop is
-    S1's k x T(d), issued only at or above the stop caps' floor and the Combine band's floor (`survey_route.stop_on`,
-    `survey_route.limits()`'s `lo_ticks`, Q-264 (1)), so that least stop's ticks times a micro's dollars a tick --
+    S1's k x T(d), issued only at or above the stop caps' floor and the design's band's floor (`survey_route.stop_on`,
+    `survey_route.limits(rt)`'s `lo_ticks`, Q-264), so that least stop's ticks times a micro's dollars a tick --
     fixed from the declaration, before any day is read."""
     from extended import survey_route as SR
 
     if not rt.slots or any(not (sl.k > 0) for sl in rt.slots):
         raise RunnerRefused("REFUSED: a component without S1's range-scaled stop: no causal threshold is declared")
-    return CausalThreshold(int(SR.limits()["lo_ticks"]) * float(tick_value),
-                           "the design's least stop (survey_route.limits lo_ticks: the caps' floor and the band's)",
+    return CausalThreshold(int(SR.limits(rt)["lo_ticks"]) * float(tick_value),
+                           "the design's least stop (survey_route.limits lo_ticks: the caps' floor and its band's)",
                            _THRESHOLD_ISSUER)
 
 

@@ -127,7 +127,7 @@ def taken_in_table(taken: Sequence[Mapping[str, Any]], table_keys: set[tuple[int
 def design_identity(name: str, design: Mapping[str, Any], *, rspace: Any, hist: Any, cal: Any,
                     kinds: Mapping[str, str], news_windows: Callable[[int], Sequence[Any]],
                     fee_for_stop: Callable[[int], float], tick_value: float, market_entry_ticks: float,
-                    base: Any, gate: Any, band: tuple[float, float], blocks: Sequence[Sequence[str]] = BLOCKS,
+                    base: Any, gate: Any, band: tuple[float, float] | None, blocks: Sequence[Sequence[str]] = BLOCKS,
                     source_params: Mapping[str, Mapping[str, Any]], side_rules: Mapping[str, Any] = SIDE_RULES,
                     stride: int = STRIDE, seed_indices: Sequence[int] = SEED_INDICES, horizon: int | None = None,
                     seed: int, part: int, screen_route: Callable[..., Any] | None = None) -> dict[str, Any]:
@@ -144,7 +144,7 @@ def design_identity(name: str, design: Mapping[str, Any], *, rspace: Any, hist: 
                                     source_params=source_params)
     table = SR.build(rt, hist, cal=cal, day_kinds=kinds, news_windows=news_windows, fee_for_stop=fee_for_stop,
                      tick_value=tick_value, market_entry_ticks=market_entry_ticks)
-    rep = SCR.route_report(table, blocks, band=band)
+    rep = SCR.route_report(table, blocks, band=table.band if band is None else band)   # None: the design's own (Q-264)
     why = gate.table({k: np.array([float(rep.keys[k])]) for k in gate.table_keys})
     out: dict[str, Any] = {"design": name, "keys": dict(rep.keys), "dropped": bool(why), "reason": why or "",
                            "screen_trades": int(len(table.trades))}
@@ -327,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
 
     base = RN.base_job(seed=int(seed), bankroll=1e6)
     gate = SP.make_gate(pair_cap=PAIR_CAP)
-    band = stop_band(ROOT)
+    band = None                                             # each design's own band (Q-264 round 2)
     rows = []
     for name, d in designs.items():
         rspace = SP.route_space(SP.slots_of(d))
@@ -337,7 +337,8 @@ def main(argv: list[str] | None = None) -> int:
                                     source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
                                     seed=int(seed), part=int(part)))
     v = verdict(rows)
-    print(json.dumps({"identity": "Q-223 exact-bound screen", **v, "designs": rows, "band": band,
+    print(json.dumps({"identity": "Q-223 exact-bound screen", **v, "designs": rows,
+                      "band": "each design's own (Q-264 round 2)",
                       "seconds": round(time.perf_counter() - t0, 1), "tolerance": 0}, sort_keys=True, default=str))
     return 0 if v["holds"] else 1
 

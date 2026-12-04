@@ -5,21 +5,23 @@ evaluation outcome. The rule is `extended/resolution_range.py`'s (its Q-264 bloc
     python scripts/run_clean.py --name q264-resolution-map --new --task Q-264 --hours 1.5 --mem-gb 3 \
         --supply <s1_range's commit>=<the main tree>/results/s1_range.csv -- python scripts/f13_resolution_map.py
     python scripts/f13_resolution_map.py --results-dir <a folder outside results/>     # a diagnostic: no clean run
-    python scripts/f13_resolution_map.py --results-dir D --gate 64 --diag-out D [--s1 F] # and the region's diagnostics
+    python scripts/f13_resolution_map.py --results-dir D --gate 64 --diag-out D [--s1 F] [--budget-s S]
+                                                               # and the region's diagnostics, within S seconds
 
 **Heavy** (the search years' bars through `survey_reading.load_world`): under the run lock, one at a time, one BLAS
 thread. **The inputs**: the draft's survey-spec block (its `space` part's parameters, the `resolution` key set aside:
 the map is read on the box the map narrows; the runner's side rules and RL3's parameters), S1's reading
-(`results/s1_range.csv` through `s1_range.load_range`, its pinned sha256), the Combine's stop band
-(`lever_space.stop_band`), the gate's line (`t7_forecast.admission_line`). The reference cell's other levers are the
+(`results/s1_range.csv` through `s1_range.load_range`, its pinned sha256), the stop caps (`lever_space.stop_caps`: the
+map reads the reference cell's route at the caps alone, `survey_route.at_caps` -- Q-264 round 2, each design's band is
+its own and binds through its own stand-asides), the gate's line (`t7_forecast.admission_line`). The reference cell's other levers are the
 first Sobol point of the box at the pilot's seed (`f13_pilot.designs`; they do not reach the route's table) and the
 world's coin role the pilot's (no coin is drawn).
 
 **Identities, each refusing (exit 4, nothing written)**: the caps' k range on the route's population of days is the
-loaded S1 range, every S1 session (`resolution_range.band_ranges`); every reference cell is one P-14 component; the
+loaded S1 range, every S1 session (`resolution_range.caps_ranges`); every reference cell is one P-14 component; the
 written frame reads back as the region computed (`resolution_range.region_of`).
 
-**Writes** `results/f13_resolution_map.csv` (sections `band_k`, `range_k`, `grid`, `ceiling`: k, w, counts of trades
+**Writes** `results/f13_resolution_map.csv` (sections `caps_k`, `range_k`, `grid`, `ceiling`: k, w, counts of trades
 and of flattened trades, the gate's unresolved share, the ceilings and their envelope -- no price, no outcome) with
 its manifest through `extended.results` (no seed: nothing is drawn). Prints the stages and, per session, whether it
 is feasible; the ceilings themselves are in the file. The declaration then cites the file's raw sha256 in the space
@@ -28,7 +30,8 @@ part's `resolution` parameter (`survey_parts.make_space`).
 **`--gate N`** (a diagnostic, Q-264's bounded probe; never with the registered run): the region's space
 (`resolution_range.resolved_space`), the share of the box's first `KEPT_N` Sobol points (at the pilot's seed, no bars)
 it admits, and the declared gate's table verdict (`survey_parts.make_gate`'s `table`, the block's pair cap) on the
-region's first N Sobol points at the pilot's seed, each design's table built as the runner builds it -- into
+region's first N Sobol points at the pilot's seed, each design's table built as the runner builds it and read against
+its own band (`survey_route.RouteTrades.band`) -- into
 `q264_gate.json` under `--diag-out` (refused under a results folder). Table keys and reasons only.
 """
 from __future__ import annotations
@@ -130,20 +133,20 @@ def compute(env: dict):
 
 
 def parameters(env: dict) -> dict:
+    from extended import lever_space as LS
     from extended import resolution_range as RES
-    from extended import survey_route as SR
 
-    lim = SR.limits()
     return {"task": TASK, "line": env["line"], "share": env["share"], "w_points": RES.W_POINTS,
             "k_points": RES.MAP_K_POINTS, "cell": [RES.MAP_SOURCE, RES.MAP_ENTRY, RES.MAP_LATENCY],
             "space_params": env["params"], "s1_sha256": env["s1"]["sha256"],
-            "band": {k: lim[k] for k in ("band_lo_ticks", "band_hi_ticks", "band_source", "band_sha256")},
-            "caps": {k: lim[k] for k in ("floor_ticks", "cap_ticks")}, "seed_role": "survey_topstep_pilot",
+            "band": "the caps alone (survey_route.at_caps; Q-264 round 2: each design's band is its own)",
+            "caps": {k: LS.stop_caps()[k] for k in ("floor_ticks", "cap_ticks")}, "seed_role": "survey_topstep_pilot",
             "years": list(env["protocol"].blocks)}
 
 
-def gate(env: dict, region, n: int, out: Path) -> dict:
-    """The diagnostic (the module docstring's `--gate`)."""
+def gate(env: dict, region, n: int, out: Path, deadline: float | None = None) -> dict:
+    """The diagnostic (the module docstring's `--gate`); with `deadline` (a `time.perf_counter` value) it stops drawing
+    designs once the deadline is passed and records how many it read (`read`), never more than `n`."""
     from collections import Counter
 
     import numpy as np
@@ -167,19 +170,25 @@ def gate(env: dict, region, n: int, out: Path) -> dict:
         err = None
     except SS.SpaceRefused as e:
         cands, err = [], str(e)
+    stopped = False
     for i, d in enumerate(cands):
+        if deadline is not None and time.perf_counter() > deadline:
+            stopped = True
+            break
         t0 = time.perf_counter()
         job = rn.job(env["build"](dict(d)), w.base)
         rt = SR.build(job.route, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
                       fee_for_stop=w.fee_for_stop, tick_value=w.tick_value, market_entry_ticks=w.market_entry_ticks,
                       trail=env["trail"])
-        keys = SCR.route_table_keys(rt, years=years, band=tuple(w.band))
+        keys = SCR.route_table_keys(rt, years=years, band=rt.band)
         why = g.table({k: np.array([float(keys[k])]) for k in g.table_keys})
         tally[(why or "PASS").split(":")[0].split(" ")[0]] += 1
-        rec.append({"i": i, "design_id": SS.design_id(dict(d)), "keys": keys, "why": why,
+        rec.append({"i": i, "design_id": SS.design_id(dict(d)), "keys": keys, "why": why, "band": list(rt.band),
+                    "aside": {r: sum(c["stand_aside"][r] for c in rt.counts.values()) for r in SR.STAND_ASIDE},
                     "build_s": round(time.perf_counter() - t0, 1)})
-        _log(stage="gate", i=i, why=why, keys=keys)
-    res = {"task": TASK, "kept": kept, "kept_of": of, "gate_n": n, "sampling_error": err, "tally": dict(tally),
+        _log(stage="gate", i=i, why=why, keys=keys, band=list(rt.band))
+    res = {"task": TASK, "kept": kept, "kept_of": of, "gate_n": n, "read": len(rec), "stopped_at_deadline": stopped,
+           "sampling_error": err, "tally": dict(tally),
            "passed": int(tally.get("PASS", 0)), "gate": rec,
            "feasible": {s: region.feasible(s) for s in region.boxes}}
     (out / "q264_gate.json").write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
@@ -193,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--gate", type=int, default=0, help="the diagnostic's Sobol points (0: none)")
     ap.add_argument("--diag-out", type=Path, default=None, help="the diagnostic's folder, outside every results/")
     ap.add_argument("--s1", type=Path, default=None, help="a diagnostic only: S1's verified file read in place")
+    ap.add_argument("--budget-s", type=float, default=None,
+                    help="the diagnostic's wall-clock budget from the start (the gate stops drawing past it)")
     a = ap.parse_args(argv)
     if a.s1 is not None:
         if a.results_dir is None:
@@ -215,14 +226,15 @@ def main(argv: list[str] | None = None) -> int:
         return 4
     paths = XR.write_result(frame, NAME, script=RES.SCRIPT, seed=None, require_seed=False, parameters=parameters(env),
                             results_dir=a.results_dir, exploratory=False, variant_count=1,
-                            description=("Q-264: F-13's resolution map -- per session the S1 box (the file's range and "
-                                         "the Combine band's), the reference cell's unresolved share on a k x w grid "
-                                         "on the search years, the ceilings and their envelope k*(w); counts, shares "
-                                         "and k only"))
+                            description=("Q-264: F-13's resolution map -- per session the S1 box (the file's range, the "
+                                         "caps' k range), the reference cell's unresolved share at the caps alone on "
+                                         "a k x w grid on the search years, the ceilings and their envelope k*(w); "
+                                         "counts, shares and k only"))
     _log(stage="written", path=str(paths[0]), seconds=round(time.perf_counter() - t0, 1))
     if a.gate:
         a.diag_out.mkdir(parents=True, exist_ok=True)
-        gate(env, RES.region_of(frame, env["line"]), int(a.gate), a.diag_out)
+        gate(env, RES.region_of(frame, env["line"]), int(a.gate), a.diag_out,
+             deadline=None if a.budget_s is None else t0 + float(a.budget_s))
     return 0
 
 

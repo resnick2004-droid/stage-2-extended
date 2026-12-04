@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from extended import lever_space as LS  # noqa: E402
 from extended import resolution_range as RES  # noqa: E402
 from extended import search_space as SS  # noqa: E402
 from extended import survey_route as SR  # noqa: E402
@@ -108,8 +109,8 @@ def test_the_narrowed_space_lowers_only_s1s_high_ends_and_holds_a_session_off(wo
 
 # ------------------------------------------------------------------------------------------------ Q-264: the joint rule
 #
-# The joint region (`resolution_range`'s Q-264 block): the w grid, the band's k range by `s1_range`'s own rule after its
-# identity at the caps, the monotone envelope and k*(w) read from the grid w above, the result's round trip, and the
+# The joint region (`resolution_range`'s Q-264 block): the w grid, the caps' k range by `s1_range`'s own rule, its
+# identity with the file (round 2: the box the file's range, the map read at the caps alone), the monotone envelope and k*(w) read from the grid w above, the result's round trip, and the
 # space it narrows -- S1's box lowered, a session without a feasible k held off, a draw above k*(w) refused at sampling
 # under the class `resolution` and counted, the old sample's kept share; end to end on the synthetic world.
 
@@ -145,20 +146,18 @@ def test_k_star_is_the_envelope_at_the_grid_w_above():
         RES.Region({"a": (0.1, 2.0)}, (1.0, 2.0), {"a": (1.0, 1.5)})
 
 
-def test_the_band_range_is_s1_ranges_rule_after_its_identity():
+def test_the_box_is_the_caps_range_after_its_identity():
     rng = np.random.default_rng(int(SVS.issue("survey_topstep_tests")))
     pop = {s: rng.uniform(20.0, 120.0, 400) for s in S1R.SESSIONS}
-    lim = {"floor_ticks": 45, "cap_ticks": 4000, "band_lo_ticks": 82, "band_hi_ticks": 3000}
-    files = {s: (lambda r: (r["k_lo"], r["k_hi"]))(S1R.k_range(*S1R.k_bounds(T_, 45, 4000), 0.95))
+    caps = LS.stop_caps()
+    lo_t, hi_t = int(caps["floor_ticks"]), int(caps["cap_ticks"])
+    files = {s: (lambda r: (r["k_lo"], r["k_hi"]))(S1R.k_range(*S1R.k_bounds(T_, lo_t, hi_t), 0.95))
              for s, T_ in pop.items()}
-    got = RES.band_ranges(pop, limits=lim, file_ranges=files, share=0.95)
-    for s, T_ in pop.items():
-        want = S1R.k_range(*S1R.k_bounds(T_, 82, 3000), 0.95)
-        assert got[s] == (want["k_lo"], want["k_hi"])
-        assert files[s][0] < got[s][0] and got[s][1] < files[s][1]       # the band inside the caps narrows both ends
-        assert RES.box(files[s], got[s]) == got[s]
+    got = RES.caps_ranges(pop, caps=caps, file_ranges=files, share=0.95)
+    for s in pop:
+        assert got[s] == files[s] and RES.box(files[s], got[s]) == files[s]     # round 2: the box is the file's range
     with pytest.raises(RES.RangeRefused, match="populations differ"):
-        RES.band_ranges({s: T_[:200] for s, T_ in pop.items()}, limits=lim, file_ranges=files, share=0.95)
+        RES.caps_ranges({s: T_[:200] for s, T_ in pop.items()}, caps=caps, file_ranges=files, share=0.95)
     assert RES.box((0.1, 0.2), (0.3, 0.4)) is None
 
 
@@ -224,8 +223,9 @@ def test_the_share_between_grid_ws_is_at_most_the_grid_w_above(q264, world):
     import screen_identity as SI
 
     base = SI.sample_designs(q264["sp"], 1, q264["seed"])[0]
-    rt = q264["route_of"](RES.reference_design(q264["sp"], base, s, k, 1.0))
+    rt = SR.at_caps(q264["route_of"](RES.reference_design(q264["sp"], base, s, k, 1.0)))     # as the map reads it
     c = RES.session_counts(rt, hist, trail=trail, ws=(1.0, 1.25, 1.5, 2.75, 3.0), **kw)
+    assert sum(v[0] for v in c[3.0].values()) > 0
     for lo, hi in ((1.25, 1.5), (2.75, 3.0)):
         for y in c[hi]:
             assert c[lo][y][0] == c[hi][y][0] and c[lo][y][1] <= c[hi][y][1]

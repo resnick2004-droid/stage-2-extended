@@ -50,11 +50,14 @@ never traded -- when T(d) is undefined (`no_trail`) or k x T(d) points lies outs
 (unrounded, both edges inclusive: S1's declared translation, `s1_range.k_bounds`; `below_floor`, `above_cap`). Inside
 the caps the stop is k x T(d) in whole ticks, half up, at least one (`vol_descriptive.band_ticks`, RD-04's and Q-121's
 rule for a bracket scaled by the trailing range; the caps hold after rounding since they are whole ticks; the tick is
-NQ's, the one `band_ticks` rounds on, and any other refuses). **One band** (Q-264 (1), the lead's ruling): the rounded
-stop must also lie inside the Combine's stop band the gate reads (`lever_space.stop_band()`, both edges inside; D-212
-(1)'s consistent risk), else the day stands aside too (`below_band`, `above_band`) -- so the route trades only inside
-the intersection of the caps and the band (`limits`), and the gate's `stop_band` key is structurally 0 on every table
-read against the same band (it refuses a defect only).
+NQ's, the one `band_ticks` rounds on, and any other refuses). **One band** (Q-264, the lead's rulings): the rounded
+stop must also lie inside **the design's own stop band** -- D-212 (1)'s arithmetic at the design's state risks, S3 the
+evaluation's and S4 the funded account's, intersected over the states it trades (`lever_space.design_band`, both edges
+inside; round 2) -- else the day stands aside too (`below_band`, `above_band`). So the route trades only inside the
+intersection of the caps and the design's band (`limits`), the table carries that band (`RouteTrades.band`), and the
+gate's `stop_band` key read against it is structurally 0 (it refuses a defect only). `at_caps` is the route with the
+band set to the caps alone: the resolution map's (its unresolved share depends on k and w only, never on risk) and the
+route identity's (its subject is the walk, not the band).
 
 **The target and R (S2; the lead's ruling on B-1).** Each trade is walked at **its own component's w only**: the
 design's table carries a column block at every component's w (`RouteTrades.rr_grid`, so one schema), but a row's
@@ -270,6 +273,7 @@ class Route:
     point_id: str
     space: Any = field(repr=False, compare=False)
     design: Mapping[str, Any] = field(repr=False, compare=False)
+    at_caps: bool = False                          # Q-264 round 2: the band set to the caps alone (`at_caps`)
 
     def windows_on(self, day: date) -> dict[str, tuple[int, int]]:
         """The active slots' windows on trading day `day`, live slots after the reopen (`Space.windows_on`)."""
@@ -486,7 +490,7 @@ def stop_on(k: float, trail_pts: float, caps: Mapping[str, Any], tick: float = W
     if s is None or not int(caps["floor_ticks"]) <= s <= int(caps["cap_ticks"]):
         raise RouteRefused(f"the rounded stop {s} left the caps: {caps}")
     if "band_lo_ticks" not in caps or "band_hi_ticks" not in caps:
-        raise RouteRefused("REFUSED: the caps carry no stop band (Q-264 (1)): pass survey_route.limits() or check_caps()")
+        raise RouteRefused("REFUSED: the caps carry no stop band (Q-264): pass survey_route.limits(route) or check_caps()")
     if s < int(caps["band_lo_ticks"]):
         return None, "below_band"
     if s > int(caps["band_hi_ticks"]):
@@ -498,25 +502,47 @@ def stop_on(k: float, trail_pts: float, caps: Mapping[str, Any], tick: float = W
 LIMIT_KEYS = ("floor_ticks", "cap_ticks", "tick_value_mnq", "band_lo_ticks", "band_hi_ticks")
 
 
-def limits() -> dict[str, Any]:
-    """The route's stop limits (Q-264 (1)): `lever_space.stop_caps()` with the Combine band (`lever_space.stop_band()`)
-    beside it, and the intersection the route trades inside (`lo_ticks`, `hi_ticks`), refused when it is empty."""
-    caps, band = LS.stop_caps(), LS.stop_band()
+def risks(rt: Route) -> tuple[float, float]:
+    """The design's state risks (S3, S4): firm levers the route passes on, read here for its band (Q-264 round 2)."""
+    got = []
+    for lever in ("S3", "S4"):
+        v = rt.firm_levers.get(lever)
+        if v is None or not (isinstance(v, (int, float)) and math.isfinite(float(v)) and float(v) > 0):
+            raise RouteRefused(f"REFUSED: the design's {lever} is {v!r}: its stop band is D-212 (1)'s arithmetic at "
+                               "its own state risks (Q-264 round 2)")
+        got.append(float(v))
+    return got[0], got[1]
+
+
+def at_caps(rt: Route) -> Route:
+    """The route with its band set to the caps alone (the resolution map's and the route identity's; Q-264 round 2)."""
+    return dataclasses.replace(rt, at_caps=True)
+
+
+def limits(rt: Route) -> dict[str, Any]:
+    """The route's stop limits (Q-264): `lever_space.stop_caps()` with the design's band (`lever_space.design_band` at
+    its S3 and S4; the caps themselves on an `at_caps` route) beside it, and the intersection the route trades inside
+    (`lo_ticks`, `hi_ticks`). An empty intersection is no refusal: every day stands aside (`below_band`), the gate's
+    `supply` drops the design."""
+    caps = LS.stop_caps()
+    if getattr(rt, "at_caps", False):
+        band = {"lo_ticks": int(caps["floor_ticks"]), "hi_ticks": int(caps["cap_ticks"]),
+                "source": "the caps alone (survey_route.at_caps)", "sha256": ""}
+    else:
+        band = LS.design_band(*risks(rt))
     lo, hi = max(int(caps["floor_ticks"]), band["lo_ticks"]), min(int(caps["cap_ticks"]), band["hi_ticks"])
-    if lo > hi:
-        raise RouteRefused(f"REFUSED: the caps {caps} and the band {band} do not meet")
-    return {**caps, "band_lo_ticks": band["lo_ticks"], "band_hi_ticks": band["hi_ticks"], "lo_ticks": lo,
+    return {**caps, "band_lo_ticks": int(band["lo_ticks"]), "band_hi_ticks": int(band["hi_ticks"]), "lo_ticks": lo,
             "hi_ticks": hi, "band_source": band["source"], "band_sha256": band["sha256"]}
 
 
-def check_caps(caps: Mapping[str, Any] | None) -> Mapping[str, Any]:
-    """The limits: `limits()` (the caps and the band), or a passed copy of it (a cache), refused when it differs on
-    `LIMIT_KEYS`."""
-    real = limits()
+def check_caps(caps: Mapping[str, Any] | None, rt: Route) -> Mapping[str, Any]:
+    """The route's limits: `limits(rt)` (the caps and the design's band), or a passed copy of it (a cache), refused when
+    it differs on `LIMIT_KEYS`."""
+    real = limits(rt)
     if caps is None:
         return real
     if any(k not in caps or caps[k] != real[k] for k in LIMIT_KEYS):
-        raise RouteRefused(f"REFUSED: the caps passed are not survey_route.limits() on {LIMIT_KEYS}")
+        raise RouteRefused(f"REFUSED: the caps passed are not survey_route.limits(route) on {LIMIT_KEYS}")
     return caps
 
 
@@ -532,7 +558,7 @@ def check_trail(trail: Mapping[str, Any], hist: T.History) -> Mapping[str, np.nd
 def stops(rt: Route, trail: Mapping[str, np.ndarray], caps: Mapping[str, Any] | None = None, tick: float = W.TICK
           ) -> dict[str, list[tuple[int | None, str]]]:
     """Per slot, per history day: its stop in ticks, or why it stands aside."""
-    caps = check_caps(caps)
+    caps = check_caps(caps, rt)
     return {sl.name: [stop_on(sl.k, float(x), caps, tick) for x in trail[sl.s1_session]] for sl in rt.slots}
 
 
@@ -549,6 +575,7 @@ class RouteTrades:
     aux: pd.DataFrame
     counts: dict[str, Any]
     rr_grid: tuple[float, ...]
+    band: tuple[float, float] | None = None        # Q-264: the band the route stood aside outside (the gate's)
 
 
 def rr_grid(rt: Route) -> tuple[float, ...]:
@@ -604,7 +631,9 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
     DT.check_search_days(hist.days)
     _kinds(hist, day_kinds)
     trail = trailing(hist, day_kinds=day_kinds, cal=cal) if trail is None else check_trail(trail, hist)
-    st = stops(rt, trail, caps, tick)
+    lim = check_caps(caps, rt)
+    band = (float(lim["band_lo_ticks"]), float(lim["band_hi_ticks"]))
+    st = stops(rt, trail, lim, tick)
     grid = rr_grid(rt)
     frames, auxes = [], []
     counts: dict[str, Any] = {}
@@ -649,7 +678,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
         c["unfilled"] = dict(sorted(c["unfilled"].items()))
         counts[name] = c
     if not frames:
-        return RouteTrades(pd.DataFrame(), pd.DataFrame(), counts, grid)
+        return RouteTrades(pd.DataFrame(), pd.DataFrame(), counts, grid, band)
     tcols = _columns(frames, grid, TRADE_R_PREFIXES, ("exit_t", "flat"))
     acols = _columns(auxes, grid, AUX_R_PREFIXES, AUX_ADDED + ("_slot",))
     trades = pd.concat(frames, ignore_index=True).reindex(columns=tcols)
@@ -659,7 +688,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
                         trades["date"].astype(str).str.replace("-", "").astype(np.int64).to_numpy()))
     trades = trades.iloc[order].reset_index(drop=True)
     aux = aux.iloc[order].drop(columns="_slot").reset_index(drop=True)
-    return RouteTrades(trades, aux, counts, grid)
+    return RouteTrades(trades, aux, counts, grid, band)
 
 
 def masked_problems(rt_trades: RouteTrades) -> list[str]:
@@ -972,7 +1001,7 @@ def decisions(rt: Route, hist: T.History, i: int, *, cal: DC.Sources, day_kinds:
     when every bar stamped t or later is replaced."""
     DT.check_search_days(hist.days)
     trail = trailing(hist, day_kinds=day_kinds, cal=cal) if trail is None else check_trail(trail, hist)
-    caps = check_caps(caps)
+    caps = check_caps(caps, rt)
     wins = rt.windows_on(_date(hist.days[i]))
     closes = [hist.c[j] for j in range(len(hist))]
     out: list[dict[str, Any]] = []
@@ -1001,7 +1030,7 @@ def decisions(rt: Route, hist: T.History, i: int, *, cal: DC.Sources, day_kinds:
 
 
 __all__ = ["TASK", "FIRM", "LEVER_ROUTE", "ROUTE", "LIBRARY", "FIRM_PATH", "DROPPED", "SLOT_KEYS", "SIDED",
-           "RL3_PARAMS", "T7_MAPPED", "T8_EVALUATION", "STAND_ASIDE", "LIMIT_KEYS", "limits", "AUX_ADDED", "RouteRefused", "Windowed",
+           "RL3_PARAMS", "T7_MAPPED", "T8_EVALUATION", "STAND_ASIDE", "LIMIT_KEYS", "limits", "risks", "at_caps", "AUX_ADDED", "RouteRefused", "Windowed",
            "p14_alerts", "SlotRoute", "Route", "route", "day_ranges", "trailing", "stop_on", "stops", "RouteTrades",
            "rr_grid", "build", "facts", "decisions", "TRADE_R_PREFIXES", "AUX_R_PREFIXES", "RR_TOL",
            "check_caps", "check_trail", "masked_problems", "own_rr", "check_taken_rr", "check_policy_reads",
