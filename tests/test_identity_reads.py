@@ -40,6 +40,8 @@ if str(ROOT) not in sys.path:
 
 from extended import reader as R  # noqa: E402  (importing the reader touches no sys.path, imports no engine)
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 A1E, A1D = "vendor/stage2/data/atlas/A1/events.parquet", "vendor/stage2/data/atlas/A1/days.parquet"
 A3W = "vendor/stage2/data/atlas/A3/walks.parquet"
 BARS = "vendor/stage2/data/bars/NQ/bars.parquet"

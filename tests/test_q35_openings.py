@@ -48,6 +48,8 @@ from extended import openings as O  # noqa: E402
 from extended import reader as R  # noqa: E402
 import heldout_verdict_rows as VR  # noqa: E402  (Q-194b: the held-out test's verdict rows)
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 DATA = ROOT / "vendor" / "stage2" / "data"
 
 # ------------------------------------------------------------------------------------------------ the hand-built case

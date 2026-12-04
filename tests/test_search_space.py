@@ -35,6 +35,8 @@ from extended import lever_space as LS  # noqa: E402
 from extended import search_space as SS  # noqa: E402
 from extended import triggers as T  # noqa: E402
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 SEED = 4242
 SLOTS = {"london": 1, "ny_am": 2, "ny_pm": 1}   # NY split at T2b: a searched slot never takes `ny` (m2)
 

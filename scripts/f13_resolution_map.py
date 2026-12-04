@@ -7,6 +7,8 @@ evaluation outcome. The rule is `extended/resolution_range.py`'s (its Q-264 bloc
     python scripts/f13_resolution_map.py --results-dir <a folder outside results/>     # a diagnostic: no clean run
     python scripts/f13_resolution_map.py --results-dir D --gate 64 --diag-out D [--s1 F] [--budget-s S]
                                                                # and the region's diagnostics, within S seconds
+    python scripts/f13_resolution_map.py --gate 64 --diag-out D --region-from M [--s1 F] [--budget-s S]
+                                                               # the diagnostics on a map already computed (M)
 
 **Heavy** (the search years' bars through `survey_reading.load_world`): under the run lock, one at a time, one BLAS
 thread. **The inputs**: the draft's survey-spec block (its `space` part's parameters, the `resolution` key set aside:
@@ -32,7 +34,12 @@ part's `resolution` parameter (`survey_parts.make_space`).
 it admits, and the declared gate's table verdict (`survey_parts.make_gate`'s `table`, the block's pair cap) on the
 region's first N Sobol points at the pilot's seed, each design's table built as the runner builds it and read against
 its own band (`survey_route.RouteTrades.band`) -- into
-`q264_gate.json` under `--diag-out` (refused under a results folder). Table keys and reasons only.
+`q264_gate.json` under `--diag-out` (refused under a results folder). Table keys and reasons only. Round 3: the region
+is drawn directly (the resolved space's dependent bounds), and the draw's own ledger is kept -- every cell proposed,
+its refusal class counted (`sampling`), the `resolution` guard's count beside (it must be 0) -- and each design's
+table-gate reason. **`--region-from M`** (a diagnostic only) reads the region from a map file already written by this
+script (`resolution_range.region_of` recomputes its ceilings and refuses a frame that disagrees; its raw sha256 is
+logged and recorded) instead of computing it again, and writes no map.
 """
 from __future__ import annotations
 
@@ -165,11 +172,18 @@ def gate(env: dict, region, n: int, out: Path, deadline: float | None = None) ->
     g = SP.make_gate(pair_cap=float(env["block"]["parts"]["gate"]["params"]["pair_cap"]))
     years = SCR.search_years(env["protocol"].blocks)
     rec, tally = [], Counter()
+    sys.path.insert(0, str(ROOT / "identity"))
+    import screen_identity as SI
+
+    led = SS.CellLedger()
     try:
-        cands = FP.designs(nar, env["seed"], n)
+        cands = SI.sample_designs(nar, n, env["seed"], ledger=led)        # f13_pilot.designs' draw, its ledger kept
         err = None
     except SS.SpaceRefused as e:
         cands, err = [], str(e)
+    sampling = led.counts()
+    sampling = {k: sampling[k] for k in ("cells", "proposed", "refused", "by_class")}
+    _log(stage="sampling", **sampling)
     stopped = False
     for i, d in enumerate(cands):
         if deadline is not None and time.perf_counter() > deadline:
@@ -184,11 +198,14 @@ def gate(env: dict, region, n: int, out: Path, deadline: float | None = None) ->
         why = g.table({k: np.array([float(keys[k])]) for k in g.table_keys})
         tally[(why or "PASS").split(":")[0].split(" ")[0]] += 1
         rec.append({"i": i, "design_id": SS.design_id(dict(d)), "keys": keys, "why": why, "band": list(rt.band),
+                    "w": d.get("S2"),
+                    "on": [sl.session for sl in nar.slots if d.get(SS.slot_dim(sl.name, "on")) == SS.ON],
                     "aside": {r: sum(c["stand_aside"][r] for c in rt.counts.values()) for r in SR.STAND_ASIDE},
                     "build_s": round(time.perf_counter() - t0, 1)})
         _log(stage="gate", i=i, why=why, keys=keys, band=list(rt.band))
     res = {"task": TASK, "kept": kept, "kept_of": of, "gate_n": n, "read": len(rec), "stopped_at_deadline": stopped,
-           "sampling_error": err, "tally": dict(tally),
+           "sampling_error": err, "sampling": sampling,
+           "resolution_fired": int(sampling["by_class"].get(RES.REFUSAL_CLASS, 0)), "tally": dict(tally),
            "passed": int(tally.get("PASS", 0)), "gate": rec,
            "feasible": {s: region.feasible(s) for s in region.boxes}}
     (out / "q264_gate.json").write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
@@ -204,20 +221,45 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--s1", type=Path, default=None, help="a diagnostic only: S1's verified file read in place")
     ap.add_argument("--budget-s", type=float, default=None,
                     help="the diagnostic's wall-clock budget from the start (the gate stops drawing past it)")
+    ap.add_argument("--region-from", type=Path, default=None,
+                    help="a diagnostic only: the region from a map file this script wrote (no map computed or written)")
     a = ap.parse_args(argv)
+    if a.region_from is not None and (not a.gate or a.diag_out is None or a.results_dir is not None):
+        ap.error("--region-from is for the gate's diagnostic: --gate and --diag-out, and no --results-dir")
     if a.s1 is not None:
-        if a.results_dir is None:
+        if a.results_dir is None and a.region_from is None:
             ap.error("--s1 is for a diagnostic: the registered run reads its supplied results/s1_range.csv")
         from extended import lever_space as LS
 
         LS.S1_PATH = Path(a.s1)
-    if a.gate and (a.diag_out is None or "results" in a.diag_out.resolve().parts or a.results_dir is None):
+    if a.gate and (a.diag_out is None or "results" in a.diag_out.resolve().parts
+                   or (a.results_dir is None and a.region_from is None)):
         ap.error("--gate is a diagnostic: it needs --diag-out and --results-dir outside every results folder")
     from extended import results as XR
     from extended import resolution_range as RES
     from extended import s1_range as S1R
 
     t0 = time.perf_counter()
+    if a.region_from is not None:
+        import hashlib
+        import io
+
+        import pandas as pd
+
+        try:
+            env = setup()
+            raw = Path(a.region_from).read_bytes()
+            region = RES.region_of(pd.read_csv(io.BytesIO(raw)), env["line"])
+        except (RES.RangeRefused, S1R.RangeRefused, S1R.NotRead) as e:
+            print(f"REFUSED: {e}", flush=True)
+            return 4
+        _log(stage="region-from", path=str(a.region_from), sha256=hashlib.sha256(raw).hexdigest(),
+             feasible={s: region.feasible(s) for s in region.boxes},
+             w_max={s: region.w_max(s) for s in region.boxes})
+        load(env)
+        a.diag_out.mkdir(parents=True, exist_ok=True)
+        gate(env, region, int(a.gate), a.diag_out, deadline=None if a.budget_s is None else t0 + float(a.budget_s))
+        return 0
     try:
         env = setup()
         frame, _ = compute(env)

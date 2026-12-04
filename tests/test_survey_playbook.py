@@ -19,6 +19,8 @@ import pytest
 from extended import survey_playbook as PBW
 from extended import survey_route as SR
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 CHILD = ROOT / "tests" / "survey_runner_child.py"
 

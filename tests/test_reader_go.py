@@ -29,6 +29,8 @@ import pytest
 from extended import reader as R
 import go_cases as G
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 
 

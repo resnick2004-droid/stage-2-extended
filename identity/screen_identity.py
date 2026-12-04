@@ -184,15 +184,15 @@ def design_identity(name: str, design: Mapping[str, Any], *, rspace: Any, hist: 
     return out
 
 
-def sample_designs(space: Any, n: int, seed: int) -> list[dict[str, Any]]:
+def sample_designs(space: Any, n: int, seed: int, *, ledger: Any = None) -> list[dict[str, Any]]:
     """`n` Sobol points of the declared space at `seed`, on a ledger of their own (`survey_parts.reachability`'s
-    draw)."""
+    draw); `ledger` a fresh `CellLedger` the caller keeps to count the draw's refusals (the same draw)."""
     from extended import search_space as SS
 
     proto = SS.Protocol("composite", BLOCKS, (0,), 0)
     reread = tuple(range(1, 1 + SS.MIN_REREAD_SEEDS))
     return SS.Sampler(space, seed=int(seed), method="sobol").survey(
-        int(n), ledger=SS.CellLedger(), protocol=proto, reread_seeds=reread,
+        int(n), ledger=SS.CellLedger() if ledger is None else ledger, protocol=proto, reread_seeds=reread,
         declaration_sha256=SS.protocol_sha256(proto, reread))
 
 

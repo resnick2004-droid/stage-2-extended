@@ -30,6 +30,8 @@ import heldout_verdict_rows as VR
 import test_reader_heldout as H
 from test_reader_heldout import tree  # noqa: F401 -- the fixture
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 READ_ROW = ("| E-940 | 2026-11-18 | heldout-read: P-14,P-16 by scripts/replay.py -- P-14 and P-16 replayed on the "
             "held-out years | x |")
 WINDOW_2025 = "| E-990 | 2026-11-20 | heldout-window: NQ 2025-01-02 to 2026-07-16 -- a newer window | x |"

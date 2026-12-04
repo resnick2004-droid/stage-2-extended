@@ -33,6 +33,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ("extended/pp_run.py", "extended/pp_inputs.py", "extended/pp_run_synthetic.py", "scripts/pp_reading.py",
          "tests/pp_run_check.py", "tests/test_pp_run.py", "tests/pp_gate_direct.py")

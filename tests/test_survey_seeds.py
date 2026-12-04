@@ -15,6 +15,8 @@ from extended import survey_seeds as SVS
 from extended import three_way_keys as K
 from extended import three_way_seeds as H3S
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROLES = SVS.ROLES
 U = dict(history=0, seed_index=0, start=0, underlying=1, moment=0, draw_kind=K.RACE)
 

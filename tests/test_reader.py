@@ -51,6 +51,8 @@ if str(ROOT) not in sys.path:
 from extended import reader as R  # noqa: E402  (importing the reader touches no sys.path, imports no engine)
 import heldout_verdict_rows as VR  # noqa: E402  (Q-194b: the held-out test's verdict rows)
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 # ------------------------------------------------------------------------------------------------- the temp tree
 
 #: Q-194e (P10): the one F- that reads the judged block is the market's held-out declaration, in the template's form

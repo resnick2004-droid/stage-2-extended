@@ -184,6 +184,19 @@ def inside(space: SS.Space, narrow: SS.Space, design: Mapping[str, Any]) -> bool
 # the share at w is at most its share at the grid w above. A design's on component must hold k <= k*(w) of its session
 # at the design's w; a draw outside is refused at sampling by `Space.check` under the class `resolution`, counted as
 # every refused draw is; a session with no feasible k at any w is held off.
+#
+# **Round 3 (the lead's ruling, E-333: an exactness argument, not more compute; chosen after Q-264's diagnostic read of
+# the route's table on the search years only, no coin, no evaluation outcome): the region is drawn directly, never
+# rejected into.** Rejection cannot fill a region this thin, and the Sampler's proposal cap rightly refuses it. The
+# resolved space orders each draw: (a) the sessions -- every slot's on/off, as now (a session with no feasible w held
+# off); (b) w, the design's one S2, on [S2's low end, the least w_max of its on slots' sessions], where w_max is the
+# largest grid w at which the session's k*(w) is defined (`Region.w_max`: the envelope is none from its first none on,
+# and `Region.ceiling` reads the grid w at or above, so k*(w) is defined on exactly [S2's low end, w_max]); (c) each on
+# slot's k on [its box's low end, min(its box's high end, k*(w) of its session at the drawn w)]. (b) and (c) are
+# dependent bounds (`search_space.Dim.hi_of`), every one inside the static box; a unit coordinate is a fraction of the
+# slot's feasible span, so the Sobol balance holds on the region. **The marginal changes**: a high w is rarer (it needs
+# every on session feasible there) and a session's k span shrinks with w. The `resolution` constraint stays as a
+# guard: it never fires on a drawn design (a test) and refuses a hand-built design outside the region.
 
 #: w points across S2's range, both ends (the ruling: at least 5)
 W_POINTS = 5
@@ -308,6 +321,13 @@ class Region:
     def feasible(self, session: str) -> bool:
         return self.boxes.get(session) is not None and any(c is not None for c in self.envelopes.get(session, ()))
 
+    def w_max(self, session: str) -> float | None:
+        """The largest grid w at which `session`'s k*(w) is defined (k*(w) is defined on exactly [the grid's low end,
+        w_max]: the envelope is none from its first none on); None for a session that is not feasible."""
+        if not self.feasible(session):
+            return None
+        return max(w for w, c in zip(self.ws, self.envelopes[session]) if c is not None)
+
 
 def map_frame(*, caps: Mapping[str, tuple[float, float]], boxes: Mapping[str, tuple[float, float] | None],
               grid: Sequence[Mapping[str, Any]], ws: Sequence[float], line: float) -> tuple[pd.DataFrame, Region]:
@@ -415,20 +435,76 @@ def _resolution(slot: str, session: str, region: Region) -> Callable[[Mapping[st
     return fn
 
 
+#: the design-wide w the resolved space bounds (`survey_parts.DESIGN_WIDE`)
+W_DIM = "S2"
+
+
+def _w_hi(ons: Sequence[tuple[str, str]], region: Region, static_hi: float) -> Callable[[Mapping[str, Any]], float]:
+    """(b): the least w_max of the design's on slots' sessions (the static high end when no slot is on: the space
+    refuses that design as invalid)."""
+    def fn(design: Mapping[str, Any]) -> float:
+        tops = [region.w_max(s) for name, s in ons if design.get(name) == SS.ON]
+        tops = [float(t) for t in tops if t is not None]
+        return min(tops) if tops else float(static_hi)
+    return fn
+
+
+def _k_hi(session: str, region: Region) -> Callable[[Mapping[str, Any]], float]:
+    """(c): min(the box's high end, k*(w) of the session at the design's w); the box's low end where k*(w) is not
+    defined (never on a drawn design: (b) bounds w; the guard refuses it)."""
+    lo, hi = region.boxes[session]
+
+    def fn(design: Mapping[str, Any]) -> float:
+        c = region.ceiling(session, float(design[W_DIM]))
+        return float(lo) if c is None else min(float(hi), float(c))
+    return fn
+
+
 def resolved_space(space: SS.Space, region: Region) -> SS.Space:
-    """`space` with each slot's S1 box the region's (lowered to it, never widened), each session with no feasible k at
-    any w held off, and the joint constraint (`REFUSAL_CLASS`) a slot; every other dimension, constraint and fixed
-    lever unchanged."""
+    """`space` drawn inside the region (round 3, the block above): each slot's S1 box the region's (lowered to it,
+    never widened) with its high end k*(w) at the design's w; each session with no feasible k at any w held off; the
+    slots' on/off moved ahead of the design's one w, whose high end is the least w_max of the on slots' sessions; and
+    the joint constraint (`REFUSAL_CLASS`) a slot, the guard. Every other dimension, constraint and fixed lever
+    unchanged, and every other dimension in its order."""
     sess = {sl.name: sl.session for sl in space.slots}
-    dims = []
+    names = space.names()
+    if W_DIM not in names or space.dim(W_DIM).slot is not None or space.dim(W_DIM).kind == SS.CAT:
+        raise RangeRefused(f"REFUSED: the resolved space draws one design-wide {W_DIM}; this space has none")
+    wd = space.dim(W_DIM)
+    if wd.dependent or wd.active_if is not None:
+        raise RangeRefused(f"REFUSED: {W_DIM} is already conditioned; the resolved space draws it once")
+    if not (math.isclose(region.ws[0], float(wd.lo), abs_tol=1e-9)
+            and math.isclose(region.ws[-1], float(wd.hi), abs_tol=1e-9)):
+        raise RangeRefused(f"REFUSED: the map's w grid {region.ws} does not span {W_DIM}'s range [{wd.lo}, {wd.hi}]")
+    iw = names.index(W_DIM)
+    if any(d.slot is not None for d in space.dims[:iw]):
+        raise RangeRefused(f"REFUSED: a slot's dimension comes before {W_DIM}; the order (a) (b) (c) needs it first")
+    ons = tuple((d.name, sess[d.slot]) for d in space.dims
+                if d.slot is not None and d.name == SS.slot_dim(d.slot, "on") and region.feasible(sess[d.slot]))
+    if not ons:
+        raise RangeRefused("REFUSED: no session of the space is feasible: the region is empty")
+    on_dims, rest = [], []
     for d in space.dims:
+        if d.slot is not None and d.name == SS.slot_dim(d.slot, "on"):
+            if not region.feasible(sess[d.slot]):
+                d = dataclasses.replace(d, values=(SS.OFF,))
+            on_dims.append(d)
+            continue
         if d.slot is not None and d.lever == "S1" and region.feasible(sess[d.slot]):
             lo, hi = region.boxes[sess[d.slot]]
             if lo < float(d.lo) - _EPS or hi > float(d.hi) + _EPS:
                 raise RangeRefused(f"{d.name}: the region's box {lo, hi} is not inside [{d.lo}, {d.hi}]")
-            d = dataclasses.replace(d, lo=float(lo), hi=float(hi))
-        elif d.slot is not None and d.name == SS.slot_dim(d.slot, "on") and not region.feasible(sess[d.slot]):
-            d = dataclasses.replace(d, values=(SS.OFF,))
+            if d.dependent or d.after is not None:
+                raise RangeRefused(f"REFUSED: {d.name} is already conditioned")
+            d = dataclasses.replace(d, lo=float(lo), hi=float(hi), hi_of=_k_hi(sess[d.slot], region),
+                                    bound_on=(W_DIM,))
+        elif d.name == W_DIM:
+            d = dataclasses.replace(d, hi_of=_w_hi(ons, region, float(wd.hi)), bound_on=tuple(n for n, _ in ons))
+        rest.append(d)
+    dims: list[SS.Dim] = []                     # (a) every slot's on/off just ahead of (b) the design's w
+    for d in rest:
+        if d.name == W_DIM:
+            dims += on_dims
         dims.append(d)
     cons = tuple(space.constraints) + tuple(
         SS.Constraint(f"{sl.name} resolution", REFUSAL_CLASS, _resolution(sl.name, sl.session, region))
@@ -480,5 +556,5 @@ def load_map(path: Path | str, *, sha256: str, line: float) -> Region:
 __all__ = ["TASK", "MAP_K_POINTS", "MAP_SOURCE", "MAP_ENTRY", "MAP_LATENCY", "RangeRefused", "k_grid",
            "session_counts", "unresolved_share", "k_ceiling", "narrowed", "inside", "W_POINTS", "RESULT", "SCRIPT",
            "SECTIONS", "COLUMNS", "REFUSAL_CLASS", "w_grid", "population_trails", "caps_ranges", "box", "envelope",
-           "reference_design", "Region", "map_frame", "region_of", "compute_map", "resolved_space", "kept_share",
-           "load_map"]
+           "reference_design", "Region", "map_frame", "region_of", "compute_map", "W_DIM", "resolved_space",
+           "kept_share", "load_map"]

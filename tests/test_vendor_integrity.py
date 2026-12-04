@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import vendor_stage2 as V  # noqa: E402
+import pytest
+
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 
 def test_manifest_matches_tree():

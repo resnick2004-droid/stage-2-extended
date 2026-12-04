@@ -24,6 +24,8 @@ from typing import Callable
 
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 R1_PIN, R2_PIN = "config/w42_r1_pin.json", "config/w42_r2_pin.json"
 R1_SCRIPT, R2_SCRIPT, R2_MODULE = "scripts/wave42_apply.py", "scripts/wave42_r2_apply.py", "extended/wave42_r2.py"

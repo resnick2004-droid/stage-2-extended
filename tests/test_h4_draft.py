@@ -47,6 +47,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 DRAFT = ROOT / "prereg" / "H4_rebaseline.md"
 TEMPLATE = ROOT / "prereg" / "TEMPLATE_family.md"

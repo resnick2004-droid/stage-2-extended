@@ -231,10 +231,12 @@ def test_the_share_between_grid_ws_is_at_most_the_grid_w_above(q264, world):
             assert c[lo][y][0] == c[hi][y][0] and c[lo][y][1] <= c[hi][y][1]
 
 
-def test_the_resolved_space_refuses_above_k_star_by_its_class_and_counts_it(q264):
+def test_the_resolved_space_draws_inside_k_star_and_its_guard_refuses_a_design_outside(q264):
+    """Round 3: the map's region on the synthetic world is drawn directly (`tests/test_resolved_draw.py` holds the
+    order and the bounds): no draw is refused under `resolution`, and a hand-built design above k*(w) is."""
     sp, region = q264["sp"], q264["region"]
     nar = RES.resolved_space(sp, region)
-    assert [d.name for d in nar.dims] == [d.name for d in sp.dims]
+    assert sorted(d.name for d in nar.dims) == sorted(d.name for d in sp.dims)
     for sl in sp.slots:
         d0, d1 = sp.dim(SS.slot_dim(sl.name, "S1")), nar.dim(SS.slot_dim(sl.name, "S1"))
         if region.feasible(sl.session):
@@ -254,7 +256,7 @@ def test_the_resolved_space_refuses_above_k_star_by_its_class_and_counts_it(q264
             if d.get(SS.slot_dim(sl.name, "on")) == SS.ON:
                 assert d[SS.slot_dim(sl.name, "S1")] <= region.ceiling(sl.session, d["S2"]) + 1e-12
     by = led.counts()["by_class"]
-    assert by.get(RES.REFUSAL_CLASS, 0) > 0, by                      # refused at sampling, counted
+    assert by.get(RES.REFUSAL_CLASS, 0) == 0, by                     # round 3: drawn inside, never refused into
     s = next(x.name for x in nar.slots if region.feasible(x.session))
     d = dict(got[0])
     on = [x.name for x in nar.slots if d.get(SS.slot_dim(x.name, "on")) == SS.ON]

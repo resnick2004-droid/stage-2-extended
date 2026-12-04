@@ -21,6 +21,8 @@ from extended import opening_states as OS
 from extended import reader
 from extended import seed_literal as SL
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 DECISIONS = (ROOT / "DECISIONS.md").read_text(encoding="utf-8")
 ENV = {**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}

@@ -22,9 +22,11 @@ required** (item 6; section 3's S1 row, E-297 (3)): the space refuses (`PartsRef
 in a clean checkout without `results/s1_range.csv` as anywhere else -- never falling back to a space without S1; the
 reading itself is `s1_range.load_range`'s, which refuses any file but the pinned one (`s1_range.PINNED_SHA256`).
 **The resolution map** (Q-264, the lead's ruling): with `resolution={"result": <path>, "sha256": <its raw sha256>}` the
-space is the map's (`resolution_range.load_map`, then `resolved_space`): each slot's S1 box the file's range intersected
-with the Combine band's, a session with no feasible k at any w held off, and the joint constraint k <= k*(w) a slot,
-refused at sampling under the class `resolution`; a sha256 not cited, a file not the map's clean run, or a line other
+space is the map's (`resolution_range.load_map`, then `resolved_space`): each slot's S1 box the file's range (the caps'
+k range, round 2), a session with no feasible k at any w held off, and the region drawn directly (round 3): the slots'
+on/off first, then the design's w up to the least w_max of its on sessions, then each on slot's k up to k*(w) (dependent
+bounds), the joint constraint k <= k*(w) a slot kept as a guard under the class `resolution` that never fires on a
+drawn design; a sha256 not cited, a file not the map's clean run, or a line other
 than the gate's refuses (`PartsRefused`). Without it the space is the box above (the tests' and the map's own).
 `k_max(space)` is the plateau's largest axes neighbourhood on the built space, every lever's neighbours counted, the
 categoricals' read beside included (section 13's bound on the plateau's cells: refused above `K_MAX_DECLARED`);
