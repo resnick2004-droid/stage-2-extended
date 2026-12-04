@@ -1,0 +1,12 @@
+host: Mac.lan (darwin)
+  the walk at [37.5] points: 435100 walks (217550 mark-days x 2 sides), 12 s
+  [H4-B p16p3] batch 1/8 (300..320), 2275.8s
+  [H4-B p16p3] batch 2/8 (321..341), 2287.9s
+  [H4-B p16p3] batch 3/8 (342..362), 4787.5s
+  [H4-B p16p3] batch 4/8 (363..383), 4832.5s
+  [H4-B p16p3] batch 5/8 (384..404), 7433.1s
+  [H4-B p16p3] batch 6/8 (405..425), 7498.9s
+  [H4-B p16p3] batch 7/8 (426..446), 9521.3s
+  [H4-B p16p3] batch 8/8 (447..449), 9521.3s
+H4-B p16 done in 9539.2s -> /Users/ryanresnick/stage2-extended-runs/h4-b-p16-p3/results/h4_units_p16_p3.csv
+EXIT 0
