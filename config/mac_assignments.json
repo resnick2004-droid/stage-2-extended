@@ -86,12 +86,14 @@
     "h4-b-coin-p6",
     "h4-b-coin-p7",
     "h4-b-p16-p1",
-    "h4-b-p16-p2"
+    "h4-b-p16-p2",
+    "h4-b-p16-p3"
   ],
   "guard_recheck": [
     "h4-b-coin-p6",
     "h4-b-coin-p7",
     "h4-b-p16-p1",
-    "h4-b-p16-p2"
+    "h4-b-p16-p2",
+    "h4-b-p16-p3"
   ]
 }

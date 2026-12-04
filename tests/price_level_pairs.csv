@@ -4,7 +4,7 @@
 # schema and kind, and both columns satisfy their declared classes; every other pair is refused.
 # Built from the names-only scans (headers and finding labels, no cell value) of the PC's finished H4-B
 # parts (coin p1-p4 and p5pc, P-15 p5r, p6, p7) and the merged P-14 and P-15 folders on 2026-12-02, and
-# P-16's p6pc and p7pc on 2026-12-03 (five pairs added; P-16's other parts not scanned). A pair a later
+# P-16's p6pc and p7pc on 2026-12-03 (five pairs added; P-16's other parts not scanned); four pairs from the Mac's refusals of P-16 p3, P-16 p1 and coin p7 added on 2026-12-04 (E-350). A pair a later
 # file shows is refused until the lead lists it here after review. Residual: a leak under exactly a
 # listed pair passes, as under an allow-list entry, unless it breaks a writer identity
 # (extended/price_levels.py Identity).
@@ -354,3 +354,7 @@ H4-B,readings,100*n_starts/r2_q_p50,n_starts (the reading's count of start days;
 H4-B,readings,100*n_starts/r2_q_p90,n_starts (the reading's count of start days; a whole count) times 100 over r2_q_p90 (the p90 over start days of the share of seeds in the state; a share or probability): a quantity that is not a price over a probability or share that is not a percentage of a price; in the band by the two magnitudes
 H4-B,readings,100*time_exit_clip_credit_total/r2_q_p10,time_exit_clip_credit_total (the reading's total dollars credited by the time-exit clip; a dollar amount of the user's own cash) times 100 over r2_q_p10 (the p10 over start days of the share of seeds in the state; a share or probability): a quantity that is not a price over a probability or share that is not a percentage of a price; in the band by the two magnitudes
 H4-B,readings,100*time_exit_clip_credit_total/r2_q_p50,time_exit_clip_credit_total (the reading's total dollars credited by the time-exit clip; a dollar amount of the user's own cash) times 100 over r2_q_p50 (the p50 over start days of the share of seeds in the state; a share or probability): a quantity that is not a price over a probability or share that is not a percentage of a price; in the band by the two magnitudes
+H4-B,trades,100*start/exit_code,"start (the start-day index; a whole index) times 100 over exit_code (the trade's exit kind as a small whole code; a code, never a price): a ratio of two quantities neither of which is a price; in the band by their magnitudes"
+H4-B,units,100*obs/payouts_per_month,"obs (the sessions the unit was observed; a whole count of sessions) times 100 over payouts_per_month (the unit's payouts a month; a mean or ratio): a ratio of two quantities neither of which is a price; in the band by their magnitudes"
+H4-B,units,100*break_even_days_126/start_idx,"break_even_days_126 (the sessions to the unit's break-even, 126 closes; a whole count of sessions) times 100 over start_idx (the unit's start-day index; a whole index): a ratio of two quantities neither of which is a price; in the band by their magnitudes"
+H4-B,readings,n_finite/r1_p50,"n_finite (the count of finite start-day readings of the measure; a whole count) over r1_p50 (the median over start days of the measure's per-start reading; a statistic of dollars, days, counts or shares): a count over a statistic of a per-unit measure, neither a price; in the band by their magnitudes"
