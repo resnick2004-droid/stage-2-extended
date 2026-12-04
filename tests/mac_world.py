@@ -66,7 +66,8 @@ if mode == "extra":
 #: Q-265: a fake supply builder -- writes `--out` (git-ignored in the fake repository) with its manifest in the
 #: vendored writer's form, its bytes `supply_body(out, eol)`; each `--needs` file must exist first; `--mode` plants a
 #: defect (lf, the default; crlf; native -- the line ending `os.linesep` holds when it writes, as pandas' `to_csv`;
-#: fail; nomanifest; wrongcommit; dirty)
+#: fail; nomanifest; wrongcommit; dirty; badsha, wrongname, wrongrun -- its manifest's sha256, file name or clean run
+#: not the file's or this run's)
 FAKE_BUILD = r'''"""A fake supply builder (Q-265 tests)."""
 import hashlib, json, os, subprocess, sys
 from pathlib import Path
@@ -90,14 +91,17 @@ p.write_bytes(body.encode())
 head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 if mode == "nomanifest":
     sys.exit(0)
-m = {"result_file": p.name, "script": "scripts/fake_build.py", "git_commit": "0" * 40 if mode == "wrongcommit" else head,
-     "git_dirty": mode == "dirty", "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
-     "provenance": {"clean_run": {"name": os.environ["S2X_CLEAN_RUN"], "marker": "S2X_CLEAN_RUN"}}}
+m = {"result_file": "other.csv" if mode == "wrongname" else p.name, "script": "scripts/fake_build.py",
+     "git_commit": "0" * 40 if mode == "wrongcommit" else head, "git_dirty": mode == "dirty",
+     "sha256": "0" * 64 if mode == "badsha" else hashlib.sha256(p.read_bytes()).hexdigest(),
+     "provenance": {"clean_run": {"name": "another-run" if mode == "wrongrun" else os.environ["S2X_CLEAN_RUN"],
+                                  "marker": "S2X_CLEAN_RUN"}}}
 Path(out + ".manifest.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
 '''
 
 #: Q-265: a fake check (`identity/fake_check.py`): JSON verdict lines and no file; each `--need` file must be there;
-#: `--mode` ok, price (a planted level in its log and verdict), fail (exit 1), write (writes a file)
+#: `--mode` ok, price (a planted level in its log and verdict), fail (exit 1), write (writes a file), preflight (only
+#: its preflight line, exit 0)
 FAKE_CHECK = r'''"""A fake check run (Q-265 tests): prints its verdict lines, writes no file."""
 import json, sys
 from pathlib import Path
@@ -111,6 +115,9 @@ for n in need:
         print(json.dumps({"identity": "fake", "holds": False, "why": "REFUSED: a supplied input is absent"}), flush=True)
         sys.exit(1)
     print("supplied input present:", n, flush=True)
+if mode == "preflight":
+    print(json.dumps({"preflight": "fake check", "holds": True}), flush=True)
+    sys.exit(0)
 for i in range(70):
     print(f"progress line {i}", flush=True)
 if mode == "price":

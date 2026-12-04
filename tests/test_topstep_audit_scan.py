@@ -139,6 +139,11 @@ ALLOW = {
         "runs as __main__ (runpy), as `python <script> <args>` sets it -- the main file and argv[0] name the one file "
         "that runs, so no exemption is gained that running that script directly would not give; it reaches nothing of "
         "the fast path, its kernel or the audit (its only finding)",
+    ("extended/mac_assignments.py", "string:topstep_fast"):
+        "Q-265 m-3 (the red team's remedy): CHECK_SCRIPTS, the reviewed check scripts a Mac check run may name, lists "
+        "the file identity/topstep_fast_levers_identity.py by its path -- a schema's allow-list entry, compared with "
+        "an assignment's command word; the schema imports and calls nothing of the fast path, its kernel or the audit "
+        "(the check runs as its own main in a clean checkout, under the audit's run-time guard; its only finding)",
 }
 
 

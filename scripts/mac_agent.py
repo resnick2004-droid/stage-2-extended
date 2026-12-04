@@ -1405,7 +1405,9 @@ class Agent:
         """Write the status to `<state>/status.json` and push it; a failure is said and never stops the wake."""
         try:
             with self._status_lock:
-                doc = scrub_obj(self.status_doc(state, reason, run, exit_code, diagnostics))
+                # Q-265 m-2: the text guard over every string of the doc (a reason or diagnosis may quote a log's
+                # line), not only the log tail; its numbers -- a pid, memory, counts -- are the agent's own, kept
+                doc = MC.mask_strings(scrub_obj(self.status_doc(state, reason, run, exit_code, diagnostics)))[0]
                 self.state.mkdir(parents=True, exist_ok=True)
                 (self.state / STATUS_FILE).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n",
                                                       encoding="utf-8")

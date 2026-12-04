@@ -19,13 +19,14 @@ Each run has exactly the fields `FIELDS` (and the optional `note` and `supply`):
 - `commit`   the full 40-character sha the run is made from (a short sha is refused);
 - `command`  the exact command, starting `python scripts/` or `python identity/` (`COMMAND`); only the characters of
              `SAFE` (no shell syntax, no quoting: it is split on spaces and run without a shell); never one of the
-             agent's own scripts (`FORBIDDEN_SCRIPTS`);
+             agent's own scripts, nor run_clean's line-convention runner (`FORBIDDEN_SCRIPTS`; Q-265 B-1);
 - `hours`    the expected duration, a number in (0, `MAX_HOURS`];
 - `mem_gb`   the memory the run needs, a number in (0, `MAX_MEM_GB`];
 - `task`     the TASK_QUEUE id (`TASK`, e.g. `Q-188b`);
 - `outputs`  the result files the run writes, each `results/<file>.csv` (`OUTPUT`), none twice; each one's sidecar
              manifest is expected beside it. At least one -- except for a **check run** (Q-265): a command starting
-             `python identity/` (`CHECK_PREFIX`) may give `[]`; it writes no file, and ships its exit, its JSON verdict
+             `python identity/` (`CHECK_PREFIX`) running a reviewed check script (`CHECK_SCRIPTS`, Q-265 m-3) may
+             give `[]`; it writes no file, and ships its exit, its JSON verdict
              lines and a tail of its log (`extended.mac_checks`, `scripts/mac_agent.py` (p)). A `python scripts/`
              command with `[]` is refused. No output may be a supplied file in any form (`mac_supply.touches_supply`).
 - `supply`   (optional, Q-265) the git-ignored inputs the run's checkout is given by a **rebuild** before the command,
@@ -79,9 +80,17 @@ OUTPUT = re.compile(r"results/[A-Za-z0-9][A-Za-z0-9_.-]*\.csv")
 COMMAND = re.compile(r"python (?:scripts|identity)/[A-Za-z0-9_][A-Za-z0-9_/-]*\.py(?: .*)?")
 SAFE = re.compile(r"[A-Za-z0-9 _./:,=+-]+")
 FORBIDDEN_SCRIPTS = ("scripts/mac_agent.py", "scripts/mac_collect.py", "scripts/run_clean.py", "scripts/run_lock.py",
-                     "scripts/worktrees.py", "scripts/install_hooks.py")
+                     "scripts/worktrees.py", "scripts/install_hooks.py",
+                     # Q-265 B-1: run_clean's line-convention runner, called from run_clean's own tree only; as an
+                     # assignment's script it would run any file and void every check of the command
+                     "scripts/run_with_linesep.py")
 #: a check run's command (Q-265): it alone may give `outputs: []`
 CHECK_PREFIX = "python identity/"
+#: the reviewed check scripts (Q-265 m-3): only these may run as a check (`outputs: []`); each one's print surface was
+#: read by Q-265's red team (counts and verdicts on success; on failure, stop_columns' stops in ticks, which depend on
+#: an unprinted k) -- a new check needs its own review row before it is added here
+CHECK_SCRIPTS = ("identity/stop_column_check.py", "identity/topstep_fast_levers_identity.py",
+                 "identity/screen_identity.py")
 MAX_HOURS = 24.0
 MAX_MEM_GB = 64.0
 
@@ -231,6 +240,9 @@ def check_run(r: Any, i: int) -> list[str]:
             if not (isinstance(cmd, str) and cmd.startswith(CHECK_PREFIX)):
                 bad.append(f"{who}: outputs [] is accepted only for a check run, whose command starts "
                            f"'{CHECK_PREFIX}' (Q-265); a 'python scripts/' run writes results/<file>.csv")
+            elif cmd.split()[1] not in CHECK_SCRIPTS:
+                bad.append(f"{who}: outputs [] is accepted only for a check run of a reviewed check script "
+                           f"({', '.join(CHECK_SCRIPTS)}; Q-265 m-3): {cmd.split()[1]} has no review row")
         else:
             for o in outs:
                 if not (isinstance(o, str) and OUTPUT.fullmatch(o)) or str(o).endswith(MANIFEST_SUFFIX):
@@ -343,5 +355,5 @@ def same_identity(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return all(a.get(k) == b.get(k) for k in IDENTITY_FIELDS)
 
 
-__all__ = ["CONFIG_REL", "CHECK_PREFIX", "FIELDS", "RESERVED_NAMES", "AssignmentError", "Run", "Book", "parse", "check", "check_run",
+__all__ = ["CONFIG_REL", "CHECK_PREFIX", "CHECK_SCRIPTS", "FIELDS", "RESERVED_NAMES", "AssignmentError", "Run", "Book", "parse", "check", "check_run",
            "window_markers", "expected_files", "same_identity", "IDENTITY_FIELDS", "MANIFEST_SUFFIX"]

@@ -6,14 +6,18 @@ what it ships: its exit, its JSON verdict lines and a tail of its log, with no p
     text, n = MC.mask_text(line)              # every number in the NQ level band on the tick grid -> "<level>"
     obj, n = MC.mask_obj(verdict)             # the same inside a parsed verdict (keys and values)
     MC.levels_in(text)                        # how many such numbers remain (the re-scan before a push or a collect)
-    MC.summary(verdicts, exit_code)           # the scalars a watcher line names: exit, holds, verdict
+    MC.summary(verdicts, exit_code)           # the scalars a watcher line names: exit, preflight, holds, verdict
+    MC.mask_strings(doc)                      # every string (and key) of a document masked; its numbers kept
 
 **The text guard.** The licence guard (`extended.price_levels`) scans CSV tables; a check ships text. Every number
 in the text whose absolute value lies in `price_levels.BAND` and sits on its tick grid (`TICK`, within `GRID_TOL`:
 the guard's own `level` test, cell by cell) is replaced by `LEVEL` before anything is pushed; the shipped text is
 then re-scanned (`levels_in`) and a push or a collect is refused if one remains. Every whole number from the band's
 low end to its high end is on the grid, so a count in that span is masked too: a check's verdict is its `holds`, not
-its counts. Numbers glued to a letter or digit before them (an identifier, a hex hash) are not numbers here.
+its counts. Numbers glued to a letter or digit before them (an identifier, a hex hash) are not numbers here; nor is
+a whole number that runs on into a hex token (`HEX_TOKEN`: at least seven lower-case hex characters, one a letter, up
+to the token's end -- a sha, a commit, a sub-hash a check prints, Q-265 m-5), so `sha256 12345abcdef0` ships intact
+while `15000.25pts` and `17500 points` are masked.
 
 **Not covered** (said, so the guard is not over-trusted): a level written in another scale (a ratio, a percentage,
 thousands separators, an exponent); a level recoverable from two numbers on different lines. The checks this route
@@ -41,6 +45,8 @@ VERDICTS_MAX = 20
 VERDICT_CHARS = 20000
 
 NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:\.\d+)?(?![0-9])")
+#: a hex token from a number's start (Q-265 m-5): a whole number running on into one is a hash, not a number
+HEX_TOKEN = re.compile(r"[0-9a-f]{7,}(?![A-Za-z0-9_])")
 
 
 def is_level(x: float) -> bool:
@@ -54,8 +60,18 @@ def is_level(x: float) -> bool:
     return abs(q - round(q)) <= GRID_TOL
 
 
+def _hash_head(text: str, m: re.Match) -> bool:
+    """True when the whole number `m` starts a hex token (`HEX_TOKEN`, with a letter in it): a hash, not a number."""
+    if "." in m.group(0):
+        return False
+    h = HEX_TOKEN.match(text, m.start())
+    return h is not None and any(c in "abcdef" for c in h.group(0))
+
+
 def _numbers(text: str):
     for m in NUMBER.finditer(text):
+        if _hash_head(text, m):
+            continue
         try:
             v = float(m.group(0))
         except ValueError:                                   # pragma: no cover -- the pattern is a number
@@ -103,6 +119,30 @@ def mask_obj(o: Any) -> tuple[Any, int]:
     return mask_text(str(o))
 
 
+def mask_strings(o: Any) -> tuple[Any, int]:
+    """`o` (parsed JSON) with the text guard run over every string and key, its numbers kept as they are (Q-265 m-2:
+    the pushed status, whose numbers are the agent's own -- a pid, memory, counts -- and whose texts may quote a log).
+    """
+    if isinstance(o, str):
+        return mask_text(o)
+    if isinstance(o, dict):
+        out, n = {}, 0
+        for k, v in o.items():
+            k2, a = mask_text(str(k))
+            v2, b = mask_strings(v)
+            out[k2] = v2
+            n += a + b
+        return out, n
+    if isinstance(o, (list, tuple)):
+        out_l, n = [], 0
+        for v in o:
+            v2, b = mask_strings(v)
+            out_l.append(v2)
+            n += b
+        return out_l, n
+    return o, 0
+
+
 def verdict_lines(lines) -> list[dict]:
     """Every line that is one JSON object (a check's verdict or pre-flight line), parsed, in order."""
     out = []
@@ -129,21 +169,25 @@ def shrink(v: dict) -> dict:
 
 
 def summary(verdicts: list[dict], exit_code: int | None) -> dict:
-    """The scalars a watcher line names: the exit, and the last verdict line's `holds` and `verdict` (when scalars)."""
+    """The scalars a watcher line names: the exit, and the last verdict line's `preflight` (Q-265 m-4: a check run
+    with `--preflight` reads no bar and says only that it could run), `holds` and `verdict` (when scalars)."""
     last = verdicts[-1] if verdicts else {}
-    pick = {k: last.get(k) for k in ("holds", "verdict", "identity", "check")
+    pick = {k: last.get(k) for k in ("preflight", "holds", "verdict", "identity", "check")
             if isinstance(last.get(k), (str, int, float, bool))}
     return {"exit": exit_code, "verdict_lines": len(verdicts), **pick}
 
 
 def summary_words(s: dict) -> str:
-    """One short phrase for a watcher line."""
+    """One short phrase for a watcher line; a preflight is named as one, never read as the check holding."""
     parts = [f"exit {s.get('exit')}"]
+    if "preflight" in s:
+        parts.append(f"PREFLIGHT ONLY ({s['preflight']}), not the check's verdict")
     for k in ("holds", "verdict"):
         if k in s:
             parts.append(f"{k} {s[k]}")
     return ", ".join(parts)
 
 
-__all__ = ["CHECK_PREFIX", "LEVEL", "CHECK_TAIL", "VERDICTS_MAX", "is_level", "mask_text", "mask_obj", "levels_in",
+__all__ = ["CHECK_PREFIX", "LEVEL", "CHECK_TAIL", "VERDICTS_MAX", "is_level", "mask_text", "mask_obj", "mask_strings",
+           "levels_in",
            "verdict_lines", "shrink", "summary", "summary_words"]

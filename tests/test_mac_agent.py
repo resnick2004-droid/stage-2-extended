@@ -1069,7 +1069,9 @@ def test_its_own_dead_run_is_diagnosed_marked_released_and_reported(world):
     if len(USER) >= 3:
         assert USER not in diag
     st = world.status()
-    assert st["state"] == "failed" and st["run"] == "t-run" and st["diagnostics"] == diag
+    # Q-265 m-2: the pushed status carries the diagnosis through the text guard (here a jetsam file's time-of-day
+    # stamp sits in the level band, so it is masked); the local record keeps it whole
+    assert st["state"] == "failed" and st["run"] == "t-run" and st["diagnostics"] == AG.MC.mask_text(diag)[0]
     assert "died without EXIT" in st["reason"]
     # never re-run until the lead acknowledges it; then the queue moves on, without it
     a2, _ = agent(world)

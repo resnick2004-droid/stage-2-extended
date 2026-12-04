@@ -14,6 +14,7 @@ no run lock of this machine (the lock is a temporary file).
 from __future__ import annotations
 
 import hashlib
+import ast
 import json
 import os
 import re
@@ -71,6 +72,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(RL, "LOCK", w.tmp / "run.lock")
     monkeypatch.setattr(RL, "available_gb", lambda: 8.0)
     monkeypatch.setattr(MS, "SUPPLY", fake_table())
+    monkeypatch.setattr(MA, "CHECK_SCRIPTS", MA.CHECK_SCRIPTS + ("identity/fake_check.py",))   # the world's reviewed check
     yield w
     if w.runs.is_dir():
         for wt in w.runs.iterdir():
@@ -135,7 +137,34 @@ def test_a_check_run_with_no_output_and_a_supply_is_accepted():
 
 @pytest.mark.parametrize("cmd", ["python scripts/h4_rebaseline.py --part H4-B", "python scripts/s1_range.py"])
 def test_no_output_is_refused_for_a_scripts_command(cmd):
-    assert "accepted only for a check run" in problems(dict(GOOD, command=cmd))
+    why = problems(dict(GOOD, command=cmd))
+    assert "accepted only for a check run, whose command starts 'python identity/'" in why   # its own reason
+
+
+#: the red team's accepted wrapped forms (Q265_REDTEAM B-1), each now refused by the schema
+WRAPPED = ["python scripts/run_with_linesep.py --linesep lf scripts/run_clean.py --name y --remove",
+           "python scripts/run_with_linesep.py --linesep lf scripts/run_lock.py release --job x",
+           "python scripts/run_with_linesep.py --linesep lf tests/mac_world.py",
+           "python scripts/run_with_linesep.py --linesep lf /Users/someone/Downloads/x.py"]
+
+
+@pytest.mark.parametrize("cmd", WRAPPED)
+def test_the_runner_wrapped_is_refused_as_an_assignment(cmd):
+    assert "scripts/run_with_linesep.py, one of the agent's own scripts" in problems(
+        dict(GOOD, command=cmd, outputs=["results/y.csv"]))
+    assert "scripts/run_with_linesep.py" in MA.FORBIDDEN_SCRIPTS
+
+
+@pytest.mark.parametrize("script", MA.CHECK_SCRIPTS)
+def test_each_reviewed_check_script_may_run_as_a_check(script):
+    assert script.startswith("identity/") and (ROOT / script).is_file()
+    assert MA.parse(doc(dict(GOOD, command=f"python {script} --preflight"))).runs[0].is_check
+
+
+@pytest.mark.parametrize("script", ["identity/stage2_identity.py", "identity/fake_check.py", "identity/x/y.py"])
+def test_an_unreviewed_check_script_is_refused(script):
+    assert "has no review row" in problems(dict(GOOD, command=f"python {script}"))
+    assert MA.parse(doc(dict(GOOD, command=f"python {script}", outputs=["results/y.csv"])))   # a result run: as before
 
 
 def test_a_check_run_with_an_output_is_still_a_result_run():
@@ -196,10 +225,10 @@ R.write_result(pd.DataFrame({"session": ["ny", "london"], "k": [1.25, 1.5]}), "p
 
 def _probe(tmp_path: Path, name: str, runner: list[str], lf_env: dict) -> tuple[bytes, dict]:
     out = tmp_path / name
-    script = tmp_path / "probe.py"
-    script.write_text(PROBE, encoding="utf-8")
-    p = subprocess.run([*runner, str(script), str(out), str(ROOT)], cwd=tmp_path, env=lf_env, capture_output=True,
-                       text=True, timeout=300)
+    (tmp_path / "scripts").mkdir(exist_ok=True)
+    (tmp_path / "scripts" / "probe.py").write_text(PROBE, encoding="utf-8")
+    p = subprocess.run([*runner, "scripts/probe.py", str(out), str(ROOT)], cwd=tmp_path, env=lf_env,
+                       capture_output=True, text=True, timeout=300)
     assert p.returncode == 0, p.stderr[-2000:]
     data = (out / "probe.csv").read_bytes()
     return data, json.loads((out / "probe.csv.manifest.json").read_text(encoding="utf-8"))
@@ -220,11 +249,106 @@ def test_the_runner_makes_the_vendored_writer_write_the_declared_convention(tmp_
 
 
 @pytest.mark.parametrize("argv", [[], ["--linesep", "crlf"], ["--linesep", "cr", "x.py"], ["--eol", "crlf", "x.py"],
-                                  ["--linesep", "crlf", "no_such_script.py"]])
+                                  ["--linesep", "crlf", "no_such_script.py"], ["--linesep", "crlf", "scripts/none.py"]])
 def test_the_runner_refuses_a_bad_call(argv, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     before = os.linesep
     assert RW.main(argv) == 2 and os.linesep == before
+
+
+#: a marker script: if the runner ran it, it would write this file
+RAN = "import pathlib\npathlib.Path('ran.txt').write_text('ran')\n"
+
+
+@pytest.mark.parametrize("where", ["absolute", "tests", "vendor", "climb", "identity_climb", "outside"])
+def test_the_runner_runs_only_a_repository_script(where, tmp_path, monkeypatch, capsys):
+    """Q-265 B-1: only a relative scripts/ or identity/ path of the repository it is started in, staying inside."""
+    repo = tmp_path / "repo"
+    for d in ("scripts", "identity", "tests", "vendor"):
+        (repo / d).mkdir(parents=True)
+        (repo / d / "x.py").write_text(RAN, encoding="utf-8")
+    (tmp_path / "x.py").write_text(RAN, encoding="utf-8")
+    monkeypatch.chdir(repo)
+    script = {"absolute": str(repo / "scripts" / "x.py"), "tests": "tests/x.py", "vendor": "vendor/x.py",
+              "climb": "scripts/../tests/x.py", "identity_climb": "identity/../../x.py", "outside": "../x.py"}[where]
+    before = os.linesep
+    assert RW.main(["--linesep", "crlf", script]) == 2 and os.linesep == before
+    err = capsys.readouterr().err
+    assert "REFUSED (Q-265 B-1)" in err and (where != "absolute" or "is an absolute path" in err)
+    assert not (repo / "ran.txt").exists()
+
+
+def _link_dir(link: Path, target: Path) -> None:
+    """A directory link (a junction on Windows: no privilege needed; a symlink elsewhere)."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def test_the_runner_refuses_a_script_reached_through_a_link_out_of_its_folder(tmp_path, monkeypatch, capsys):
+    """Q-265 B-1: `scripts/<link>/x.py` passes the path's words, but resolves outside the repository's scripts/."""
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    (repo / "scripts").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "x.py").write_text(RAN, encoding="utf-8")
+    _link_dir(repo / "scripts" / "link", outside)
+    monkeypatch.chdir(repo)
+    try:
+        assert RW.main(["--linesep", "crlf", "scripts/link/x.py"]) == 2
+        assert "resolves outside the repository's scripts/" in capsys.readouterr().err
+        assert not (repo / "ran.txt").exists()
+    finally:
+        os.rmdir(repo / "scripts" / "link") if os.name == "nt" else (repo / "scripts" / "link").unlink()
+
+
+@pytest.mark.parametrize("script", ["scripts/x.py", "identity/x.py"])
+def test_the_runner_runs_a_repository_script(script, tmp_path, monkeypatch):
+    (tmp_path / script).parent.mkdir(parents=True)
+    (tmp_path / script).write_text(RAN, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(os, "linesep", os.linesep)                       # restored after: main sets it
+    monkeypatch.setattr(sys, "argv", list(sys.argv))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    assert RW.main(["--linesep", "lf", script]) == 0 and (tmp_path / "ran.txt").read_text() == "ran"
+
+
+def _store_targets(tree, name: str) -> list:
+    """Every store whose target is `name` or a subscript or attribute of it, and every setattr naming it."""
+    out = []
+    for node in ast.walk(tree):
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+            targets = [node.target]
+        for t in targets:
+            for sub in ast.walk(t):
+                if ast.unparse(sub) == name or (isinstance(sub, (ast.Subscript, ast.Attribute))
+                                                and ast.unparse(sub.value) == name):
+                    out.append(node)
+                    break
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("setattr", "object.__setattr__") \
+                and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) \
+                and f"{ast.unparse(node.args[0])}.{node.args[1].value}" == name:
+            out.append(node)
+    return out
+
+
+def test_the_runner_stores_sys_argv_once_to_its_own_script():
+    """Q-265 m-6: the audit scan's ALLOW row is keyed by kind; this pins the one store it allows -- `sys.argv` set to
+    exactly `[script, *argv[3:]]` -- and that the runner stores no `__file__` and nothing into `sys.modules`."""
+    tree = ast.parse(RW_PATH.read_text(encoding="utf-8"))
+    stores = _store_targets(tree, "sys.argv")
+    assert len(stores) == 1 and isinstance(stores[0], ast.Assign)
+    assert ast.unparse(stores[0].targets[0]) == "sys.argv"
+    assert ast.unparse(stores[0].value) == "[script, *argv[3:]]"
+    assert not _store_targets(tree, "sys.modules")
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "__file__"
+                and not isinstance(n.ctx, ast.Load)]
+    src = RW_PATH.read_text(encoding="utf-8")
+    assert "spawned child does not inherit" in src                       # m-8, said
 
 
 def test_run_clean_runs_each_builder_through_the_runner():
@@ -281,10 +405,34 @@ def test_touches_supply_sees_every_shipped_form():
 @pytest.mark.parametrize("text,masked", [
     ("a level 15000.25 here", 1), ("17500", 1), ("x=21000.5,", 1), ("-15000.75", 1), ("15000.25pts", 1),
     ("2023-12-29 15:10", 0), ("0.95 and 4999 and 30000.5", 0), ("12345.1 off the grid", 0),
-    ("sha ab15000cd and q121 and 0.15000", 0), ("lanes 12, trades 7", 0)])
+    ("sha ab15000cd and q121 and 0.15000", 0), ("lanes 12, trades 7", 0),
+    ("sha256 12345abcdef0", 0), ("commit 17500ab3", 0), ("head 15000aa", 0),               # m-5: hashes kept
+    ("17500 points", 1), ("15000.25abcdef", 1), ("17500e", 1), ("15000ab_x", 1), ("15000ABCDEF0", 1)])
 def test_the_text_guard_masks_levels_only(text, masked):
     out, n = MC.mask_text(text)
     assert n == masked and MC.levels_in(out) == 0 and (out == text) == (masked == 0)
+
+
+def test_a_hash_is_kept_whole_in_a_masked_verdict():
+    h = "17500ab3" + "c" * 32
+    out, n = MC.mask_obj({"commit": h, "at": "15000.25 then " + h})
+    assert n == 1 and out == {"commit": h, "at": MC.LEVEL + " then " + h}
+
+
+def test_a_preflight_is_named_as_a_preflight():
+    s = MC.summary([{"preflight": "Q-234 stop columns", "holds": True}], 0)
+    assert s["preflight"] == "Q-234 stop columns"
+    w = MC.summary_words(s)
+    assert w.startswith("exit 0, PREFLIGHT ONLY (Q-234 stop columns), not the check's verdict") and "holds True" in w
+    assert "PREFLIGHT" not in MC.summary_words(MC.summary([{"holds": True}], 0))
+
+
+def test_mask_strings_masks_every_text_and_keeps_numbers():
+    doc = {"reason": "the last line: close 15000.25", "pid": 17500, "lock": {"log": "at 21000 points"},
+           "tail": ["17500.5", "ok"], "15000": None, "free_gb": 7.5}
+    out, n = MC.mask_strings(doc)
+    assert n == 4 and out["pid"] == 17500 and out["free_gb"] == 7.5
+    assert MC.levels_in(json.dumps({k: v for k, v in out.items() if k != "pid"})) == 0
 
 
 def test_the_text_guard_masks_inside_a_verdict():
@@ -354,6 +502,9 @@ def test_a_mismatch_refuses_with_a_hash_only_reason(world, monkeypatch):
     (dict(s1_mode="nomanifest"), "with its manifest"),
     (dict(s1_mode="wrongcommit"), "its manifest's commit"),
     (dict(s1_mode="dirty"), "its manifest's commit"),
+    (dict(s1_mode="badsha"), "its manifest's sha256 is not the file's"),
+    (dict(s1_mode="wrongname"), "its manifest names 'other.csv'"),
+    (dict(s1_mode="wrongrun"), "its manifest is not from this clean run ('another-run')"),
     (dict(s1_verifier="s1_range"), "load_range refused it"),
 ])
 def test_a_rebuild_not_this_checkouts_refuses(world, monkeypatch, change, why):
@@ -404,6 +555,29 @@ def test_a_declared_lf_convention_against_a_crlf_pin_is_refused(world, monkeypat
     world.assign([check_entry(world)])
     a, said = agent(world)
     assert a.wake() == AG.FAILED and "line endings only" in failed(world, "t-check")["reason"]
+
+
+def test_a_supplied_file_already_in_the_checkout_is_refused_never_overwritten(world):
+    """Q-265 m-1 (E4): a supplied file (or its manifest) already in the checkout refuses the rebuild; nothing is
+    built, the file is not touched."""
+    wt = world.mac
+    (wt / DEP).parent.mkdir(parents=True, exist_ok=True)
+    (wt / DEP).write_bytes(b"left here")
+    log = world.tmp / "already.log"
+    with open(log, "w", encoding="utf-8") as f:
+        rec, extra, rc = RC.build_supply(wt, RC.plan_build([S1]), dict(os.environ), log, f, None)
+    assert (rec, extra, rc) == (None, {}, RC.SUPPLY_REFUSED)
+    text = log.read_text(encoding="utf-8")
+    assert "exist in the checkout before the rebuild" in text and "fake build" not in text
+    assert (wt / DEP).read_bytes() == b"left here" and not (wt / S1).exists()
+
+
+@pytest.mark.parametrize("verifier", ["s1-range", "", "S1_RANGE"])
+def test_an_unknown_verifier_is_refused(verifier, monkeypatch):
+    """Q-265 m-1 (E5): a verifier not in `VERIFIERS` (a typo would skip load_range) refuses before anything runs."""
+    monkeypatch.setattr(MS, "SUPPLY", fake_table(s1_verifier=verifier))
+    with pytest.raises(SystemExit, match="verifier .* is not one of"):
+        RC.plan_build([S1])
 
 
 def test_run_clean_refuses_a_bad_build_supply_before_the_lock(world):
@@ -489,6 +663,8 @@ def test_a_check_that_fails_is_a_failure_on_record(world):
     st = world.status()
     assert st["state"] == "failed" and "DIFFERS" in st["reason"]
     assert not [x for x in st["log"]["tail"] if "15000.25" in x]          # the status's tail masked too
+    # the inner layer: status_doc's own tail is masked before write_status masks every text (m-2)
+    assert not [x for x in a.status_doc("failed", "x", run="t-check")["log"]["tail"] if "15000.25" in x]
     a2, _ = agent(world)
     assert a2.wake() == AG.BLOCKED and not a2.run_clean.calls            # nothing new until the lead acknowledges
 
@@ -518,6 +694,30 @@ def test_the_watch_reports_a_check_verdict_once(world):
     assert ("branch|t-check", "new check branch mac/t-check: exit 0, holds True, verdict HOLDS") in events, line
     again, _ = WA.check(world.pc, st)
     assert not [k for k, _ in again if k.startswith("branch|")]
+
+
+def test_the_watch_reports_a_preflight_as_a_preflight(world):
+    """Q-265 m-4: a check run with only its preflight line is reported as a preflight, not as the check holding."""
+    world.assign([check_entry(world, mode="preflight", supply=(), need=())])
+    st = world.tmp / "watch" / "mac-watch.json"
+    WA.check(world.pc, st)
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    events, line = WA.check(world.pc, st)
+    words = dict(events)["branch|t-check"]
+    assert words.startswith("new check branch mac/t-check: exit 0, PREFLIGHT ONLY (fake check)"), line
+
+
+def test_the_pushed_status_is_masked_in_every_text(world):
+    """Q-265 m-2: a failure's reason or diagnosis quoting a log line with a level is masked in the pushed status, not
+    only the log tail; the agent's own numbers are kept."""
+    a, said = agent(world)
+    doc_ = a.write_status("failed", "the run's last line: close 15000.25", run="t-x",
+                          diagnostics="== a diagnosis\nlevel 17500.5 at 21000 points")
+    assert doc_ is not None and MC.LEVEL in doc_["reason"] and MC.LEVEL in doc_["diagnostics"]
+    pushed = MW.git(world.origin, "show", f"{MW.STATUS_REF}:status.json")
+    assert "15000.25" not in pushed and "17500.5" not in pushed and "21000" not in pushed
+    assert json.loads(pushed)["state"] == "failed"
 
 
 def _offline(a: AG.Agent, monkeypatch) -> None:
