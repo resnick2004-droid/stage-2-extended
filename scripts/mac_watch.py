@@ -13,7 +13,9 @@ assignments (`origin/master`'s `config/mac_assignments.json`), and finds the **e
 - a recheck (Q-262: the status's `rechecks`, kept by the agent whatever its state) refused, or passed while its
   `mac/<run>` has not arrived: one event per run, origin/master commit `at` and outcome -- a failure already reported
   does not silence it, and a new refusal at a new origin/master is reported again;
-- a result branch `mac/<run>` appeared since the last check (the first check only records the branches);
+- a result branch `mac/<run>` appeared since the last check (the first check only records the branches); for a
+  **check run** (Q-265: `outputs: []`) the event names its verdict -- the summary in its `run.json` (exit, holds,
+  verdict; `check_verdicts`) -- once, as every branch event is once;
 - the heartbeat is older than `STALE_MIN` minutes, or absent, while an assignment remains (one not on a `mac/<run>`
   branch and not an acknowledged failure): the Mac asleep, off or stuck. Fired once; a fresh heartbeat clears it.
   With nothing remaining it is ignored.
@@ -45,6 +47,7 @@ if str(ROOT) not in sys.path:
 
 from extended import RUNS_DIR  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
+from extended import mac_checks as MC  # noqa: E402  (Q-265: a check run's verdict words)
 
 REMOTE = "origin"
 STATUS = "status"                       # mac/status: the heartbeat, not a result
@@ -93,6 +96,22 @@ def read(repo: Path, remote: str = REMOTE) -> tuple[dict | None, list[str], MA.B
     return status, branches, book
 
 
+def check_verdicts(repo: Path, branches: list[str], book: MA.Book | None, remote: str = REMOTE) -> dict[str, str]:
+    """For each branch of a check run (Q-265), its verdict's words from its `run.json` summary; unreadable: said."""
+    out: dict[str, str] = {}
+    for b in branches:
+        run = book.by_name(b) if book is not None else None
+        if run is None or not run.is_check:
+            continue
+        got = _git(repo, "show", f"refs/remotes/{remote}/mac/{b}:run.json", check=False)
+        try:
+            summary = json.loads(got.stdout.decode("utf-8"))["check"]["summary"]
+            out[b] = MC.summary_words(summary)
+        except (ValueError, KeyError, TypeError):
+            out[b] = "its record's verdict unreadable"
+    return out
+
+
 def _age_min(status: dict | None, now: datetime) -> float | None:
     try:
         return (now - datetime.fromisoformat(status["time_utc"])).total_seconds() / 60
@@ -101,8 +120,9 @@ def _age_min(status: dict | None, now: datetime) -> float | None:
 
 
 def evaluate(status: dict | None, branches: list[str], book: MA.Book | None, memo: dict,
-             now: datetime) -> tuple[list[tuple[str, str]], list[str] | None]:
-    """The new events as (key, words), and the remaining assignments (None: the file unreadable); `memo` updated."""
+             now: datetime, verdicts: dict[str, str] | None = None) -> tuple[list[tuple[str, str]], list[str] | None]:
+    """The new events as (key, words), and the remaining assignments (None: the file unreadable); `memo` updated.
+    `verdicts`: a check run's verdict words by branch (Q-265), named in its branch's event."""
     events: list[tuple[str, str]] = []
     reported = set(memo.get("reported", []))
     acked = book.failures_acknowledged if book is not None else frozenset()
@@ -110,7 +130,10 @@ def evaluate(status: dict | None, branches: list[str], book: MA.Book | None, mem
     known = memo.get("branches")
     if known is not None:
         for b in sorted(set(branches) - set(known)):
-            events.append((f"branch|{b}", f"new result branch mac/{b}"))
+            if verdicts and b in verdicts:
+                events.append((f"branch|{b}", f"new check branch mac/{b}: {verdicts[b]}"))
+            else:
+                events.append((f"branch|{b}", f"new result branch mac/{b}"))
     memo["branches"] = sorted(set(branches) | set(known or []))
     state = (status or {}).get("state")
     run, reason = (status or {}).get("run"), str((status or {}).get("reason") or "")
@@ -195,7 +218,9 @@ def check(repo: Path, state_path: Path, *, now: Callable[[], datetime] = _now,
         raise FetchFailed(str(exc)) from None
     memo["fetch_failures"] = 0
     t = now()
-    events, remaining = evaluate(status, branches, book, memo, t)
+    known = set(memo.get("branches") or [])
+    fresh = [b for b in branches if b not in known] if memo.get("branches") is not None else []
+    events, remaining = evaluate(status, branches, book, memo, t, verdicts=check_verdicts(repo, fresh, book, remote))
     memo["last_check_utc"] = t.replace(microsecond=0).isoformat()
     details = state_path.with_name(DETAILS_NAME)
     if events:

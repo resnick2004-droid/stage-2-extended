@@ -77,6 +77,19 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
    makes them writable again to remove the checkout, and renames the record `<name>.supply.removed-<UTC>.json`. A
    reused checkout with a record re-applies it (admitted, excluded, re-checked); a record without its checkout
    refuses a new checkout of that name until the lead moves it.
+8. **The supply rebuilt in the checkout** (Q-265; `extended.mac_supply`): `--build-supply <results/file.csv>`
+   (repeatable; each a key of `mac_supply.SUPPLY`, with the files it needs, dependencies first) -- for a machine with no
+   main-tree copy of a git-ignored input (the Mac). Refused, before the lock and the checkout, for an unknown file, with
+   `--supply` (one route a run), or when the checkout exists (a rebuild is made at a checkout's creation). In the log,
+   after the host line and the stamp and before the command, each file's builder runs in the checkout (`python
+   <builder>`, the checkout's own script at its commit, the command's environment, its pid set in the lock); the
+   command runs only if every rebuilt file's **raw sha256 equals its pin**, its manifest is this checkout's (its
+   sha256, its name, the checkout's commit, clean, this run's name) and its verifier passes (`s1_range`:
+   `extended.s1_range.load_range` from this tree, in a process of its own). Otherwise each reason is written as a
+   `SUPPLY REFUSED:` line -- hashes only (`mac_supply.mismatch_words`, with its line-ending diagnosis) -- and the log
+   ends `EXIT 8` (`SUPPLY_REFUSED`), the command never run. Passed, the rebuilt files (and manifests) are made
+   read-only and recorded in `<name>.supply.json` exactly as item 7's copies are: admitted, excluded, re-checked after
+   the command, never collected. Git-ignored, they never show in `git status`, so no result branch can carry them.
 """
 from __future__ import annotations
 
@@ -105,6 +118,7 @@ import worktrees as W  # noqa: E402  (this tree's root is W.ROOT; its stores are
 
 from extended import CLEAN_RUN_ENV, RUN_ID_ENV, RUNS_DIR  # noqa: E402
 from extended import clean_stamp as CS  # noqa: E402  (Q-239: the clean-run stamp; no engine)
+from extended import mac_supply as MS  # noqa: E402  (Q-265: the supply rebuilt in the checkout; standard library)
 from extended.lock_guard import LOCK_HOLDER_ENV  # noqa: E402  (the heavy-test guard's holder mark, Q-118)
 from extended.reader import LEDGER_REL, LedgerError, missing_lines, read_ledger  # noqa: E402  (no engine, no path)
 
@@ -132,6 +146,20 @@ def refuse_pytest_env(env: dict | os._Environ) -> None:
 APPEND_ONLY = ("results/variants.jsonl", LEDGER_REL)
 #: run_clean's exit when the command exited 0 but a supplied file changed or went missing under it (Q-230)
 SUPPLY_CHANGED = 7
+#: run_clean's exit when a supply rebuilt in the checkout is refused before the command (Q-265)
+SUPPLY_REFUSED = 8
+#: the log's line for each such refusal (the agent reads it: hashes and reasons only, never a byte of the file)
+SUPPLY_REFUSED_LINE = "SUPPLY REFUSED:"
+#: `extended.s1_range.load_range` on a rebuilt S1 file, in a process of its own (this repository's root is argv[1])
+_S1_VERIFY = ("import json, sys\n"
+              "sys.path.insert(0, sys.argv[1])\n"
+              "from extended import lever_space as LS, s1_range as S\n"
+              "try:\n"
+              "    S.load_range(sys.argv[2], caps=LS.stop_caps())\n"
+              "    r = [True, '']\n"
+              "except Exception as exc:\n"
+              "    r = [False, type(exc).__name__ + ': ' + str(exc)]\n"
+              "print('S2X-S1 ' + json.dumps(r))\n")
 #: a sidecar manifest's suffix (the vendored writer's `MANIFEST_SUFFIX`)
 MANIFEST_SUFFIX = ".manifest.json"
 #: a supplied result's name: plain, so its anchored exclude line needs no escaping
@@ -366,6 +394,131 @@ def check_supply(wt: Path, record: dict | None) -> list[str]:
     return bad
 
 
+# ------------------------------------------------------------------ Q-265: the supply rebuilt in the checkout (item 8)
+
+
+def plan_build(names: list[str]) -> list[MS.Supplied]:
+    """The files `--build-supply` names and every file they need, dependencies first; SystemExit (nothing runs) for an
+    unknown file or a name that is not a plain results/ CSV."""
+    try:
+        items = MS.closure(names)
+    except MS.SupplyError as exc:
+        raise SystemExit(f"REFUSED (build-supply): {exc}; nothing runs") from None
+    for s in items:
+        if not (s.path.startswith("results/") and SUPPLY_NAME.fullmatch(s.path[len("results/"):])):
+            raise SystemExit(f"REFUSED (build-supply): {s.path!r} is not a plain results/ CSV; nothing runs")
+        if s.verifier not in MS.VERIFIERS:
+            raise SystemExit(f"REFUSED (build-supply): {s.path}'s verifier {s.verifier!r} is not one of "
+                             f"{MS.VERIFIERS}; nothing runs")
+    return items
+
+
+def _verify_s1(path: Path) -> tuple[bool, str]:
+    """`extended.s1_range.load_range` on `path` (this tree's loader and caps), in a process of its own."""
+    env = {**os.environ, **BLAS, "PYTHONDONTWRITEBYTECODE": "1"}
+    env.pop(PYTEST_ENV, None)
+    out = subprocess.run([sys.executable, "-c", _S1_VERIFY, str(HERE.parent), str(path)], capture_output=True,
+                         text=True, encoding="utf-8", errors="replace", env=env, timeout=600)
+    line = [x for x in out.stdout.splitlines() if x.startswith("S2X-S1 ")]
+    if out.returncode or len(line) != 1:
+        return False, f"the loader's check could not run (exit {out.returncode})"
+    ok, msg = json.loads(line[0][len("S2X-S1 "):])
+    return bool(ok), str(msg)
+
+
+def verify_built(wt: Path, item: MS.Supplied, head: str) -> list[str]:
+    """Why the rebuilt `item` in `wt` is refused (empty: it is the pinned file, this checkout's): the pin first, its
+    words hashes only; then its manifest; then its verifier."""
+    p, mp = wt / item.path, wt / (item.path + MANIFEST_SUFFIX)
+    if not p.is_file() or not mp.is_file():
+        return [f"its builder wrote no {item.path} with its manifest"]
+    data = p.read_bytes()
+    got = MS.sha256(data)
+    if got != item.sha256:
+        return [MS.mismatch_words(item, data)]
+    del data
+    try:
+        m = json.loads(mp.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"its manifest is not readable JSON ({type(exc).__name__})"]
+    why = []
+    if m.get("sha256") != got:
+        why.append("its manifest's sha256 is not the file's")
+    if m.get("result_file") != Path(item.path).name:
+        why.append(f"its manifest names {m.get('result_file')!r}")
+    if m.get("git_commit") != head or m.get("git_dirty") is not False:
+        why.append(f"its manifest's commit is {str(m.get('git_commit'))[:48]!r} (dirty {m.get('git_dirty')!r}), not "
+                   f"this checkout's {head}, clean")
+    clean = (m.get("provenance") or {}).get("clean_run") or {}
+    if clean.get("name") != wt.name:
+        why.append(f"its manifest is not from this clean run ({clean.get('name')!r})")
+    if not why and item.verifier == "s1_range":
+        ok, msg = _verify_s1(p)
+        if not ok:
+            from extended.mac_checks import mask_text      # numpy, through price_levels: only here
+            why.append(f"extended.s1_range.load_range refused it ({mask_text(msg[:600])[0]})")
+    return why
+
+
+def build_supply(wt: Path, items: list[MS.Supplied], env: dict[str, str], log: Path, f,
+                 lock_job: str | None) -> tuple[dict | None, dict[str, str], int | None]:
+    """Item 8: each file of `items` rebuilt in `wt` by its builder, checked, made read-only and recorded. Returns
+    (the supply record, the command's extra environment, None) -- or (None, {}, SUPPLY_REFUSED) after writing each
+    reason as a `SUPPLY REFUSED:` line to the log `f`."""
+    def say(line: str) -> None:
+        f.write(line + "\n")
+        f.flush()
+        print(line, flush=True)
+
+    def refuse(lines: list[str]) -> tuple[None, dict, int]:
+        for x in lines:
+            say(f"{SUPPLY_REFUSED_LINE} {x}")
+        say(f"{SUPPLY_REFUSED_LINE} the command does not run (Q-265)")
+        return None, {}, SUPPLY_REFUSED
+
+    head = _git("rev-parse", "HEAD", cwd=wt).strip()
+    there = [rel for s in items for rel in (s.path, s.path + MANIFEST_SUFFIX) if os.path.lexists(wt / rel)]
+    if there:
+        return refuse([f"{there[:4]} exist in the checkout before the rebuild; a file is never overwritten"])
+    files = []
+    for s in items:
+        say(f"SUPPLY BUILD {s.path}: python {' '.join(s.builder)} (Q-265; its pin {s.sha256}, {s.pinned_by})")
+        p = subprocess.Popen([sys.executable, *s.builder], cwd=wt, env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        if lock_job is not None:
+            RL.main(["set-pid", "--job", lock_job, "--pid", str(p.pid), "--log", str(log)])
+        assert p.stdout is not None
+        for line in p.stdout:
+            f.write(line)
+            f.flush()
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        rc = p.wait()
+        if rc != 0:
+            return refuse([f"{s.path}: its builder {s.builder[0]} exited {rc}"])
+        why = verify_built(wt, s, head)
+        if why:
+            return refuse([f"{s.path}: {w}" for w in why])
+        for rel in (s.path, s.path + MANIFEST_SUFFIX):
+            sha = _sha256(wt / rel)
+            os.chmod(wt / rel, stat.S_IREAD)
+            e = {"path": rel, "source": f"rebuilt in this checkout by python {' '.join(s.builder)} (Q-265)",
+                 "sha256": sha, "declared_commit": head}
+            if rel == s.path:
+                e["pinned_sha256"], e["pinned_by"] = s.sha256, s.pinned_by
+            files.append(e)
+        say(f"SUPPLY VERIFIED {s.path}: its raw sha256 is the pin; its manifest this checkout's"
+            + ("; extended.s1_range.load_range passes" if s.verifier == "s1_range" else ""))
+    record = {"supply": 1, "built": 1, "run": wt.name, "checkout_commit": head,
+              "made": datetime.now(timezone.utc).isoformat(timespec="seconds"), "files": files}
+    supply_record_path(wt).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    try:
+        extra = admit(wt, record)
+    except SystemExit as exc:
+        return refuse([str(exc.code)[:400]])
+    return record, extra, None
+
+
 def _global_excludes(wt: Path) -> str:
     """The user's own excludes file's text (`core.excludesFile`, else git's default `<XDG>/git/ignore`): setting
     `core.excludesFile` replaces it, so it is copied in first."""
@@ -433,7 +586,7 @@ def _writable(wt: Path, record: dict | None) -> None:
 
 
 def run(wt: Path, cmd: list[str], lock_job: str | None = None, extra_env: dict[str, str] | None = None,
-        record: dict | None = None, new: bool = False) -> int:
+        record: dict | None = None, new: bool = False, build: list[MS.Supplied] | None = None) -> int:
     refuse_pytest_env(os.environ)
     run_id = f"{wt.name}@{datetime.now(timezone.utc):%Y%m%dT%H%M%S.%fZ}"
     env = {**os.environ, **BLAS, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", CLEAN_RUN_ENV: wt.name,
@@ -456,6 +609,13 @@ def run(wt: Path, cmd: list[str], lock_job: str | None = None, extra_env: dict[s
         f.write(host + "\n")
         f.flush()
         print(host, flush=True)
+        if build:                                     # Q-265: the supply rebuilt and checked before the command
+            record, extra, refused = build_supply(wt, build, env, log, f, lock_job)
+            if refused is not None:
+                f.write(f"EXIT {refused}\n")
+                print(f"EXIT {refused}", flush=True)
+                return refused
+            env.update(extra)
         p = subprocess.Popen(cmd, cwd=wt, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace")
         if lock_job is not None:
@@ -684,12 +844,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--supply", action="append", default=[], metavar="COMMIT=PATH",
                     help="copy a verified result CSV (or a glob of them) with its manifest, written clean at COMMIT, "
                          "into the new checkout's results/ before the command (repeatable; Q-230)")
+    ap.add_argument("--build-supply", action="append", default=[], metavar="RESULT",
+                    help="rebuild this git-ignored input (a key of extended.mac_supply.SUPPLY) in the new checkout "
+                         "before the command, and run it only if its raw sha256 is the pin (repeatable; Q-265)")
     ap.add_argument("--new", action="store_true",
                     help="Q-245 B-1: refuse when a checkout or a log of this name exists (never reuse, never "
                          "overwrite a run's record); the log opened exclusively. scripts/pc_chain.py always passes it")
     a = ap.parse_args(argv)
     if a.supply and (a.remove or a.collect):
         ap.error("--supply goes with a command, not with --collect or --remove")
+    if a.build_supply and (a.remove or a.collect):
+        ap.error("--build-supply goes with a command, not with --collect or --remove")
+    if a.build_supply and a.supply:
+        ap.error("--build-supply and --supply do not go together (one supply route a run)")
     if a.new and (a.remove or a.collect):
         ap.error("--new goes with a command, not with --collect or --remove")
     if a.remove:
@@ -715,7 +882,11 @@ def main(argv: list[str] | None = None) -> int:
     if not wt0.exists() and supply_record_path(wt0).exists():
         raise SystemExit(f"REFUSED (supply): {supply_record_path(wt0)} is the record of a checkout of this name that "
                          "is gone; the lead moves it before a new one is made; nothing runs")
+    if a.build_supply and wt0.exists():
+        raise SystemExit(f"REFUSED (build-supply): {wt0} exists; a rebuild is made at a checkout's creation -- --remove "
+                         "it first; nothing runs")
     plan = plan_supply(a.supply) if a.supply else None             # every refusal before the lock and the checkout
+    build = plan_build(a.build_supply) if a.build_supply else None
     locked = a.hours is not None
     if locked:
         if not a.task:
@@ -730,7 +901,7 @@ def main(argv: list[str] | None = None) -> int:
         wt = create(a.name, a.commit) if a.new else checkout(a.name, a.commit)   # --new: never a reused checkout
         record = place_supply(wt, plan) if plan else load_record(wt)
         extra = admit(wt, record)                                   # exactly the supplied files, nothing else
-        return run(wt, cmd, a.name if locked else None, extra_env=extra, record=record, new=a.new)
+        return run(wt, cmd, a.name if locked else None, extra_env=extra, record=record, new=a.new, build=build)
     finally:
         if locked:
             RL.main(["release", "--job", a.name])

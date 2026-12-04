@@ -110,6 +110,26 @@ never re-run. When the guard itself is fixed on master, its files need not be re
     process, so a run that outlives its agent is still covered; each ends with the process it waits on. Off macOS,
     or with no `caffeinate`, it is said and the run goes on.
 
+**A supplied input rebuilt; a check run (Q-265).**
+
+(p) **The supply.** An assignment's `supply` (e.g. `["results/s1_range.csv"]`, keys of `extended.mac_supply.SUPPLY`)
+    goes to `run_clean.py` as `--build-supply` (its item 8): each file, and each file it needs, is rebuilt in the
+    run's checkout on this Mac's own bars before the command, and the command runs only when every rebuilt file's raw
+    sha256 is its pin and its manifest and verifier pass. A refusal ends the log `EXIT 8` with `SUPPLY REFUSED:`
+    lines (hashes only), and is a failure marked like any other, its reason those lines -- in the status, so the lead
+    sees it. A rebuilt file is git-ignored: never in `git status`, so never among a run's files; and before any commit
+    the agent refuses (`AgentRefused`) a branch holding a supplied file in any form (`mac_supply.touches_supply`).
+    The record (`run.json`) carries each rebuilt file's sha256 (from the supply record), never a byte of it.
+(q) **A check run** (`outputs: []`, a `python identity/...` command; `extended.mac_checks`). Exit 0: the checkout
+    must have changed no file (`file_problems`: a check writes none); the branch `mac/<run>` then holds two files
+    only -- `run.log`, the log's host line and its last `CHECK_TAIL` lines, and `run.json`, the record with `check`:
+    its JSON verdict lines (the last `VERDICTS_MAX`, each `shrink`-ed) and a `summary` (exit, holds, verdict). Both
+    are scrubbed (`scrub`) and put through **the text guard** (`mask_text` / `mask_obj`: every number in the NQ level
+    band on the tick grid masked), re-scanned (`levels_in`; one left refuses the push), and the price-level guard runs
+    on the index as for any run. A non-zero exit is a failure like any run's (nothing pushed, never re-run, blocking
+    until acknowledged), its reason carrying the last verdict line, masked. The status's log tail (h) is masked the
+    same way for every run.
+
 It writes no record and no result into the tree it runs from (its markers live in `<RUNS_DIR>/mac-agent/`), reads no
 data but what the run reads, and calls no broker or firm. `STOP` in its state folder makes every wake exit at once.
 
@@ -150,6 +170,8 @@ import run_lock as RL  # noqa: E402
 
 from extended import RUNS_DIR  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
+from extended import mac_checks as MC  # noqa: E402  (Q-265: a check run's text guard)
+from extended import mac_supply as MS  # noqa: E402  (Q-265: the supply rebuilt in the checkout)
 from extended import mac_transport as MT  # noqa: E402
 
 REMOTE = "origin"
@@ -188,6 +210,11 @@ RECHECK_TEXT = 200
 #: the marker's outcome -> the status's: passed (the guard passed), refused, or waiting (no marker: not yet tried)
 RECHECK_OUTCOMES = {"pushed": "passed", "push failed": "passed", "refused": "refused"}
 _DECIMAL = re.compile(r"\d+\.\d+")
+#: (p) run_clean's exit and log line for a supply refused before the command (its SUPPLY_REFUSED, SUPPLY_REFUSED_LINE)
+SUPPLY_REFUSED = 8
+SUPPLY_REFUSED_LINE = "SUPPLY REFUSED:"
+#: (q) the failure reason of a check run whose shipped text the text guard refused
+CHECK_GUARD_REFUSED = "the check's text guard refused what it would ship: "
 #: the failure reason of a compressed file over the limit (m)
 TOO_LARGE = "a compressed output is over the push limit: "
 #: (o) the keep-awake command: no system sleep while the process `pid` lives
@@ -687,8 +714,9 @@ class Agent:
 
     def _run_and_publish(self, run: MA.Run, wt: Path, log: Path) -> int:
         argv = [self.python, *run.argv()[1:]]
+        supply = [w for path in run.supply for w in ("--build-supply", path)]        # (p)
         args = ["--name", run.name, "--commit", run.commit, "--hours", repr(run.hours), "--mem-gb", repr(run.mem_gb),
-                "--task", run.task, "--holder", self.own_holder, "--", *argv]
+                "--task", run.task, "--holder", self.own_holder, *supply, "--", *argv]
         self.say(f"RUN {run.name} ({run.task}) at {run.commit[:12]}: {run.command}")
         self._run_name = run.name
         self.write_status("running", f"started {run.name} ({run.task})", run=run.name)
@@ -703,8 +731,21 @@ class Agent:
         last = lines[-1] if lines else ""
         m = re.fullmatch(r"EXIT (-?\d+)", last)
         if rc != 0 or m is None or int(m.group(1)) != 0:
-            return self.fail(run, f"the run exited {rc} (its log's last line: {last!r})", lines[-TAIL:])
+            refused = [x for x in lines if x.startswith(SUPPLY_REFUSED_LINE)]
+            if refused:                                   # (p): hashes and reasons only
+                return self.fail(run, "the supply refused the run before its command (Q-265): "
+                                      + " | ".join(x[len(SUPPLY_REFUSED_LINE):].strip() for x in refused),
+                                 lines[-TAIL:])
+            why = f"the run exited {rc} (its log's last line: {last!r})"
+            if run.is_check:                              # (q): its last verdict line, masked
+                v = MC.verdict_lines(lines)
+                if v:
+                    shown, _ = MC.mask_obj(MC.shrink(v[-1]))
+                    why = f"the check exited {rc}; its verdict: {json.dumps(shown, sort_keys=True)[:600]} ({why})"
+            return self.fail(run, why, lines[-TAIL:])
         self.say(f"{run.name}: exit 0; checking its files")
+        if run.is_check:
+            return self.publish_check(run, wt, log)
         return self.publish(run, wt, log)
 
     # ------------------------------------------------------------------------------------------- the files, pushed
@@ -816,6 +857,8 @@ class Agent:
                       "python": sys.version.split()[0], "exit": 0, "finished": _now(),
                       "origin_master": self._has(f"refs/remotes/{self.remote}/master"),
                       "agent_head": self._has("HEAD")}
+            if run.supply:
+                record["supply"] = self.supply_hashes(run)
         else:
             record = dict(base)
         record.update({"files": files, "log": LOG, "log_sha256": _sha256(log), "compressed": compressed,
@@ -842,10 +885,30 @@ class Agent:
         ship[LOG], ship[RECORD] = log, rec
         return Package(idx, ship, record, problems)
 
+    def supply_hashes(self, run: MA.Run) -> dict:
+        """(p) Each rebuilt file's sha256 and pin, from run_clean's supply record beside the log (never a byte)."""
+        p = self.runs / f"{run.name}.supply.json"
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"record": None}
+        return {"record": p.name, "built": bool(rec.get("built")),
+                "files": {str(f.get("path")): {"sha256": f.get("sha256"), "pinned_sha256": f.get("pinned_sha256")}
+                          for f in rec.get("files", []) if isinstance(f, dict)}}
+
+    def no_supply_shipped(self, run: MA.Run, paths) -> None:
+        """(p) Never a supplied file on a branch, in any form: `AgentRefused` (the schema refuses one as an output, and
+        a rebuilt one is git-ignored, so this is a broken invariant, never a run's failure)."""
+        bad = sorted(p for p in paths if MS.touches_supply(str(p)))
+        if bad:
+            raise AgentRefused(f"REFUSED: mac/{run.name} would carry the supplied input(s) {bad}: a supplied file is "
+                               "never shipped (Q-265); nothing is committed")
+
     def commit_and_push(self, run: MA.Run, pkg: Package, what: str = "exit 0", done: dict | None = None) -> int:
         """The commit of the package's files (the compressed outputs, the manifests, the log, the record) on
         `mac/<run>`, then the push. The ref is made only if it does not exist, or moved from the unpushed commit it
         holds (a compare-and-swap); a ref origin has is never altered."""
+        self.no_supply_shipped(run, pkg.ship)
         ref = f"refs/heads/mac/{run.name}"
         pushed = self.on_origin(run)
         if pushed:
@@ -875,6 +938,68 @@ class Agent:
             return self.fail(run, "; ".join(pkg.problems),
                              extra={"files": record["files"], "log_sha256": record["log_sha256"]})
         return self.commit_and_push(run, pkg)
+
+    # ------------------------------------------------------------------------------------------- (q) a check run
+    def check_texts(self, log_text: str, check: dict) -> list[str]:
+        """The text guard's re-scan (q) of what a check run ships: its log text and its verdicts. Empty: it passes."""
+        bad = []
+        n = MC.levels_in(log_text)
+        if n:
+            bad.append(f"the shipped log holds {n} number(s) in the NQ level band on the tick grid")
+        n = MC.levels_in(json.dumps(check.get("verdicts"), sort_keys=True))
+        if n:
+            bad.append(f"the shipped verdicts hold {n} number(s) in the NQ level band on the tick grid")
+        return bad
+
+    def check_package(self, run: MA.Run, log: Path) -> Package:
+        """(q): the check's shipped log (its host line and its tail) and record (its verdicts and summary), scrubbed and
+        masked, the guard's index of the two, and what the re-scan still finds."""
+        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        host, body = (lines[0], lines[1:]) if lines else ("", [])
+        tail = body[-MC.CHECK_TAIL:]
+        masked = 0
+        shipped = [host]
+        if len(body) > len(tail):
+            shipped.append(f"... {len(body) - len(tail)} earlier line(s) not shipped: a check ships its log's tail only "
+                           "(Q-265)")
+        for x in tail:
+            t, n = MC.mask_text(scrub(x))
+            shipped.append(t)
+            masked += n
+        log_text = "\n".join(shipped) + "\n"
+        verdicts = []
+        for v in MC.verdict_lines(body)[-MC.VERDICTS_MAX:]:
+            o, n = MC.mask_obj(scrub_obj(MC.shrink(v)))
+            verdicts.append(o)
+            masked += n
+        check = {"summary": MC.summary(verdicts, 0), "verdicts": verdicts, "log_lines": len(lines),
+                 "tail_lines": len(tail), "masked_levels": masked,
+                 "form": "run.log: the host line and the log's tail; every number in the NQ level band on the tick grid "
+                         "masked (extended.mac_checks)"}
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        slog = self.tmp / f"{run.name}.check.log"
+        slog.write_text(log_text, encoding="utf-8", newline="\n")
+        record = {"run": run.name, "assignment": run.as_dict(), "host": self.host, "platform": sys.platform,
+                  "python": sys.version.split()[0], "exit": 0, "finished": _now(),
+                  "origin_master": self._has(f"refs/remotes/{self.remote}/master"), "agent_head": self._has("HEAD"),
+                  "files": {}, "compressed": {}, "log": LOG, "log_sha256": _sha256(slog), "check": check}
+        if run.supply:
+            record["supply"] = self.supply_hashes(run)
+        rec = self.tmp / f"{run.name}.{RECORD}"
+        rec.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+        ship = {LOG: slog, RECORD: rec}
+        return Package(self.build_index(run, ship), ship, record, self.check_texts(log_text, check))
+
+    def publish_check(self, run: MA.Run, wt: Path, log: Path) -> int:
+        bad = self.file_problems(run, wt)
+        if bad:
+            return self.fail(run, "a check run writes no file, and this one changed its checkout: " + "; ".join(bad))
+        pkg = self.check_package(run, log)
+        bad = pkg.problems + self.guard(run, pkg.guard_idx)
+        if bad:
+            return self.fail(run, CHECK_GUARD_REFUSED + "; ".join(bad))
+        words = MC.summary_words(pkg.record["check"]["summary"])
+        return self.commit_and_push(run, pkg, what=f"a check run ({words}), its verdict lines and log tail only")
 
     # ---------------------------------------------------------------------------------- (l) a guard refusal re-checked
     def recheck_code_differs(self) -> list[str]:
@@ -1129,6 +1254,14 @@ class Agent:
         files = record.get("files") if isinstance(record.get("files"), dict) else {}
         if record.get("log_sha256") != _sha256(src / LOG):
             return refuse(f"the unpushed branch's {LOG} does not match its record's sha256", record)
+        if run.is_check:                                          # (q): the text guard and the guard again, then the push
+            check = record.get("check") if isinstance(record.get("check"), dict) else {}
+            bad = self.check_texts((src / LOG).read_text(encoding="utf-8", errors="replace"), check)
+            bad += self.guard(run, self.build_index(run, {LOG: src / LOG, RECORD: src / RECORD}))
+            if bad:
+                return refuse(CHECK_GUARD_REFUSED + "; ".join(bad), record)
+            self.no_supply_shipped(run, entries)
+            return pushed(self._push_and_mark(run, ref, commit))
         if have == plain:                                         # made before Q-258: rebuilt compressed
             self.trace.append("rebuild")
             self.say(f"REBUILD mac/{run.name}: the unpushed commit {commit[:12]} holds the plain CSVs; its outputs are "
@@ -1188,8 +1321,12 @@ class Agent:
             self.say(f"the push of {ref} failed{size} ({exc}); it is tried again at the next wake, the guard first")
             return BAD
         self.done(run, commit, done)
-        self.say(f"PUSHED mac/{run.name} ({commit[:12]}): {len(run.outputs)} result file(s) with their manifests, the "
-                 "log and the record. Tell the lead it is there.")
+        if run.is_check:
+            self.say(f"PUSHED mac/{run.name} ({commit[:12]}): a check run's verdict lines, its log's tail and the record. "
+                     "Tell the lead it is there.")
+        else:
+            self.say(f"PUSHED mac/{run.name} ({commit[:12]}): {len(run.outputs)} result file(s) with their manifests, "
+                     "the log and the record. Tell the lead it is there.")
         return OK
 
     # ------------------------------------------------------------------------------------- (h) the heartbeat
@@ -1219,7 +1356,7 @@ class Agent:
             st = log.stat()
             logd = {"name": log.name, "size_kb": round(st.st_size / 1024, 1),
                     "changed_utc": datetime.fromtimestamp(st.st_mtime, timezone.utc).replace(microsecond=0).isoformat(),
-                    "tail": tail_lines(log, STATUS_TAIL)}
+                    "tail": [MC.mask_text(x)[0] for x in tail_lines(log, STATUS_TAIL)]}       # (q): no level
         root = self._child_pid or ((lock or {}).get("pid") if (lock or {}).get("job") == run else None)
         free = RL.available_gb()
         failed = sorted(p.name[:-len(".failed")] for p in self.state.glob("*.failed")) if self.state.is_dir() else []

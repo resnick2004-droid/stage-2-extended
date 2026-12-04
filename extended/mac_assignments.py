@@ -11,7 +11,7 @@ The file is `config/mac_assignments.json`, committed, **edited by the lead only*
     {"version": 1, "about": "...", "runs": [<run>, ...], "failures_acknowledged": ["<run name>", ...],
      "guard_recheck": ["<run name>", ...]}
 
-Each run has exactly the fields `FIELDS` (and an optional `note`):
+Each run has exactly the fields `FIELDS` (and the optional `note` and `supply`):
 
 - `name`     the run's name: the clean checkout's folder, its log, and the branch `mac/<name>` (`NAME`: lower-case
              letters and digits in words joined by `-` or `_`, at most 64 characters); unique in the file; never `status`
@@ -23,8 +23,14 @@ Each run has exactly the fields `FIELDS` (and an optional `note`):
 - `hours`    the expected duration, a number in (0, `MAX_HOURS`];
 - `mem_gb`   the memory the run needs, a number in (0, `MAX_MEM_GB`];
 - `task`     the TASK_QUEUE id (`TASK`, e.g. `Q-188b`);
-- `outputs`  the result files the run writes, each `results/<file>.csv` (`OUTPUT`), at least one, none twice; each
-             one's sidecar manifest is expected beside it.
+- `outputs`  the result files the run writes, each `results/<file>.csv` (`OUTPUT`), none twice; each one's sidecar
+             manifest is expected beside it. At least one -- except for a **check run** (Q-265): a command starting
+             `python identity/` (`CHECK_PREFIX`) may give `[]`; it writes no file, and ships its exit, its JSON verdict
+             lines and a tail of its log (`extended.mac_checks`, `scripts/mac_agent.py` (p)). A `python scripts/`
+             command with `[]` is refused. No output may be a supplied file in any form (`mac_supply.touches_supply`).
+- `supply`   (optional, Q-265) the git-ignored inputs the run's checkout is given by a **rebuild** before the command,
+             e.g. `["results/s1_range.csv"]`: each a key of `extended.mac_supply.SUPPLY` (its builder and pinned sha256),
+             none twice; the files each needs are rebuilt first. Never shipped.
 
 `failures_acknowledged` lists run names whose failure the lead has seen: the agent never re-runs a failed assignment,
 and while a failure is not acknowledged it starts nothing new.
@@ -43,7 +49,7 @@ window (`MARKER_WORDS`: held-out / holdout / judged / confirm... / verdict / oos
 about years, dates or days. What it cannot see (said, not hidden): a held-out read a script makes by its own default;
 the reader's seal (`extended.reader`) is the guard for that, inside the run.
 
-Light: the standard library and `extended.reader`'s constants (which import no engine).
+Light: the standard library, `extended.reader`'s constants (which import no engine) and `extended.mac_supply`'s table.
 """
 from __future__ import annotations
 
@@ -53,12 +59,13 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from extended import mac_supply as MS
 from extended.reader import CONFIRMATION_START, SEAL_START
 
 CONFIG_REL = "config/mac_assignments.json"
 VERSION = 1
 FIELDS = ("name", "commit", "command", "hours", "mem_gb", "task", "outputs")
-OPTIONAL = ("note",)
+OPTIONAL = ("note", "supply")
 TOP = ("version", "about", "runs", "failures_acknowledged", "guard_recheck")
 MANIFEST_SUFFIX = ".manifest.json"          # the vendored writer's (propedge.reporting.results.MANIFEST_SUFFIX)
 
@@ -73,6 +80,8 @@ COMMAND = re.compile(r"python (?:scripts|identity)/[A-Za-z0-9_][A-Za-z0-9_/-]*\.
 SAFE = re.compile(r"[A-Za-z0-9 _./:,=+-]+")
 FORBIDDEN_SCRIPTS = ("scripts/mac_agent.py", "scripts/mac_collect.py", "scripts/run_clean.py", "scripts/run_lock.py",
                      "scripts/worktrees.py", "scripts/install_hooks.py")
+#: a check run's command (Q-265): it alone may give `outputs: []`
+CHECK_PREFIX = "python identity/"
 MAX_HOURS = 24.0
 MAX_MEM_GB = 64.0
 
@@ -105,12 +114,21 @@ class Run:
     task: str
     outputs: tuple[str, ...]
     note: str = ""
+    #: Q-265: the supplied files rebuilt in the checkout before the command (keys of `mac_supply.SUPPLY`)
+    supply: tuple[str, ...] = ()
+
+    @property
+    def is_check(self) -> bool:
+        """A check run (Q-265): no output; its command is `python identity/...`."""
+        return not self.outputs
 
     def as_dict(self) -> dict[str, Any]:
         d = {"name": self.name, "commit": self.commit, "command": self.command, "hours": self.hours,
              "mem_gb": self.mem_gb, "task": self.task, "outputs": list(self.outputs)}
         if self.note:
             d["note"] = self.note
+        if self.supply:
+            d["supply"] = list(self.supply)
         return d
 
     def argv(self) -> list[str]:
@@ -207,19 +225,37 @@ def check_run(r: Any, i: int) -> list[str]:
         bad.append(f"{who}: the task must be a TASK_QUEUE id such as Q-188b")
     outs = r.get("outputs")
     if "outputs" in r:
-        if not isinstance(outs, list) or not outs:
-            bad.append(f"{who}: outputs must be a non-empty list")
+        if not isinstance(outs, list):
+            bad.append(f"{who}: outputs must be a list")
+        elif not outs:
+            if not (isinstance(cmd, str) and cmd.startswith(CHECK_PREFIX)):
+                bad.append(f"{who}: outputs [] is accepted only for a check run, whose command starts "
+                           f"'{CHECK_PREFIX}' (Q-265); a 'python scripts/' run writes results/<file>.csv")
         else:
             for o in outs:
                 if not (isinstance(o, str) and OUTPUT.fullmatch(o)) or str(o).endswith(MANIFEST_SUFFIX):
                     bad.append(f"{who}: the output {o!r} is not results/<file>.csv")
+                elif MS.touches_supply(o):
+                    bad.append(f"{who}: the output {o!r} is a supplied input (git-ignored, never shipped; Q-265)")
             if len(set(map(str, outs))) != len(outs):
                 bad.append(f"{who}: an output is listed twice")
+    sup = r.get("supply")
+    if "supply" in r:
+        if not isinstance(sup, list) or not sup or not all(isinstance(x, str) for x in sup):
+            bad.append(f"{who}: supply must be a non-empty list of supplied files")
+            sup = None
+        else:
+            for x in sup:
+                if x not in MS.SUPPLY:
+                    bad.append(f"{who}: the supply {x!r} is not a suppliable file ({sorted(MS.SUPPLY)})")
+            if len(set(sup)) != len(sup):
+                bad.append(f"{who}: a supply is listed twice")
     note = r.get("note", "")
     if not isinstance(note, str):
         bad.append(f"{who}: the note must be text")
     texts = [v for v in (name, cmd, t, note) if isinstance(v, str)]
     texts += [o for o in (outs if isinstance(outs, list) else []) if isinstance(o, str)]
+    texts += [x for x in (sup if isinstance(sup, list) else []) if isinstance(x, str)]
     for s in texts:
         for why in window_markers(s):
             bad.append(f"{who}: {why}")
@@ -287,7 +323,8 @@ def parse(text: str) -> Book:
     if bad:
         raise AssignmentError(bad)
     runs = tuple(Run(name=r["name"], commit=r["commit"], command=r["command"], hours=float(r["hours"]),
-                     mem_gb=float(r["mem_gb"]), task=r["task"], outputs=tuple(r["outputs"]), note=r.get("note", ""))
+                     mem_gb=float(r["mem_gb"]), task=r["task"], outputs=tuple(r["outputs"]), note=r.get("note", ""),
+                     supply=tuple(r.get("supply", ())))
                  for r in doc["runs"])
     return Book(runs=runs, failures_acknowledged=frozenset(doc.get("failures_acknowledged", [])),
                 guard_recheck=tuple(doc.get("guard_recheck", [])))
@@ -299,12 +336,12 @@ def expected_files(run: Run) -> set[str]:
 
 
 #: the identity fields of a run: what the record on a `mac/<run>` branch must repeat for the collect to accept it
-IDENTITY_FIELDS = ("name", "commit", "command", "task", "outputs")
+IDENTITY_FIELDS = ("name", "commit", "command", "task", "outputs", "supply")
 
 
 def same_identity(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return all(a.get(k) == b.get(k) for k in IDENTITY_FIELDS)
 
 
-__all__ = ["CONFIG_REL", "FIELDS", "RESERVED_NAMES", "AssignmentError", "Run", "Book", "parse", "check", "check_run",
+__all__ = ["CONFIG_REL", "CHECK_PREFIX", "FIELDS", "RESERVED_NAMES", "AssignmentError", "Run", "Book", "parse", "check", "check_run",
            "window_markers", "expected_files", "same_identity", "IDENTITY_FIELDS", "MANIFEST_SUFFIX"]

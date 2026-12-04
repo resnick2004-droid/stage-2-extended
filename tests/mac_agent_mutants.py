@@ -1,5 +1,6 @@
 """Mutation probes of the Mac run agent (Q-229 part 2; its guard recheck and the guard's declared schema, Q-243) against
-`tests/test_mac_agent.py` (and `tests/test_price_level_schema.py` for the P mutants). Not collected by pytest; run
+`tests/test_mac_agent.py` (and `tests/test_price_level_schema.py` for the P mutants; `tests/test_mac_watch.py` for the
+W mutants; `tests/test_mac_supply.py` for Q-265's supply rebuilt at its pin and its check runs). Not collected by pytest; run
 by hand when the agent, its schema, its collect step or their tests change:
 
     python tests/mac_agent_mutants.py            # prints KILLED / SURVIVED per mutant and the count
@@ -44,6 +45,8 @@ PUSH_THEN_GUARD = (GUARD_PUBLISH[0], '''        rc = self.commit_and_push(run, p
 ''')
 PS_ = "extended/price_levels.py"
 PST = "tests/test_price_level_schema.py"
+MC_ = "extended/mac_checks.py"
+ST = "tests/test_mac_supply.py"
 
 #: (id, file, [(old, new), ...], -k selection[, test file (default tests/test_mac_agent.py)])
 MUTANTS = [
@@ -168,7 +171,7 @@ MUTANTS = [
     ("P11 the identity's bound unchecked", PS_, [("        if xv > yv + tol or (flagged and abs(xv - yv) > tol):", "        if flagged and abs(xv - yv) > tol:")], "identity", PST),
     ("P12 a missing pair list lists every pair", PS_, [("    if not p.is_file():\n        return {}", "    if not p.is_file():\n        p = ROOT / PAIRS_REL")], "pair_list or pair", PST),
     ("A50 files modified after the log pushed", AG_, [("        if later:\n            return refuse(", "        if False:\n            return refuse(")], "legacy"),
-    ("A51 a recheck on guard code not master's", AG_, [("            if not stale:\n                return self.recheck(*recheck)", "            if True:\n                return self.recheck(*recheck)")], "guard_code"),
+    ("A51 a recheck on guard code not master's", AG_, [("            if not stale:\n                with self.awake(f\"the recheck of {recheck[0].name}\"):\n                    return self.recheck(*recheck)", "            if True:\n                with self.awake(f\"the recheck of {recheck[0].name}\"):\n                    return self.recheck(*recheck)")], "guard_code"),
     ("A52 the guard reads the tree's pair list", AG_, [("                                pairs=PL.load_pairs(pairs_file))", "                                pairs=PL.load_pairs(self.repo / PL.PAIRS_REL))")], "pair_list"),
     ("P13 the race's p unchecked", PS_, [("            if abs(v[0] - v[1] / (v[1] + v[2])) > BOUND_TOL:", "            if False:")], "q121 or identity_checks", PST),
     ("P14 the target unchecked", PS_, [("            if v[0] > target_ticks(v[1], v[2]) + BOUND_TOL * max(1.0, abs(v[0])):", "            if False:")], "q121 or identity_checks", PST),
@@ -206,6 +209,32 @@ MUTANTS = [
     ("A67 a guard refusal's REFUSED lines not in the status", AG_, [('                    lines = [str(x)[:RECHECK_TEXT] for x in guard if str(x).startswith("REFUSED ")]', '                    lines = []')], "refused_recheck"),
     ("W9 a refusal reported once ever, not per master", WA_, [("        key = f\"recheck|{name}|{r.get('at')}|{r['outcome']}\"", "        key = f\"recheck|{name}|{r['outcome']}\"")], "refused_recheck", WT),
     ("W10 a passed recheck reported though its branch arrived", WA_, [('        if r["outcome"] == "passed" and name in branches:\n            continue\n', '')], "passed_recheck", WT),
+    # Q-265: the supply rebuilt in the checkout at its pin; check runs and their text guard
+    ("S16 no output for a scripts command", MA_, [("            if not (isinstance(cmd, str) and cmd.startswith(CHECK_PREFIX)):", "            if False:")], "no_output_is_refused", ST),
+    ("S17 any supply accepted", MA_, [("                if x not in MS.SUPPLY:", "                if False:")], "bad_supply", ST),
+    ("S18 a supplied file as an output", MA_, [("                elif MS.touches_supply(o):", "                elif False:")], "supplied_file_as_an_output", ST),
+    ("R2 the pin unchecked", RC_, [("    if got != item.sha256:\n        return [MS.mismatch_words(item, data)]", "    if False:\n        return [MS.mismatch_words(item, data)]")], "mismatch_refuses", ST),
+    ("R3 the builder's exit unchecked", RC_, [("        if rc != 0:\n            return refuse([f\"{s.path}: its builder", "        if False:\n            return refuse([f\"{s.path}: its builder")], "not_this_checkouts", ST),
+    ("R4 the rebuilt manifest's commit unchecked", RC_, [('    if m.get("git_commit") != head or m.get("git_dirty") is not False:', "    if False:")], "not_this_checkouts", ST),
+    ("R5 the S1 loader skipped", RC_, [('    if not why and item.verifier == "s1_range":', "    if False:")], "not_this_checkouts", ST),
+    ("R6 the supply not rebuilt", RC_, [("        if build:                                     # Q-265: the supply rebuilt and checked before the command", "        if False:")], "matching_rebuild or mismatch", ST),
+    ("R7 a refused rebuild runs the command", RC_, [("            if refused is not None:", "            if False:")], "mismatch_refuses", ST),
+    ("R8 the rebuilt file left writable", RC_, [("            os.chmod(wt / rel, stat.S_IREAD)\n            e = {", "            e = {")], "matching_rebuild", ST),
+    ("R9 the pin met after a line-ending conversion", RC_, [("    if got != item.sha256:", "    if got != item.sha256 and MS.sha256((MS.other_eol(data) or ('', b''))[1]) != item.sha256:")], "mismatch_refuses", ST),
+    ("A68 the supply not passed to run_clean", AG_, [('        supply = [w for path in run.supply for w in ("--build-supply", path)]        # (p)', "        supply = []")], "matching_rebuild", ST),
+    ("A69 a supplied file shipped", AG_, [("        if bad:\n            raise AgentRefused(f\"REFUSED: mac/{run.name} would carry", "        if False:\n            raise AgentRefused(f\"REFUSED: mac/{run.name} would carry")], "supplied_file_on_a_branch", ST),
+    ("A70 a check's log tail unmasked", AG_, [("            t, n = MC.mask_text(scrub(x))", "            t, n = scrub(x), 0")], "verdict_ships_masked", ST),
+    ("A71 the text guard's re-scan skipped", AG_, [("        bad = pkg.problems + self.guard(run, pkg.guard_idx)", "        bad = self.guard(run, pkg.guard_idx)")], "text_guard_finds_a_level", ST),
+    ("A72 a check's written file accepted", AG_, [("            return self.fail(run, \"a check run writes no file, and this one changed its checkout: \" + \"; \".join(bad))", "            pass")], "writes_a_file", ST),
+    ("A73 the supply refusal's lines not the reason", AG_, [("            if refused:                                   # (p): hashes and reasons only", "            if False:")], "mismatch_refuses", ST),
+    ("A74 the status's log tail unmasked", AG_, [('"tail": [MC.mask_text(x)[0] for x in tail_lines(log, STATUS_TAIL)]}', '"tail": tail_lines(log, STATUS_TAIL)}')], "check_that_fails", ST),
+    ("C17 the collect's level re-scan skipped", CO_, [("    if n:\n        raise CollectRefused(f\"the check's log or verdicts hold", "    if False:\n        raise CollectRefused(f\"the check's log or verdicts hold")], "collect_refuses_a_check_branch", ST),
+    ("C18 a check branch's files unchecked", CO_, [("    if set(entries) != {LOG, RECORD}:", "    if False:")], "collect_refuses_a_check_branch", ST),
+    ("C19 a check record's exit unchecked", CO_, [('    if (record.get("exit") != 0 or', "    if (False or")], "collect_refuses_a_check_branch", ST),
+    ("A75 an unpushed check branch not re-scanned", AG_, [("            bad = self.check_texts((src / LOG).read_text(encoding=\"utf-8\", errors=\"replace\"), check)", "            bad = []")], "unpushed_check", ST),
+    ("W11 a check's verdict not named", WA_, [("            if verdicts and b in verdicts:", "            if False:")], "check_verdict_once", ST),
+    ("X1 the text guard misses decimals", MC_, [('NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?:\\.\\d+)?(?![0-9])")', 'NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?![0-9.])")')], "text_guard_masks", ST),
+    ("X2 the text guard ignores the tick grid", MC_, [("    return abs(q - round(q)) <= GRID_TOL", "    return True")], "text_guard_masks", ST),
 ]
 
 

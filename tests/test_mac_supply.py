@@ -1,0 +1,448 @@
+"""Q-265: the Mac takes the lead's heavy checks -- a git-ignored input (S1's range) rebuilt in the run's checkout and
+used only at its pinned sha256 (`extended/mac_supply.py`, `scripts/run_clean.py --build-supply`), and check runs that
+write no result file (`outputs: []`, `extended/mac_checks.py`, `scripts/mac_agent.py` (p) and (q),
+`scripts/mac_collect.py` item 6, `scripts/mac_watch.py`).
+
+Each guard has its planted defect, on the synthetic world of `tests/mac_world.py` (a fake origin, the agent's clone,
+a fake builder writing git-ignored files, a fake check): a matching rebuild runs; a mismatch refuses with a hash-only
+reason (and its line-ending diagnosis); a builder failure, a manifest not the checkout's and a refusing S1 loader
+refuse; the rebuilt file never appears in any pushed tree; a check run's verdict ships and collects with no level and
+no cell; a check that fails, or writes a file, is a failure on record; the schema refuses `outputs: []` for a
+`scripts/` command. Mutants: `tests/mac_agent_mutants.py`, the rows naming this file. No real bars, no engine run,
+no run lock of this machine (the lock is a temporary file).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import mac_world as MW
+
+ROOT = MW.ROOT
+import run_lock as RL  # noqa: E402  (mac_world put scripts/ on the path)
+import worktrees as W  # noqa: E402
+import mac_agent as AG  # noqa: E402
+import mac_collect as CO  # noqa: E402
+import mac_watch as WA  # noqa: E402
+from extended import mac_assignments as MA  # noqa: E402
+from extended import mac_checks as MC  # noqa: E402
+from extended import mac_supply as MS  # noqa: E402
+
+RC = MW.load_run_clean()
+DEP, S1 = MW.SUPPLIED
+
+
+def sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def git_blob_id(b: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()
+
+
+def fake_table(dep_mode="lf", s1_mode="lf", dep_eol="\n", s1_eol="\n", s1_verifier="manifest") -> dict:
+    """The test's supply table: `DEP` built first, `S1` needing it; each pin the fake builder's bytes at `*_eol`."""
+    dep = MS.Supplied(path=DEP, builder=("scripts/fake_build.py", "--out", DEP, "--mode", dep_mode),
+                      sha256=sha(MW.supply_body(DEP, dep_eol)), pinned_by="a test's pin (dep)")
+    s1 = MS.Supplied(path=S1, builder=("scripts/fake_build.py", "--out", S1, "--needs", DEP, "--mode", s1_mode),
+                     sha256=sha(MW.supply_body(S1, s1_eol)), pinned_by="a test's pin (s1)", needs=(DEP,),
+                     verifier=s1_verifier)
+    return {dep.path: dep, s1.path: s1}
+
+
+@pytest.fixture()
+def world(tmp_path, monkeypatch):
+    w = MW.templated("bare", MW.make_world, tmp_path / "w")
+    monkeypatch.setattr(W, "ROOT", w.mac)
+    monkeypatch.setattr(RC, "RUNS", w.runs)
+    monkeypatch.setattr(RL, "LOCK", w.tmp / "run.lock")
+    monkeypatch.setattr(RL, "available_gb", lambda: 8.0)
+    monkeypatch.setattr(MS, "SUPPLY", fake_table())
+    yield w
+    if w.runs.is_dir():
+        for wt in w.runs.iterdir():
+            if wt.is_dir() and (wt / ".git").exists():
+                for p in (wt / "results").glob("*"):
+                    os.chmod(p, stat.S_IREAD | stat.S_IWRITE)
+                subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=w.mac, capture_output=True)
+
+
+def agent(w: MW.World, **kw) -> tuple[AG.Agent, list[str]]:
+    said: list[str] = []
+    kw.setdefault("report_dirs", (w.tmp / "no-reports",))
+    kw.setdefault("sh", lambda argv, timeout: (None, f"(not available: {argv[0]} is not on this machine)"))
+    return AG.Agent(repo=w.mac, runs=w.runs, state=w.state, run_clean=MW.in_process_run_clean(RC), say=said.append,
+                    **kw), said
+
+
+def check_entry(w: MW.World, name="t-check", mode="ok", supply=(S1,), need=(S1,)) -> dict:
+    cmd = f"python identity/fake_check.py --mode {mode}" + "".join(f" --need {n}" for n in need)
+    e = {"name": name, "commit": w.commit, "command": cmd, "hours": 1.0, "mem_gb": 1.0, "task": "Q-265",
+         "outputs": []}
+    if supply:
+        e["supply"] = list(supply)
+    return e
+
+
+def failed(w: MW.World, name: str) -> dict:
+    return json.loads((w.state / f"{name}.failed").read_text(encoding="utf-8"))
+
+
+def all_origin_paths(w: MW.World) -> list[str]:
+    """Every path of every object reachable from any ref of origin (every branch, every commit)."""
+    out = MW.git(w.origin, "rev-list", "--objects", "--all")
+    return [line.split(" ", 1)[1] for line in out.splitlines() if " " in line]
+
+
+# ------------------------------------------------------------------------------------------------ the schema
+
+GOOD = {"name": "q234-mac", "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
+        "command": "python identity/stop_column_check.py", "hours": 4.0, "mem_gb": 4.0, "task": "Q-234",
+        "outputs": [], "supply": ["results/s1_range.csv"]}
+
+
+def doc(*runs) -> str:
+    return json.dumps({"version": 1, "about": "x", "runs": list(runs), "failures_acknowledged": []})
+
+
+def problems(e: dict) -> str:
+    with pytest.raises(MA.AssignmentError) as ei:
+        MA.parse(doc(e))
+    return " | ".join(ei.value.problems)
+
+
+def test_a_check_run_with_no_output_and_a_supply_is_accepted():
+    run = MA.parse(doc(GOOD)).runs[0]
+    assert run.is_check and run.outputs == () and run.supply == ("results/s1_range.csv",)
+    assert MA.expected_files(run) == set()
+    assert run.as_dict()["supply"] == ["results/s1_range.csv"] and "supply" in MA.IDENTITY_FIELDS
+    plain = MA.parse(doc({k: v for k, v in GOOD.items() if k != "supply"}))
+    assert "supply" not in plain.runs[0].as_dict() and plain.runs[0].supply == ()
+
+
+@pytest.mark.parametrize("cmd", ["python scripts/h4_rebaseline.py --part H4-B", "python scripts/s1_range.py"])
+def test_no_output_is_refused_for_a_scripts_command(cmd):
+    assert "accepted only for a check run" in problems(dict(GOOD, command=cmd))
+
+
+def test_a_check_run_with_an_output_is_still_a_result_run():
+    run = MA.parse(doc(dict(GOOD, outputs=["results/x.csv"]))).runs[0]
+    assert not run.is_check and MA.expected_files(run) == {"results/x.csv", "results/x.csv.manifest.json"}
+
+
+@pytest.mark.parametrize("supply,why", [(["results/other.csv"], "not a suppliable file"), ([], "non-empty list"),
+                                        ("results/s1_range.csv", "non-empty list"), ([3], "non-empty list"),
+                                        (["results/s1_range.csv", "results/s1_range.csv"], "listed twice")])
+def test_a_bad_supply_is_refused(supply, why):
+    assert why in problems(dict(GOOD, supply=supply))
+
+
+@pytest.mark.parametrize("out", ["results/s1_range.csv", "results/q121_vol_descriptive_a1.csv"])
+def test_a_supplied_file_as_an_output_is_refused(out):
+    assert "is a supplied input" in problems(dict(GOOD, outputs=[out]))
+
+
+def test_the_supply_is_read_for_markers():
+    assert problems(dict(GOOD, supply=["results/s1_range_heldout.csv"]))
+
+
+# --------------------------------------------------------------------------------------------------- the table
+
+def test_the_table_is_the_code_s_pins_and_builders():
+    from extended import s1_range as S1R
+    s1 = MS.SUPPLY["results/s1_range.csv"]
+    assert s1.sha256 == S1R.PINNED_SHA256 and s1.builder == (S1R.SCRIPT,) and s1.verifier == "s1_range"
+    assert "results/" + S1R.RESULT + ".csv" == s1.path
+    src = (ROOT / "scripts" / "s1_range.py").read_text(encoding="utf-8")
+    q121_sha = re.search(r'^Q121_SHA256 = "([0-9a-f]{64})"$', src, re.M).group(1)
+    q121_name = re.search(r'^Q121_NAME = "([^"]+)"$', src, re.M).group(1)
+    q = MS.SUPPLY["results/" + q121_name]
+    assert q.sha256 == q121_sha and s1.needs == (q.path,)
+    vsrc = (ROOT / "scripts" / "vol_descriptive.py").read_text(encoding="utf-8")
+    assert q.builder == (re.search(r'^SCRIPT = "([^"]+)"$', vsrc, re.M).group(1),)
+    assert [s.path for s in MS.closure([s1.path])] == [q.path, s1.path]
+    for s in MS.SUPPLY.values():
+        assert (ROOT / s.builder[0]).is_file()
+
+
+@pytest.mark.parametrize("rel", [p + suf for p in ("results/s1_range.csv", "results/q121_vol_descriptive_a1.csv")
+                                 for suf in ("", ".manifest.json")])
+def test_every_supplied_file_is_git_ignored_here(rel):
+    assert subprocess.run(["git", "check-ignore", "-q", rel], cwd=ROOT).returncode == 0
+
+
+def test_the_closure_refuses_an_unknown_file_and_a_cycle(monkeypatch):
+    with pytest.raises(MS.SupplyError, match="not a suppliable"):
+        MS.closure(["results/nope.csv"])
+    a = MS.Supplied("results/a.csv", ("x.py",), "0" * 64, "t", needs=("results/b.csv",))
+    b = MS.Supplied("results/b.csv", ("x.py",), "0" * 64, "t", needs=("results/a.csv",))
+    monkeypatch.setattr(MS, "SUPPLY", {a.path: a, b.path: b})
+    with pytest.raises(MS.SupplyError, match="cycle"):
+        MS.closure([a.path])
+
+
+def test_mismatch_words_are_hashes_only_and_diagnose_line_endings():
+    lf, crlf = MW.supply_body(S1, "\n"), MW.supply_body(S1, "\r\n")
+    pinned_pc = MS.Supplied(S1, ("x.py",), sha(crlf), "a PC pin")
+    words = MS.mismatch_words(pinned_pc, lf)
+    assert sha(lf) in words and sha(crlf) in words and "line endings only" in words
+    assert "london" not in words and "1.25" not in words                 # no byte of the file
+    pinned_mac = MS.Supplied(S1, ("x.py",), sha(lf), "a LF pin")
+    assert "as LF its sha256 equals the pin" in MS.mismatch_words(pinned_mac, crlf)
+    other = MS.Supplied(S1, ("x.py",), sha(b"other"), "a pin")
+    assert "the content differs" in MS.mismatch_words(other, lf)
+    assert "mixed" in MS.mismatch_words(other, b"a\r\nb\nc\n")
+
+
+def test_touches_supply_sees_every_shipped_form():
+    assert MS.touches_supply("results/s1_range.csv") and MS.touches_supply("results/q121_vol_descriptive_a1.csv.gz")
+    assert MS.touches_supply("results/s1_range.csv.gz") and MS.touches_supply("results/s1_range.csv.manifest.json")
+    assert not MS.touches_supply("results/s1_range_other.csv")
+
+
+# ----------------------------------------------------------------------------------------------- the text guard
+
+@pytest.mark.parametrize("text,masked", [
+    ("a level 15000.25 here", 1), ("17500", 1), ("x=21000.5,", 1), ("-15000.75", 1), ("15000.25pts", 1),
+    ("2023-12-29 15:10", 0), ("0.95 and 4999 and 30000.5", 0), ("12345.1 off the grid", 0),
+    ("sha ab15000cd and q121 and 0.15000", 0), ("lanes 12, trades 7", 0)])
+def test_the_text_guard_masks_levels_only(text, masked):
+    out, n = MC.mask_text(text)
+    assert n == masked and MC.levels_in(out) == 0 and (out == text) == (masked == 0)
+
+
+def test_the_text_guard_masks_inside_a_verdict():
+    v = {"holds": True, "lanes": 7, "level": 17500.5, "note": "at 21000 points", "15000": [15000.25, 3]}
+    out, n = MC.mask_obj(v)
+    assert n == 4 and out["holds"] is True and out["lanes"] == 7 and out["level"] == MC.LEVEL
+    assert MC.levels_in(json.dumps(out)) == 0
+
+
+# ------------------------------------------------------------------------------------- a rebuild, in the world
+
+def test_a_matching_rebuild_runs_and_is_never_shipped(world):
+    world.assign([check_entry(world), world.entry(name="t-run", supply=[S1])])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    a2, said2 = agent(world)
+    assert a2.wake() == AG.OK, said2
+    calls = a.run_clean.calls[0]
+    assert calls[calls.index("--build-supply") + 1] == S1                 # the agent passes the supply to run_clean
+    log = (world.runs / "t-check.log").read_text(encoding="utf-8").splitlines()
+    builds = [x for x in log if x.startswith(("SUPPLY BUILD", "SUPPLY VERIFIED"))]
+    assert [x.split()[2].rstrip(":") for x in builds] == [DEP, DEP, S1, S1]   # the dependency first, each verified
+    assert "supplied input present: " + S1 in log and log[-1] == "EXIT 0"
+    wt = world.runs / "t-check"
+    for rel in (DEP, S1):
+        assert (wt / rel).read_bytes() == MW.supply_body(rel)
+        assert not os.access(wt / rel, os.W_OK)                           # read-only, as a copied supply
+    rec = json.loads((world.runs / "t-check.supply.json").read_text(encoding="utf-8"))
+    assert rec["built"] == 1 and {f["path"] for f in rec["files"]} == {DEP, S1, DEP + ".manifest.json",
+                                                                         S1 + ".manifest.json"}
+    run_json = json.loads(MW.git(world.origin, "show", "refs/heads/mac/t-check:run.json"))
+    assert run_json["supply"]["files"][S1] == {"sha256": MS.SUPPLY[S1].sha256, "pinned_sha256": MS.SUPPLY[S1].sha256}
+    # never shipped: no path of any object on origin, and no blob of the rebuilt bytes
+    paths = all_origin_paths(world)
+    assert not [p for p in paths if "t_s1" in p or "t_dep" in p]
+    for rel in (DEP, S1):
+        assert subprocess.run(["git", "cat-file", "-e", git_blob_id(MW.supply_body(rel))], cwd=world.origin,
+                              capture_output=True).returncode != 0
+    assert sorted(MW.git(world.origin, "ls-tree", "-r", "--name-only", "refs/heads/mac/t-check").split()) == \
+        ["run.json", "run.log"]
+    assert "results/t_units.csv.gz" in MW.git(world.origin, "ls-tree", "-r", "--name-only", "refs/heads/mac/t-run")
+
+
+def test_a_mismatch_refuses_with_a_hash_only_reason(world, monkeypatch):
+    """The pin is the CRLF form (as the PC wrote it); the rebuild is LF: refused before the command, in hashes."""
+    monkeypatch.setattr(MS, "SUPPLY", fake_table(dep_eol="\r\n", s1_eol="\r\n"))
+    world.assign([check_entry(world)])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED
+    log = (world.runs / "t-check.log").read_text(encoding="utf-8")
+    assert "fake check" not in log and log.splitlines()[-1] == f"EXIT {RC.SUPPLY_REFUSED}"   # the command never ran
+    assert "fake build " + S1 not in log                                   # the dependent file was never built
+    reason = failed(world, "t-check")["reason"]
+    assert reason.startswith("the supply refused the run before its command")
+    assert sha(MW.supply_body(DEP)) in reason and MS.SUPPLY[DEP].sha256 in reason and "line endings only" in reason
+    st = world.status()
+    assert st["state"] == "failed" and MS.SUPPLY[DEP].sha256 in st["reason"]
+    for doc_ in (reason, json.dumps(st)):
+        assert "london" not in doc_ and "1.25" not in doc_                # hashes only, never a byte of the file
+    assert world.mac_refs_on_origin() == []
+
+
+@pytest.mark.parametrize("change,why", [
+    (dict(s1_mode="fail"), "its builder scripts/fake_build.py exited 3"),
+    (dict(s1_mode="nomanifest"), "with its manifest"),
+    (dict(s1_mode="wrongcommit"), "its manifest's commit"),
+    (dict(s1_mode="dirty"), "its manifest's commit"),
+    (dict(s1_verifier="s1_range"), "load_range refused it"),
+])
+def test_a_rebuild_not_this_checkouts_refuses(world, monkeypatch, change, why):
+    monkeypatch.setattr(MS, "SUPPLY", fake_table(**change))
+    world.assign([check_entry(world)])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED
+    assert why in failed(world, "t-check")["reason"]
+    assert "fake check" not in (world.runs / "t-check.log").read_text(encoding="utf-8")
+    assert world.mac_refs_on_origin() == []
+
+
+def test_run_clean_refuses_a_bad_build_supply_before_the_lock(world):
+    for argv, why in ((["--build-supply", "results/nope.csv"], "not a suppliable file"),
+                      (["--build-supply", S1, "--supply", f"{world.commit}=x.csv"], None)):
+        with pytest.raises(SystemExit) as ei:
+            RC.main(["--name", "t-x", "--commit", world.commit, "--hours", "1", "--mem-gb", "1", "--task", "Q-265",
+                     *argv, "--", "python", "identity/fake_check.py", "--mode", "ok"])
+        assert why is None or why in str(ei.value.code)
+        assert not RL.LOCK.exists() and not (world.runs / "t-x").exists()
+    (world.runs / "t-y").mkdir(parents=True)
+    with pytest.raises(SystemExit, match="a rebuild is made at a checkout's creation"):
+        RC.main(["--name", "t-y", "--commit", world.commit, "--build-supply", S1, "--", "python", "x.py"])
+
+
+def test_a_supplied_file_on_a_branch_is_refused_before_any_commit(world):
+    world.assign([check_entry(world)])
+    a, _ = agent(world)
+    run = MA.parse(MW.git(world.lead, "show", "HEAD:" + MA.CONFIG_REL)).runs[0]
+    for p in (S1, S1 + ".gz", DEP + ".manifest.json"):
+        with pytest.raises(AG.AgentRefused, match="never shipped"):
+            a.commit_and_push(run, AG.Package(world.tmp / "none", {p: world.tmp / "none"}, {}, []))
+    assert world.mac_refs_on_origin() == []
+
+
+# ------------------------------------------------------------------------------------------------ a check run
+
+def test_a_check_runs_verdict_ships_masked_and_collects_with_no_cell(world):
+    world.assign([check_entry(world, mode="price")])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    files = world.branch_files("refs/heads/mac/t-check")
+    assert sorted(files) == ["run.json", "run.log"]                       # no CSV, no manifest: no cell
+    text = files["run.log"].decode() + files["run.json"].decode()
+    assert "15000.25" not in text and "17500.5" not in text and "21000" not in text and MC.LEVEL in text
+    assert "2023-12-29" in text and '"lanes": 7' in text                  # dates and counts kept
+    log = files["run.log"].decode().splitlines()
+    assert log[0].startswith("host: ") and log[-1] == "EXIT 0" and len(log) <= MC.CHECK_TAIL + 2
+    assert "earlier line(s) not shipped" in log[1]
+    rec = json.loads(files["run.json"])
+    assert rec["check"]["summary"] == {"exit": 0, "verdict_lines": 1, "holds": True, "verdict": "HOLDS",
+                                       "identity": "fake"}
+    assert rec["files"] == {} and rec["check"]["masked_levels"] >= 3 and a.trace == ["guard", "push"]
+    dest = CO.collect(world.pc, "t-check", world.tmp / "held", say=lambda s: None)
+    assert sorted(p.name for p in dest.iterdir()) == ["run.json", "run.log", "verdict.json"]
+    lead = json.loads((dest / "verdict.json").read_text(encoding="utf-8"))
+    assert lead["summary"]["holds"] is True and lead["commit"] == world.commit and lead["exit"] == 0
+    assert lead["branch_commit"] == MW.git(world.origin, "rev-parse", "refs/heads/mac/t-check")
+
+
+def craft(world, name: str, edit) -> None:
+    ref = f"refs/heads/mac/{name}"
+    files = world.branch_files(ref)
+    edit(files)
+    world.commit_files(world.origin, ref, files)
+
+
+@pytest.mark.parametrize("edit,why", [
+    (lambda f: f.update({"run.log": f["run.log"].replace(b"EXIT 0", b"close 15000.25\nEXIT 0")}), "level band"),
+    (lambda f: f.update({"run.json": f["run.json"].replace(b'"lanes": 12', b'"lanes": 15000.25')}), "level band"),
+    (lambda f: f.update({"results/x.csv": b"a\n1\n"}), "not exactly"),
+    (lambda f: f.update({"run.log": f["run.log"] + b"EXIT 1\n"}), "EXIT 0"),
+    (lambda f: f.update({"run.json": f["run.json"].replace(b'"exit": 0', b'"exit": 1')}), "check run's record"),
+    (lambda f: f.update({"run.json": f["run.json"].replace(b"Q-265", b"Q-999")}), "assignment is not"),
+])
+def test_the_collect_refuses_a_check_branch_with_a_level_or_a_cell(world, edit, why):
+    world.assign([check_entry(world)])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    craft(world, "t-check", edit)
+    with pytest.raises(CO.CollectRefused, match=why):
+        CO.collect(world.pc, "t-check", world.tmp / "held", say=lambda s: None)
+    assert not (world.tmp / "held" / "t-check").exists()
+
+
+def test_a_check_that_fails_is_a_failure_on_record(world):
+    world.assign([check_entry(world, mode="fail"), check_entry(world, name="t-next")])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == []
+    reason = failed(world, "t-check")["reason"]
+    assert reason.startswith("the check exited 1; its verdict:") and '"verdict": "DIFFERS"' in reason
+    assert "15000.25" not in reason and MC.LEVEL in reason
+    st = world.status()
+    assert st["state"] == "failed" and "DIFFERS" in st["reason"]
+    assert not [x for x in st["log"]["tail"] if "15000.25" in x]          # the status's tail masked too
+    a2, _ = agent(world)
+    assert a2.wake() == AG.BLOCKED and not a2.run_clean.calls            # nothing new until the lead acknowledges
+
+
+def test_a_check_that_writes_a_file_is_refused(world):
+    world.assign([check_entry(world, mode="write", supply=(), need=())])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == []
+    assert "a check run writes no file" in failed(world, "t-check")["reason"]
+
+
+def test_a_check_whose_text_guard_finds_a_level_pushes_nothing(world, monkeypatch):
+    world.assign([check_entry(world, mode="price", supply=(), need=())])
+    monkeypatch.setattr(MC, "mask_text", lambda t: (t, 0))               # the mask broken: the re-scan stops it
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == []
+    assert failed(world, "t-check")["reason"].startswith(AG.CHECK_GUARD_REFUSED)
+
+
+def test_the_watch_reports_a_check_verdict_once(world):
+    world.assign([check_entry(world, supply=(), need=())])
+    st = world.tmp / "watch" / "mac-watch.json"
+    WA.check(world.pc, st)                                               # the first check records the branches
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    events, line = WA.check(world.pc, st)
+    assert ("branch|t-check", "new check branch mac/t-check: exit 0, holds True, verdict HOLDS") in events, line
+    again, _ = WA.check(world.pc, st)
+    assert not [k for k, _ in again if k.startswith("branch|")]
+
+
+def _offline(a: AG.Agent, monkeypatch) -> None:
+    real = a.git
+
+    def offline(*args, **kw):
+        if args and args[0] == "push":
+            raise RuntimeError("git push: offline")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(a, "git", offline)
+
+
+def test_an_unpushed_check_branch_is_guarded_again_then_pushed(world, monkeypatch):
+    world.assign([check_entry(world, supply=(), need=())])
+    a, _ = agent(world)
+    _offline(a, monkeypatch)
+    assert a.wake() == AG.BAD and world.mac_refs_on_origin() == []
+    a2, said2 = agent(world)
+    assert a2.wake() == AG.OK, said2
+    assert a2.trace == ["guard", "push"] and not a2.run_clean.calls
+    assert world.mac_refs_on_origin() == ["refs/heads/mac/t-check"]
+
+
+def test_an_unpushed_check_branch_with_a_level_is_refused(world, monkeypatch):
+    world.assign([check_entry(world, supply=(), need=())])
+    a, _ = agent(world)
+    _offline(a, monkeypatch)
+    assert a.wake() == AG.BAD
+    ref = "refs/heads/mac/t-check"
+    files = world.branch_files(ref, world.mac)
+    files["run.log"] = files["run.log"].replace(b"EXIT 0", b"close 15000.25\nEXIT 0")
+    rec = json.loads(files["run.json"])
+    rec["log_sha256"] = sha(files["run.log"])
+    files["run.json"] = (json.dumps(rec, indent=2, sort_keys=True) + "\n").encode()
+    world.commit_files(world.mac, ref, files)
+    a2, said2 = agent(world)
+    assert a2.wake() == AG.FAILED and world.mac_refs_on_origin() == []
+    assert failed(world, "t-check")["reason"].startswith(AG.CHECK_GUARD_REFUSED)

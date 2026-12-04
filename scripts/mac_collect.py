@@ -26,6 +26,14 @@ Run on this PC (the lead). The assignment is read from `origin/master`'s `config
    entry, and the manifest's (item 4, as for a plain CSV). A plain output the record says was compressed is refused.
    The holding folder gets the raw CSV, never the gz.
 
+6. **A check run (Q-265)**, `outputs: []` (`scripts/mac_agent.py` (q)): the branch holds exactly `run.log` and
+   `run.json` -- no CSV, no manifest, no cell; the record's assignment is origin/master's, its `exit` 0, its `files`
+   empty and its `check` a `summary` and a list of `verdicts`; the log names the record's host on its first line and
+   ends `EXIT 0`; and **the text guard's re-scan** (`extended.mac_checks.levels_in`) finds no number in the NQ level
+   band on the tick grid in the log or the verdicts -- one found refuses, nothing copied. The holding folder gets the
+   two files and **the lead-side record** `verdict.json` (the run, its commit, task, host, the branch's commit, the
+   summary and the verdict lines), and the line printed names the verdict.
+
 The files are read from git's objects (`git cat-file blob`), byte for byte, never through a checkout's line-ending
 rule; staged in a temporary folder beside the holding folder and moved into place whole. A holding folder that
 exists is never overwritten, and none may lie inside a `results/` folder or inside a tree of this repository.
@@ -51,10 +59,12 @@ if str(ROOT) not in sys.path:
 
 from extended import RUNS_DIR  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
+from extended import mac_checks as MC  # noqa: E402  (Q-265: a check run's text guard)
 from extended import mac_transport as MT  # noqa: E402
 
 REMOTE = "origin"
 RECORD, LOG = "run.json", "run.log"
+VERDICT = "verdict.json"
 
 
 class CollectRefused(RuntimeError):
@@ -105,6 +115,8 @@ def check_branch(repo: Path, run_name: str, *, remote: str = REMOTE) -> tuple[MA
         if mode != "100644" or kind != "blob":
             raise CollectRefused(f"{path} on the branch is not a plain file (mode {mode}, {kind})")
         entries[path] = sha
+    if run.is_check:
+        return _check_branch(repo, run, entries, branch)
     both = [o for o in run.outputs if o in entries and o + MT.GZ_SUFFIX in entries]
     if both:
         raise CollectRefused(f"the branch holds both a CSV and its gz for {both}: each output in one form only")
@@ -171,6 +183,43 @@ def check_branch(repo: Path, run_name: str, *, remote: str = REMOTE) -> tuple[MA
     return run, blobs, evidence
 
 
+def _check_branch(repo: Path, run: MA.Run, entries: dict[str, str],
+                  branch: str) -> tuple[MA.Run, dict[str, bytes], str]:
+    """Item 6: a check run's branch -- its two files, its record, its log, and the text guard's re-scan."""
+    if set(entries) != {LOG, RECORD}:
+        raise CollectRefused(f"a check run's branch holds {sorted(entries)}, not exactly {sorted({LOG, RECORD})} (no "
+                             "result file, no cell)")
+    blobs = {p: _git(repo, "cat-file", "blob", sha).stdout for p, sha in entries.items()}
+    try:
+        record = json.loads(blobs[RECORD].decode("utf-8"))
+    except ValueError as exc:
+        raise CollectRefused(f"{RECORD} is not JSON ({exc})") from None
+    if not (isinstance(record, dict) and MA.same_identity(record.get("assignment") or {}, run.as_dict())):
+        raise CollectRefused(f"{RECORD}'s assignment is not origin/master's for {run.name} (name, commit, command, "
+                             "task, outputs, supply)")
+    check = record.get("check")
+    if (record.get("exit") != 0 or record.get("files") not in ({}, None) or not isinstance(check, dict)
+            or not isinstance(check.get("summary"), dict) or not isinstance(check.get("verdicts"), list)):
+        raise CollectRefused(f"{RECORD} is not a check run's record (exit 0, no files, a check with its summary and "
+                             "verdicts)")
+    text = blobs[LOG].decode("utf-8", "replace")
+    log_lines = text.splitlines()
+    if not (log_lines and log_lines[-1].strip() == "EXIT 0"):
+        raise CollectRefused(f"{LOG} does not end 'EXIT 0'")
+    host = record.get("host")
+    if not (isinstance(host, str) and host):
+        raise CollectRefused(f"{RECORD} names no host")
+    first = log_lines[0].strip()
+    if not (first.endswith(")") and first.startswith(f"host: {host} (")):
+        raise CollectRefused(f"the log's first line ({first[:80]!r}) does not name the record's host {host!r}")
+    n = (MC.levels_in("\n".join(log_lines[1:])) + MC.levels_in(json.dumps(check["verdicts"], sort_keys=True))
+         + MC.levels_in(json.dumps(check["summary"], sort_keys=True)))
+    if n:
+        raise CollectRefused(f"the check's log or verdicts hold {n} number(s) in the NQ level band on the tick grid: "
+                             "no price is collected")
+    return run, blobs, f"host {host}: from the run's log and the record (a check run: no manifest)"
+
+
 def collect(repo: Path, run_name: str, hold: Path, *, remote: str = REMOTE,
             verify: Callable[[Path], tuple[bool, str]] = _vendored_verify,
             say: Callable[[str], None] = lambda s: print(s, flush=True)) -> Path:
@@ -189,6 +238,25 @@ def collect(repo: Path, run_name: str, hold: Path, *, remote: str = REMOTE,
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir()
+    if run.is_check:
+        try:
+            record = json.loads(blobs[RECORD].decode("utf-8"))
+            sha = _git(repo, "rev-parse", f"refs/remotes/{remote}/mac/{run_name}").stdout.decode().strip()
+            for p, data in blobs.items():
+                (stage / p).write_bytes(data)
+            lead = {"run": run.name, "task": run.task, "commit": run.commit, "command": run.command,
+                    "host": record.get("host"), "branch": f"mac/{run_name}", "branch_commit": sha,
+                    "exit": record.get("exit"), "summary": record["check"]["summary"],
+                    "verdicts": record["check"]["verdicts"], "supply": record.get("supply"),
+                    "collected_by": "scripts/mac_collect.py (Q-265)"}
+            (stage / VERDICT).write_text(json.dumps(lead, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(stage, dest)
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage)
+        say(f"COLLECTED the check mac/{run_name} into {dest}: {MC.summary_words(record['check']['summary'])}, at "
+            f"{run.commit[:12]}; {evidence}; its record {VERDICT}")
+        return dest
     try:
         compressed = json.loads(blobs[RECORD].decode("utf-8")).get("compressed") or {}
         for p, data in blobs.items():

@@ -63,6 +63,78 @@ if mode == "extra":
     Path("results/not_assigned.csv").write_text("a\n1\n")
 '''
 
+#: Q-265: a fake supply builder -- writes `--out` (git-ignored in the fake repository) with its manifest in the
+#: vendored writer's form, its bytes `supply_body(out, eol)`; each `--needs` file must exist first; `--mode` plants a
+#: defect (lf, the default; crlf; fail; nomanifest; wrongcommit; dirty)
+FAKE_BUILD = r'''"""A fake supply builder (Q-265 tests)."""
+import hashlib, json, os, subprocess, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+out = args[args.index("--out") + 1]
+mode = args[args.index("--mode") + 1] if "--mode" in args else "lf"
+needs = [args[i + 1] for i, a in enumerate(args) if a == "--needs"]
+print("fake build", out, mode, flush=True)
+for n in needs:
+    if not Path(n).is_file():
+        print("fake build: a needed file is missing", flush=True)
+        sys.exit(4)
+if mode == "fail":
+    sys.exit(3)
+eol = "\r\n" if mode == "crlf" else "\n"
+body = eol.join(["session,k_lo,k_hi", "ny,1.25,3.5", "london,1.5,4.0", Path(out).name]) + eol
+p = Path(out)
+p.parent.mkdir(parents=True, exist_ok=True)
+p.write_bytes(body.encode())
+head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+if mode == "nomanifest":
+    sys.exit(0)
+m = {"result_file": p.name, "script": "scripts/fake_build.py", "git_commit": "0" * 40 if mode == "wrongcommit" else head,
+     "git_dirty": mode == "dirty", "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+     "provenance": {"clean_run": {"name": os.environ["S2X_CLEAN_RUN"], "marker": "S2X_CLEAN_RUN"}}}
+Path(out + ".manifest.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
+'''
+
+#: Q-265: a fake check (`identity/fake_check.py`): JSON verdict lines and no file; each `--need` file must be there;
+#: `--mode` ok, price (a planted level in its log and verdict), fail (exit 1), write (writes a file)
+FAKE_CHECK = r'''"""A fake check run (Q-265 tests): prints its verdict lines, writes no file."""
+import json, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+mode = args[args.index("--mode") + 1]
+need = [args[i + 1] for i, a in enumerate(args) if a == "--need"]
+print("fake check", mode, flush=True)
+for n in need:
+    if not Path(n).is_file():
+        print(json.dumps({"identity": "fake", "holds": False, "why": "REFUSED: a supplied input is absent"}), flush=True)
+        sys.exit(1)
+    print("supplied input present:", n, flush=True)
+for i in range(70):
+    print(f"progress line {i}", flush=True)
+if mode == "price":
+    print("a planted level 15000.25 beside a count 7 and a date 2023-12-29", flush=True)
+    print(json.dumps({"identity": "fake", "holds": True, "verdict": "HOLDS", "lanes": 7, "level": 17500.5,
+                      "note": "at 21000 points"}), flush=True)
+    sys.exit(0)
+if mode == "fail":
+    print(json.dumps({"identity": "fake", "holds": False, "verdict": "DIFFERS", "lanes": 7, "at": 15000.25}), flush=True)
+    sys.exit(1)
+if mode == "write":
+    Path("results").mkdir(exist_ok=True)
+    Path("results/check_wrote.csv").write_text("a\n1\n")
+print(json.dumps({"identity": "fake", "holds": True, "verdict": "HOLDS", "lanes": 12}), flush=True)
+'''
+
+#: the fake supplied files (git-ignored in the fake repository, as S1's and Q-121's are in this one)
+SUPPLIED = ("results/t_dep.csv", "results/t_s1.csv")
+
+
+def supply_body(out: str, eol: str = "\n") -> bytes:
+    """The bytes `FAKE_BUILD` writes for `out` with the line ending `eol` (a test's pins are computed from it)."""
+    return (eol.join(["session,k_lo,k_hi", "ny,1.25,3.5", "london,1.5,4.0", Path(out).name]) + eol).encode()
+
+
 ALLOWLIST = "file,rule,column,reason\n"
 STATUS_REF = "refs/heads/mac/status"
 
@@ -207,9 +279,13 @@ def make_world(tmp: Path) -> World:
         git(lead, "config", k, v)
     (lead / "scripts").mkdir()
     (lead / "scripts" / "fake_run.py").write_text(FAKE_RUN, encoding="utf-8")
+    (lead / "scripts" / "fake_build.py").write_text(FAKE_BUILD, encoding="utf-8")       # Q-265
+    (lead / "identity").mkdir()
+    (lead / "identity" / "fake_check.py").write_text(FAKE_CHECK, encoding="utf-8")
     (lead / "tests").mkdir()
     (lead / "tests" / "price_level_allowlist.csv").write_text(ALLOWLIST, encoding="utf-8")
-    (lead / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
+    (lead / ".gitignore").write_text("__pycache__/\n" + "".join(f"{f}\n{f}.manifest.json\n" for f in SUPPLIED),
+                                     encoding="utf-8")
     git(lead, "add", "-A")
     git(lead, "commit", "-q", "-m", "code")
     commit = git(lead, "rev-parse", "HEAD")
