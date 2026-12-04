@@ -80,9 +80,12 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
 8. **The supply rebuilt in the checkout** (Q-265; `extended.mac_supply`): `--build-supply <results/file.csv>`
    (repeatable; each a key of `mac_supply.SUPPLY`, with the files it needs, dependencies first) -- for a machine with no
    main-tree copy of a git-ignored input (the Mac). Refused, before the lock and the checkout, for an unknown file, with
-   `--supply` (one route a run), or when the checkout exists (a rebuild is made at a checkout's creation). In the log,
-   after the host line and the stamp and before the command, each file's builder runs in the checkout (`python
-   <builder>`, the checkout's own script at its commit, the command's environment, its pid set in the lock); the
+   `--supply` (one route a run), when the checkout exists (a rebuild is made at a checkout's creation), or for a file
+   whose line convention is not declared (`Supplied.linesep`). In the log, after the host line and the stamp and
+   before the command, each file's builder runs in the checkout (`build_argv`: the checkout's own script at its
+   commit, run through this tree's `scripts/run_with_linesep.py --linesep <its convention>`, which sets `os.linesep`
+   before the script runs, so the vendored writer's `to_csv` writes the declared line endings itself -- nothing is
+   converted afterwards; the command's environment; its pid set in the lock); the
    command runs only if every rebuilt file's **raw sha256 equals its pin**, its manifest is this checkout's (its
    sha256, its name, the checkout's commit, clean, this run's name) and its verifier passes (`s1_range`:
    `extended.s1_range.load_range` from this tree, in a process of its own). Otherwise each reason is written as a
@@ -410,7 +413,20 @@ def plan_build(names: list[str]) -> list[MS.Supplied]:
         if s.verifier not in MS.VERIFIERS:
             raise SystemExit(f"REFUSED (build-supply): {s.path}'s verifier {s.verifier!r} is not one of "
                              f"{MS.VERIFIERS}; nothing runs")
+        if s.linesep not in MS.LINESEPS:
+            raise SystemExit(f"REFUSED (build-supply): {s.path}'s line convention {s.linesep!r} is not declared as "
+                             f"one of {MS.LINESEPS}; nothing runs")
     return items
+
+
+#: the runner that applies a declared line convention at write time (Q-265's follow-up), from this tree
+LINESEP_RUNNER = HERE / "run_with_linesep.py"
+
+
+def build_argv(item: MS.Supplied) -> list[str]:
+    """The builder's command: the checkout's own script, run through this tree's `run_with_linesep.py` under the
+    file's declared line convention -- the bytes are written in it, never converted afterwards."""
+    return [sys.executable, str(LINESEP_RUNNER), "--linesep", str(item.linesep), *item.builder]
 
 
 def _verify_s1(path: Path) -> tuple[bool, str]:
@@ -482,8 +498,9 @@ def build_supply(wt: Path, items: list[MS.Supplied], env: dict[str, str], log: P
         return refuse([f"{there[:4]} exist in the checkout before the rebuild; a file is never overwritten"])
     files = []
     for s in items:
-        say(f"SUPPLY BUILD {s.path}: python {' '.join(s.builder)} (Q-265; its pin {s.sha256}, {s.pinned_by})")
-        p = subprocess.Popen([sys.executable, *s.builder], cwd=wt, env=env, stdout=subprocess.PIPE,
+        say(f"SUPPLY BUILD {s.path}: python {' '.join(s.builder)} under its declared line convention {s.linesep} "
+            f"(Q-265; its pin {s.sha256}, {s.pinned_by})")
+        p = subprocess.Popen(build_argv(s), cwd=wt, env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         if lock_job is not None:
             RL.main(["set-pid", "--job", lock_job, "--pid", str(p.pid), "--log", str(log)])
@@ -502,7 +519,8 @@ def build_supply(wt: Path, items: list[MS.Supplied], env: dict[str, str], log: P
         for rel in (s.path, s.path + MANIFEST_SUFFIX):
             sha = _sha256(wt / rel)
             os.chmod(wt / rel, stat.S_IREAD)
-            e = {"path": rel, "source": f"rebuilt in this checkout by python {' '.join(s.builder)} (Q-265)",
+            e = {"path": rel, "source": f"rebuilt in this checkout by python {' '.join(s.builder)} under its "
+                           f"declared line convention {s.linesep} (Q-265)",
                  "sha256": sha, "declared_commit": head}
             if rel == s.path:
                 e["pinned_sha256"], e["pinned_by"] = s.sha256, s.pinned_by

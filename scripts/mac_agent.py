@@ -114,8 +114,9 @@ never re-run. When the guard itself is fixed on master, its files need not be re
 
 (p) **The supply.** An assignment's `supply` (e.g. `["results/s1_range.csv"]`, keys of `extended.mac_supply.SUPPLY`)
     goes to `run_clean.py` as `--build-supply` (its item 8): each file, and each file it needs, is rebuilt in the
-    run's checkout on this Mac's own bars before the command, and the command runs only when every rebuilt file's raw
-    sha256 is its pin and its manifest and verifier pass. A refusal ends the log `EXIT 8` with `SUPPLY REFUSED:`
+    run's checkout on this Mac's own bars before the command, its builder run under the file's declared line
+    convention (`scripts/run_with_linesep.py`: the pinned files' CRLF, written so, never converted), and the command
+    runs only when every rebuilt file's raw sha256 is its pin and its manifest and verifier pass. A refusal ends the log `EXIT 8` with `SUPPLY REFUSED:`
     lines (hashes only), and is a failure marked like any other, its reason those lines -- in the status, so the lead
     sees it. A rebuilt file is git-ignored: never in `git status`, so never among a run's files; and before any commit
     the agent refuses (`AgentRefused`) a branch holding a supplied file in any form (`mac_supply.touches_supply`).

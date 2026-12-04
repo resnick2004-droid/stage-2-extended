@@ -65,7 +65,8 @@ if mode == "extra":
 
 #: Q-265: a fake supply builder -- writes `--out` (git-ignored in the fake repository) with its manifest in the
 #: vendored writer's form, its bytes `supply_body(out, eol)`; each `--needs` file must exist first; `--mode` plants a
-#: defect (lf, the default; crlf; fail; nomanifest; wrongcommit; dirty)
+#: defect (lf, the default; crlf; native -- the line ending `os.linesep` holds when it writes, as pandas' `to_csv`;
+#: fail; nomanifest; wrongcommit; dirty)
 FAKE_BUILD = r'''"""A fake supply builder (Q-265 tests)."""
 import hashlib, json, os, subprocess, sys
 from pathlib import Path
@@ -81,7 +82,7 @@ for n in needs:
         sys.exit(4)
 if mode == "fail":
     sys.exit(3)
-eol = "\r\n" if mode == "crlf" else "\n"
+eol = {"crlf": "\r\n", "native": os.linesep}.get(mode, "\n")      # native: as pandas' to_csv, os.linesep at write
 body = eol.join(["session,k_lo,k_hi", "ny,1.25,3.5", "london,1.5,4.0", Path(out).name]) + eol
 p = Path(out)
 p.parent.mkdir(parents=True, exist_ok=True)
@@ -133,6 +134,16 @@ SUPPLIED = ("results/t_dep.csv", "results/t_s1.csv")
 def supply_body(out: str, eol: str = "\n") -> bytes:
     """The bytes `FAKE_BUILD` writes for `out` with the line ending `eol` (a test's pins are computed from it)."""
     return (eol.join(["session,k_lo,k_hi", "ny,1.25,3.5", "london,1.5,4.0", Path(out).name]) + eol).encode()
+
+
+def lf_platform(folder: Path) -> Path:
+    """A folder whose `sitecustomize.py` sets `os.linesep` to LF at interpreter start: a Python started with it on
+    `PYTHONPATH` behaves, for pandas' `to_csv` and `FAKE_BUILD`'s native mode, as on the Mac (an LF-native
+    platform) -- the emulation the Q-265 line-convention tests run under on the PC."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "sitecustomize.py").write_text('import os\nos.linesep = "\\n"   # the Mac emulated (Q-265 tests)\n',
+                                             encoding="utf-8")
+    return folder
 
 
 ALLOWLIST = "file,rule,column,reason\n"

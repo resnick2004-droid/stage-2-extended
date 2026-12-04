@@ -19,6 +19,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -31,12 +32,14 @@ import worktrees as W  # noqa: E402
 import mac_agent as AG  # noqa: E402
 import mac_collect as CO  # noqa: E402
 import mac_watch as WA  # noqa: E402
+import run_with_linesep as RW  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
 from extended import mac_checks as MC  # noqa: E402
 from extended import mac_supply as MS  # noqa: E402
 
 RC = MW.load_run_clean()
 DEP, S1 = MW.SUPPLIED
+RW_PATH = ROOT / "scripts" / "run_with_linesep.py"
 
 
 def sha(b: bytes) -> str:
@@ -47,13 +50,16 @@ def git_blob_id(b: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()
 
 
-def fake_table(dep_mode="lf", s1_mode="lf", dep_eol="\n", s1_eol="\n", s1_verifier="manifest") -> dict:
-    """The test's supply table: `DEP` built first, `S1` needing it; each pin the fake builder's bytes at `*_eol`."""
+def fake_table(dep_mode="lf", s1_mode="lf", dep_eol="\n", s1_eol="\n", s1_verifier="manifest",
+               linesep="lf") -> dict:
+    """The test's supply table: `DEP` built first, `S1` needing it; each pin the fake builder's bytes at `*_eol`; both
+    declared in the line convention `linesep` (the modes lf and crlf write their own line endings whatever it is;
+    native writes `os.linesep`'s)."""
     dep = MS.Supplied(path=DEP, builder=("scripts/fake_build.py", "--out", DEP, "--mode", dep_mode),
-                      sha256=sha(MW.supply_body(DEP, dep_eol)), pinned_by="a test's pin (dep)")
+                      sha256=sha(MW.supply_body(DEP, dep_eol)), pinned_by="a test's pin (dep)", linesep=linesep)
     s1 = MS.Supplied(path=S1, builder=("scripts/fake_build.py", "--out", S1, "--needs", DEP, "--mode", s1_mode),
                      sha256=sha(MW.supply_body(S1, s1_eol)), pinned_by="a test's pin (s1)", needs=(DEP,),
-                     verifier=s1_verifier)
+                     verifier=s1_verifier, linesep=linesep)
     return {dep.path: dep, s1.path: s1}
 
 
@@ -170,6 +176,69 @@ def test_the_table_is_the_code_s_pins_and_builders():
     assert [s.path for s in MS.closure([s1.path])] == [q.path, s1.path]
     for s in MS.SUPPLY.values():
         assert (ROOT / s.builder[0]).is_file()
+        # the lead's ruling on Q-265: both pins were written on the PC, every line CRLF -- declared, cited
+        assert s.linesep == "crlf" and s.pinned_by.endswith("its line convention: " + MS.CRLF_RULING)
+        assert "the lead's ruling on Q-265" in MS.CRLF_RULING and "byte count" in MS.CRLF_RULING
+    assert set(MS.LINESEPS) == set(RW.LINESEPS)                           # the table's conventions are the runner's
+
+
+# ------------------------------------------------------------------------------- the line convention, at write
+
+PROBE = r'''"""A probe (Q-265 tests): the vendored writer, through extended.results, into a temporary folder."""
+import sys
+sys.path.insert(0, sys.argv[2])
+import pandas as pd
+from extended import results as R
+R.write_result(pd.DataFrame({"session": ["ny", "london"], "k": [1.25, 1.5]}), "probe", script="tests/probe",
+               seed=None, require_seed=False, parameters={}, results_dir=sys.argv[1])
+'''
+
+
+def _probe(tmp_path: Path, name: str, runner: list[str], lf_env: dict) -> tuple[bytes, dict]:
+    out = tmp_path / name
+    script = tmp_path / "probe.py"
+    script.write_text(PROBE, encoding="utf-8")
+    p = subprocess.run([*runner, str(script), str(out), str(ROOT)], cwd=tmp_path, env=lf_env, capture_output=True,
+                       text=True, timeout=300)
+    assert p.returncode == 0, p.stderr[-2000:]
+    data = (out / "probe.csv").read_bytes()
+    return data, json.loads((out / "probe.csv.manifest.json").read_text(encoding="utf-8"))
+
+
+def test_the_runner_makes_the_vendored_writer_write_the_declared_convention(tmp_path):
+    """On an LF-native platform (the Mac, emulated by `MW.lf_platform`), the vendored writer -- `df.to_csv` with no
+    line terminator of its own -- writes CRLF under `--linesep crlf`, and the manifest's sha256 is those very bytes;
+    LF under `--linesep lf`; and LF with no runner (the control: the emulation is real)."""
+    env = {**os.environ, "PYTHONPATH": str(MW.lf_platform(tmp_path / "lf")), "OMP_NUM_THREADS": "1"}
+    runner = [sys.executable, str(RW_PATH), "--linesep"]
+    crlf, m_crlf = _probe(tmp_path, "crlf", [*runner, "crlf"], env)
+    lf, m_lf = _probe(tmp_path, "lf_run", [*runner, "lf"], env)
+    plain, _ = _probe(tmp_path, "plain", [sys.executable], env)
+    assert crlf.count(b"\r\n") == crlf.count(b"\n") == 3 and b"\r\n" not in lf and lf.count(b"\n") == 3
+    assert plain == lf and crlf == lf.replace(b"\n", b"\r\n")
+    assert m_crlf["sha256"] == sha(crlf) and m_lf["sha256"] == sha(lf)    # the manifest hashes the bytes written
+
+
+@pytest.mark.parametrize("argv", [[], ["--linesep", "crlf"], ["--linesep", "cr", "x.py"], ["--eol", "crlf", "x.py"],
+                                  ["--linesep", "crlf", "no_such_script.py"]])
+def test_the_runner_refuses_a_bad_call(argv, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    before = os.linesep
+    assert RW.main(argv) == 2 and os.linesep == before
+
+
+def test_run_clean_runs_each_builder_through_the_runner():
+    item = MS.SUPPLY["results/s1_range.csv"]
+    argv = RC.build_argv(item)
+    assert argv[1:4] == [str(RC.LINESEP_RUNNER), "--linesep", "crlf"] and tuple(argv[4:]) == item.builder
+    assert RC.LINESEP_RUNNER.resolve() == RW_PATH.resolve()
+
+
+@pytest.mark.parametrize("linesep", [None, "cr", "CRLF"])
+def test_an_undeclared_line_convention_is_refused(linesep, monkeypatch):
+    monkeypatch.setattr(MS, "SUPPLY", fake_table(linesep=linesep))
+    with pytest.raises(SystemExit, match="line convention .* is not declared"):
+        RC.plan_build([S1])
 
 
 @pytest.mark.parametrize("rel", [p + suf for p in ("results/s1_range.csv", "results/q121_vol_descriptive_a1.csv")
@@ -260,8 +329,10 @@ def test_a_matching_rebuild_runs_and_is_never_shipped(world):
 
 
 def test_a_mismatch_refuses_with_a_hash_only_reason(world, monkeypatch):
-    """The pin is the CRLF form (as the PC wrote it); the rebuild is LF: refused before the command, in hashes."""
-    monkeypatch.setattr(MS, "SUPPLY", fake_table(dep_eol="\r\n", s1_eol="\r\n"))
+    """The pin is the CRLF form (as the PC wrote it), declared crlf; the builder writes LF of its own (as a writer with
+    an explicit line terminator would, which the runner does not reach): refused before the command, in hashes --
+    never converted to pass."""
+    monkeypatch.setattr(MS, "SUPPLY", fake_table(dep_eol="\r\n", s1_eol="\r\n", linesep="crlf"))
     world.assign([check_entry(world)])
     a, said = agent(world)
     assert a.wake() == AG.FAILED
@@ -293,6 +364,46 @@ def test_a_rebuild_not_this_checkouts_refuses(world, monkeypatch, change, why):
     assert why in failed(world, "t-check")["reason"]
     assert "fake check" not in (world.runs / "t-check.log").read_text(encoding="utf-8")
     assert world.mac_refs_on_origin() == []
+
+
+def _crlf_pins_native(monkeypatch, tmp_path, linesep="crlf"):
+    """The Mac, emulated (`MW.lf_platform` on PYTHONPATH: every Python the run starts has `os.linesep` LF); a builder
+    writing `os.linesep` as pandas' `to_csv` does; both pins the CRLF bytes, as the PC wrote them."""
+    monkeypatch.setenv("PYTHONPATH", str(MW.lf_platform(tmp_path / "lf_platform")))
+    monkeypatch.setattr(MS, "SUPPLY", fake_table(dep_mode="native", s1_mode="native", dep_eol="\r\n", s1_eol="\r\n",
+                                                 linesep=linesep))
+
+
+def test_an_lf_native_builder_through_the_runner_writes_the_crlf_pin(world, monkeypatch, tmp_path):
+    _crlf_pins_native(monkeypatch, tmp_path)
+    world.assign([check_entry(world)])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    log = (world.runs / "t-check.log").read_text(encoding="utf-8")
+    assert "under its declared line convention crlf" in log and "supplied input present: " + S1 in log
+    for rel in (DEP, S1):
+        data = (world.runs / "t-check" / rel).read_bytes()
+        assert data == MW.supply_body(rel, "\r\n") and sha(data) == MS.SUPPLY[rel].sha256   # raw bytes, the pin
+
+
+def test_without_the_runner_an_lf_native_builder_is_refused_by_line_endings(world, monkeypatch, tmp_path):
+    """The positive control: the same LF-native builder run directly writes LF, and the CRLF pin refuses it, the
+    reason saying the bytes differ by line endings only -- nothing is converted to make it pass."""
+    _crlf_pins_native(monkeypatch, tmp_path)
+    monkeypatch.setattr(RC, "build_argv", lambda s: [sys.executable, *s.builder])
+    world.assign([check_entry(world)])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED
+    reason = failed(world, "t-check")["reason"]
+    assert sha(MW.supply_body(DEP, "\n")) in reason and MS.SUPPLY[DEP].sha256 in reason
+    assert "line endings only" in reason and "fake check" not in (world.runs / "t-check.log").read_text("utf-8")
+
+
+def test_a_declared_lf_convention_against_a_crlf_pin_is_refused(world, monkeypatch, tmp_path):
+    _crlf_pins_native(monkeypatch, tmp_path, linesep="lf")
+    world.assign([check_entry(world)])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and "line endings only" in failed(world, "t-check")["reason"]
 
 
 def test_run_clean_refuses_a_bad_build_supply_before_the_lock(world):

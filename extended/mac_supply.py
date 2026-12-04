@@ -25,11 +25,15 @@ one on a branch, and the assignment schema refuses one as an output).
 S1 row; also `extended.s1_range.PINNED_SHA256`, which `load_range` enforces). `tests/test_mac_supply.py` holds the
 table equal to both.
 
-**A cross-platform byte difference is a finding, never normalised.** Both pinned files were written on the PC
-(Windows), where the vendored writer's `DataFrame.to_csv` ends lines with `os.linesep` (CRLF); a rebuild on macOS
-ends them LF. A rebuild is never converted: the pin is compared with the raw bytes. `mismatch_words` only diagnoses,
-in hashes, whether the rebuilt bytes would equal the pin with their line endings in the other form (so the lead
-knows the content agrees, or does not) -- the lead decides what follows, under a decision row.
+**The line convention, declared and applied at write time (the lead's ruling on Q-265, 2026-12-04).** Both pinned
+files were written on the PC (Windows), where the vendored writer's `DataFrame.to_csv` ends lines with `os.linesep`
+-- CRLF; the lead's byte count on the PC found every line of both ending CRLF. A rebuild on macOS would end them LF.
+So each file declares its convention (`linesep`: `crlf` for both), and run_clean runs its builder through
+`scripts/run_with_linesep.py --linesep <it>`, which sets `os.linesep` before the builder runs: pandas then writes the
+declared line endings itself, and the manifest's sha256 is computed over those very bytes. **Nothing is ever converted
+after the fact**: the pin is compared with the raw bytes written, and a file whose bytes differ only in their line
+endings is refused like any other. `mismatch_words` only diagnoses, in hashes, whether the bytes would equal the pin
+with their line endings in the other form (so the lead knows whether the content agrees) -- never an acceptance.
 
 Light: the standard library only.
 """
@@ -61,17 +65,27 @@ class Supplied:
     needs: tuple[str, ...] = ()
     #: `manifest` (the manifest checks only) or `s1_range` (also `extended.s1_range.load_range`)
     verifier: str = "manifest"
+    #: the line convention the pinned file was written in, applied at write time (`LINESEPS`); undeclared is refused
+    linesep: str | None = None
 
+
+#: the declared line conventions (`scripts/run_with_linesep.py`'s)
+LINESEPS = ("crlf", "lf")
+#: where both pins' convention is declared
+CRLF_RULING = ("the lead's ruling on Q-265, 2026-12-04: the pinned file was written on the PC and every line ends CRLF "
+               "(the lead's byte count)")
 
 #: the one table: every file a run may be supplied with by a rebuild
 SUPPLY: dict[str, Supplied] = {s.path: s for s in (
     Supplied(path="results/q121_vol_descriptive_a1.csv", builder=("scripts/vol_descriptive.py",),
              sha256="f1cbb7b88f412fa98c5c8e5fb983e6d70242a9a65b90a9cf6d296064d7a34e26",
-             pinned_by="E-177 (scripts/s1_range.py Q121_SHA256)"),
+             pinned_by="E-177 (scripts/s1_range.py Q121_SHA256); its line convention: " + CRLF_RULING,
+             linesep="crlf"),
     Supplied(path="results/s1_range.csv", builder=("scripts/s1_range.py",),
              sha256="a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6",
-             pinned_by="E-240, E-245 (the F-13 draft's S1 row; extended.s1_range.PINNED_SHA256)",
-             needs=("results/q121_vol_descriptive_a1.csv",), verifier="s1_range"),
+             pinned_by="E-240, E-245 (the F-13 draft's S1 row; extended.s1_range.PINNED_SHA256); its line convention: "
+                       + CRLF_RULING,
+             needs=("results/q121_vol_descriptive_a1.csv",), verifier="s1_range", linesep="crlf"),
 )}
 
 
@@ -140,5 +154,5 @@ def mismatch_words(item: Supplied, data: bytes) -> str:
     return words + f"; nor with its line endings as {name} (sha256 {sha256(alt)}): the content differs"
 
 
-__all__ = ["Supplied", "SUPPLY", "SupplyError", "VERIFIERS", "closure", "forms", "touches_supply", "other_eol",
-           "mismatch_words", "sha256"]
+__all__ = ["Supplied", "SUPPLY", "SupplyError", "VERIFIERS", "LINESEPS", "CRLF_RULING", "closure", "forms",
+           "touches_supply", "other_eol", "mismatch_words", "sha256"]

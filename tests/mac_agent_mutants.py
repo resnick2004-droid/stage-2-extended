@@ -47,6 +47,7 @@ PS_ = "extended/price_levels.py"
 PST = "tests/test_price_level_schema.py"
 MC_ = "extended/mac_checks.py"
 ST = "tests/test_mac_supply.py"
+RW_ = "scripts/run_with_linesep.py"
 
 #: (id, file, [(old, new), ...], -k selection[, test file (default tests/test_mac_agent.py)])
 MUTANTS = [
@@ -221,6 +222,11 @@ MUTANTS = [
     ("R7 a refused rebuild runs the command", RC_, [("            if refused is not None:", "            if False:")], "mismatch_refuses", ST),
     ("R8 the rebuilt file left writable", RC_, [("            os.chmod(wt / rel, stat.S_IREAD)\n            e = {", "            e = {")], "matching_rebuild", ST),
     ("R9 the pin met after a line-ending conversion", RC_, [("    if got != item.sha256:", "    if got != item.sha256 and MS.sha256((MS.other_eol(data) or ('', b''))[1]) != item.sha256:")], "mismatch_refuses", ST),
+    # Q-265's follow-up: the declared line convention applied at write time (the lead's ruling, 2026-12-04)
+    ("R10 a builder run without the runner", RC_, [('    return [sys.executable, str(LINESEP_RUNNER), "--linesep", str(item.linesep), *item.builder]', "    return [sys.executable, *item.builder]")], "lf_native_builder_through_the_runner or each_builder_through_the_runner", ST),
+    ("R11 the runner leaves os.linesep alone", RW_, [("    os.linesep = LINESEPS[argv[1]]", "    pass")], "lf_native_builder_through_the_runner or vendored_writer", ST),
+    ("R12 an undeclared line convention accepted", RC_, [("        if s.linesep not in MS.LINESEPS:", "        if False:")], "undeclared_line_convention", ST),
+    ("R13 the declared convention not passed", RC_, [('"--linesep", str(item.linesep), *item.builder]', '"--linesep", "lf", *item.builder]')], "lf_native_builder_through_the_runner", ST),
     ("A68 the supply not passed to run_clean", AG_, [('        supply = [w for path in run.supply for w in ("--build-supply", path)]        # (p)', "        supply = []")], "matching_rebuild", ST),
     ("A69 a supplied file shipped", AG_, [("        if bad:\n            raise AgentRefused(f\"REFUSED: mac/{run.name} would carry", "        if False:\n            raise AgentRefused(f\"REFUSED: mac/{run.name} would carry")], "supplied_file_on_a_branch", ST),
     ("A70 a check's log tail unmasked", AG_, [("            t, n = MC.mask_text(scrub(x))", "            t, n = scrub(x), 0")], "verdict_ships_masked", ST),

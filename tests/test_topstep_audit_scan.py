@@ -134,6 +134,11 @@ ALLOW = {
     ("docs/reviews/scripts/redteam/rt_cal2.py", "spoof:sys.argv"):
         "a red-team scratch script that sets its own argv before importing a calibration script it drives; it reaches "
         "nothing of the fast path, its kernel or the audit (its only finding)",
+    ("scripts/run_with_linesep.py", "spoof:sys.argv"):
+        "Q-265's follow-up (the lead's ruling): the line-convention runner sets sys.argv to the very script it then "
+        "runs as __main__ (runpy), as `python <script> <args>` sets it -- the main file and argv[0] name the one file "
+        "that runs, so no exemption is gained that running that script directly would not give; it reaches nothing of "
+        "the fast path, its kernel or the audit (its only finding)",
 }
 
 
