@@ -1267,6 +1267,8 @@ def test_a_guard_refusal_is_rechecked_and_pushed_without_recomputing(world):
     record = json.loads(MW.git(world.origin, "show", "refs/heads/mac/t-run:run.json"))
     assert record["guard_recheck"]["files_matched_marker"] is True
     assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "pushed"
+    r = world.status()["rechecks"]["t-run"]                           # Q-262: the outcome in the status
+    assert r["outcome"] == "passed" and r["detail"] == "pushed" and "reason" not in r
     assert (world.state / "t-run.failed").read_bytes() == failed_before   # the first refusal stays on record
     assert "guard_recheck" in json.loads((world.state / "t-run.done").read_text(encoding="utf-8"))
     dest = collect(world)                                             # the lead's collect accepts it as any run
@@ -1439,6 +1441,7 @@ def test_a_recheck_waits_for_masters_guard_code(world):
     assert a.wake() == AG.OK and "recheck" not in a.trace and a.run_clean.calls == []
     assert any(s.startswith("mac_agent: RECHECK WAITS: t-run") and "extended/price_levels.py" in s for s in said)
     assert not (world.state / "t-run.recheck").exists() and world.mac_refs_on_origin() == []
+    assert world.status()["rechecks"] == {"t-run": {"at": None, "outcome": "waiting", "detail": None, "when": None}}
     a1, said1 = agent(world)                                  # the self-update: new code, nothing else this wake
     assert a1.wake() == AG.OK and "recheck" not in a1.trace
     a2, said2 = agent(world)
@@ -1462,6 +1465,63 @@ def test_a_local_edit_of_the_guard_code_holds_the_recheck(world):
     a, said = agent(world, update=False)
     assert a.wake() == AG.OK and "recheck" not in a.trace
     assert not (world.state / "t-run.recheck").exists() and world.mac_refs_on_origin() == []
+
+
+def _cells(world, run: str = "t-run") -> list[str]:
+    """Every value cell of the run's computed CSVs with a decimal point (the price-like ones), and the prices the
+    pair 100*G/R hides in them."""
+    out: list[str] = []
+    for p in ("results/t_units.csv", "results/t_trades.csv"):
+        for line in (world.runs / run / p).read_text(encoding="utf-8").splitlines()[1:]:
+            out += [c for c in line.split(",") if "." in c]
+    return out + [str(round(float(c) * 100, 2)) for c in out]
+
+
+def test_a_refused_recheck_shows_in_status_with_its_finding_names_and_no_cell(world):
+    """Q-262: a recheck refused by the guard (an unlisted pair) is in `status.json` -- the origin/master commit it was
+    made at, the outcome, the guard's REFUSED lines (file and finding names) -- on that wake and on every later one;
+    no cell value of the run's files is ever in the status."""
+    world.assign([world.entry(mode="pair")])
+    a0, _ = agent(world)
+    assert a0.wake() == AG.FAILED
+    world.assign([world.entry(mode="pair")], acks=("t-run",), recheck=("t-run",))
+    at1 = MW.git(world.lead, "rev-parse", "HEAD")
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and a.trace == ["recheck", "guard"], said
+    st = world.status()
+    r = st["rechecks"]["t-run"]
+    assert r["at"] == at1 and r["outcome"] == "refused" and r["detail"] == "refused"
+    assert r["reason"] == AG.GUARD_REFUSED.rstrip(": ")
+    assert "results/t_units.csv: pair 100*G/R (share 1.00)" in " ".join(r["findings"])
+    assert all(f.startswith("REFUSED ") and len(f) <= AG.RECHECK_TEXT for f in r["findings"])
+    assert len(r["findings"]) <= AG.RECHECK_FINDINGS and r["findings_more"] == 0 and r["other_guard_problems"] == 0
+    cells = _cells(world)
+    leak = lambda text: [c for c in cells if c in text]                       # noqa: E731
+    csv_text = (world.runs / "t-run" / "results/t_units.csv").read_text(encoding="utf-8")
+    assert len(cells) == 40 and len(leak(csv_text)) == 20                    # the check can fail: it finds the cells
+    assert leak(json.dumps(st)) == []
+    assert leak((world.state / "status.json").read_text(encoding="utf-8")) == []
+    a2, _ = agent(world)                                                      # not tried again at this master
+    assert a2.wake() == AG.OK and "recheck" not in a2.trace
+    assert world.status()["rechecks"]["t-run"] == r                           # the refusal still in the status
+
+
+def test_rechecks_lists_only_the_leads_entries_and_a_non_guard_refusal_by_its_reason(world):
+    """No `guard_recheck`: `rechecks` is empty. A refusal other than the guard's gives its reason (capped; a number
+    with a decimal point masked), no findings."""
+    world.assign([world.entry(mode="fail")])
+    a0, _ = agent(world)
+    assert a0.wake() == AG.FAILED and world.status()["rechecks"] == {}
+    world.assign([world.entry(mode="fail")], acks=("t-run",), recheck=("t-run",))
+    a, _ = agent(world)
+    assert a.wake() == AG.FAILED
+    r = world.status()["rechecks"]["t-run"]
+    assert r["outcome"] == "refused" and "not the price-level guard's refusal" in r["reason"]
+    assert "findings" not in r and len(r["reason"]) <= AG.RECHECK_TEXT
+    a.recheck_note(a.assignments().by_name("t-run"), "x", "refused",
+                   "its last line: 'close 15000.25' " + "y" * 400)
+    r2 = a.recheck_status()["t-run"]
+    assert "15000.25" not in r2["reason"] and "<x>" in r2["reason"] and len(r2["reason"]) == AG.RECHECK_TEXT
 
 
 def test_the_guard_reads_origin_masters_pair_list(world, monkeypatch):
@@ -1924,3 +1984,59 @@ def test_without_caffeinate_the_run_goes_on(world):
     assert any("caffeinate could not start" in s for s in said)
     a2, said2 = agent(world, keep_awake=None)
     assert a2.keep_awake is None
+
+
+# ----------------------------------- the lead's report of 2026-12-03: the next wake after a push declined for size
+
+def _recheck_declined_for_size(world, monkeypatch):
+    """The Mac's sequence: a run computed and refused by the guard; the lead lists it for a recheck; the recheck
+    passes, commits `mac/t-run` locally and its push is declined by origin for a file's size (GH001)."""
+    world.assign([world.entry(mode="big")])
+    a0, _ = agent(world)
+    monkeypatch.setattr(a0, "guard", lambda run, idx: (a0.trace.append("guard"), ["REFUSED planted"])[1])
+    assert a0.wake() == AG.FAILED
+    monkeypatch.undo()
+    _patch(world, monkeypatch.setattr)
+    world.assign([world.entry(mode="big")], acks=("t-run",), recheck=("t-run",))
+    world.limit_push(200)                                              # even the compressed files are over it
+    a1, said1 = agent(world)
+    assert a1.wake() == AG.BAD and a1.trace == ["recheck", "guard", "push"], said1
+    assert any("declined for a file's size (GH001)" in s for s in said1)
+    assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "push failed"
+    assert world.mac_refs_on_origin() == []
+    return MW.git(world.mac, "rev-parse", REF)
+
+
+def test_the_wake_after_a_push_declined_for_size_does_not_raise(world, monkeypatch):
+    """The Mac's heartbeat (the lead, 2026-12-03): after the declined push origin/master moved, and the next wake's
+    recheck rebuilt the commit and raised on `git update-ref <ref> <new> ""` -- the ref existed locally. Here the
+    same sequence: the next wake takes the unpushed branch up instead (the guard, then the push of the same commit),
+    raises nothing and leaves the ref where it was; once the push fits it goes."""
+    local = _recheck_declined_for_size(world, monkeypatch)
+    _code_change(world, "docs_note.txt")                               # origin/master moves (no agent code)
+    a2, said2 = agent(world)
+    assert a2.wake() == AG.BAD, said2                                  # declined again: no exception
+    assert a2.trace == ["guard", "push"] and MW.git(world.mac, "rev-parse", REF) == local
+    world.limit_push(10**9)
+    a3, said3 = agent(world)
+    assert a3.wake() == AG.OK, said3
+    assert a3.trace == ["guard", "push"] and world.remote_refs()[REF] == local
+    assert json.loads((world.state / "t-run.recheck").read_text(encoding="utf-8"))["outcome"] == "pushed"
+
+
+def test_a_recheck_over_an_unpushed_ref_moves_it_by_compare_and_swap(world, monkeypatch):
+    """The recheck itself, run with the declined ref still local (the call that raised on the Mac): the new commit
+    replaces the local ref only because origin lacks it, from exactly the commit it held."""
+    local = _recheck_declined_for_size(world, monkeypatch)
+    world.limit_push(10**9)
+    MW.git(world.mac, "fetch", "-q", "origin")
+    a, said = agent(world)
+    run = _run(world)
+    assert a.recheck(run, MW.git(world.mac, "rev-parse", "origin/master")) == AG.OK, said
+    new = MW.git(world.mac, "rev-parse", REF)
+    assert new != local and world.remote_refs()[REF] == new
+    for o in OUTS:                                     # the same compressed bytes: the gzip form is deterministic
+        assert MW.git(world.mac, "rev-parse", f"{new}:{o}.gz") == MW.git(world.mac, "rev-parse", f"{local}:{o}.gz")
+    # the mutant's view: had the ref been made only if absent, this call would have raised as on the Mac
+    with pytest.raises(RuntimeError, match="update-ref"):
+        a.git("update-ref", REF, local, "")

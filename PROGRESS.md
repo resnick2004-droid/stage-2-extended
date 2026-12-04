@@ -286,3 +286,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-03: Q-258 merged (the Mac ships results compressed under GitHub's limit; red team PASS); the PC's H4-B parts all done; Q-247 and Q-257 running (E-345).
 - 2026-12-03: Q-257 merged; the P-14 and P-15 Studio exports written; the Mac's coin part 6 collected (E-346).
 - 2026-12-03: Q-247 merged (F-13's pilot, prune, parallel rounds, checkpoint and resume; no warm start); the pilot's first run found a pre-existing load defect, fixed, the pilot relaunched; the Mac's P-16 part 2 collected; Q-262 running (E-347).
+- 2026-12-04: the F-13 pilot refused at the table gate (nearly every draw leaves too many trades unresolved); probe run, Q-263 dispatched to find the cause and declare a feasible space; Q-262 merged (the Mac reports each recheck); the Mac silent, the operator told (E-348).

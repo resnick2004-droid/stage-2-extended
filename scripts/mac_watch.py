@@ -10,6 +10,9 @@ assignments (`origin/master`'s `config/mac_assignments.json`), and finds the **e
 - the status is `failed` or `blocked` (a failure is one event per failed run, whether the status says `failed` or
   `blocked` by it; any other blocking is one event per state, run and reason, its numbers ignored, until an `idle` or
   `running` status clears it);
+- a recheck (Q-262: the status's `rechecks`, kept by the agent whatever its state) refused, or passed while its
+  `mac/<run>` has not arrived: one event per run, origin/master commit `at` and outcome -- a failure already reported
+  does not silence it, and a new refusal at a new origin/master is reported again;
 - a result branch `mac/<run>` appeared since the last check (the first check only records the branches);
 - the heartbeat is older than `STALE_MIN` minutes, or absent, while an assignment remains (one not on a `mac/<run>`
   branch and not an acknowledged failure): the Mac asleep, off or stuck. Fired once; a fresh heartbeat clears it.
@@ -128,6 +131,24 @@ def evaluate(status: dict | None, branches: list[str], book: MA.Book | None, mem
             reported.add(key)
     elif state in ("idle", "running"):          # cleared: the same blocking later is a new event
         reported = {k for k in reported if not k.startswith("state|")}
+    rechecks = (status or {}).get("rechecks")
+    for name, r in sorted(rechecks.items() if isinstance(rechecks, dict) else []):
+        if not isinstance(r, dict) or r.get("outcome") not in ("refused", "passed"):
+            continue
+        if r["outcome"] == "passed" and name in branches:
+            continue
+        key = f"recheck|{name}|{r.get('at')}|{r['outcome']}"
+        if key in reported:
+            continue
+        at = str(r.get("at"))[:12]
+        if r["outcome"] == "refused":
+            found = "; ".join(str(f) for f in r.get("findings") or [])
+            words = f"recheck of {name} refused at {at}: {str(r.get('reason') or '')[:200]}" + \
+                (f" -- {found[:300]}" if found else "")
+        else:
+            words = f"recheck of {name} passed at {at} ({r.get('detail')}) but mac/{name} has not arrived"
+        events.append((key, words))
+        reported.add(key)
     age = _age_min(status, now)
     if age is not None and age <= STALE_MIN:
         memo["stale_reported"] = False
