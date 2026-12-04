@@ -50,7 +50,11 @@ never traded -- when T(d) is undefined (`no_trail`) or k x T(d) points lies outs
 (unrounded, both edges inclusive: S1's declared translation, `s1_range.k_bounds`; `below_floor`, `above_cap`). Inside
 the caps the stop is k x T(d) in whole ticks, half up, at least one (`vol_descriptive.band_ticks`, RD-04's and Q-121's
 rule for a bracket scaled by the trailing range; the caps hold after rounding since they are whole ticks; the tick is
-NQ's, the one `band_ticks` rounds on, and any other refuses).
+NQ's, the one `band_ticks` rounds on, and any other refuses). **One band** (Q-264 (1), the lead's ruling): the rounded
+stop must also lie inside the Combine's stop band the gate reads (`lever_space.stop_band()`, both edges inside; D-212
+(1)'s consistent risk), else the day stands aside too (`below_band`, `above_band`) -- so the route trades only inside
+the intersection of the caps and the band (`limits`), and the gate's `stop_band` key is structurally 0 on every table
+read against the same band (it refuses a defect only).
 
 **The target and R (S2; the lead's ruling on B-1).** Each trade is walked at **its own component's w only**: the
 design's table carries a column block at every component's w (`RouteTrades.rr_grid`, so one schema), but a row's
@@ -161,7 +165,7 @@ SIDED = tuple(TS.RULES)
 RL3_PARAMS = ("kind", "cutoff")
 T7_MAPPED = ("off",)                       # T7's cells the route maps: no admission forecast is wired into it
 T8_EVALUATION = "coin"                     # the lever table's T8: the evaluation's coin (CHARTER 3.2), never traded
-STAND_ASIDE = ("no_trail", "below_floor", "above_cap")
+STAND_ASIDE = ("no_trail", "below_floor", "above_cap", "below_band", "above_band")
 #: aux columns this route adds beside `design_trades`' own
 AUX_ADDED = ("component", "source", "rr", "k", "stop_ticks", "entry_ticks", "latency")
 #: the per-R columns of the trade table (`h4_coin_source._format_cell_trades`) and of the aux frame (`design_trades`)
@@ -481,17 +485,38 @@ def stop_on(k: float, trail_pts: float, caps: Mapping[str, Any], tick: float = W
     s = V.band_ticks(float(trail_pts), float(k))
     if s is None or not int(caps["floor_ticks"]) <= s <= int(caps["cap_ticks"]):
         raise RouteRefused(f"the rounded stop {s} left the caps: {caps}")
+    if "band_lo_ticks" not in caps or "band_hi_ticks" not in caps:
+        raise RouteRefused("REFUSED: the caps carry no stop band (Q-264 (1)): pass survey_route.limits() or check_caps()")
+    if s < int(caps["band_lo_ticks"]):
+        return None, "below_band"
+    if s > int(caps["band_hi_ticks"]):
+        return None, "above_band"
     return int(s), ""
 
 
+#: the keys `check_caps` holds a passed copy to
+LIMIT_KEYS = ("floor_ticks", "cap_ticks", "tick_value_mnq", "band_lo_ticks", "band_hi_ticks")
+
+
+def limits() -> dict[str, Any]:
+    """The route's stop limits (Q-264 (1)): `lever_space.stop_caps()` with the Combine band (`lever_space.stop_band()`)
+    beside it, and the intersection the route trades inside (`lo_ticks`, `hi_ticks`), refused when it is empty."""
+    caps, band = LS.stop_caps(), LS.stop_band()
+    lo, hi = max(int(caps["floor_ticks"]), band["lo_ticks"]), min(int(caps["cap_ticks"]), band["hi_ticks"])
+    if lo > hi:
+        raise RouteRefused(f"REFUSED: the caps {caps} and the band {band} do not meet")
+    return {**caps, "band_lo_ticks": band["lo_ticks"], "band_hi_ticks": band["hi_ticks"], "lo_ticks": lo,
+            "hi_ticks": hi, "band_source": band["source"], "band_sha256": band["sha256"]}
+
+
 def check_caps(caps: Mapping[str, Any] | None) -> Mapping[str, Any]:
-    """The caps: `lever_space.stop_caps()`, or a passed copy of it (a cache), refused when it differs."""
-    real = LS.stop_caps()
+    """The limits: `limits()` (the caps and the band), or a passed copy of it (a cache), refused when it differs on
+    `LIMIT_KEYS`."""
+    real = limits()
     if caps is None:
         return real
-    keys = ("floor_ticks", "cap_ticks", "tick_value_mnq")
-    if any(k not in caps or caps[k] != real[k] for k in keys):
-        raise RouteRefused(f"REFUSED: the caps passed are not lever_space.stop_caps() on {keys}")
+    if any(k not in caps or caps[k] != real[k] for k in LIMIT_KEYS):
+        raise RouteRefused(f"REFUSED: the caps passed are not survey_route.limits() on {LIMIT_KEYS}")
     return caps
 
 
@@ -976,7 +1001,7 @@ def decisions(rt: Route, hist: T.History, i: int, *, cal: DC.Sources, day_kinds:
 
 
 __all__ = ["TASK", "FIRM", "LEVER_ROUTE", "ROUTE", "LIBRARY", "FIRM_PATH", "DROPPED", "SLOT_KEYS", "SIDED",
-           "RL3_PARAMS", "T7_MAPPED", "T8_EVALUATION", "STAND_ASIDE", "AUX_ADDED", "RouteRefused", "Windowed",
+           "RL3_PARAMS", "T7_MAPPED", "T8_EVALUATION", "STAND_ASIDE", "LIMIT_KEYS", "limits", "AUX_ADDED", "RouteRefused", "Windowed",
            "p14_alerts", "SlotRoute", "Route", "route", "day_ranges", "trailing", "stop_on", "stops", "RouteTrades",
            "rr_grid", "build", "facts", "decisions", "TRADE_R_PREFIXES", "AUX_R_PREFIXES", "RR_TOL",
            "check_caps", "check_trail", "masked_problems", "own_rr", "check_taken_rr", "check_policy_reads",

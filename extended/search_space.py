@@ -52,7 +52,10 @@ legitimately excluded from a fixed design: a design means the same local window 
    window holds that slot on every date; and a window whose first mark falls inside the closed 08:30-08:59 CT window
    on any date is refused, since it cannot fill there -- `triggers.CLOSED_FIRST` to `CLOSED_LAST`);
 5. ``rule`` -- a combination no verified rule settles (`lever_space.check_design`: Back2Funded under the No
-   Activation Fee path, a latency off its source's cells), read from the record each time.
+   Activation Fee path, a latency off its source's cells), read from the record each time;
+6. ``resolution`` -- (Q-264, the lead's ruling) a component whose stop multiple k lies above its session's resolution
+   ceiling k*(w) at the design's w, or in a session with no feasible k at that w (`resolution_range.resolved_space`'s
+   constraint, present only on a space the resolution map narrowed).
 A refused cell is recorded in the ledger with its class and reason and is never returned as a design.
 
 **The sampler** (`Sampler`) is seeded explicitly (no default seed) and reproducible: a scrambled Sobol sequence
@@ -160,7 +163,7 @@ OFF, ON = "off", "on"
 METHODS = ("sobol", "lhs")
 SEARCH_TAG = "search"
 #: the refusal classes, in the order `Space.check` applies them
-REFUSAL_CLASSES = ("tier1", "invalid", "collision", "session", "rule")
+REFUSAL_CLASSES = ("tier1", "invalid", "collision", "session", "rule", "resolution")
 #: settings that are conduct tier 1 by definition (CHARTER 4; Stage 2 D-145): never sampled, whatever a space holds
 TIER_ONE = frozenset({
     "hedge_across_accounts", "hedge_across_firms", "opposite_positions", "copy_trade_across_accounts",

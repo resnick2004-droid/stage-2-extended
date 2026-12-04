@@ -13,6 +13,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import dataclasses
+import math
+
 import numpy as np
 import pytest
 
@@ -52,7 +55,7 @@ def test_the_maps_counts_are_the_routes_own(world):
     hist, kw, trail = world["hist"], world["kw"], world["trail"]
     ws = (1.0, 3.0)
     seen_flat = 0
-    for k in (0.3, 1.4):
+    for k in (0.7, 1.4):
         got = RES.session_counts(_route(world["sp"], k, ws[0]), hist, trail=trail, ws=ws, **kw)
         for w in ws:
             out = SR.build(_route(world["sp"], k, w), hist, trail=trail, **kw)
@@ -101,3 +104,186 @@ def test_the_narrowed_space_lowers_only_s1s_high_ends_and_holds_a_session_off(wo
     assert not RES.inside(sp, nar, d)
     with pytest.raises(RES.RangeRefused):
         RES.narrowed(sp, {"london": k["london"].lo / 2})
+
+
+# ------------------------------------------------------------------------------------------------ Q-264: the joint rule
+#
+# The joint region (`resolution_range`'s Q-264 block): the w grid, the band's k range by `s1_range`'s own rule after its
+# identity at the caps, the monotone envelope and k*(w) read from the grid w above, the result's round trip, and the
+# space it narrows -- S1's box lowered, a session without a feasible k held off, a draw above k*(w) refused at sampling
+# under the class `resolution` and counted, the old sample's kept share; end to end on the synthetic world.
+
+from extended import s1_range as S1R  # noqa: E402
+from extended import survey_parts as SP  # noqa: E402
+from extended import survey_seeds as SVS  # noqa: E402
+
+Q264_SLOTS = {"london": 1, "ny_am": 1, "ny_pm": 1}
+Q264_SOURCES = {"london": ["p14"], "ny_am": ["p14"], "ny_pm": ["p14"]}
+Q264_SIDE = {"p14": "with_breakout", "rl3": "fade"}
+#: the synthetic world's line: its random-walk bars resolve far less than NQ's, so the gate's real line (0.05) leaves no
+#: feasible k there and every check below would be vacuous; the rule's arithmetic is the same at any line
+Q264_LINE = 0.8
+
+
+def test_the_w_grid_and_the_envelope():
+    assert RES.W_POINTS >= 5 and RES.w_grid(1.0, 3.0) == (1.0, 1.5, 2.0, 2.5, 3.0)
+    with pytest.raises(RES.RangeRefused):
+        RES.w_grid(3.0, 1.0)
+    assert RES.envelope([2.0, 2.5, 1.0, 1.5, None, 3.0]) == (2.0, 2.0, 1.0, 1.0, None, None)
+    assert RES.envelope([None, 1.0]) == (None, None)
+
+
+def test_k_star_is_the_envelope_at_the_grid_w_above():
+    r = RES.Region({"a": (0.1, 2.0), "b": None, "c": (0.1, 1.0)}, (1.0, 2.0, 3.0),
+                   {"a": (1.5, 1.2, 0.9), "b": (None, None, None), "c": (None, None, None)})
+    assert [r.ceiling("a", w) for w in (1.0, 1.0001, 1.9, 2.0, 2.5, 3.0)] == [1.5, 1.2, 1.2, 1.2, 0.9, 0.9]
+    assert r.ceiling("a", 0.99) is None and r.ceiling("a", 3.01) is None and r.ceiling("b", 1.0) is None
+    ks = [r.ceiling("a", w) for w in np.linspace(1.0, 3.0, 41)]
+    assert all(x >= y for x, y in zip(ks, ks[1:])), "k*(w) is monotone non-increasing"
+    assert r.feasible("a") and not r.feasible("b") and not r.feasible("c")
+    with pytest.raises(RES.RangeRefused):                          # an envelope that is not monotone is refused
+        RES.Region({"a": (0.1, 2.0)}, (1.0, 2.0), {"a": (1.0, 1.5)})
+
+
+def test_the_band_range_is_s1_ranges_rule_after_its_identity():
+    rng = np.random.default_rng(int(SVS.issue("survey_topstep_tests")))
+    pop = {s: rng.uniform(20.0, 120.0, 400) for s in S1R.SESSIONS}
+    lim = {"floor_ticks": 45, "cap_ticks": 4000, "band_lo_ticks": 82, "band_hi_ticks": 3000}
+    files = {s: (lambda r: (r["k_lo"], r["k_hi"]))(S1R.k_range(*S1R.k_bounds(T_, 45, 4000), 0.95))
+             for s, T_ in pop.items()}
+    got = RES.band_ranges(pop, limits=lim, file_ranges=files, share=0.95)
+    for s, T_ in pop.items():
+        want = S1R.k_range(*S1R.k_bounds(T_, 82, 3000), 0.95)
+        assert got[s] == (want["k_lo"], want["k_hi"])
+        assert files[s][0] < got[s][0] and got[s][1] < files[s][1]       # the band inside the caps narrows both ends
+        assert RES.box(files[s], got[s]) == got[s]
+    with pytest.raises(RES.RangeRefused, match="populations differ"):
+        RES.band_ranges({s: T_[:200] for s, T_ in pop.items()}, limits=lim, file_ranges=files, share=0.95)
+    assert RES.box((0.1, 0.2), (0.3, 0.4)) is None
+
+
+@pytest.fixture(scope="module")
+def q264(world):
+    hist, kw, trail = world["hist"], world["kw"], world["trail"]
+    with RW.s1_loaded():
+        sp = SP.make_space(slots=Q264_SLOTS, sources=Q264_SOURCES, held=SP.HELD, design_wide=["S2"])
+        rsp = SP.route_space(Q264_SLOTS)
+    import screen_identity as SI                                              # the probe's own draw
+
+    seed = int(SVS.issue("survey_topstep_tests"))
+    base = SI.sample_designs(sp, 1, seed)[0]
+
+    def route_of(d):
+        with RW.s1_loaded():
+            return SP.route_point(sp, rsp, d, side_rules=Q264_SIDE, source_params={"rl3": RW.RL3_PARAMS})
+
+    pop = RES.population_trails(hist, day_kinds=kw["day_kinds"], cal=world["cal"], trail=trail)
+    files = {s: (lambda r: (r["k_lo"], r["k_hi"]))(S1R.k_range(*S1R.k_bounds(T_, 45, 4000), 0.95))
+             for s, T_ in pop.items()}
+    frame, region = RES.compute_map(sp, route_of=route_of, base=base, hist=hist, trail=trail, file_ranges=files,
+                                    share=0.95, line=Q264_LINE, years=("2021",), **kw)
+    return {"sp": sp, "rsp": rsp, "frame": frame, "region": region, "seed": seed, "route_of": route_of}
+
+
+sys.path.insert(0, str(ROOT / "identity"))
+
+
+def test_the_map_end_to_end_on_the_synthetic_world(q264, world):
+    f, region = q264["frame"], q264["region"]
+    assert list(f.columns) == list(RES.COLUMNS) and set(f["section"]) == set(RES.SECTIONS)
+    g = f[f["section"] == "grid"]
+    assert set(g["session"]) <= set(Q264_SLOTS) and len(g) > 0
+    assert sorted(set(g["w"])) == list(RES.w_grid(1.0, 3.0))
+    for s in Q264_SLOTS:                                            # the grid's k inside the box, its ends included
+        bx = region.boxes[s]
+        if bx is None:
+            continue
+        ks = sorted(set(g.loc[g["session"] == s, "k"]))
+        assert len(ks) == RES.MAP_K_POINTS and math.isclose(ks[0], bx[0]) and math.isclose(ks[-1], bx[1])
+        for k in ks:                                                # the share grows with w at each k
+            sh = g[(g["session"] == s) & (g["k"] == k)].sort_values("w")["share"].tolist()
+            sh = [x for x in sh if x is not None and not (isinstance(x, float) and math.isnan(x))]
+            assert all(a <= b + 1e-15 for a, b in zip(sh, sh[1:])), (s, k, sh)
+    again = RES.region_of(f, Q264_LINE)
+    assert again == region
+    bad = f.copy()
+    i = bad.index[(bad["section"] == "ceiling") & bad["envelope"].notna()]
+    if len(i):
+        bad.loc[i[0], "envelope"] = float(bad.loc[i[0], "envelope"]) * 1.5
+        with pytest.raises(RES.RangeRefused):
+            RES.region_of(bad, Q264_LINE)
+    assert any(region.feasible(s) for s in Q264_SLOTS), "no feasible session: the space checks below are vacuous"
+
+
+def test_the_share_between_grid_ws_is_at_most_the_grid_w_above(q264, world):
+    """The exactness argument behind k*(w) read from the grid w above, on the synthetic world's table."""
+    hist, kw, trail = world["hist"], world["kw"], world["trail"]
+    region = q264["region"]
+    s = next(x for x in Q264_SLOTS if region.feasible(x))
+    k = region.boxes[s][1]
+    import screen_identity as SI
+
+    base = SI.sample_designs(q264["sp"], 1, q264["seed"])[0]
+    rt = q264["route_of"](RES.reference_design(q264["sp"], base, s, k, 1.0))
+    c = RES.session_counts(rt, hist, trail=trail, ws=(1.0, 1.25, 1.5, 2.75, 3.0), **kw)
+    for lo, hi in ((1.25, 1.5), (2.75, 3.0)):
+        for y in c[hi]:
+            assert c[lo][y][0] == c[hi][y][0] and c[lo][y][1] <= c[hi][y][1]
+
+
+def test_the_resolved_space_refuses_above_k_star_by_its_class_and_counts_it(q264):
+    sp, region = q264["sp"], q264["region"]
+    nar = RES.resolved_space(sp, region)
+    assert [d.name for d in nar.dims] == [d.name for d in sp.dims]
+    for sl in sp.slots:
+        d0, d1 = sp.dim(SS.slot_dim(sl.name, "S1")), nar.dim(SS.slot_dim(sl.name, "S1"))
+        if region.feasible(sl.session):
+            assert (d1.lo, d1.hi) == region.boxes[sl.session] and d0.lo <= d1.lo <= d1.hi <= d0.hi
+            assert any(c.cls == RES.REFUSAL_CLASS and c.name == f"{sl.name} resolution" for c in nar.constraints)
+        else:
+            assert nar.dim(SS.slot_dim(sl.name, "on")).values == (SS.OFF,)
+    assert RES.REFUSAL_CLASS in SS.REFUSAL_CLASSES
+    proto = SS.Protocol("composite", (("2021-01-04", "2021-04-30"),), (0,), 0)
+    reread = tuple(range(1, 1 + SS.MIN_REREAD_SEEDS))
+    led = SS.CellLedger()
+    got = SS.Sampler(nar, seed=q264["seed"], method="sobol").survey(
+        32, ledger=led, protocol=proto, reread_seeds=reread, declaration_sha256=SS.protocol_sha256(proto, reread))
+    assert len(got) == 32
+    for d in got:                                                   # every returned design inside the joint region
+        for sl in nar.slots:
+            if d.get(SS.slot_dim(sl.name, "on")) == SS.ON:
+                assert d[SS.slot_dim(sl.name, "S1")] <= region.ceiling(sl.session, d["S2"]) + 1e-12
+    by = led.counts()["by_class"]
+    assert by.get(RES.REFUSAL_CLASS, 0) > 0, by                      # refused at sampling, counted
+    s = next(x.name for x in nar.slots if region.feasible(x.session))
+    d = dict(got[0])
+    on = [x.name for x in nar.slots if d.get(SS.slot_dim(x.name, "on")) == SS.ON]
+    sl = next(x for x in nar.slots if x.name == on[0])
+    c = region.ceiling(sl.session, d["S2"])
+    d[SS.slot_dim(sl.name, "S1")] = min(c * 1.0001, nar.dim(SS.slot_dim(sl.name, "S1")).hi)
+    if d[SS.slot_dim(sl.name, "S1")] > c:
+        assert nar.check(d)[0] == RES.REFUSAL_CLASS
+    import screen_identity as SI
+
+    old = SI.sample_designs(sp, 256, q264["seed"])
+    kept, of = RES.kept_share(sp, nar, old)
+    assert of == 256 and 0 <= kept < of and s
+    # a session with no feasible k at any w is held off, its constraint absent
+    held = dict(region.envelopes, ny_pm=(None,) * len(region.ws))
+    nar2 = RES.resolved_space(sp, dataclasses.replace(region, envelopes=held))
+    assert nar2.dim("ny_pm.0.on").values == (SS.OFF,)
+    assert not any(c.name == "ny_pm.0 resolution" for c in nar2.constraints)
+    assert nar2.dim("ny_pm.0.S1") == sp.dim("ny_pm.0.S1")
+
+
+def test_make_space_refuses_a_map_not_cited():
+    with RW.s1_loaded():
+        with pytest.raises(SP.PartsRefused, match="not cited"):
+            SP.make_space(slots=Q264_SLOTS, sources=Q264_SOURCES, held=SP.HELD, design_wide=["S2"],
+                          resolution={"result": RES.RESULT, "sha256": "<...> the map's clean run"})
+        with pytest.raises(SP.PartsRefused, match="no resolution map"):
+            SP.make_space(slots=Q264_SLOTS, sources=Q264_SOURCES, held=SP.HELD, design_wide=["S2"],
+                          resolution={"result": "results/absent_map.csv", "sha256": "0" * 64})
+        with pytest.raises(SP.PartsRefused):
+            SP.make_space(slots=Q264_SLOTS, sources=Q264_SOURCES, held=SP.HELD, design_wide=["S2"],
+                          resolution={"result": RES.RESULT})

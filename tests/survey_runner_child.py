@@ -13,6 +13,8 @@
     python tests/survey_runner_child.py threshold     # E-321 ruling 1: the causal out-of-room threshold, (a) to (c)
     python tests/survey_runner_child.py a3-refusals   # m-2, m-3, m-8: A3 as run; A9, A19, outcomes refused
     python tests/survey_runner_child.py seed-inert    # m-7: the path's seed inert on the replay
+    python tests/survey_runner_child.py ceiling-under-band   # Q-264: the evaluation's ceiling unreachable under the
+                                                      # band at S3's top (the caps' floor its control)
 
 The race's coin field is the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T); the draws are none.
 """
@@ -87,9 +89,9 @@ def toy_design(sp, **over) -> dict:
         else:
             d[dim.name] = int(dim.lo) if dim.kind == SS.INT else float(dim.lo)
     d.update(TOY)
-    d = RW.with_slot(sp, d, "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120, S1=0.2)
-    d = RW.with_slot(sp, d, "london.0", T1="p14", T4=5, T5="market", first=60, last=300, S1=0.5)
-    d = RW.with_slot(sp, d, "ny_pm.0", T1="p14", T4=2, T5="market", first=0, last=120, S1=0.15)
+    d = RW.with_slot(sp, d, "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120, S1=0.4)
+    d = RW.with_slot(sp, d, "london.0", T1="p14", T4=5, T5="market", first=60, last=300, S1=0.9)
+    d = RW.with_slot(sp, d, "ny_pm.0", T1="p14", T4=2, T5="market", first=0, last=120, S1=0.3)
     d.update(over)
     for n in sp.names():
         d.setdefault(n, None)
@@ -388,8 +390,12 @@ def _fixed_stop_job(stop_ticks: int):
 
 #: this child's stream of the tests' role for the fixed-stop toys' bars
 THRESH = 3
+#: Q-264: the playbook check's toy as it was before the band (its k, with the route's band stood in at the caps): under
+#: the band the evaluation's ceiling cannot bind on the $50K (`test_one_band`), so the check's three states need it
+PRE_BAND = {"london.0.S1": 0.5, "ny_am.0.S1": 0.2, "ny_pm.0.S1": 0.15}
 #: the range-scaled toy of (b) and (c): each component's k raised so the window's narrowest stop is above S1's floor
-WIDE = {"london.0.S1": 0.8, "ny_am.0.S1": 0.3, "ny_pm.0.S1": 0.25}
+#: (Q-264: the route's least stop, the band's floor)
+WIDE = {"london.0.S1": 1.2, "ny_am.0.S1": 0.55, "ny_pm.0.S1": 0.5}
 
 
 def threshold() -> dict:
@@ -650,6 +656,12 @@ def _checked(prep, pb_fn=None, args=None):
 
 
 def playbook() -> dict:
+    """`_playbook` with the route's band stood in at the caps (Q-264, `PRE_BAND`)."""
+    with RW.band_at_caps():
+        return _playbook()
+
+
+def _playbook() -> dict:
     """E-321 ruling 2: the playbook's stop equals the route's per component and day; its routing, end and size equal
     the engine's on every offered trade, every session's end check and every sizing call, and its contracts the booked
     ledger's, each of the three account states present; each mutant writer fails -- the state-, room-, tier- and
@@ -657,7 +669,7 @@ def playbook() -> dict:
     one on a variant job whose stand-aside binds (on the registered sizing it cannot: its cost floor is S1's stop
     floor). Ruling 3: every lever's value, the components' parameters and T6 on the page, a page dropping one caught."""
     sp, rsp = toy_space()
-    prep = prepared(sp, rsp)
+    prep = prepared(sp, rsp, **PRE_BAND)
     job = dataclasses.replace(prep.job, args=prep.args)
     pb = PBW.write(job)
     rec, taken, start, trail = _checked(prep)
@@ -945,9 +957,30 @@ def calls() -> dict:
     return {"ok": not problems, "problems": problems, **out}
 
 
+def ceiling_under_band() -> dict:
+    """Q-264: under the route's band the evaluation's ceiling cannot bind on the $50K -- the most micros the top of the
+    evaluation risk (S3's bound in the real space) buys at the band's least stop is below the registered sizing's
+    ceiling (its headroom times the Combine's micros); the control, the route's least stop at the caps' floor (before
+    Q-264), buys more than the ceiling."""
+    sp, _ = toy_space()
+    top = float(next(x for x in sp.dims if x.name == "S3").hi)
+    tv = RN.micro_tick_value()
+    sz = RN.registered_sizing(tv)
+    cap = int(math.floor(float(sz.headroom_frac) * int(sz.combine_limit_micros)))
+    lim = SR.limits()
+    most = int(math.floor(top / (int(lim["lo_ticks"]) * tv)))
+    before = int(math.floor(top / (int(lim["floor_ticks"]) * tv)))
+    problems = []
+    if not most < cap:
+        problems.append(f"the band's least stop buys {most} micros at S3's top, not below the ceiling {cap}")
+    if not before > cap:
+        problems.append(f"the control: the caps' floor buys {before} micros, not above the ceiling {cap}")
+    return {"ok": not problems, "problems": problems, "cap": cap, "most": most, "before": before}
+
+
 SECTIONS = {"mapping": mapping, "out-of-room": out_of_room, "crossed-identity": crossed_identity, "arms": arms,
             "playbook": playbook, "calls": calls, "threshold": threshold, "a3-refusals": a3_and_refusals,
-            "seed-inert": seed_inert}
+            "seed-inert": seed_inert, "ceiling-under-band": ceiling_under_band}
 
 
 def main(argv: list[str]) -> int:

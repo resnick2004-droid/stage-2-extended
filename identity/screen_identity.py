@@ -13,7 +13,8 @@ there either way.
 **The designs** (declared here, before any run): `SAMPLE` points of F-13's declared space (`survey_parts.make_space`
 at the draft's space parameters, `SPACE_PARAMS`) drawn by `search_space.Sampler` (Sobol) at the real-bar identities'
 seed (`survey_seeds`' `survey_topstep_identity`, on a ledger of its own), and two **built to fire** from the first of them
-(`fired_variants`): `wide_stops` (every on slot's S1 at its upper end: stops at the caps, outside the stop band) and
+(`fired_variants`): `wide_stops` (every on slot's S1 at its upper end: the widest stops, which since Q-264 (1) stand
+aside above the stop band rather than trade outside it) and
 `far_targets` (S2 at its upper end: targets far, trades reaching the 15:10 CT flatten). Nothing is chosen after a look.
 
 **Per design** (`design_identity`), tolerance zero:

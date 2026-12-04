@@ -192,6 +192,13 @@ def check_world(world: World, coin_role: str) -> None:
     lo, hi = world.band
     if not (math.isfinite(lo) and math.isfinite(hi)) or lo > hi:
         raise ReadingRefused(f"REFUSED: the stop band {world.band} is not an interval")
+    if not world.synthetic:                            # Q-264 (1): one band, the route's and the gate's
+        from extended import lever_space as LS
+
+        b = LS.stop_band()
+        if (float(lo), float(hi)) != (float(b["lo_ticks"]), float(b["hi_ticks"])):
+            raise ReadingRefused(f"REFUSED: the world's stop band {world.band} is not the one the route stands aside "
+                                 f"outside (lever_space.stop_band: [{b['lo_ticks']}, {b['hi_ticks']}]), Q-264 (1)")
     tv = RN.micro_tick_value()                         # the red team's m-9: every threshold scales with it
     if float(world.tick_value) != tv:
         raise ReadingRefused(f"REFUSED: the world's tick value {world.tick_value!r} is not a micro's dollars a tick "

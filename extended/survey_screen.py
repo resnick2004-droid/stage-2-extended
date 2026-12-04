@@ -135,7 +135,10 @@ def unresolved_key(dates: Sequence[str], flat: Sequence[bool], years: Sequence[s
 
 
 def stop_band_key(stops: Sequence[int], lo: float, hi: float) -> int:
-    """`stop_band`: the scheduled trades whose stop (ticks) lies outside the band [lo, hi], both edges inside.
+    """`stop_band`: the scheduled trades whose stop (ticks) lies outside the band [lo, hi], both edges inside. Since
+    Q-264 (1) the route stands a day aside outside the same band (`survey_route.limits`), so on a table read against
+    the world's band (the one `lever_space.stop_band` reads, `survey_reading.check_world`) the key is structurally 0:
+    above 0 it refuses a defect.
 
     Proof (refuses iff above 0): a trade's stop is S1's k x T(d) on its day, set before the session from earlier days
     (`survey_route.stops`), the same on every unit; one outside the band is outside on every unit."""

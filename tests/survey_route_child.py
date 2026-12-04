@@ -169,7 +169,7 @@ def check_race() -> dict:
     sp = RW.space()
     w = 1.5
     d = RW.with_slot(sp, RW.base_point(sp), "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120,
-                     S1=0.2, S2=w)
+                     S1=0.4, S2=w)
     rt = SR.route(sp, d, side_rules=RW.SIDE_RULES, source_params={"rl3": RW.RL3_PARAMS})
     one = SR.build(rt, hist, **RW.build_kw(hist, cal))
     days = list(hist.days)

@@ -35,9 +35,12 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
+from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
+import pandas as pd
 
 from extended import design_trades as DT
 from extended import search_space as SS
@@ -162,5 +165,319 @@ def inside(space: SS.Space, narrow: SS.Space, design: Mapping[str, Any]) -> bool
     return True
 
 
+# ------------------------------------------------------------------------------------------------ Q-264: the joint rule
+#
+# **The lead's ruling (Q-264 (1), (2); chosen after Q-263's diagnostic read of the route's table on the search years,
+# no coin, no evaluation outcome).** S1's box, a session: `results/s1_range.csv`'s range (the caps' k bounds at the
+# declared share) intersected with the Combine band's k bounds -- `s1_range.k_bounds`' own rule at the band's ticks
+# (`survey_route.limits`), `s1_range.k_range` at the same share, on the same population of days (`population_trails`:
+# walked, not void, a defined trailing range); the same function at the caps' ticks must give the file's range
+# (`band_ranges`' identity, refusing). **The joint region**: per session, on `W_POINTS` w spaced evenly across S2's
+# range (both ends) and `MAP_K_POINTS` k geometric across the session's box (both ends), the reference cell's share
+# (above); the ceiling at a grid w the largest grid k at which this k and every smaller grid k are at or below the
+# gate's line (`k_ceiling`, the band's stand-asides inside the route); the **envelope** the running minimum of the
+# ceilings in w (none once a ceiling is none) -- monotone non-increasing; and **k*(w)** the envelope at the least grid
+# w at or above w (`Region.ceiling`): rounded down to the grid in both k and w. Why it holds at every w between grid
+# points: a trade unresolved at a nearer target is unresolved at a farther one (the same stop), so on a session's table
+# the share at w is at most its share at the grid w above. A design's on component must hold k <= k*(w) of its session
+# at the design's w; a draw outside is refused at sampling by `Space.check` under the class `resolution`, counted as
+# every refused draw is; a session with no feasible k at any w is held off.
+
+#: w points across S2's range, both ends (the ruling: at least 5)
+W_POINTS = 5
+#: the result the map's clean run writes, and the script that writes it
+RESULT = "results/f13_resolution_map.csv"
+SCRIPT = "scripts/f13_resolution_map.py"
+SECTIONS = ("band_k", "range_k", "grid", "ceiling")
+COLUMNS = ("section", "session", "w", "k", "trades", "flat", "share", "k_lo", "k_hi", "ceiling", "envelope")
+#: the refusal class a draw outside the joint region takes (`search_space.REFUSAL_CLASSES`)
+REFUSAL_CLASS = "resolution"
+_EPS = 1e-12
+
+
+def w_grid(lo: float, hi: float, n: int = W_POINTS) -> tuple[float, ...]:
+    """`n` w evenly spaced from `lo` to `hi`, both included."""
+    if not (math.isfinite(lo) and math.isfinite(hi) and 0 < lo < hi) or n < 2:
+        raise RangeRefused(f"a w grid needs 0 < lo < hi and two points at least, got {lo}, {hi}, {n}")
+    out = [lo + (hi - lo) * j / (n - 1) for j in range(n)]
+    out[-1] = hi
+    return tuple(float(x) for x in out)
+
+
+def population_trails(hist: T.History, *, day_kinds: Mapping[str, str], cal: Any,
+                      trail: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Per S1 session, the trailing ranges of its population days (`s1_range.population`: a walked kind, not void, a
+    defined trailing range), from the route's own day kinds, void flags and trailing range."""
+    from extended import s1_range as S1R
+
+    kinds = SR._kinds(hist, day_kinds)
+    _, void = SR.day_ranges(hist, cal)
+    walked = np.isin(kinds, S1R.WALKED_KINDS)
+    tr = SR.check_trail(trail, hist)
+    return {s: np.asarray(tr[s], dtype=float)[walked & ~void[s] & np.isfinite(np.asarray(tr[s], dtype=float))]
+            for s in S1R.SESSIONS}
+
+
+def band_ranges(pop: Mapping[str, np.ndarray], *, limits: Mapping[str, Any], file_ranges: Mapping[str, tuple[float, float]],
+                share: float, rel: float = 1e-9) -> dict[str, tuple[float, float]]:
+    """Per S1 session, the band's k range (`s1_range.k_bounds` at the band's ticks, `k_range` at `share`), after the
+    identity: the same at the caps' ticks is `file_ranges`' (the loaded `results/s1_range.csv`) within `rel`, refused
+    otherwise -- the population is the reading's."""
+    from extended import s1_range as S1R
+
+    out = {}
+    for s, T_ in pop.items():
+        if not len(T_):
+            raise RangeRefused(f"{s}: no population day")
+        caps = S1R.k_range(*S1R.k_bounds(T_, int(limits["floor_ticks"]), int(limits["cap_ticks"])), share)
+        lo, hi = file_ranges[s]
+        if not (math.isclose(caps["k_lo"], lo, rel_tol=rel) and math.isclose(caps["k_hi"], hi, rel_tol=rel)):
+            raise RangeRefused(f"REFUSED: {s}: the caps' k range on the route's population is not results/s1_range.csv's "
+                               "(the populations differ)")
+        band = S1R.k_range(*S1R.k_bounds(T_, int(limits["band_lo_ticks"]), int(limits["band_hi_ticks"])), share)
+        if not (math.isfinite(band["k_lo"]) and math.isfinite(band["k_hi"])) or not band["contiguous"]:
+            raise RangeRefused(f"REFUSED: {s}: the band's k range at share {share} is blank or gapped")
+        out[s] = (float(band["k_lo"]), float(band["k_hi"]))
+    return out
+
+
+def box(file_range: tuple[float, float], band_range: tuple[float, float]) -> tuple[float, float] | None:
+    """A session's S1 box: the file's range intersected with the band's (None when they do not meet)."""
+    lo, hi = max(file_range[0], band_range[0]), min(file_range[1], band_range[1])
+    return (float(lo), float(hi)) if lo < hi else None
+
+
+def envelope(ceilings: Sequence[float | None]) -> tuple[float | None, ...]:
+    """The ceilings in increasing w made monotone non-increasing: the running minimum, none once a ceiling is none."""
+    out: list[float | None] = []
+    cur: float | None = math.inf
+    for c in ceilings:
+        cur = None if (cur is None or c is None) else min(cur, float(c))
+        out.append(cur)
+    return tuple(out)
+
+
+def reference_design(space: SS.Space, base: Mapping[str, Any], session: str, k: float, w: float) -> dict[str, Any]:
+    """The reference cell (the module docstring): `base` with every slot off but `session`'s first, which takes
+    `MAP_SOURCE` at (`MAP_ENTRY`, `MAP_LATENCY`), its earliest admissible first offset and its latest last, k and w."""
+    d = dict(base)
+    for sl in space.slots:
+        for key in ("on", "T1", "T4", "T5", "first", "last", "S1"):
+            n = SS.slot_dim(sl.name, key)
+            if n in d:
+                d[n] = SS.OFF if key == "on" else None
+    name = f"{session}.0"
+    first, last = space.dim(SS.slot_dim(name, "first")), space.dim(SS.slot_dim(name, "last"))
+    d.update({SS.slot_dim(name, "on"): SS.ON, SS.slot_dim(name, "T1"): MAP_SOURCE,
+              SS.slot_dim(name, "T4"): int(MAP_LATENCY), SS.slot_dim(name, "T5"): MAP_ENTRY,
+              SS.slot_dim(name, "last"): int(last.hi), SS.slot_dim(name, "S1"): float(k), "S2": float(w)})
+    why = None
+    for a in range(int(first.lo), int(first.hi) + 1, int(first.step or 5)):
+        d[SS.slot_dim(name, "first")] = a
+        why = space.check(d)
+        if why is None:
+            return d
+    raise RangeRefused(f"REFUSED: the reference cell for {session} is refused by the space: {why}")
+
+
+@dataclasses.dataclass(frozen=True)
+class Region:
+    """The joint region: per space session its S1 box (None: held off), the w grid, and the envelope at each grid w."""
+
+    boxes: Mapping[str, tuple[float, float] | None]
+    ws: tuple[float, ...]
+    envelopes: Mapping[str, tuple[float | None, ...]]
+
+    def __post_init__(self) -> None:
+        if list(self.ws) != sorted(set(self.ws)) or len(self.ws) < 2:
+            raise RangeRefused(f"the w grid {self.ws} is not increasing")
+        for s, e in self.envelopes.items():
+            if len(e) != len(self.ws) or tuple(e) != envelope(e):
+                raise RangeRefused(f"{s}: the envelope {e} is not one value a grid w, monotone")
+
+    def ceiling(self, session: str, w: float) -> float | None:
+        """k*(w): the envelope at the least grid w at or above `w`; None outside the grid's range or none there."""
+        if self.boxes.get(session) is None or session not in self.envelopes:
+            return None
+        w = float(w)
+        if not (self.ws[0] - _EPS <= w <= self.ws[-1] + _EPS):
+            return None
+        j = next(i for i, x in enumerate(self.ws) if x >= w - _EPS)
+        return self.envelopes[session][j]
+
+    def feasible(self, session: str) -> bool:
+        return self.boxes.get(session) is not None and any(c is not None for c in self.envelopes.get(session, ()))
+
+
+def map_frame(*, band: Mapping[str, tuple[float, float]], boxes: Mapping[str, tuple[float, float] | None],
+              grid: Sequence[Mapping[str, Any]], ws: Sequence[float], line: float) -> tuple[pd.DataFrame, Region]:
+    """The result's rows (`COLUMNS`, sections `SECTIONS`) and the region they declare, from the band's ranges, the
+    boxes and the grid's rows ({session, w, k, trades, flat, share})."""
+    rows: list[dict[str, Any]] = []
+    for s, (lo, hi) in band.items():
+        rows.append({"section": "band_k", "session": s, "k_lo": lo, "k_hi": hi})
+    for s, bx in boxes.items():
+        rows.append({"section": "range_k", "session": s, "k_lo": None if bx is None else bx[0],
+                     "k_hi": None if bx is None else bx[1]})
+    rows += [{"section": "grid", **r} for r in grid]
+    envs = {}
+    for s, bx in boxes.items():
+        ceils = []
+        for w in ws:
+            pts = [(float(r["k"]), r["share"]) for r in grid if r["session"] == s and math.isclose(r["w"], w)]
+            ceils.append(k_ceiling(pts, line) if (bx is not None and pts) else None)
+        envs[s] = envelope(ceils)
+        for w, c, e in zip(ws, ceils, envs[s]):
+            rows.append({"section": "ceiling", "session": s, "w": float(w), "ceiling": c, "envelope": e})
+    return pd.DataFrame(rows, columns=list(COLUMNS)), Region(dict(boxes), tuple(float(w) for w in ws), envs)
+
+
+def region_of(frame: pd.DataFrame, line: float) -> Region:
+    """The region a result frame declares, its ceilings and envelopes recomputed from its grid rows and refused when
+    they differ from the frame's own."""
+    def num(x):
+        return None if x is None or (isinstance(x, float) and math.isnan(x)) or x == "" else float(x)
+
+    f = frame
+    band = {str(r.session): (float(r.k_lo), float(r.k_hi)) for r in f[f["section"] == "band_k"].itertuples()}
+    boxes = {str(r.session): (None if num(r.k_lo) is None else (float(r.k_lo), float(r.k_hi)))
+             for r in f[f["section"] == "range_k"].itertuples()}
+    grid = [{"session": str(r.session), "w": float(r.w), "k": float(r.k), "trades": int(float(r.trades)),
+             "flat": int(float(r.flat)), "share": num(r.share)} for r in f[f["section"] == "grid"].itertuples()]
+    ce = f[f["section"] == "ceiling"]
+    ws = tuple(sorted({float(x) for x in ce["w"]}))
+    _, region = map_frame(band=band, boxes=boxes, grid=grid, ws=ws, line=line)
+    for r in ce.itertuples():
+        want = region.envelopes[str(r.session)][ws.index(float(r.w))]
+        got = num(r.envelope)
+        if (want is None) != (got is None) or (want is not None and not math.isclose(want, got, rel_tol=1e-12)):
+            raise RangeRefused(f"REFUSED: {r.session} at w {r.w}: the file's envelope {got} is not its grid's {want}")
+    return region
+
+
+def compute_map(space: SS.Space, *, route_of: Callable[[Mapping[str, Any]], Any], base: Mapping[str, Any],
+                hist: T.History, cal: Any, day_kinds: Mapping[str, str], news_windows: Any,
+                fee_for_stop: Callable[[int], float], tick_value: float, market_entry_ticks: float,
+                trail: Mapping[str, np.ndarray], file_ranges: Mapping[str, tuple[float, float]], share: float,
+                line: float, years: Sequence[str], log: Callable[..., None] = lambda **kw: None
+                ) -> tuple[pd.DataFrame, Region]:
+    """The map (the block above): the band's ranges after their identity, each space session's box, its grid of
+    shares on the search `years` (the gate's key), the ceilings and envelopes. `route_of(design)` is the runner's
+    route of a survey design; `file_ranges` the loaded S1 range per S1 session."""
+    from extended import s1_range as S1R
+
+    lim = SR.limits()
+    pop = population_trails(hist, day_kinds=day_kinds, cal=cal, trail=trail)
+    band = band_ranges(pop, limits=lim, file_ranges=file_ranges, share=share)
+    s2 = space.dim("S2")
+    ws = w_grid(float(s2.lo), float(s2.hi))
+    boxes: dict[str, tuple[float, float] | None] = {}
+    grid: list[dict[str, Any]] = []
+    for sl in space.slots:
+        sess = sl.session
+        if sess in boxes:
+            continue
+        d1 = space.dim(SS.slot_dim(sl.name, "S1"))
+        boxes[sess] = box((float(d1.lo), float(d1.hi)), band[S1R.LEVER_SESSIONS[sess]])
+        log(stage="box", session=sess, box=boxes[sess])
+        if boxes[sess] is None:
+            continue
+        for k in k_grid(*boxes[sess]):
+            rt = route_of(reference_design(space, base, sess, k, ws[0]))
+            if [s.source for s in rt.slots] != [MAP_SOURCE]:
+                raise RangeRefused(f"REFUSED: the reference cell for {sess} is not one {MAP_SOURCE} component")
+            c = session_counts(rt, hist, cal=cal, day_kinds=day_kinds, news_windows=news_windows,
+                               fee_for_stop=fee_for_stop, tick_value=tick_value,
+                               market_entry_ticks=market_entry_ticks, trail=trail, ws=ws)
+            for w in ws:
+                by = {y: v for y, v in c[w].items() if y in set(years)}
+                grid.append({"session": sess, "w": float(w), "k": float(k),
+                             "trades": int(sum(v[0] for v in by.values())),
+                             "flat": int(sum(v[1] for v in by.values())), "share": unresolved_share(by, years)})
+            log(stage="grid", session=sess, k=k)
+    return map_frame(band=band, boxes=boxes, grid=grid, ws=ws, line=line)
+
+
+def _resolution(slot: str, session: str, region: Region) -> Callable[[Mapping[str, Any]], str | None]:
+    def fn(design: Mapping[str, Any]) -> str | None:
+        if design.get(SS.slot_dim(slot, "on")) != SS.ON:
+            return None
+        k, w = design.get(SS.slot_dim(slot, "S1")), design.get("S2")
+        if k is None or w is None:
+            return None                                     # an invalid design: the earlier class has refused it
+        c = region.ceiling(session, float(w))
+        if c is None:
+            return f"no feasible k for {session} at w {float(w):g} (Q-264)"
+        if float(k) > c + _EPS:
+            return f"k {float(k):g} above {session}'s resolution ceiling k*(w) = {c:g} at w {float(w):g} (Q-264)"
+        return None
+    return fn
+
+
+def resolved_space(space: SS.Space, region: Region) -> SS.Space:
+    """`space` with each slot's S1 box the region's (lowered to it, never widened), each session with no feasible k at
+    any w held off, and the joint constraint (`REFUSAL_CLASS`) a slot; every other dimension, constraint and fixed
+    lever unchanged."""
+    sess = {sl.name: sl.session for sl in space.slots}
+    dims = []
+    for d in space.dims:
+        if d.slot is not None and d.lever == "S1" and region.feasible(sess[d.slot]):
+            lo, hi = region.boxes[sess[d.slot]]
+            if lo < float(d.lo) - _EPS or hi > float(d.hi) + _EPS:
+                raise RangeRefused(f"{d.name}: the region's box {lo, hi} is not inside [{d.lo}, {d.hi}]")
+            d = dataclasses.replace(d, lo=float(lo), hi=float(hi))
+        elif d.slot is not None and d.name == SS.slot_dim(d.slot, "on") and not region.feasible(sess[d.slot]):
+            d = dataclasses.replace(d, values=(SS.OFF,))
+        dims.append(d)
+    cons = tuple(space.constraints) + tuple(
+        SS.Constraint(f"{sl.name} resolution", REFUSAL_CLASS, _resolution(sl.name, sl.session, region))
+        for sl in space.slots if region.feasible(sl.session))
+    return dataclasses.replace(space, dims=tuple(dims), constraints=cons)
+
+
+def kept_share(old: SS.Space, new: SS.Space, designs: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
+    """(kept, of): the designs of the old space (each admitted by it) the new space admits."""
+    got = [d for d in designs if old.check(d) is None]
+    return sum(new.check(d) is None for d in got), len(got)
+
+
+def load_map(path: Path | str, *, sha256: str, line: float) -> Region:
+    """The region from the map's result file: its raw sha256 the one cited (`sha256`), its manifest the map's clean
+    run (`SCRIPT`, a clean run, its gate line `line`), its rows the region's (`region_of`). Refused otherwise."""
+    import hashlib
+    import json
+
+    p = Path(path)
+    mp = Path(str(p) + ".manifest.json")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(sha256 or "")):
+        raise RangeRefused(f"REFUSED (Q-264): the resolution map's sha256 is not cited ({sha256!r}): the map's clean "
+                           f"run ({SCRIPT}) comes first")
+    if not p.is_file() or not mp.is_file():
+        raise RangeRefused(f"REFUSED (Q-264): no resolution map at {p} with its manifest")
+    raw = p.read_bytes()
+    got = hashlib.sha256(raw).hexdigest()
+    m = json.loads(mp.read_text(encoding="utf-8"))
+    why = []
+    if got != sha256:
+        why.append(f"its raw sha256 {got} is not the cited {sha256}")
+    if m.get("sha256") != got:
+        why.append("its sha256 is not the manifest's")
+    if m.get("script") != SCRIPT:
+        why.append(f"its script is {m.get('script')!r}")
+    if not ((m.get("provenance") or {}).get("clean_run") or {}).get("name"):
+        why.append("it is not a clean run's")
+    par = m.get("parameters") or {}
+    if par.get("line") != float(line):
+        why.append(f"its line {par.get('line')} is not the gate's {line}")
+    if why:
+        raise RangeRefused(f"REFUSED (Q-264): {p} -- " + "; ".join(why))
+    import io
+
+    return region_of(pd.read_csv(io.BytesIO(raw)), float(line))
+
+
 __all__ = ["TASK", "MAP_K_POINTS", "MAP_SOURCE", "MAP_ENTRY", "MAP_LATENCY", "RangeRefused", "k_grid",
-           "session_counts", "unresolved_share", "k_ceiling", "narrowed", "inside"]
+           "session_counts", "unresolved_share", "k_ceiling", "narrowed", "inside", "W_POINTS", "RESULT", "SCRIPT",
+           "SECTIONS", "COLUMNS", "REFUSAL_CLASS", "w_grid", "population_trails", "band_ranges", "box", "envelope",
+           "reference_design", "Region", "map_frame", "region_of", "compute_map", "resolved_space", "kept_share",
+           "load_map"]

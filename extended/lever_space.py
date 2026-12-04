@@ -306,6 +306,36 @@ def stop_caps() -> dict[str, Any]:
             "source": sa["source"]}
 
 
+#: Q-264 (1), the lead's ruling: the Combine's stop band the gate refuses outside (`survey_screen.stop_band_key`), read
+#: from Stage 2's vendored file as H4 reads it (`scripts/h4_rebaseline.py` `_load_nq_stop_band`: NQ, `combine`,
+#: `narrow_ticks` to `wide_ticks`); the route stands a day aside when its rounded stop lies outside the band
+#: intersected with the caps (`survey_route.limits`)
+STOP_BAND_REL = "vendor/stage2/results/stop_band.csv"
+STOP_BAND_MARKET, STOP_BAND_STATE = "NQ", "combine"
+
+
+def stop_band() -> dict[str, Any]:
+    """The Combine's NQ stop band in whole ticks, both edges inside: {"lo_ticks", "hi_ticks", "source", "sha256"}.
+    D-212 (1)'s consistent risk: below the floor the Combine's risk does not fit in the micro cap. Refused (LeverRefused)
+    unless the file holds exactly one such row of whole, ordered ticks."""
+    import csv
+    import hashlib
+
+    p = ROOT / STOP_BAND_REL
+    if not p.is_file():
+        raise LeverRefused(f"the stop band's file {STOP_BAND_REL} is absent")
+    raw = p.read_bytes()
+    rows = [r for r in csv.DictReader(raw.decode("utf-8").splitlines())
+            if r.get("market") == STOP_BAND_MARKET and r.get("state") == STOP_BAND_STATE]
+    if len(rows) != 1:
+        raise LeverRefused(f"{STOP_BAND_REL}: {len(rows)} rows for {STOP_BAND_MARKET} {STOP_BAND_STATE}, not one")
+    lo, hi = float(rows[0]["narrow_ticks"]), float(rows[0]["wide_ticks"])
+    if not (lo.is_integer() and hi.is_integer() and 1 <= lo <= hi):
+        raise LeverRefused(f"{STOP_BAND_REL}: the band [{lo}, {hi}] is not whole, ordered ticks")
+    return {"lo_ticks": int(lo), "hi_ticks": int(hi), "source": STOP_BAND_REL,
+            "sha256": hashlib.sha256(raw).hexdigest()}
+
+
 #: S1's search-year reading (Q-171): the result file the lever space loads S1's range from, once it exists
 S1_RESULT = "results/s1_range.csv"
 S1_PATH = ROOT / S1_RESULT
@@ -913,7 +943,7 @@ def load(firm: str = "topstep") -> dict[str, Range]:
 
 __all__ = ["TABLE", "LAYERS", "CLASSES", "SOURCES", "LeverRefused", "NotComputed", "NotDeclared", "DroppedLever",
            "Declared", "DECLARED", "declared", "rule", "rule_status", "trading_day", "session_windows",
-           "trading_dates", "session_window_range", "Range", "stop_caps", "Lever", "LEVERS", "bounds", "space",
+           "trading_dates", "session_window_range", "Range", "stop_caps", "STOP_BAND_REL", "stop_band", "Lever", "LEVERS", "bounds", "space",
            "refusals", "latency_cells", "check_design", "counts", "S1_RESULT", "S1_PATH", "stop_width", "load",
            "T7_RESULT", "T7_PATH", "ny_boundary", "check_ny_boundary", "deal_pools", "state_risk", "FIRMS",
            "require_declared", "HELD_UNTIL_WIRED", "held_value"]

@@ -1009,7 +1009,7 @@ def test_v3_b1_the_playbook_is_the_evaluations_execution_stop_and_size(text: str
               "in every design", "**no daily loss limit is in any draw**", "**C-1's end**, causal (E-321 (4)",
               "**the routing** is the engine's `able` routing (D-318; E-321 (5)", "**never a fixed size**",
               "a lookup the user follows by the account's state",
-              "**the route's three stand-aside reasons, exactly `survey_route.STAND_ASIDE`**",
+              "**the route's stand-aside reasons, exactly `survey_route.STAND_ASIDE`**",
               "**read per session** as `s1_range.LEVER_SESSIONS`", "`ny` for both NY AM and NY PM",
               "the playbook's stop equals the route's `survey_route.stops`",
               "**the playbook's contracts equal the firm path's taken-trade log, trade by trade**",
@@ -1024,7 +1024,7 @@ def test_v3_b1_the_playbook_is_the_evaluations_execution_stop_and_size(text: str
     # the names the text cites, against the merged code
     assert PBW.STATES == ("near_floor", "lower_tier", "eval_ceiling")
     assert callable(RN.registered_sizing) and callable(RN.check_sizing)
-    assert SR.STAND_ASIDE == ("no_trail", "below_floor", "above_cap")
+    assert SR.STAND_ASIDE == ("no_trail", "below_floor", "above_cap", "below_band", "above_band")
     for reason in SR.STAND_ASIDE:
         assert f"`{reason}`" in head, reason
     assert S1.LEVER_SESSIONS["ny_am"] == S1.LEVER_SESSIONS["ny_pm"] == "ny"

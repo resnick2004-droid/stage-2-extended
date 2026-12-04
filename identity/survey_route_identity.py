@@ -180,7 +180,8 @@ def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls
     """The NY AM slot's stand-aside reason on every day ('' where it trades), computed apart from
     `survey_route.stops`: Q-171's own trailing range (`s1_range.add_trailing` of `s1_range.day_table` on the
     history's arrays, its day kinds by `vol_descriptive.day_kind` with `fomc` and `bls`), `ny`'s times k, against
-    `lever_space.stop_caps()`, edges inclusive."""
+    `lever_space.stop_caps()`, edges inclusive, then the stop in whole ticks half up against the Combine band
+    (`lever_space.stop_band()`, edges inclusive; Q-264 (1))."""
     from extended import lever_space as LS
     from extended import s1_range as S1R
 
@@ -188,7 +189,7 @@ def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls
     arrays = {d: hist.day(i) for i, d in enumerate(days)}
     ref = S1R.add_trailing(S1R.day_table(pd.DataFrame({"day": days}), fomc=fomc, bls=bls, src=cal,
                                          day_arrays=lambda g: arrays[str(g["day"].iloc[0])]))
-    caps = LS.stop_caps()
+    caps, band = LS.stop_caps(), LS.stop_band()
     out = []
     for t in ref["trail_ny"].to_numpy(float):
         if not np.isfinite(t):
@@ -197,6 +198,10 @@ def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls
             out.append("below_floor")
         elif float(k) * t > int(caps["cap_ticks"]) * tick:
             out.append("above_cap")
+        elif int(np.floor(float(k) * t / tick + 0.5)) < band["lo_ticks"]:
+            out.append("below_band")
+        elif int(np.floor(float(k) * t / tick + 0.5)) > band["hi_ticks"]:
+            out.append("above_band")
         else:
             out.append("")
     return out

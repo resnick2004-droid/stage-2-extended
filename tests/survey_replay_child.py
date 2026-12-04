@@ -39,6 +39,9 @@ from extended import triggers as T  # noqa: E402
 import survey_parts_world as PW  # noqa: E402
 import survey_route_world as RW  # noqa: E402
 
+_BAND = RW.band_at_caps()
+_BAND.__enter__()     # Q-264: the toys' table as before the band (the subject here is the replay, not the stop)
+
 W_RR = 1.5
 SEEDS = (0, 1, 2)
 

@@ -21,6 +21,11 @@ design-wide dimension in place of one a slot, its range the loader's (the route'
 required** (item 6; section 3's S1 row, E-297 (3)): the space refuses (`PartsRefused`) unless S1's reading loads --
 in a clean checkout without `results/s1_range.csv` as anywhere else -- never falling back to a space without S1; the
 reading itself is `s1_range.load_range`'s, which refuses any file but the pinned one (`s1_range.PINNED_SHA256`).
+**The resolution map** (Q-264, the lead's ruling): with `resolution={"result": <path>, "sha256": <its raw sha256>}` the
+space is the map's (`resolution_range.load_map`, then `resolved_space`): each slot's S1 box the file's range intersected
+with the Combine band's, a session with no feasible k at any w held off, and the joint constraint k <= k*(w) a slot,
+refused at sampling under the class `resolution`; a sha256 not cited, a file not the map's clean run, or a line other
+than the gate's refuses (`PartsRefused`). Without it the space is the box above (the tests' and the map's own).
 `k_max(space)` is the plateau's largest axes neighbourhood on the built space, every lever's neighbours counted, the
 categoricals' read beside included (section 13's bound on the plateau's cells: refused above `K_MAX_DECLARED`);
 `k_stepped(space)` the largest **tested** neighbourhood -- continuous and integer levers only, the categoricals read
@@ -256,10 +261,25 @@ def uncrossed(design: Mapping[str, Any]) -> str | None:
 
 
 def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]], held: Mapping[str, str],
-               design_wide: Sequence[str]) -> SS.Space:
-    """The survey's space (the module docstring): the loader's, S1 required, narrowed by the declaration."""
+               design_wide: Sequence[str], resolution: Mapping[str, Any] | None = None) -> SS.Space:
+    """The survey's space (the module docstring): the loader's, S1 required, narrowed by the declaration, and by the
+    resolution map when one is cited (Q-264)."""
     require_s1()
-    return _narrow(SS.from_lever_space(slots=dict(slots)), sources, held, design_wide)
+    space = _narrow(SS.from_lever_space(slots=dict(slots)), sources, held, design_wide)
+    if resolution is None:
+        return space
+    from extended import resolution_range as RES
+    from extended import t7_forecast as T7
+
+    if not isinstance(resolution, Mapping) or set(resolution) != {"result", "sha256"}:
+        raise PartsRefused(f"REFUSED (Q-264): the resolution map is cited as {{result, sha256}}, got {resolution!r}")
+    line, _ = T7.admission_line()
+    try:
+        region = RES.load_map(Path(LS.ROOT) / str(resolution["result"]), sha256=str(resolution["sha256"]),
+                              line=float(line))
+        return RES.resolved_space(space, region)
+    except RES.RangeRefused as e:
+        raise PartsRefused(str(e)) from None
 
 
 def route_space(slots: Mapping[str, int]) -> SS.Space:

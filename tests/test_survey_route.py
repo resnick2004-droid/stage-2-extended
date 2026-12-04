@@ -509,7 +509,7 @@ def one_w(sp, world):
     out = {}
     for w in (1.5, 1.0):
         d = RW.with_slot(sp, RW.base_point(sp), "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120,
-                         S1=0.2, S2=w)
+                         S1=0.4, S2=w)
         out[w] = SR.build(_route(sp, d), world["hist"], **RW.build_kw(world["hist"], world["cal"]))
     return out
 
@@ -731,14 +731,14 @@ def test_the_survey_never_learns_a_route_refusal_as_an_infeasible_cell(sp):
 
 def test_the_tick_the_overrides_and_a_missing_s2_refuse(sp, world, built):
     """m-8: a tick other than the one `band_ticks` rounds on, a trailing range of another history's length or
-    sessions, caps other than `lever_space.stop_caps()`, a space without S2, and a held-out day under `decisions` with
+    sessions, limits other than `survey_route.limits()` (the caps and, Q-264, the band), a space without S2, and a held-out day under `decisions` with
     a trailing range passed: each refuses by name, each with its mutant."""
     rt, _ = built
     hist, kw = world["hist"], RW.build_kw(world["hist"], world["cal"])
     with pytest.raises(SR.RouteRefused, match="band_ticks rounds on"):
-        SR.stop_on(0.2, 80.0, LS.stop_caps(), tick=0.5)
+        SR.stop_on(0.2, 80.0, SR.limits(), tick=0.5)
     m = _edit("stop_on", "if float(tick) != float(V.TICK):", "if False:")
-    assert m(0.2, 200.0, LS.stop_caps(), tick=0.5)[0] is not None
+    assert m(0.2, 200.0, SR.limits(), tick=0.5)[0] is not None
     with pytest.raises(SR.RouteRefused, match="band_ticks rounds on"):
         SR.build(rt, hist, **kw, tick=0.5)                                  # build hands its tick to the stops
     trail = SR.trailing(hist, day_kinds=kw["day_kinds"], cal=world["cal"])
@@ -750,10 +750,10 @@ def test_the_tick_the_overrides_and_a_missing_s2_refuse(sp, world, built):
                      trail={k: v for k, v in trail.items() if k != "asia"})
     mt = _edit("check_trail", "if bad:", "if False:")
     assert mt(short, hist) is short
-    caps = dict(LS.stop_caps(), floor_ticks=LS.stop_caps()["floor_ticks"] - 1)
-    with pytest.raises(SR.RouteRefused, match="not lever_space.stop_caps"):
+    caps = dict(SR.limits(), floor_ticks=LS.stop_caps()["floor_ticks"] - 1)
+    with pytest.raises(SR.RouteRefused, match="not survey_route.limits"):
         SR.stops(rt, trail, caps)
-    mc = _edit("check_caps", "if any(k not in caps or caps[k] != real[k] for k in keys):", "if False:")
+    mc = _edit("check_caps", "if any(k not in caps or caps[k] != real[k] for k in LIMIT_KEYS):", "if False:")
     assert mc(caps) is caps
     d = RW.point(sp)
     nos2 = dataclasses.replace(sp, dims=tuple(x for x in sp.dims if x.lever != "S2"))
@@ -797,12 +797,12 @@ def _two_barrier(sp, both: bool):
     h[W.bar_of(10, 0)] = 18050.0 + W.TICK                                # a tick through the high: the fade sells 18050
     j = W.bar_of(10, 30)
     if both:
-        h[j], l[j] = 18050.0 + 21.0, 18050.0 - 21.0                      # stop (+20 pts) and target (-20 pts) in one bar
+        h[j], l[j] = 18050.0 + 26.0, 18050.0 - 26.0                      # stop (+25 pts) and target (-25 pts) in one bar
     else:
-        h[j], l[j] = 18050.0, 18050.0 - 21.0                             # the target alone
+        h[j], l[j] = 18050.0, 18050.0 - 26.0                             # the target alone
     hist = DT.history_from_arrays(days, arrs)
     d = RW.with_slot(sp, RW.base_point(sp), "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120,
-                     S1=0.2, S2=1.0)
+                     S1=0.25, S2=1.0)            # 100 ticks: inside the band (Q-264)
     rt = _route(sp, d)
     kw = dict(RW.build_kw(hist, RW.calendar_of(days)), cal=RW.calendar_of(days))
     return SR.build(rt, hist, **kw)
@@ -812,7 +812,7 @@ def test_stop_first_on_a_two_barrier_bar(sp):
     both, alone = _two_barrier(sp, True), _two_barrier(sp, False)
     for out in (both, alone):
         last = out.trades[out.trades["date"] == out.trades["date"].max()]
-        assert len(last) == 1 and int(last.iloc[0]["S"]) == 80 and last.iloc[0]["side"] == "short"
+        assert len(last) == 1 and int(last.iloc[0]["S"]) == 100 and last.iloc[0]["side"] == "short"
     assert both.trades.iloc[-1]["o_1"] == "s"                            # both barriers: the stop
     assert alone.trades.iloc[-1]["o_1"] == "t"                           # the positive control: the target
 

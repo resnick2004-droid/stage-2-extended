@@ -48,6 +48,13 @@ def test_an_evaluation_at_zero_contracts_with_room_left_ends():
     assert out["ended_out_of_room"] > 0 and out["sat"] > 0
 
 
+def test_the_evaluation_ceiling_cannot_bind_under_the_band():
+    """Q-264: the evaluation's ceiling is unreachable at the band's least stop at S3's top (the control above it)."""
+    out = _child("ceiling-under-band")
+    assert out["ok"], out["problems"]
+    assert out["most"] < out["cap"] < out["before"]
+
+
 def test_the_out_of_room_threshold_is_causal():
     """E-321 ruling 1: (a) fixed-stop jobs equal the vendored path; (b) the threshold unmoved by later days' stops;
     (c) the log minimum restored is killed on a range-scaled toy."""

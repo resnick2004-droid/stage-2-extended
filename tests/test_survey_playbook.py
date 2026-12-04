@@ -46,7 +46,8 @@ def test_the_playbook_is_the_design_tested_on_the_taken_trade_log_in_three_state
 
 # ------------------------------------------------------------------------------------------------ in process
 
-STOP = PBW.StopRule(k=0.5, session="ny", floor_ticks=45, cap_ticks=400, tick=0.25)
+STOP = PBW.StopRule(k=0.5, session="ny", floor_ticks=45, cap_ticks=400, tick=0.25, band_lo_ticks=45, band_hi_ticks=400)
+BAND = PBW.StopRule(k=0.5, session="ny", floor_ticks=45, cap_ticks=400, tick=0.25, band_lo_ticks=82, band_hi_ticks=300)
 
 
 @pytest.mark.parametrize("trail,want", [
@@ -61,6 +62,17 @@ STOP = PBW.StopRule(k=0.5, session="ny", floor_ticks=45, cap_ticks=400, tick=0.2
 def test_the_stop_rule(trail, want):
     assert STOP.stop(trail) == want
     assert set(r for _, r in [STOP.stop(x) for x in (float("nan"), 1.0, 1e6)]) <= set(SR.STAND_ASIDE) | {""}
+
+
+@pytest.mark.parametrize("trail,want", [
+    (81.5 * 0.25 / 0.5, (82, "")),                          # 81.5 ticks rounds half up onto the band's floor: inside
+    (81.49 * 0.25 / 0.5, (None, "below_band")),             # Q-264 (1): the rounded stop below the band
+    (300 * 0.25 / 0.5, (300, "")),
+    (300.5 * 0.25 / 0.5, (None, "above_band")),             # rounds to 301
+    (50 * 0.25 / 0.5, (None, "below_band")),                # inside the caps, below the band
+])
+def test_the_stop_rule_stands_aside_outside_the_band(trail, want):
+    assert BAND.stop(trail) == want
 
 
 SIZE = PBW.SizeRule(risk={"combine": 1000.0, "funded": 900.0}, tick_value=0.5, combine_micros=50,

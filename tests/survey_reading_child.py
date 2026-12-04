@@ -9,7 +9,8 @@ toy world), the vendored tree on its path, never the bar store. Prints one JSON 
     python tests/survey_reading_child.py stop-columns   # the stop-column check on the toy route and its plants
 
 **The synthetic world** (`world`): the toy bars, calendar and day kinds of `survey_runner_child`, a stop band wide
-enough for every toy stop, no news window, the major-news floor's calendar as the floor reads it before F-13's pin
+enough for every toy stop (the route's own stood in at the caps, Q-264: `survey_route_world.band_at_caps`), no news
+window, the major-news floor's calendar as the floor reads it before F-13's pin
 (`survey_parts.load_news`: the vendored BLS and FOMC files, BEA undeclared; Q-246's follow-up), the toy fee, and the
 four baselines stood in by toy design jobs (each its
 own S3: their engines and causal thresholds are the real baseline path's, their schedules the toy route's). Its coin
@@ -65,6 +66,8 @@ PARAMS = {"rl3": {"kind": RN.RL3_KIND, "cutoff": WK.slot(14, 30)}}
 
 _S1 = RW.s1_loaded()
 _S1.__enter__()                      # S1's stand-in for the whole child (the route's space reads S1)
+_BAND = RW.band_at_caps()
+_BAND.__enter__()                    # Q-264: the route's band stood in as the world's (wide) gate band is
 
 
 def toy(sp, *, london=True, ny_am=True, **over) -> dict:

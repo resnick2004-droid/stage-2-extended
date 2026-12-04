@@ -1,7 +1,9 @@
 """Q-215's synthetic world for `extended/survey_route.py`: the real Topstep $50K lever space with S1 read from a
 synthetic range (the loader's reading stood in: the tests' own k ranges, never `results/s1_range.csv`), synthetic NQ
 bars (`extended/synthetic_bars.py`) and a synthetic void calendar (every overnight clean, the toys' own last bars). No
-bar store, no result file, no held-out day.
+bar store, no result file, no held-out day. Q-264: the route stands a day aside outside the Combine's stop band
+(Stage 2's `stop_band.csv`, its NQ Combine row), so `point`'s k sit where the toys' trailing ranges put most stops
+inside it (NY PM's partly below it, so a band stand-aside is in its counts).
 
 Seeds, named by role (searched on 2026-11-27 over every ref, every worktree, the main tree and the vendored snapshot:
 no other token of any of them): `SEED_ROUTE_BARS` the toys' bars; `SEED_ROUTE_SHIFT` the shift test's arbitrary values,
@@ -55,6 +57,22 @@ def s1_loaded(ranges: Mapping[str, tuple[float, float]] = K_RANGES):
         yield
     finally:
         LS._COMPUTED["S1"], LS._s1_reading = old
+
+
+@contextlib.contextmanager
+def band_at_caps():
+    """Q-264: the route's stop band stood in by the caps themselves (the route as it was before Q-264), for the
+    children whose subject is not the band and whose toys' stops sit mostly below the Combine's band on these calm
+    bars (the replay's identity and levers, the reading call -- whose world's gate band is stood in as wide already).
+    The band's own tests (`test_one_band.py`, `test_survey_route.py`, the runner child) run with the real band."""
+    caps = LS.stop_caps()
+    old = LS.stop_band
+    LS.stop_band = lambda: {"lo_ticks": int(caps["floor_ticks"]), "hi_ticks": int(caps["cap_ticks"]),
+                            "source": "synthetic: the caps (survey_route_world.band_at_caps)", "sha256": "0" * 64}
+    try:
+        yield
+    finally:
+        LS.stop_band = old
 
 
 @contextlib.contextmanager
@@ -143,9 +161,9 @@ def with_slot(sp: SS.Space, d: Mapping[str, Any], slot: str, **lv: Any) -> dict[
 def point(sp: SS.Space) -> dict[str, Any]:
     """The tests' three-component design: London P-14 at market (L 5), NY AM RL3 (pd, fade), NY PM P-14 limit (L 2)."""
     d = base_point(sp)
-    d = with_slot(sp, d, "london.0", T1="p14", T4=5, T5="market", first=60, last=300, S1=0.5, S2=1.5)
-    d = with_slot(sp, d, "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120, S1=0.2, S2=1.0)
-    d = with_slot(sp, d, "ny_pm.0", T1="p14", T4=2, T5="limit", first=0, last=120, S1=0.15, S2=2.0)
+    d = with_slot(sp, d, "london.0", T1="p14", T4=5, T5="market", first=60, last=300, S1=0.65, S2=1.5)
+    d = with_slot(sp, d, "ny_am.0", T1="rl3", T4=None, T5=SS.TICKET, first=30, last=120, S1=0.4, S2=1.0)
+    d = with_slot(sp, d, "ny_pm.0", T1="p14", T4=2, T5="limit", first=0, last=120, S1=0.27, S2=2.0)
     for name in sp.names():
         d.setdefault(name, None)
     return d
