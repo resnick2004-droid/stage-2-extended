@@ -1,0 +1,10 @@
+host: Mac.lan (darwin)
+  [H4-B naive_coinp7] batch 1/7 (900..920), 1331.6s
+  [H4-B naive_coinp7] batch 2/7 (921..941), 1331.6s
+  [H4-B naive_coinp7] batch 3/7 (942..962), 1829.2s
+  [H4-B naive_coinp7] batch 4/7 (963..983), 1857.8s
+  [H4-B naive_coinp7] batch 5/7 (984..1004), 2169.8s
+  [H4-B naive_coinp7] batch 6/7 (1005..1025), 2169.8s
+  [H4-B naive_coinp7] batch 7/7 (1026..1033), 2169.8s
+H4-B naive_coin done in 2171.9s -> /Users/ryanresnick/stage2-extended-runs/h4-b-coin-p7/results/h4_units_naive_coin_p7.csv
+EXIT 0

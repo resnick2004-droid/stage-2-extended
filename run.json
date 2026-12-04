@@ -1,0 +1,71 @@
+{
+  "agent_head": "cf59ff721b1689c00776c49cb5353243e7ffc3f2",
+  "assignment": {
+    "command": "python scripts/h4_rebaseline.py --part H4-B --baseline naive_coin --start-lo 900 --start-hi 1034 --part-tag p7 --workers 2",
+    "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
+    "hours": 6.0,
+    "mem_gb": 3.0,
+    "name": "h4-b-coin-p7",
+    "outputs": [
+      "results/h4_units_naive_coin_p7.csv",
+      "results/h4_trades_naive_coin_p7.csv",
+      "results/h4_readings_naive_coin_p7.csv"
+    ],
+    "task": "Q-188b"
+  },
+  "compressed": {
+    "results/h4_readings_naive_coin_p7.csv": {
+      "gz_bytes": 8687,
+      "gz_sha256": "dc5e41c689e5dc1b474b661f9c0c744f52040e4351625741985622f2b42a354a",
+      "path": "results/h4_readings_naive_coin_p7.csv.gz",
+      "raw_bytes": 40501,
+      "raw_sha256": "068fe55d8c0dc0bb8772cbe89cab06c4b618ff4a6d13c1f93d34fd9e3efa252e"
+    },
+    "results/h4_trades_naive_coin_p7.csv": {
+      "gz_bytes": 5141682,
+      "gz_sha256": "5fed5b4d12b5aeec2ce3592f31d9bc5f8ac613235f5e7bce79572238c1467e86",
+      "path": "results/h4_trades_naive_coin_p7.csv.gz",
+      "raw_bytes": 35964047,
+      "raw_sha256": "0f67138d9f8ba19128cab98455cf95d42cab38222dd799a68813cf872e545c36"
+    },
+    "results/h4_units_naive_coin_p7.csv": {
+      "gz_bytes": 4263169,
+      "gz_sha256": "e6bc4c91263b722e45f76150faade823a1708289ba0d128bad567fb04a89b19c",
+      "path": "results/h4_units_naive_coin_p7.csv.gz",
+      "raw_bytes": 27431000,
+      "raw_sha256": "598757a1a3c1982283595d15f2eb0cd1a52cd5778cef26de147009a0f31e8a11"
+    }
+  },
+  "exit": 0,
+  "files": {
+    "results/h4_readings_naive_coin_p7.csv": "068fe55d8c0dc0bb8772cbe89cab06c4b618ff4a6d13c1f93d34fd9e3efa252e",
+    "results/h4_readings_naive_coin_p7.csv.manifest.json": "88483fddfa9c89cfba996f324c922c60bf11931a8acc7c4a937c492763c49dee",
+    "results/h4_trades_naive_coin_p7.csv": "0f67138d9f8ba19128cab98455cf95d42cab38222dd799a68813cf872e545c36",
+    "results/h4_trades_naive_coin_p7.csv.manifest.json": "2976e7535a263da76887d20809a41901d132826d844291504d242e2278489942",
+    "results/h4_units_naive_coin_p7.csv": "598757a1a3c1982283595d15f2eb0cd1a52cd5778cef26de147009a0f31e8a11",
+    "results/h4_units_naive_coin_p7.csv.manifest.json": "ce90185fb2a4ee469b608a8b170474885145017b86d97ab03f44ed3002876f8d"
+  },
+  "finished": "2026-12-02T19:47:19+00:00",
+  "guard_recheck": {
+    "failed_when": "2026-12-02T19:47:20+00:00",
+    "files_matched_marker": false,
+    "files_not_newer_than_log": true,
+    "finished_is": "the computation's end: the write time of the log's last line, 'EXIT 0'",
+    "origin_master": "cf59ff721b1689c00776c49cb5353243e7ffc3f2",
+    "rechecked": "2026-12-04T12:19:22+00:00"
+  },
+  "gzip": {
+    "format": "gzip",
+    "level": 9,
+    "limit_bytes": 95000000,
+    "mtime": 0,
+    "name": null
+  },
+  "host": "Mac.lan",
+  "log": "run.log",
+  "log_sha256": "f4244dc610093e790f147c530ce351ce1902652cf1f598547d35c5f3d5fa553f",
+  "origin_master": "cf59ff721b1689c00776c49cb5353243e7ffc3f2",
+  "platform": "darwin",
+  "python": "3.12.14",
+  "run": "h4-b-coin-p7"
+}
