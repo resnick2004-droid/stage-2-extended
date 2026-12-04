@@ -191,3 +191,49 @@ def test_i2s_stand_aside_check_reads_every_day_not_the_counts():
     ns: dict = {}
     exec(compile("from __future__ import annotations\n" + new_src, ID.__file__, "exec"), ID.__dict__, ns)
     assert ns["aside_problems"](route, apart, days) == []                  # the counts-only mutant passes them
+
+
+def test_i2_at_a_design_band_exercises_both_band_stand_asides_and_fails_on_a_planted_band(toy, sp1, monkeypatch):
+    """The Q-264 red team's m-4: the route read at a design's own band (S3, S4 placed so the band sits inside the
+    toy's stops) stands days aside both `below_band` and `above_band`, and I-2 holds against the references and the
+    stand-asides computed apart; a route whose band floor is planted one tick higher fails the stand-aside check."""
+    import inspect
+    import textwrap
+
+    from extended import lever_space as LS
+    from extended import resolution_range as RES
+    from extended import survey_route as SR
+
+    cutoff = int(ID._early_look().CUTOFF)
+    early = _early(toy, cutoff)
+    rt = SR.at_caps(SR.route(sp1, ID.rl3_point(sp1), side_rules={"rl3": "fade"},
+                             source_params={"rl3": {"kind": "pd", "cutoff": cutoff}}))
+    trail = SR.trailing(toy["hist"], day_kinds=toy["kinds"], cal=toy["cal"])
+    st = sorted(s for s, _ in SR.stops(rt, trail, tick=W.TICK)[ID.SLOT] if s is not None)
+    lo, hi = st[len(st) // 3], st[2 * len(st) // 3]
+    rc = RES.risk_caps()
+    s3 = min(lo * rc["S3"] * rc["tick_value"], float(sp1.dim("S3").hi))
+    s4 = hi * rc["tick_value"]
+    db = LS.design_band(s3, s4)
+    assert st[0] < db["lo_ticks"] <= db["hi_ticks"] < st[-1], (st[0], st[-1], db)
+    ok = ID.route_identity(sp1, toy["hist"], toy["kinds"], toy["cal"], kind="pd", cutoff=cutoff,
+                           rule={"hi": "fade", "lo": "fade"}, early=early, record=_record(early),
+                           fee_for_stop=lambda s: RW.FEE + s / 1000.0, tick_value=RW.TICK_VALUE,
+                           market_entry_ticks=RW.ENTRY_TICKS, tick=W.TICK, risks=(s3, s4))
+    assert ok["holds"] is True and ok["stand_aside_equal"] is True and ok["stop_groups_unequal"] == [], ok
+    assert ok["band"] == (db["lo_ticks"], db["hi_ticks"])
+    assert ok["stand_aside_apart"]["below_band"] > 0 and ok["stand_aside_apart"]["above_band"] > 0, ok
+    assert ok["stand_aside"]["below_band"] == ok["stand_aside_apart"]["below_band"]
+    assert ok["stand_aside"]["above_band"] == ok["stand_aside_apart"]["above_band"]
+    src = textwrap.dedent(inspect.getsource(SR.stop_on))
+    old = 'if s < int(caps["band_lo_ticks"]):'
+    assert src.count(old) == 1
+    ns: dict = {}
+    exec(compile("from __future__ import annotations\n" + src.replace(old, 'if s < int(caps["band_lo_ticks"]) + 1:'),
+                 SR.__file__, "exec"), SR.__dict__, ns)
+    monkeypatch.setattr(SR, "stop_on", ns["stop_on"])
+    bad = ID.route_identity(sp1, toy["hist"], toy["kinds"], toy["cal"], kind="pd", cutoff=cutoff,
+                            rule={"hi": "fade", "lo": "fade"}, early=early, record=_record(early),
+                            fee_for_stop=lambda s: RW.FEE + s / 1000.0, tick_value=RW.TICK_VALUE,
+                            market_entry_ticks=RW.ENTRY_TICKS, tick=W.TICK, risks=(s3, s4))
+    assert bad["holds"] is False and bad["stand_aside_equal"] is False, bad

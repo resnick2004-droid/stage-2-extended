@@ -313,3 +313,30 @@ def test_the_preflight_refuses_cheaply_without_s1_and_holds_with_it():
         assert not pf["holds"] and len(pf["why"]) == 1 and "S1 does not load" in pf["why"][0], pf
     assert pf["seconds"] < 120
     assert PI.main(["--preflight"]) == (0 if pf["holds"] else 1)
+
+
+def test_the_stop_reference_identity_runs_after_the_world_and_refuses_a_difference(tmp_path):
+    """Q-264 round 5: `stop_identity(world)` runs right after the world's load, before any table is read; a difference
+    (`resolution_range.RangeRefused`) refuses the pilot; the positive control holds and the measurement goes on."""
+    from extended import resolution_range as RNG
+
+    b = PI.block()
+    prot = PI.protocols(b)
+    cands = [{"i": i} for i in range(3)]
+    seen = []
+
+    def differs(w):
+        seen.append(w)
+        raise RNG.RangeRefused("REFUSED (Q-264 round 5): the stop reference differs from the route's trailing ranges")
+
+    rn = Runner(passing={0})
+    with pytest.raises(PI.PilotRefused, match="round 5"):
+        PI.measure(rn, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
+                   timers=PI.Timers(), scratch=tmp_path / "a", fresh_paths=FRESH, stop_identity=differs)
+    assert seen == [rn.world] and not [c for c in rn.calls if c[0] == "table_keys"]
+    held = []
+    rn = Runner(passing={0})
+    rows, info = PI.measure(rn, lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7, peak=lambda: 1.0,
+                            timers=PI.Timers(), scratch=tmp_path / "b", fresh_paths=FRESH,
+                            stop_identity=held.append)
+    assert held == [rn.world] and info["design_index"] == 0

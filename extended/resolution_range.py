@@ -216,6 +216,14 @@ def inside(space: SS.Space, narrow: SS.Space, design: Mapping[str, Any]) -> bool
 # guard `risk_bound` refuses a hand-built design above its bound and never fires on a drawn one. s_ref reads the
 # pinned S1 box's k draws, the slots and the trailing ranges of the search years only (`StopReference` refuses any day
 # after 2023-12-29): no outcome, no coin, no held-out day; cached by (session, k).
+#
+# **Round 5 (the lead's ruling): the stop reference is a pinned input, never a bar read in the pilot's preflight.** The
+# map's clean run also writes `STOPS_RESULT` (`StopReference.frame`: per S1 session and search-year day, T(d) in ticks,
+# blank where undefined; no price level, no point value, no clock time -- the licence guard holds it on the synthetic
+# world) with its manifest through the results writer. `StopReference.load` verifies the cited raw sha256, the manifest
+# (the map's script, a clean run) and the search years, and is what `survey_parts.make_space(stops=...)` takes; after
+# its world load the pilot checks the file equals `survey_route.trailing` on the bars, day for day
+# (`check_stop_identity`), and refuses on any difference.
 
 #: w points across S2's range, both ends (the ruling: at least 5)
 W_POINTS = 5
@@ -537,6 +545,9 @@ def resolved_space(space: SS.Space, region: Region, stops: "StopReference | None
 #: the risk dimensions bounded by the design's own stops, and their refusal classes (`search_space.REFUSAL_CLASSES`)
 RISK_DIMS = ("S3", "S4")
 ROOM_CLASS, BOUND_CLASS = "risk_room", "risk_bound"
+#: round 5: the stop reference's file (the map's clean run writes it beside the map) and its columns
+STOPS_RESULT = "results/f13_stop_reference.csv"
+STOPS_COLUMNS = ("session", "day", "trail_ticks")
 
 
 class StopReference:
@@ -562,6 +573,74 @@ class StopReference:
         self.caps = {**c, "band_lo_ticks": int(c["floor_ticks"]), "band_hi_ticks": int(c["cap_ticks"])}
         self._stops: dict[tuple[str, float], np.ndarray] = {}
         self._ref: dict[tuple[tuple[str, float], ...], float | None] = {}
+
+    # -- round 5: the pinned file
+    def frame(self) -> pd.DataFrame:
+        """The file's rows (`STOPS_COLUMNS`): per S1 session, per day in order, T(d) in ticks (points / the tick, exact
+        in binary), NaN (written blank) where the trailing range is undefined."""
+        from extended import s1_range as S1R
+        from extended import vol_descriptive as V
+
+        rows = [{"session": x, "day": d, "trail_ticks": float(t) / float(V.TICK)}
+                for x in S1R.SESSIONS for d, t in zip(self.days, self.trail[x])]
+        return pd.DataFrame(rows, columns=list(STOPS_COLUMNS))
+
+    @classmethod
+    def from_csv(cls, raw: bytes) -> "StopReference":
+        """The reference a file's bytes hold: exactly `STOPS_COLUMNS`, every S1 session on the same days in the same
+        order, each T(d) a finite non-negative number of ticks or blank; the days then checked by the constructor."""
+        import io
+
+        from extended import s1_range as S1R
+        from extended import vol_descriptive as V
+
+        f = pd.read_csv(io.BytesIO(raw), dtype={"session": str, "day": str}, keep_default_na=False)
+        if tuple(f.columns) != STOPS_COLUMNS:
+            raise RangeRefused(f"REFUSED: the stop reference's columns are {tuple(f.columns)}, not {STOPS_COLUMNS}")
+        if tuple(dict.fromkeys(f["session"])) != tuple(S1R.SESSIONS):
+            raise RangeRefused(f"REFUSED: the stop reference's sessions are not {S1R.SESSIONS} in order")
+        days = tuple(f.loc[f["session"] == S1R.SESSIONS[0], "day"])
+        trail = {}
+        for x in S1R.SESSIONS:
+            g = f[f["session"] == x]
+            if tuple(g["day"]) != days or len(set(days)) != len(days):
+                raise RangeRefused(f"REFUSED: the stop reference's {x} rows are not the same distinct days in order")
+            cells = [str(c).strip() for c in g["trail_ticks"]]
+            v = np.array([float("nan") if c == "" else float(c) for c in cells])
+            if (np.isinf(v) | (v < 0)).any() or any(c != "" and not np.isfinite(float(c)) for c in cells):
+                raise RangeRefused(f"REFUSED: the stop reference's {x} column holds a value that is not a range")
+            trail[x] = v * float(V.TICK)
+        return cls(days, trail)
+
+    @classmethod
+    def load(cls, path: Path | str, *, sha256: str) -> "StopReference":
+        """The reference from the map's clean run's file: its raw sha256 the one cited, its manifest the map's script's
+        and a clean run's; then `from_csv`. Refused otherwise."""
+        import hashlib
+        import json
+
+        p = Path(path)
+        mp = Path(str(p) + ".manifest.json")
+        if not re.fullmatch(r"[0-9a-f]{64}", str(sha256 or "")):
+            raise RangeRefused(f"REFUSED (Q-264 round 5): the stop reference's sha256 is not cited ({sha256!r}): the "
+                               f"map's clean run ({SCRIPT}) comes first")
+        if not p.is_file() or not mp.is_file():
+            raise RangeRefused(f"REFUSED (Q-264 round 5): no stop reference at {p} with its manifest")
+        raw = p.read_bytes()
+        got = hashlib.sha256(raw).hexdigest()
+        m = json.loads(mp.read_text(encoding="utf-8"))
+        why = []
+        if got != sha256:
+            why.append(f"its raw sha256 {got} is not the cited {sha256}")
+        if m.get("sha256") != got:
+            why.append("its sha256 is not the manifest's")
+        if m.get("script") != SCRIPT:
+            why.append(f"its script is {m.get('script')!r}")
+        if not ((m.get("provenance") or {}).get("clean_run") or {}).get("name"):
+            why.append("it is not a clean run's")
+        if why:
+            raise RangeRefused(f"REFUSED (Q-264 round 5): {p} -- " + "; ".join(why))
+        return cls.from_csv(raw)
 
     def stops(self, session: str, k: float) -> np.ndarray:
         """A lever session's component at multiple k: its stop in ticks on each day, NaN where it gives none --
@@ -598,6 +677,29 @@ class StopReference:
                 low = np.where(np.isfinite(m), m, np.inf).min(axis=0)[has]
                 self._ref[key] = float(S1R.quantile(low, 0.5)) if low.size else None
         return self._ref[key]
+
+
+def check_stop_identity(ref: StopReference, days: Sequence[Any], trail: Mapping[str, Any]) -> None:
+    """Round 5's identity: the pinned reference equals the route's trailing ranges on the bars (`days`, `trail` as
+    `survey_route.trailing` gives them), day for day and session by session, exactly in ticks (blank where undefined).
+    Refused (`RangeRefused`) on any difference, naming the session and the count, never a value."""
+    from extended import s1_range as S1R
+    from extended import vol_descriptive as V
+
+    days = tuple(str(d)[:10] for d in days)
+    if days != ref.days:
+        raise RangeRefused(f"REFUSED (Q-264 round 5): the stop reference's {len(ref.days)} days are not the world's "
+                           f"{len(days)}")
+    bad = []
+    for x in S1R.SESSIONS:
+        a = np.asarray(trail[x], dtype=float) / float(V.TICK)
+        b = ref.trail[x] / float(V.TICK)
+        same = (np.isnan(a) & np.isnan(b)) | (a == b)
+        if a.shape != b.shape or not same.all():
+            bad.append(f"{x}: {int((~same).sum()) if a.shape == b.shape else 'a different length'}")
+    if bad:
+        raise RangeRefused("REFUSED (Q-264 round 5): the stop reference differs from the route's trailing ranges on "
+                           "the bars -- " + "; ".join(bad))
 
 
 def risk_caps() -> dict[str, float]:
@@ -738,5 +840,6 @@ __all__ = ["TASK", "MAP_K_POINTS", "MAP_SOURCE", "MAP_ENTRY", "MAP_LATENCY", "Ra
            "session_counts", "unresolved_share", "k_ceiling", "narrowed", "inside", "W_POINTS", "RESULT", "SCRIPT",
            "SECTIONS", "COLUMNS", "REFUSAL_CLASS", "w_grid", "population_trails", "caps_ranges", "box", "envelope",
            "reference_design", "Region", "map_frame", "region_of", "compute_map", "W_DIM", "resolved_space",
-           "RISK_DIMS", "ROOM_CLASS", "BOUND_CLASS", "StopReference", "risk_caps", "risk_bounds", "risk_bounded",
+           "RISK_DIMS", "ROOM_CLASS", "BOUND_CLASS", "STOPS_RESULT", "STOPS_COLUMNS", "StopReference",
+           "check_stop_identity", "risk_caps", "risk_bounds", "risk_bounded",
            "kept_share", "load_map"]

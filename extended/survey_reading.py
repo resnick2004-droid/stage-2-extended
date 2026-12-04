@@ -432,12 +432,25 @@ def unit_rows(rec: Any, st: Start, seeds: Sequence[int], *, name: str, arm: str,
     return out
 
 
-def table_band(rt_trades: Any) -> tuple[float, float]:
+def table_band(rt_trades: Any, route: Any) -> tuple[float, float]:
     """The band the gate's `stop_band` key reads (Q-264 round 2): the one the design's route stood aside outside, at its
-    own state risks (`survey_route.RouteTrades.band`, set by `survey_route.build`) -- never the world's fixed one."""
+    own state risks (`survey_route.RouteTrades.band`, set by `survey_route.build`) -- never the world's fixed one.
+    **Checked apart** (the Q-264 red team's m-3): refused when the table or the route was built at the caps alone
+    (`survey_route.at_caps`: the map's and the route identity's, never a reading's), and when the table's band is not
+    `lever_space.design_band` recomputed at the route's own S3 and S4 (its firm levers, `survey_route.risks`)."""
+    from extended import lever_space as LS
+    from extended import survey_route as SR
+
     b = getattr(rt_trades, "band", None)
     if b is None:
         raise ReadingRefused("REFUSED: the route table carries no stop band (survey_route.build sets it, Q-264)")
+    if getattr(rt_trades, "at_caps", False) or getattr(route, "at_caps", False):
+        raise ReadingRefused("REFUSED: a route table built at the caps alone (survey_route.at_caps) is never gated: "
+                             "its band is not the design's (Q-264)")
+    want = LS.design_band(*SR.risks(route))
+    if (float(b[0]), float(b[1])) != (float(want["lo_ticks"]), float(want["hi_ticks"])):
+        raise ReadingRefused("REFUSED: the route table's stop band is not lever_space.design_band at the route's "
+                             "own S3 and S4 (Q-264, the red team's m-3)")
     return float(b[0]), float(b[1])
 
 
@@ -464,7 +477,8 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     lag = int(prep.args["path"]["payout_lag_days"])
     lat = design_latency(prep)
     sides = table_sides(prep.table, prep.dates)
-    table = SCR.route_table_keys(prep.table, years=SCR.search_years(protocol.blocks), band=table_band(prep.table))
+    table = SCR.route_table_keys(prep.table, years=SCR.search_years(protocol.blocks),
+                                 band=table_band(prep.table, prep.job.route))
     per, pos, real, nbook = [], {}, [], []
     for st in starts:
         run = RN.run_unit(prep, st.index, list(seeds), st.horizon, arm=RN.POINT, seed=seed, part=part, history=0,
@@ -633,7 +647,7 @@ def table_report(runner: Any, schedule: Mapping[str, Any], protocol: Any) -> Any
     check_protocol(protocol)
     w = runner.world
     table = _built_table(runner, schedule)              # Q-247: kept for the prune's report
-    return SCR.route_report(table, protocol.blocks, band=table_band(table))
+    return SCR.route_report(table, protocol.blocks, band=table_band(table, runner.job(schedule, w.base).route))
 
 
 def prepared(runner: Any, schedule: Mapping[str, Any]) -> Any:

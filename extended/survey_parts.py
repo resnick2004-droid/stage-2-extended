@@ -267,8 +267,9 @@ def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]]
                design_wide: Sequence[str], resolution: Mapping[str, Any] | None = None,
                stops: Any = None) -> SS.Space:
     """The survey's space (the module docstring): the loader's, S1 required, narrowed by the declaration, and by the
-    resolution map when one is cited (Q-264); with `stops` (a `resolution_range.StopReference` of the search years'
-    trailing ranges, Q-264 round 4) its S3 and S4 drawn under the risk the design's own stops carry."""
+    resolution map when one is cited (Q-264); with `stops` its S3 and S4 drawn under the risk the design's own stops
+    carry (Q-264 round 4) -- cited as {result, sha256} (round 5: the map's clean run's `results/f13_stop_reference.csv`,
+    `load_stops`), or a `resolution_range.StopReference` already built (the map's own diagnostic and the tests)."""
     require_s1()
     space = _narrow(SS.from_lever_space(slots=dict(slots)), sources, held, design_wide)
     if resolution is None:
@@ -284,7 +285,20 @@ def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]]
     try:
         region = RES.load_map(Path(LS.ROOT) / str(resolution["result"]), sha256=str(resolution["sha256"]),
                               line=float(line))
-        return RES.resolved_space(space, region, stops)
+        return RES.resolved_space(space, region, load_stops(stops) if isinstance(stops, Mapping) else stops)
+    except RES.RangeRefused as e:
+        raise PartsRefused(str(e)) from None
+
+
+def load_stops(cite: Mapping[str, Any]) -> Any:
+    """Q-264 round 5: the pinned stop reference the space part cites, {result, sha256} (`StopReference.load`: the map's
+    clean run, the search years only); refused (`PartsRefused`) while not cited or not the cited file."""
+    from extended import resolution_range as RES
+
+    if not isinstance(cite, Mapping) or set(cite) != {"result", "sha256"}:
+        raise PartsRefused(f"REFUSED (Q-264 round 5): the stop reference is cited as {{result, sha256}}, got {cite!r}")
+    try:
+        return RES.StopReference.load(Path(LS.ROOT) / str(cite["result"]), sha256=str(cite["sha256"]))
     except RES.RangeRefused as e:
         raise PartsRefused(str(e)) from None
 

@@ -23,7 +23,10 @@ world's coin role the pilot's (no coin is drawn).
 loaded S1 range, every S1 session (`resolution_range.caps_ranges`); every reference cell is one P-14 component; the
 written frame reads back as the region computed (`resolution_range.region_of`).
 
-**Writes** `results/f13_resolution_map.csv` (sections `caps_k`, `range_k`, `grid`, `ceiling`: k, w, counts of trades
+**Writes two results** (Q-264 round 5), each with its manifest through `extended.results` (no seed: nothing is
+drawn): `results/f13_stop_reference.csv` (`resolution_range.StopReference.frame`: per S1 session and search-year day,
+the route's trailing range T(d) in ticks, blank where undefined -- the pinned input of the risk bound, read back and
+held equal to what was computed before it is reported written) and `results/f13_resolution_map.csv` (sections `caps_k`, `range_k`, `grid`, `ceiling`: k, w, counts of trades
 and of flattened trades, the gate's unresolved share, the ceilings and their envelope -- no price, no outcome) with
 its manifest through `extended.results` (no seed: nothing is drawn). Prints the stages and, per session, whether it
 is feasible; the ceilings themselves are in the file. The declaration then cites the file's raw sha256 in the space
@@ -63,6 +66,7 @@ for _p in (ROOT, HERE):
 
 TASK = "Q-264"
 NAME = "f13_resolution_map"
+STOPS_NAME = "f13_stop_reference"
 KEPT_N = 1024
 
 
@@ -84,7 +88,7 @@ def setup() -> dict:
 
     b = FP.block()
     parts = b["parts"]
-    params = {k: v for k, v in parts["space"]["params"].items() if k != "resolution"}
+    params = {k: v for k, v in parts["space"]["params"].items() if k not in ("resolution", "stops")}
     space = SP.make_space(**params)
     runner = SP.make_runner(coin_role=SVS.PILOT_ROLE, side_rules=dict(parts["runner"]["params"]["side_rules"]),
                             source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}})
@@ -197,7 +201,9 @@ def gate(env: dict, region, n: int, out: Path, deadline: float | None = None) ->
         rt = SR.build(job.route, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
                       fee_for_stop=w.fee_for_stop, tick_value=w.tick_value, market_entry_ticks=w.market_entry_ticks,
                       trail=env["trail"])
-        keys = SCR.route_table_keys(rt, years=years, band=rt.band)
+        from extended import survey_reading as RD
+
+        keys = SCR.route_table_keys(rt, years=years, band=RD.table_band(rt, job.route))     # checked apart (m-3)
         why = g.table({k: np.array([float(keys[k])]) for k in g.table_keys})
         tally[(why or "PASS").split(":")[0].split(" ")[0]] += 1
         rec.append({"i": i, "design_id": SS.design_id(dict(d)), "keys": keys, "why": why, "band": list(rt.band),
@@ -275,6 +281,25 @@ def main(argv: list[str] | None = None) -> int:
     except (RES.RangeRefused, S1R.RangeRefused, S1R.NotRead) as e:
         print(f"REFUSED: {e}", flush=True)
         return 4
+    import hashlib
+
+    w = env["world"]
+    ref = RES.StopReference(w.hist.days, env["trail"])
+    spaths = XR.write_result(ref.frame(), STOPS_NAME, script=RES.SCRIPT, seed=None, require_seed=False,
+                             parameters={**parameters(env), "unit": "ticks", "days": len(ref.days),
+                                         "sessions": list(ref.trail)},
+                             results_dir=a.results_dir, exploratory=False, variant_count=1,
+                             description=("Q-264 round 5: F-13's stop reference -- per S1 session and search-year day, "
+                                          "the route's trailing range T(d) in ticks (survey_route.trailing), blank "
+                                          "where undefined; the risk bound's pinned input; no price level"))
+    raw = Path(spaths[0]).read_bytes()
+    try:
+        RES.check_stop_identity(RES.StopReference.from_csv(raw), w.hist.days, env["trail"])
+    except RES.RangeRefused as e:
+        print(f"REFUSED: the written stop reference does not read back: {e}", flush=True)
+        return 4
+    _log(stage="written", path=str(spaths[0]), sha256=hashlib.sha256(raw).hexdigest(),
+         seconds=round(time.perf_counter() - t0, 1))
     paths = XR.write_result(frame, NAME, script=RES.SCRIPT, seed=None, require_seed=False, parameters=parameters(env),
                             results_dir=a.results_dir, exploratory=False, variant_count=1,
                             description=("Q-264: F-13's resolution map -- per session the S1 box (the file's range, the "

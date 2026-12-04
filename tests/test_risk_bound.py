@@ -207,3 +207,105 @@ def test_the_draw_is_deterministic_and_never_refused_by_a_guard(spaces):
     for d in got:
         b = _bounds(spaces, d)
         assert all(d[x] <= b[x] + EPS * max(1.0, b[x]) for x in RES.RISK_DIMS)
+
+
+# ------------------------------------------------------------------------------------------------ round 5: the pinned file
+
+
+def _written(tmp_path, ref, name="f13_stop_reference"):
+    from extended import results as XR
+
+    paths = XR.write_result(ref.frame(), name, script=RES.SCRIPT, seed=None, require_seed=False,
+                            parameters={"task": "test"}, results_dir=tmp_path, exploratory=False, variant_count=1,
+                            description="a test's stop reference")
+    return Path(paths[0])
+
+
+def test_the_file_round_trips_and_its_identity_holds_on_the_world(world, tmp_path):
+    ref, hist, trail = world["ref"], world["hist"], world["trail"]
+    f = ref.frame()
+    assert tuple(f.columns) == RES.STOPS_COLUMNS and len(f) == 4 * len(hist.days)
+    p = _written(tmp_path, ref)
+    back = RES.StopReference.from_csv(p.read_bytes())
+    RES.check_stop_identity(back, hist.days, trail)                          # holds: exact in ticks, blank where NaN
+    assert back.days == ref.days
+    for x in ref.trail:
+        a, b = ref.trail[x], back.trail[x]
+        assert np.array_equal(np.isnan(a), np.isnan(b)) and (a[~np.isnan(a)] == b[~np.isnan(b)]).all()
+    for comps in ((("ny_am", 0.3),), (("ny_am", 0.3), ("evening", 2.0))):
+        assert back.s_ref(comps) == ref.s_ref(comps)
+    assert RES.STOPS_RESULT == "results/f13_stop_reference.csv"
+    src = (ROOT / "scripts" / "f13_resolution_map.py").read_text(encoding="utf-8")
+    assert 'STOPS_NAME = "f13_stop_reference"' in src and '("resolution", "stops")' in src
+
+
+def test_the_identity_refuses_a_difference(world):
+    ref, hist, trail = world["ref"], world["hist"], world["trail"]
+    i = int(np.flatnonzero(np.isfinite(trail["ny"]))[3])
+    for change in ("value", "blank", "days"):
+        t = {k: np.array(v, dtype=float) for k, v in trail.items()}
+        days = list(hist.days)
+        if change == "value":
+            t["ny"][i] += 0.25 / 20                                         # one tick in one of twenty ranges
+        elif change == "blank":
+            t["asia"][int(np.flatnonzero(np.isfinite(t["asia"]))[0])] = np.nan
+        else:
+            days = days[:-1]
+        with pytest.raises(RES.RangeRefused, match="round 5"):
+            RES.check_stop_identity(ref, days, t)
+
+
+def test_the_file_refuses_a_held_out_day_and_a_bad_shape(world, tmp_path):
+    f = world["ref"].frame()
+    late = f.copy()
+    late.loc[late["day"] == late["day"].iloc[-1], "day"] = "2024-01-02"
+    with pytest.raises(DT.DesignRefused):
+        RES.StopReference.from_csv(late.to_csv(index=False).encode("utf-8"))
+    conf = f.copy()
+    conf.loc[conf["day"] == conf["day"].iloc[-1], "day"] = "2026-07-17"
+    with pytest.raises(DT.DesignRefused, match="confirmation"):
+        RES.StopReference.from_csv(conf.to_csv(index=False).encode("utf-8"))
+    with pytest.raises(RES.RangeRefused, match="columns"):
+        RES.StopReference.from_csv(f.rename(columns={"trail_ticks": "trail_pts"}).to_csv(index=False).encode())
+    with pytest.raises(RES.RangeRefused, match="same distinct days"):
+        RES.StopReference.from_csv(f.drop(index=f.index[f["session"] == "ny"][0]).to_csv(index=False).encode())
+    neg = f.copy()
+    neg.loc[neg["trail_ticks"].notna().idxmax(), "trail_ticks"] = -1.0
+    with pytest.raises(RES.RangeRefused, match="not a range"):
+        RES.StopReference.from_csv(neg.to_csv(index=False).encode())
+
+
+def test_the_load_verifies_the_cited_sha_and_the_manifest(world, tmp_path):
+    import hashlib
+    import json
+
+    p = _written(tmp_path, world["ref"])
+    sha = hashlib.sha256(p.read_bytes()).hexdigest()
+    with pytest.raises(RES.RangeRefused, match="not cited"):
+        RES.StopReference.load(p, sha256="<...> the map's clean run")
+    with pytest.raises(RES.RangeRefused, match="no stop reference"):
+        RES.StopReference.load(tmp_path / "absent.csv", sha256=sha)
+    with pytest.raises(RES.RangeRefused, match="not a clean run's"):           # a test's write is no clean run
+        RES.StopReference.load(p, sha256=sha)
+    mp = Path(str(p) + ".manifest.json")
+    m = json.loads(mp.read_text(encoding="utf-8"))
+    m["provenance"] = dict(m.get("provenance") or {}, clean_run={"name": "a test's stand-in"})
+    mp.write_text(json.dumps(m), encoding="utf-8")
+    got = RES.StopReference.load(p, sha256=sha)                               # the positive control
+    RES.check_stop_identity(got, world["hist"].days, world["trail"])
+    with pytest.raises(RES.RangeRefused, match="not the cited"):
+        RES.StopReference.load(p, sha256="0" * 64)
+    with pytest.raises(SP.PartsRefused, match="round 5"):
+        SP.load_stops({"result": RES.STOPS_RESULT, "sha256": "<...> the map's clean run"})
+    with pytest.raises(SP.PartsRefused, match="round 5"):
+        SP.load_stops({"result": RES.STOPS_RESULT})
+
+
+def test_the_licence_guard_finds_no_level_in_the_file(world):
+    from extended import price_levels as PL
+
+    lines = world["ref"].frame().to_csv(index=False).splitlines()
+    assert PL.scan_lines(RES.STOPS_RESULT, lines, schema=False) == []
+    shifted = world["ref"].frame()
+    shifted["trail_ticks"] = shifted["trail_ticks"] * 0 + 15000.0                # the positive control: a level column
+    assert PL.scan_lines(RES.STOPS_RESULT, shifted.to_csv(index=False).splitlines(), schema=False)

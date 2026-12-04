@@ -64,11 +64,15 @@ if str(ROOT) not in sys.path:
 
 LAST = "2023-12-29"
 BLOCKS = (("2020-01-02", LAST),)
-#: F-13's draft space parameters (its survey-spec block's `parts.space.params`)
+#: F-13's draft space parameters -- exactly its survey-spec block's `parts.space.params`, the resolution map and the stop
+#: reference cited (the Q-264 red team's m-4; `tests/test_survey_screen.py` binds the two): so the identity draws from
+#: the declared, bounded space, and refuses while the map's clean run is not cited
 SPACE_PARAMS = {"slots": {"evening": 1, "asia": 1, "london": 1, "ny_am": 1, "ny_pm": 1},
                 "sources": {"evening": ["p14"], "asia": ["p14"], "london": ["p14"], "ny_am": ["p14", "rl3"],
                             "ny_pm": ["p14"]},
-                "held": {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}, "design_wide": ["S2"]}
+                "held": {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}, "design_wide": ["S2"],
+                "resolution": {"result": "results/f13_resolution_map.csv", "sha256": "<...> the map's clean run"},
+                "stops": {"result": "results/f13_stop_reference.csv", "sha256": "<...> the map's clean run"}}
 SIDE_RULES = {"p14": "with_breakout", "rl3": "fade"}
 PAIR_CAP = 0.05                                       # the draft's gate part parameter
 SAMPLE = 16
@@ -144,7 +148,10 @@ def design_identity(name: str, design: Mapping[str, Any], *, rspace: Any, hist: 
                                     source_params=source_params)
     table = SR.build(rt, hist, cal=cal, day_kinds=kinds, news_windows=news_windows, fee_for_stop=fee_for_stop,
                      tick_value=tick_value, market_entry_ticks=market_entry_ticks)
-    rep = SCR.route_report(table, blocks, band=table.band if band is None else band)   # None: the design's own (Q-264)
+    from extended import survey_reading as RD
+
+    own = RD.table_band(table, rt) if band is None else band      # None: the design's own, checked apart (Q-264 m-3)
+    rep = SCR.route_report(table, blocks, band=own)
     why = gate.table({k: np.array([float(rep.keys[k])]) for k in gate.table_keys})
     out: dict[str, Any] = {"design": name, "keys": dict(rep.keys), "dropped": bool(why), "reason": why or "",
                            "screen_trades": int(len(table.trades))}

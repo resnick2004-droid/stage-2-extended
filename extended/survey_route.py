@@ -576,6 +576,7 @@ class RouteTrades:
     counts: dict[str, Any]
     rr_grid: tuple[float, ...]
     band: tuple[float, float] | None = None        # Q-264: the band the route stood aside outside (the gate's)
+    at_caps: bool = False                           # the Q-264 red team's m-3: built at the caps alone (never gated)
 
 
 def rr_grid(rt: Route) -> tuple[float, ...]:
@@ -678,7 +679,8 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
         c["unfilled"] = dict(sorted(c["unfilled"].items()))
         counts[name] = c
     if not frames:
-        return RouteTrades(pd.DataFrame(), pd.DataFrame(), counts, grid, band)
+        return RouteTrades(pd.DataFrame(), pd.DataFrame(), counts, grid, band,
+                           at_caps=bool(getattr(rt, "at_caps", False)))
     tcols = _columns(frames, grid, TRADE_R_PREFIXES, ("exit_t", "flat"))
     acols = _columns(auxes, grid, AUX_R_PREFIXES, AUX_ADDED + ("_slot",))
     trades = pd.concat(frames, ignore_index=True).reindex(columns=tcols)
@@ -688,7 +690,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
                         trades["date"].astype(str).str.replace("-", "").astype(np.int64).to_numpy()))
     trades = trades.iloc[order].reset_index(drop=True)
     aux = aux.iloc[order].drop(columns="_slot").reset_index(drop=True)
-    return RouteTrades(trades, aux, counts, grid, band)
+    return RouteTrades(trades, aux, counts, grid, band, at_caps=bool(getattr(rt, "at_caps", False)))
 
 
 def masked_problems(rt_trades: RouteTrades) -> list[str]:

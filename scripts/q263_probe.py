@@ -1,6 +1,9 @@
 """Q-263 (the pilot's table-gate failure, diagnosed): bounded real-bar probes of the survey route's table -- **heavy**
 (the search years' bars), run under `run.lock` by the worker, writing nothing under `results/` and no outcome beyond
-the table's own resolution flags (no coin, no account, no evaluation; never a target-against-stop count).
+the table's own resolution flags (no coin, no account, no evaluation). **Disclosed** (the Q-264 red team's m-1 (b)):
+`walk` logs, per design, `route_reference.check_table`'s counts of stop, target and flatten exits on the real path --
+for the identity only, used by no ruling, listed in the F-13 draft's section-2 ledger; `decompose` and `map` count
+trades and flattened trades only.
 
     python scripts/q263_probe.py walk --out DIR          # goal (1): the route's table against the reference walk
     python scripts/q263_probe.py decompose --out DIR     # goal (2): the unresolved share by cause, session, k and w

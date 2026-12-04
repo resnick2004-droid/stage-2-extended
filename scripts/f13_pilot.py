@@ -4,6 +4,11 @@ search years' bars and the race; the lead's, under `run.lock`, through `scripts/
     python scripts/f13_pilot.py --preflight                 # the refusals that need no bars, then exit (light)
     python scripts/f13_pilot.py [--deciding-stride 1]       # the measurement (heavy; a clean run only)
 
+**The stop reference** (Q-264 round 5): the space part cites the map's clean run's `results/f13_stop_reference.csv`
+(`stops`, beside `resolution`); the preflight reads it from that file and no bar; the measurement, right after its
+world's load, holds it equal to the route's trailing ranges on the bars day for day
+(`resolution_range.check_stop_identity`) and refuses (exit 1, nothing written) on any difference.
+
 **What it measures** (and nothing else): the wall-clock cost of F-13's reading call on **one declared design**, at the
 **screen size** and at the **deciding size** of the draft's survey-spec block (read from
 `prereg/DRAFT_F-13_topstep_survey.md`, never typed here), by part --
@@ -529,14 +534,15 @@ def wrapped_identity(runner: Any, sch: Any, p: Any, got: Any, direct: Any, folde
 
 def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Sequence[Mapping[str, Any]], gate: Any,
             prot: Mapping[str, Any], *, starts_of: Callable[[Any], int], peak: Callable[[], float],
-            timers: Timers, scratch: Path | None = None, fresh_paths: Sequence[str] = ()
-            ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+            timers: Timers, scratch: Path | None = None, fresh_paths: Sequence[str] = (),
+            stop_identity: Callable[[Any], None] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """The measured calls (the module docstring) on one runner, in a fixed order: the world, each candidate's table
     report, in order and at most `PILOT_DESIGNS_MAX`, until one passes the gate's table check (the declared design;
     each one's reason printed and kept), its prune report, its design arm and real path and the baselines at the
     screen size, then the same at the deciding size; the m-2 check after every timed call (f-6), its peak before and
     after beside; the run's record size. `fresh_paths` are added to the f-5 check's fresh interpreter (a test's
-    folder)."""
+    folder). `stop_identity(world)` (Q-264 round 5), right after the world's load: the pinned stop reference against
+    the route's trailing ranges on its bars, refusing (`PilotRefused`) on any difference."""
     import numpy as np
 
     from extended import search_space as SS
@@ -544,6 +550,11 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
     rows: list[dict[str, Any]] = []
     _, r = timed_call(timers, lambda: runner.world, label="world", units=0, seeds=0, starts=0, peak=peak)
     rows += r
+    if stop_identity is not None:
+        try:
+            stop_identity(runner.world)
+        except ValueError as e:                              # resolution_range.RangeRefused
+            raise PilotRefused(str(e)) from None
     chosen = None
     reasons: list[dict[str, Any]] = []
     for i, d in enumerate(list(cands)[:PILOT_DESIGNS_MAX]):     # Q-263 (5): in order, blocks of PILOT_DESIGNS
@@ -641,13 +652,24 @@ def main(argv: list[str] | None = None) -> int:
                             source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}})
     seed, _ = SVS.pilot_coin()
     cands = designs(space, int(seed), PILOT_DESIGNS_MAX)
+    stop_identity = None
+    if parts["space"]["params"].get("stops") is not None:     # Q-264 round 5: the pinned file against the bars
+        from extended import resolution_range as RNG
+        from extended import survey_route as SR
+
+        ref = SP.load_stops(parts["space"]["params"]["stops"])
+
+        def stop_identity(w: Any) -> None:
+            RNG.check_stop_identity(ref, w.hist.days, SR.trailing(w.hist, day_kinds=w.day_kinds, cal=w.cal))
+            print(json.dumps({"stop_identity": "holds", "days": len(ref.days)}), flush=True)
     timers = Timers()
     timers.wrap_named()
     t0 = time.perf_counter()
     try:
         rows, info = measure(runner, build, cands, gate, prot,
                              starts_of=lambda p: len(RD.starts_of(runner.world.dates, p)),
-                             peak=lambda: procmem.working_set_mb(peak=True), timers=timers)
+                             peak=lambda: procmem.working_set_mb(peak=True), timers=timers,
+                             stop_identity=stop_identity)
     except PilotRefused as e:
         print(json.dumps({"refused": str(e)}), flush=True)
         return 1

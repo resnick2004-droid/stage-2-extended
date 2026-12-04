@@ -182,9 +182,10 @@ def stand_aside_apart(hist: Any, cal: Any, *, k: float, fomc: Sequence[int], bls
     `survey_route.stops`: Q-171's own trailing range (`s1_range.add_trailing` of `s1_range.day_table` on the
     history's arrays, its day kinds by `vol_descriptive.day_kind` with `fomc` and `bls`), `ny`'s times k, against
     `lever_space.stop_caps()`, edges inclusive, then (with `band`, whole ticks (lo, hi)) the stop in whole ticks half up
-    against that band, edges inclusive. The identity's route is `survey_route.at_caps` (Q-264 round 2: the band at the
-    design's risks is D-212 (1)'s arithmetic, held by `tests/test_one_band.py`; this identity's subject is the walk), so
-    it passes no band."""
+    against that band, edges inclusive. The identity's real-bar route is `survey_route.at_caps` (Q-264 round 2: the band
+    at the design's risks is D-212 (1)'s arithmetic, held by `tests/test_one_band.py`; this identity's subject is the
+    walk), so it passes no band; read at a design's own band (`route_identity(risks=...)`, the Q-264 red team's m-4)
+    it passes `lever_space.design_band` at those risks."""
     from extended import lever_space as LS
     from extended import s1_range as S1R
 
@@ -221,10 +222,16 @@ def aside_problems(route: Sequence[str], apart: Sequence[str], days: Sequence[st
 def route_identity(sp: Any, hist: Any, kinds: Mapping[str, str], cal: Any, *, kind: str, cutoff: int,
                    rule: Mapping[str, str], early: Mapping[str, Any], record: Mapping[str, Any] | None,
                    fee_for_stop: Callable[[int], float], tick_value: float, market_entry_ticks: float, tick: float,
-                   fomc: Sequence[int] = (), bls: Sequence[int] = (), route_side: str | None = None) -> dict[str, Any]:
+                   fomc: Sequence[int] = (), bls: Sequence[int] = (), route_side: str | None = None,
+                   risks: tuple[float, float] | None = None) -> dict[str, Any]:
     """I-2 on a given space and history (the module docstring). `early` is `early_look.build`'s output, `record` its
     committed result's parameters (or None: then I-2 does not hold). `route_side` plants a side rule on the route
-    alone (a light test's fault); the references keep the declared rule."""
+    alone (a light test's fault); the references keep the declared rule. `risks` (S3, S4) reads the route at the
+    design's own stop band at those risks instead of the caps alone (the Q-264 red team's m-4): its `below_band` and
+    `above_band` days are then computed apart against `lever_space.design_band` and every traded stop group is walked
+    by the references as before."""
+    from extended import lever_space as LS
+
     from extended import design_trades as DT
     from extended import survey_route as SR
     from extended import triggers as T
@@ -232,8 +239,15 @@ def route_identity(sp: Any, hist: Any, kinds: Mapping[str, str], cal: Any, *, ki
     side = "fade" if set(rule.values()) == {"fade"} else None
     if side is None:
         raise ValueError(f"the early look's rule {rule!r} is not one word for every level")
-    rt = SR.at_caps(SR.route(sp, rl3_point(sp), side_rules={"rl3": route_side or side},
-                             source_params={"rl3": {"kind": kind, "cutoff": cutoff}}))     # Q-264 round 2
+    pt = rl3_point(sp) if risks is None else dict(rl3_point(sp), S3=float(risks[0]), S4=float(risks[1]))
+    rt = SR.route(sp, pt, side_rules={"rl3": route_side or side},
+                  source_params={"rl3": {"kind": kind, "cutoff": cutoff}})
+    band = None
+    if risks is None:
+        rt = SR.at_caps(rt)                                                                   # Q-264 round 2
+    else:
+        db = LS.design_band(float(risks[0]), float(risks[1]))
+        band = (int(db["lo_ticks"]), int(db["hi_ticks"]))
     trail = SR.trailing(hist, day_kinds=kinds, cal=cal)
     out = SR.build(rt, hist, cal=cal, day_kinds=kinds, news_windows=None, fee_for_stop=fee_for_stop,
                    tick_value=tick_value, market_entry_ticks=market_entry_ticks, trail=trail, tick=tick)
@@ -274,14 +288,15 @@ def route_identity(sp: Any, hist: Any, kinds: Mapping[str, str], cal: Any, *, ki
                 ref.trades.reset_index(drop=True)):
             bad_groups.append(s)
     rec = record_problems(early, record)
-    apart = stand_aside_apart(hist, cal, k=float(rt.slots[0].k), fomc=fomc, bls=bls, tick=tick)
+    apart = stand_aside_apart(hist, cal, k=float(rt.slots[0].k), fomc=fomc, bls=bls, tick=tick, band=band)
     route_why = [why for _, why in SR.stops(rt, trail, tick=tick)[SLOT]]
     aside_bad = aside_problems(route_why, apart, hist.days)
     aside = not aside_bad
     holds = bool(fills and groups and not bad_groups and not rec and aside)
     return {"part": "route", "holds": holds, "fills_equal": bool(fills), "stand_aside_equal": bool(aside),
             "stand_aside_days_unequal": aside_bad[:10],
-            "stand_aside_apart": {r: apart.count(r) for r in ("no_trail", "below_floor", "above_cap")},
+            "stand_aside_apart": {r: apart.count(r) for r in ("no_trail", "below_floor", "above_cap", "below_band",
+                                                              "above_band")}, "band": band,
             "stop_groups": len(groups),
             "stop_groups_unequal": bad_groups[:10], "record_problems": rec, "route_trades": int(len(out.trades)),
             "early_trades_on_route_days": int(len(ef)), "early_trades": int(len(early_fills(early))),

@@ -204,8 +204,27 @@ def test_the_readings_gate_band_is_the_tables_own(world):
 
     from extended import survey_reading as RD
 
-    out = SR.build(world["rt"], world["hist"], **RW.build_kw(world["hist"], world["cal"]))
-    lim = SR.limits(world["rt"])
-    assert RD.table_band(out) == (float(lim["band_lo_ticks"]), float(lim["band_hi_ticks"]))
+    import dataclasses
+
+    rt = world["rt"]
+    out = SR.build(rt, world["hist"], **RW.build_kw(world["hist"], world["cal"]))
+    lim = SR.limits(rt)
+    assert RD.table_band(out, rt) == (float(lim["band_lo_ticks"]), float(lim["band_hi_ticks"])) and not out.at_caps
     with pytest.raises(RD.ReadingRefused, match="no stop band"):
-        RD.table_band(SimpleNamespace(trades=out.trades, aux=out.aux, band=None))
+        RD.table_band(SimpleNamespace(trades=out.trades, aux=out.aux, band=None), rt)
+    # the red team's m-3: the band recomputed apart at the route's own S3 and S4
+    shifted = dataclasses.replace(out, band=(out.band[0] + 1.0, out.band[1]))
+    with pytest.raises(RD.ReadingRefused, match="design_band"):
+        RD.table_band(shifted, rt)
+    with RW.s1_loaded():
+        other = SR.route(world["sp"], dict(_design(world["sp"]), S4=2.0 * RISK), side_rules=RW.SIDE_RULES,
+                         source_params={"rl3": RW.RL3_PARAMS})
+    assert LS.design_band(*SR.risks(other))["lo_ticks"] != out.band[0]      # the funded tier's floor moves with S4
+    with pytest.raises(RD.ReadingRefused, match="design_band"):
+        RD.table_band(out, other)                              # a table read against another design's risks
+    capped = SR.build(SR.at_caps(rt), world["hist"], **RW.build_kw(world["hist"], world["cal"]))
+    assert capped.at_caps
+    with pytest.raises(RD.ReadingRefused, match="caps alone"):
+        RD.table_band(capped, rt)
+    with pytest.raises(RD.ReadingRefused, match="caps alone"):
+        RD.table_band(dataclasses.replace(capped, at_caps=False), SR.at_caps(rt))
