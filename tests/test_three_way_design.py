@@ -38,6 +38,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 NOTE = ROOT / "docs" / "plans" / "THREE_WAY_TEST_design.md"
 ARITH = ROOT / "docs" / "plans" / "scripts" / "three_way" / "three_way_arith.py"

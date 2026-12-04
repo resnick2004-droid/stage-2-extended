@@ -34,6 +34,8 @@ import yaml
 from extended import reader
 import heldout_verdict_rows as VR  # noqa: E402  (Q-194c: the joint held-out test, ledgered, and its verdict)
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 PREREG = ROOT / "prereg"
 RECORD = ROOT / "config" / "rules_extended.yaml"

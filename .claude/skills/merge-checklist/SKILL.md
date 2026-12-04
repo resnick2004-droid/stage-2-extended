@@ -46,6 +46,7 @@ git diff --name-only master...$B -- prereg/            # only a new draft the br
 
 ```
 python scripts/check_verdicts.py master..wt/<name>                        # the tip's fast-tier verdict covers "not slow and not heavy"
+python scripts/check_verdicts.py --merge-gate master..wt/<name>           # exit 0: the fast part may be skipped (a full tip, no records commit); 1: run it (Q-240)
 cd $W && python identity/stage2_identity.py --paths 4                       # the identity at 4 paths: its tests are marked heavy, so no -m filter runs them (about 75 s; take run.lock)
 cd $W && timeout 3600 python -m pytest -q -o addopts= -m "slow and not heavy"   # the other slow tests the hook skips (about 40 tests, over 30 min; E-274)
 cd $W && python scripts/vendor_stage2.py --verify
@@ -53,7 +54,10 @@ cd $W && python scripts/vendor_stage2.py --verify
 
 The fast part of the suite is not rerun at merge when the tip's verdict names the tip's exact commit and the worktree
 is clean (E-274: it ran the same tests on the same bytes, about 49 minutes duplicated per merge); a tip with no passing
-verdict of its own runs the whole `-m "not heavy"` suite here as before.
+verdict of its own runs the whole `-m "not heavy"` suite here as before. **Under Q-240 the shortcut needs a FULL verdict
+at the tip and no records-tier commit in the range** (the red team's B-1 (3)): `python scripts/check_verdicts.py
+--merge-gate master..wt/<name>` exits 0 only then; on exit 1 the merge runs the fast tier (a records commit ran only
+the tests marked `records`, so the safety net is this run, never assumed).
 
 - [ ] the tests pass in the worktree, with a time limit, and the count matches the hand-back
 - [ ] the tests the item needs exist and assert the right thing (read them: a test that cannot fail is no test)
@@ -61,6 +65,13 @@ verdict of its own runs the whole `-m "not heavy"` suite here as before.
   master..wt/<name>` exits 0; a listed commit (`--no-verify`, a rebase, a killed hook, or one made before the hooks of
   a3db3aa were installed) is covered by a verdict at the branch tip or rerun through the fast tier there, and named in
   the row -- otherwise the branch is not merged
+- [ ] **the tier of each verdict** (Q-240): `python scripts/check_verdicts.py --tiers master..wt/<name>` prints `full`,
+  `records` or `merge` beside each commit. A `records` commit ran only the tests marked `records`: its diff from its one
+  parent touches only the records (DECISIONS.md, STATUS.md, TASK_QUEUE.md, PROGRESS.md, config/mac_assignments.json,
+  docs/**/*.md) and its code is its parent's. A records verdict never counts for a commit that touches code or for a
+  merge (the hooks and this script refuse it there). "The tip's verdict" in the E-274 shortcut is a `full` verdict on
+  the tip's own commit, with no `records` commit anywhere in the range: `--merge-gate` decides it, and any `records`
+  commit in `master..wt/<name>` means the fast tier runs at the merge
 - [ ] **the identities hold** on the branch (E-002's gate rows at 4 paths in the suite; U1's start rows once Q-05
       lands); a branch that touches anything the engine or a walker uses runs them again
 - [ ] **the reader holds against the real log** (E-273): on the merge result, before it is committed,
@@ -120,11 +131,15 @@ verdict of its own runs the whole `-m "not heavy"` suite here as before.
 ## 6. Merge
 
 ```
-git merge --no-ff $B -m "Q-xx: <what> (E-nnn)"
-python -m pytest -q -o addopts= -m "not slow and not heavy"
+git merge --no-ff --no-commit $B          # never a merge that commits itself (`git merge -m`): no pre-commit hook runs on it
+git commit -m "Q-xx: <what> (E-nnn)"      # MERGE_HEAD present: the hook runs the full fast tier on the merge result (Q-240)
 ```
 
-**One hook run per merge (E-274).** A conflicted merge runs the fast tier, and so does a records commit. When a
+**One hook run per merge (E-274).** A conflicted merge runs the fast tier, and so does any merge commit concluded
+through the hook (MERGE_HEAD present: always the full tier, whatever it touches, Q-240): the lead's merges are always
+`git merge --no-commit`, then a commit with MERGE_HEAD present, never a merge that commits itself (no hook runs on
+that). A records-only commit outside a merge runs only the records tier, and a branch holding one runs the fast tier at
+its merge (`--merge-gate`). When a
 branch merges with its own decision row, resolve the conflict and add the row, STATUS, queue and progress lines in the
 same merge commit, so the hook runs once. Never ask a worker to commit a conflicted merge of master only to stay current.
 A worker merges master once, just before its single commit, and resolves the conflict there.

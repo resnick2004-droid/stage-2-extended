@@ -28,6 +28,8 @@ import pytest
 from extended import git_env as GIT_ENV
 from extended import seed_literal as SL
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 

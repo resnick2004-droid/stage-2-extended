@@ -140,7 +140,9 @@ def test_main_stops_at_a_failed_replace_and_returns_nonzero(tmp_path, monkeypatc
         raise OSError(5, "denied")
 
     monkeypatch.setattr(I, "_replace", flaky)
-    # Q-245: the sources are this tree's HEAD's blobs (a worker's tree may differ from master's)
+    # Q-245: the sources are this tree's HEAD's blobs (a worker's tree may differ from master's). Q-240: fixed sources,
+    # so the test does not depend on this tree's hooks being committed (a commit that edits a hook runs it uncommitted)
+    monkeypatch.setattr(I, "hook_sources", lambda root, commit: ([(n, NEW) for n in I.HOOKS], None))
     assert I.install_all(hooks_dir, commit=I._git("rev-parse", "HEAD")) == 1
     assert len(calls) == 1, "the installer went on after a failed replace"
     assert all((hooks_dir / n).read_bytes() == OLD for n in I.HOOKS)

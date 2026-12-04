@@ -23,6 +23,8 @@ import pytest
 from extended import identity_tokens as IT
 from extended.identity_tokens import Token
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 SHA = "f7eda0d"
 STEM = "identity-holds"

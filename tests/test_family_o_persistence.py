@@ -74,6 +74,8 @@ import pytest
 from extended import features as F
 from extended import reader
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 def _declaration() -> Path:
     """The family's text under either name: `prereg/DRAFT_F-O_opening_timing.md` before the pin,

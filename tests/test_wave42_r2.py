@@ -37,6 +37,8 @@ from extended import h4_audit as HA
 from extended import wave42 as R
 from extended import wave42_r2 as R2
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "plans" / "WAVE42_SETTING_RULE_R2.md"
 MODULE = ROOT / "extended" / "wave42_r2.py"

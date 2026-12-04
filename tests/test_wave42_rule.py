@@ -30,6 +30,8 @@ from scipy import stats
 
 from extended import wave42 as R
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "plans" / "WAVE42_SETTING_RULE.md"
 NOTE = ROOT / "docs" / "plans" / "THREE_WAY_TEST_design.md"

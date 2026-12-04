@@ -638,7 +638,12 @@ def test_the_hook_runs_the_parallel_runner_inside_the_lock_after_the_checks():
     assert text.index("scripts/vendor_stage2.py --verify || vendor_failed") < i_if
     assert text.index('scripts/check_price_levels.py --index "$COMMIT_INDEX" || price_level_failed') < i_if
     code = [ln.strip() for ln in text.splitlines() if "fasttier_xdist.py" in ln and not ln.lstrip().startswith("#")]
-    assert code == ["if [ -f scripts/fasttier_xdist.py ]; then", par.strip()]   # run once, nowhere else
+    # run once for the full tier, nowhere else -- besides Q-240's records tier, once, under the lock, its own selection
+    rec = ('run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work '
+           '"$GITDIR/fasttier-records-xdist" -m "records and ($FAST_TIER)"')
+    rec_need = "if [ ! -f scripts/fasttier_lock.py ] || [ ! -f scripts/fasttier_xdist.py ]; then"
+    assert code == [rec_need, rec, "if [ -f scripts/fasttier_xdist.py ]; then", par.strip()]
+    assert text.index(rec) < text.index("    exit 0\nfi\n", text.index(rec)) < i_if     # the records tier exits first
     assert "| tr -d '\\r' | tr '\\t' ' ')" in text                              # no tab can split the verdict record
     assert b"\r\n" not in (SCRIPTS / "pre-commit").read_bytes()
 

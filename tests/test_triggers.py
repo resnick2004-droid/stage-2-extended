@@ -47,6 +47,8 @@ from extended import synthetic_bars as sb
 from extended import triggers as T
 from extended import walker as W
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 SEED_SERIES, SEED_CUTS, SEED_REPLACE, SEED_COIN = 20261520, 20261521, 20261522, 20261523
 FIXED_DAYS = ("2021-03-12", "2021-03-15", "2021-03-24")        # the roll (NQH1 -> NQM1), after DST, ordinary

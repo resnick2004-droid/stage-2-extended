@@ -18,6 +18,9 @@ from __future__ import annotations
 import fnmatch
 import re
 from pathlib import Path
+import pytest
+
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "prereg" / "TEMPLATE_design_search.md"

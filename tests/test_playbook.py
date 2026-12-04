@@ -41,6 +41,8 @@ from extended import search_space as SS
 from extended import triggers as T
 from tests import playbook_cases as PC
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 MODULE = ROOT / "extended" / "playbook.py"
 GOLDEN = ROOT / "tests" / "data" / "playbook_golden.json"
