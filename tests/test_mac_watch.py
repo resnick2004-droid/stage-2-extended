@@ -44,13 +44,13 @@ def mac(w: MW.World, **kw) -> AG.Agent:
                     say=lambda s: None, update=False, report_dirs=(w.tmp / "none",), **kw)
 
 
-def beat(w: MW.World, state: str, *, run=None, reason="", age_min: float = 0.0, failed=()) -> None:
+def beat(w: MW.World, state: str, *, run=None, reason="", age_min: float = 0.0, failed=(), rechecks=None) -> None:
     """Push a heartbeat of `state` through the agent's own push, `age_min` minutes old."""
     a = mac(w)
     a.git("fetch", "--quiet", "origin")
     t = (datetime.now(timezone.utc) - timedelta(minutes=age_min)).replace(microsecond=0).isoformat()
     a.push_status({"schema": 1, "host": HOST, "time_utc": t, "state": state, "run": run, "reason": reason,
-                   "failed_markers": list(failed)})
+                   "failed_markers": list(failed), "rechecks": rechecks or {}})
 
 
 def push_result_branch(w: MW.World, name: str) -> None:
@@ -167,6 +167,49 @@ def test_the_loop_reports_a_fetch_that_keeps_failing(world, tmp_path):
     rc = WA.loop(world.pc, st, interval=0.0, sleep=lambda s: None, out=lines.append, max_checks=20)
     assert rc == WA.EVENT and len(lines) == 1 and f"failed {WA.FETCH_FAILS} times" in lines[0]
     assert WA.main(["--repo", str(world.pc), "--state", str(st)]) == WA.GIT_FAILED
+
+
+def test_a_refused_recheck_is_reported_once_per_master_after_its_failure(world):
+    """Q-262: the failure was reported; the lead lists the run in guard_recheck; the recheck is refused (an unlisted
+    pair). The refusal is its own event (run, origin/master, outcome) though `failure|t-run` is deduplicated; once only;
+    and again after master moves and it is refused anew -- whatever the status's state."""
+    world.assign([world.entry(mode="pair")])
+    assert mac(world).wake() == AG.FAILED
+    assert keys(watch(world)[0]) == ["failure|t-run"]
+    world.assign([world.entry(mode="pair")], acks=("t-run",), recheck=("t-run",))
+    at1 = MW.git(world.lead, "rev-parse", "HEAD")
+    assert mac(world).wake() == AG.FAILED
+    ev, line = watch(world)
+    assert keys(ev) == [f"recheck|t-run|{at1}|refused"]
+    assert "recheck of t-run refused" in line and "pair 100*G/R" in line and at1[:12] in line
+    assert mac(world).wake() == AG.OK                                                  # not tried again
+    assert watch(world)[0] == []
+    (world.lead / "notes.txt").write_text("master moves\n", encoding="utf-8")
+    MW.git(world.lead, "add", "-A")
+    MW.git(world.lead, "commit", "-q", "-m", "master moves")
+    MW.git(world.lead, "push", "-q", "origin", "master")
+    at2 = MW.git(world.lead, "rev-parse", "HEAD")
+    assert mac(world).wake() == AG.FAILED                                              # refused anew
+    ev, _ = watch(world)
+    assert keys(ev) == [f"recheck|t-run|{at2}|refused"]
+    assert watch(world)[0] == []
+    beat(world, "running", run="t-other", rechecks=world.status()["rechecks"])         # another run: still silent
+    assert watch(world)[0] == []
+
+
+def test_a_passed_recheck_whose_branch_has_not_arrived_is_reported_once(world):
+    world.assign([world.entry()])
+    rc = {"t-run": {"at": "a" * 40, "outcome": "passed", "detail": "push failed", "when": None}}
+    beat(world, "idle", rechecks=rc)
+    ev, line = watch(world)
+    assert keys(ev) == [f"recheck|t-run|{'a' * 40}|passed"] and "mac/t-run has not arrived" in line
+    assert watch(world)[0] == []
+    rc2 = {"t-run": {"at": "b" * 40, "outcome": "passed", "detail": "pushed", "when": None}}
+    push_result_branch(world, "t-run")
+    beat(world, "idle", rechecks=rc2)
+    assert keys(watch(world)[0]) == ["branch|t-run"]                                   # arrived: no recheck event
+    beat(world, "idle", rechecks={"t-run": {"at": None, "outcome": "waiting", "detail": None, "when": None}})
+    assert watch(world)[0] == []                                                       # waiting: no event
 
 
 def test_a_real_wake_that_fails_wakes_the_lead(world):

@@ -138,9 +138,9 @@ MUTANTS = [
     ("A41 a recheck without the lead's entry", AG_, [("        for name in book.guard_recheck:", "        for name in [r.name for r in book.runs]:")], "recheck"),
     ("A42 the recheck skips the guard", AG_, [("""        bad = self.guard(run, pkg.guard_idx)
         if bad:
-            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))""", """        bad = []
+            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad), bad)""", """        bad = []
         if bad:
-            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad))""")], "recheck"),
+            return refuse("the price-level guard refused the run's files again: " + "; ".join(bad), bad)""")], "recheck"),
     ("A43 any failure re-checked", AG_, [('        if not str(failed.get("reason", "")).startswith(GUARD_REFUSED):', "        if False:")], "recheck"),
     ("A44 the refused files' sha256 unchecked", AG_, [("            if now != refused_files:", "            if False:")], "recheck"),
     ("A45 a refused recheck retried every wake", AG_, [('                    if json.loads(tried.read_text(encoding="utf-8")).get("origin_master") == at:', "                    if False:")], "recheck"),
@@ -201,6 +201,11 @@ MUTANTS = [
     ("Q3 the run's own process not covered", AG_, [("        self._start_awake(p.pid, \"the run's own process\")", "        pass")], "caffeinate"),
     ("Q4 caffeinate without -s", AG_, [("    return [CAFFEINATE, \"-s\", \"-w\", str(int(pid))]", "    return [CAFFEINATE, \"-i\", \"-w\", str(int(pid))]")], "caffeinate"),
     ("Q5 a recheck's push not kept awake", AG_, [("                with self.awake(f\"the recheck of {recheck[0].name}\"):", "                with contextlib.nullcontext():")], "caffeinate"),
+    ("A66 a local ref made only if absent (the Mac's crash)", AG_, [('        self.git("update-ref", ref, commit, old or "")', '        self.git("update-ref", ref, commit, "")')], "compare_and_swap or declined_for_size"),
+    # Q-262: each recheck's outcome in the status; the watch reports a refusal per origin/master
+    ("A67 a guard refusal's REFUSED lines not in the status", AG_, [('                    lines = [str(x)[:RECHECK_TEXT] for x in guard if str(x).startswith("REFUSED ")]', '                    lines = []')], "refused_recheck"),
+    ("W9 a refusal reported once ever, not per master", WA_, [("        key = f\"recheck|{name}|{r.get('at')}|{r['outcome']}\"", "        key = f\"recheck|{name}|{r['outcome']}\"")], "refused_recheck", WT),
+    ("W10 a passed recheck reported though its branch arrived", WA_, [('        if r["outcome"] == "passed" and name in branches:\n            continue\n', '')], "passed_recheck", WT),
 ]
 
 

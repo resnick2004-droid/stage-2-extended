@@ -42,6 +42,8 @@ for o in outs:
     p.parent.mkdir(parents=True, exist_ok=True)
     if mode == "price":
         body = "row,close\n" + "".join(f"{i},{15000 + i * 0.25}\n" for i in range(10))
+    elif mode == "pair":                                  # Q-262: only the pair 100*G/R is on the price grid
+        body = "G,R\n" + "".join(f"{(1500000 + i * 25) / 10000:.4f},1\n" for i in range(10))
     elif mode == "big":                                   # Q-258: over the test origin's size limit, compressible
         body = "unit,value\n" + "".join(f"{i},{(i % 10) * 3}\n" for i in range(6000))
     else:
