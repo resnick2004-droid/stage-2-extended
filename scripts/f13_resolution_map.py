@@ -291,7 +291,8 @@ def main(argv: list[str] | None = None) -> int:
                              results_dir=a.results_dir, exploratory=False, variant_count=1,
                              description=("Q-264 round 5: F-13's stop reference -- per S1 session and search-year day, "
                                           "the route's trailing range T(d) in ticks (survey_route.trailing), blank "
-                                          "where undefined; the risk bound's pinned input; no price level"))
+                                          "where undefined; the risk bound's pinned input; no price level, but a licensed "
+                                          "derivative (E-245): kept local, git-ignored, cited by sha256"))
     raw = Path(spaths[0]).read_bytes()
     try:
         RES.check_stop_identity(RES.StopReference.from_csv(raw), w.hist.days, env["trail"])

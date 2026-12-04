@@ -219,11 +219,17 @@ def inside(space: SS.Space, narrow: SS.Space, design: Mapping[str, Any]) -> bool
 #
 # **Round 5 (the lead's ruling): the stop reference is a pinned input, never a bar read in the pilot's preflight.** The
 # map's clean run also writes `STOPS_RESULT` (`StopReference.frame`: per S1 session and search-year day, T(d) in ticks,
-# blank where undefined; no price level, no point value, no clock time -- the licence guard holds it on the synthetic
-# world) with its manifest through the results writer. `StopReference.load` verifies the cited raw sha256, the manifest
+# blank where undefined; no price level, no clock time -- the licence guard holds that on the synthetic world -- but a
+# licensed derivative on E-245's rule, kept local, git-ignored and cited by sha256, supplied to a run, never committed)
+# with its manifest through the results writer. `StopReference.load` verifies the cited raw sha256, the manifest
 # (the map's script, a clean run) and the search years, and is what `survey_parts.make_space(stops=...)` takes; after
 # its world load the pilot checks the file equals `survey_route.trailing` on the bars, day for day
 # (`check_stop_identity`), and refuses on any difference.
+#
+# **Round 6 (the fix check's n-1, n-4):** both files the map's clean run writes are licensed derivatives on E-245's rule
+# (git-ignored, supplied to a run, cited by sha256); `check_one_run` holds them to one clean run (the same `git_commit`
+# and run name in both manifests), which `survey_parts.make_space` requires when it cites both; the survey's runner
+# (`survey_runner.DesignRunner(stops=...)`) holds the file to every world it loads, as the pilot does.
 
 #: w points across S2's range, both ends (the ruling: at least 5)
 W_POINTS = 5
@@ -801,6 +807,30 @@ def kept_share(old: SS.Space, new: SS.Space, designs: Sequence[Mapping[str, Any]
     return sum(new.check(d) is None for d in got), len(got)
 
 
+def run_of(path: Path | str) -> tuple[str | None, str | None]:
+    """(the manifest's `git_commit`, its clean run's name) of a result file (None where absent) -- Q-264 round 6,
+    n-4: the map and the stop reference are one clean run's."""
+    import json
+
+    mp = Path(str(path) + ".manifest.json")
+    if not mp.is_file():
+        raise RangeRefused(f"REFUSED (Q-264 round 6): no manifest beside {path}")
+    m = json.loads(mp.read_text(encoding="utf-8"))
+    return m.get("git_commit"), ((m.get("provenance") or {}).get("clean_run") or {}).get("name")
+
+
+def check_one_run(map_path: Path | str, stops_path: Path | str) -> tuple[str, str]:
+    """Q-264 round 6 (the fix check's n-4): the resolution map and the stop reference come from **one** clean run --
+    the same `git_commit` and the same clean run's name in both manifests, neither absent; refused otherwise. Returns
+    (commit, run name)."""
+    a, b = run_of(map_path), run_of(stops_path)
+    if None in a or None in b or a != b:
+        raise RangeRefused(f"REFUSED (Q-264 round 6): the resolution map and the stop reference are not one clean run's "
+                           f"(the map: commit {a[0]!r}, run {a[1]!r}; the stop reference: commit {b[0]!r}, run "
+                           f"{b[1]!r}): the map's clean run writes both")
+    return a  # type: ignore[return-value]
+
+
 def load_map(path: Path | str, *, sha256: str, line: float) -> Region:
     """The region from the map's result file: its raw sha256 the one cited (`sha256`), its manifest the map's clean
     run (`SCRIPT`, a clean run, its gate line `line`), its rows the region's (`region_of`). Refused otherwise."""
@@ -841,5 +871,5 @@ __all__ = ["TASK", "MAP_K_POINTS", "MAP_SOURCE", "MAP_ENTRY", "MAP_LATENCY", "Ra
            "SECTIONS", "COLUMNS", "REFUSAL_CLASS", "w_grid", "population_trails", "caps_ranges", "box", "envelope",
            "reference_design", "Region", "map_frame", "region_of", "compute_map", "W_DIM", "resolved_space",
            "RISK_DIMS", "ROOM_CLASS", "BOUND_CLASS", "STOPS_RESULT", "STOPS_COLUMNS", "StopReference",
-           "check_stop_identity", "risk_caps", "risk_bounds", "risk_bounded",
+           "check_stop_identity", "run_of", "check_one_run", "risk_caps", "risk_bounds", "risk_bounded",
            "kept_share", "load_map"]

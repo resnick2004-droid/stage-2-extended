@@ -9,6 +9,12 @@ search years' bars and the race; the lead's, under `run.lock`, through `scripts/
 world's load, holds it equal to the route's trailing ranges on the bars day for day
 (`resolution_range.check_stop_identity`) and refuses (exit 1, nothing written) on any difference.
 
+**The plateau's steppable levers** (Q-264 round 6, the fix check's n-3): the preflight reports, for each candidate
+drawn, which tested levers the declared plateau rule can step on the resolved space by the space alone
+(`survey_parts.steppable_report`, `plateau.steppable`: section 7's steps, one sixteenth of a real lever's static range;
+S1 is expected `ALL_REFUSED` throughout, section 7), printed in its JSON line and kept in the result's parameters --
+a design fact, no reading.
+
 **What it measures** (and nothing else): the wall-clock cost of F-13's reading call on **one declared design**, at the
 **screen size** and at the **deciding size** of the draft's survey-spec block (read from
 `prereg/DRAFT_F-13_topstep_survey.md`, never typed here), by part --
@@ -298,6 +304,11 @@ def preflight(root: Path = ROOT) -> dict[str, Any]:
                           source_params=params)
         except Exception as e:                               # noqa: BLE001
             out["why"].append(f"REFUSED: candidate {i}: {type(e).__name__}: {e}"[:400])
+    try:                                                     # Q-264 round 6 (n-3): each candidate's steppable levers
+        rule = SP.plateau_rule(b["plateau"]["rule"], space, len(b["plateau"]["seeds"]))
+        out["steppable"] = SP.steppable_report(space, cands, rule)
+    except Exception as e:                                   # noqa: BLE001
+        out["why"].append(f"REFUSED: the plateau's steppable levers: {type(e).__name__}: {e}"[:400])
     missing = [rel for rel in INPUTS if not (Path(root) / rel).is_file()]
     if missing:
         out["why"].append(f"REFUSED: inputs missing in this checkout: {missing}")
@@ -697,7 +708,7 @@ def main(argv: list[str] | None = None) -> int:
               "deciding_stride": int(a.deciding_stride), "sizes": {**sz, "stress_arms": stress_arms},
               "screen_starts": screen_starts, "all_starts": all_starts, "timers": timers.wrapped,
               "timers_missing": timers.missing, "pilot_designs_max": PILOT_DESIGNS_MAX,
-              "table_reasons": info["table_reasons"]}
+              "table_reasons": info["table_reasons"], "steppable": pf.get("steppable")}
     RES.write_result(df, RESULT, script="scripts/f13_pilot.py", seed=int(seed), parameters=params,
                      description="F-13's runtime pilot (Q-247 item 1): seconds by part, peak memory, record bytes and "
                                  "the projected T; no outcome read")

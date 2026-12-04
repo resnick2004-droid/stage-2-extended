@@ -29,6 +29,13 @@ risks is D-212 (1)'s arithmetic, held apart by `tests/test_one_band.py`). Three 
 - **the record**: the rebuilt early look's `trades_sha256` (`search_cut.trades_subhash` of its padded table), trade
   count and counts equal those its committed result records (`results/early_look_rl3_pd_fade.csv.manifest.json`), so
   the reference is the one that run read.
+**I-2 at a design's own band** (`--part route`, its second result `route_band`; Q-264 round 6, the fix check's n-2):
+the same point with S3 and S4 set by `band_risks` (a rule on the at-caps route's stops only: the grid pair leaving the
+most stops on the thinner side of its band), routed at `lever_space.design_band` of those risks, not at the caps: the
+same three comparisons, the stand-aside days now with `below_band` and `above_band` computed apart against that band,
+and **held only if both band reasons occur** (`band_exercised`: a band no day falls outside proves nothing). It reads
+a subset of the at-caps days, so it costs at most the route part's own time again (the world, the early look and the
+fees shared).
 **I-2 needs S1 to load** (`results/s1_range.csv`, git-ignored, E-245): a checkout without it refuses I-2 by name
 (F-13's build item 6, `run_clean.py` supplying the file in place, comes first).
 
@@ -219,6 +226,39 @@ def aside_problems(route: Sequence[str], apart: Sequence[str], days: Sequence[st
     return [f"{d}: route {a or 'trades'!r}, apart {b or 'trades'!r}" for d, a, b in zip(days, route, apart) if a != b]
 
 
+def band_risks(sp: Any, stops: Sequence[int], *, points: int = 64) -> tuple[float, float]:
+    """Q-264 round 6 (the fix check's n-2): the (S3, S4) of I-2's band design, fixed by rule from the at-caps route's
+    stops in whole ticks (the trailing ranges times k: no outcome, no coin). On a `points` x `points` grid, geometric
+    between each lever's static bounds, the pair whose design band (`lever_space.design_band`) leaves the most stops on
+    its thinner side -- max over pairs of min(stops below the band, stops above it) -- ties to the smaller S3, then
+    the smaller S4: so both `below_band` and `above_band` days occur wherever any admissible pair makes them.
+    Refused with fewer than three stops."""
+    from extended import lever_space as LS
+
+    st = np.sort(np.asarray([int(s) for s in stops], dtype=np.int64))
+    if len(st) < 3:
+        raise ValueError(f"the band design needs at least three traded stops, got {len(st)}")
+    grid = {x: np.geomspace(float(sp.dim(x).lo), float(sp.dim(x).hi), int(points)) for x in ("S3", "S4")}
+    best, pick = -1, (float(grid["S3"][0]), float(grid["S4"][0]))
+    for s3 in grid["S3"]:
+        for s4 in grid["S4"]:
+            db = LS.design_band(float(s3), float(s4))
+            lo, hi = int(db["lo_ticks"]), int(db["hi_ticks"])
+            if lo > hi:
+                continue
+            n = min(int(np.searchsorted(st, lo, side="left")), int(len(st) - np.searchsorted(st, hi, side="right")))
+            if n > best:
+                best, pick = n, (float(s3), float(s4))
+    return pick
+
+
+def band_exercised(result: Mapping[str, Any]) -> bool:
+    """The band part is not vacuous: its route stood days aside both below and above the design's band, computed
+    apart (`stand_aside_apart`)."""
+    a = result.get("stand_aside_apart") or {}
+    return int(a.get("below_band", 0)) > 0 and int(a.get("above_band", 0)) > 0
+
+
 def route_identity(sp: Any, hist: Any, kinds: Mapping[str, str], cal: Any, *, kind: str, cutoff: int,
                    rule: Mapping[str, str], early: Mapping[str, Any], record: Mapping[str, Any] | None,
                    fee_for_stop: Callable[[int], float], tick_value: float, market_entry_ticks: float, tick: float,
@@ -373,10 +413,27 @@ def main(argv: list[str] | None = None) -> int:
                     fees[s] = float(A.fee_by_stop(fcfg, (int(s),), tv)[int(s)])
                 return fees[s]
 
-            results.append(route_identity(sp, hist, kinds, cal, kind=EL.KIND, cutoff=int(EL.CUTOFF), rule=EL.RULE,
-                                          early=early, record=record, fee_for_stop=fee, tick_value=tv,
-                                          market_entry_ticks=float(cfg["slip_ticks"]),
-                                          tick=float(cfg["contract"]["tick"]), fomc=sorted(fomc), bls=sorted(bls)))
+            kw = dict(kind=EL.KIND, cutoff=int(EL.CUTOFF), rule=EL.RULE, early=early, record=record,
+                      fee_for_stop=fee, tick_value=tv, market_entry_ticks=float(cfg["slip_ticks"]),
+                      tick=float(cfg["contract"]["tick"]), fomc=sorted(fomc), bls=sorted(bls))
+            results.append(route_identity(sp, hist, kinds, cal, **kw))
+            # Q-264 round 6 (n-2): one design at its own band, its S3 and S4 by `band_risks` from the at-caps stops
+            from extended import survey_route as SR
+
+            rt0 = SR.at_caps(SR.route(sp, rl3_point(sp), side_rules={"rl3": "fade"},
+                                      source_params={"rl3": {"kind": EL.KIND, "cutoff": int(EL.CUTOFF)}}))
+            st = [s for s, _ in SR.stops(rt0, SR.trailing(hist, day_kinds=kinds, cal=cal),
+                                         tick=float(cfg["contract"]["tick"]))[SLOT] if s is not None]
+            try:
+                risks = band_risks(sp, st)
+            except ValueError as e:
+                results.append({"part": "route_band", "holds": False, "why": f"REFUSED: {e}"})
+            else:
+                r = dict(route_identity(sp, hist, kinds, cal, risks=risks, **kw), part="route_band",
+                         risks=list(risks))
+                r["band_exercised"] = band_exercised(r)
+                r["holds"] = bool(r["holds"] and r["band_exercised"])
+                results.append(r)
     holds = bool(results) and all(r.get("holds") for r in results)
     print(json.dumps({"identity": "Q-215 survey route", "holds": holds, "parts": results,
                       "seconds": round(time.perf_counter() - t0, 1)}, sort_keys=True, default=str))

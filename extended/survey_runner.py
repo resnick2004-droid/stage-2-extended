@@ -625,10 +625,18 @@ class DesignRunner:
     **The world** (`survey_reading.World`: the bars, the calendar, the baselines' jobs, the coin role) is not a declared
     parameter: `world=` hands a synthetic one (the tests'), and without it the runner loads the real one on first use
     (`survey_reading.load_world`, heavy: a clean run under the lock). Its coin role is the runner's declared one; a
-    synthetic world reads the tests' role only."""
+    synthetic world reads the tests' role only.
+
+    **The stop reference** (Q-264 round 6, the fix check's n-4): with `stops` (the space part's cite of the map's clean
+    run's `results/f13_stop_reference.csv`, {result, sha256}, loaded by `survey_parts.load_stops`, or a
+    `resolution_range.StopReference` already built), every world the runner takes -- the real one at its first use,
+    in each survey worker as in the survey's own process -- is held to it right after its load: the file equals
+    `survey_route.trailing` on the world's bars, day for day (`resolution_range.check_stop_identity`), or the runner
+    refuses (`RunnerRefused`) before any reading."""
 
     def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]],
-                 world: Any = None, evaluator: str = DEFAULT_EVALUATOR, audit_spec: str | None = None):
+                 world: Any = None, evaluator: str = DEFAULT_EVALUATOR, audit_spec: str | None = None,
+                 stops: Any = None):
         from extended import survey_seeds as SVS
         from extended import walker as W
 
@@ -645,6 +653,14 @@ class DesignRunner:
         if (evaluator == "fast") != (audit_spec is not None):
             raise RunnerRefused("REFUSED: the fast evaluator names its declared audit spec, and only it does")
         self.evaluator, self.audit_spec = evaluator, audit_spec
+        self._stop_ref = None
+        if stops is not None:                                     # Q-264 round 6, n-4
+            from extended import survey_parts as _SP
+
+            try:
+                self._stop_ref = _SP.load_stops(stops) if isinstance(stops, Mapping) else stops
+            except _SP.PartsRefused as e:
+                raise RunnerRefused(str(e)) from None
 
         self._world = None
         self._prepared = None
@@ -665,6 +681,15 @@ class DesignRunner:
         from extended import survey_reading as RD
 
         RD.check_world(w, self.coin_role)
+        if getattr(self, "_stop_ref", None) is not None:          # Q-264 round 6, n-4: the pinned file on the bars
+            from extended import resolution_range as RNG
+            from extended import survey_route as SR
+
+            try:
+                RNG.check_stop_identity(self._stop_ref, w.hist.days,
+                                        SR.trailing(w.hist, day_kinds=w.day_kinds, cal=w.cal))
+            except RNG.RangeRefused as e:
+                raise RunnerRefused(str(e)) from None
         self._world, self._prepared, self._tables = w, RD.Prepared(), RD.Prepared()
 
     def job(self, schedule: Mapping[str, Any], base: BaseJob) -> DesignJob:

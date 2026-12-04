@@ -269,7 +269,9 @@ def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]]
     """The survey's space (the module docstring): the loader's, S1 required, narrowed by the declaration, and by the
     resolution map when one is cited (Q-264); with `stops` its S3 and S4 drawn under the risk the design's own stops
     carry (Q-264 round 4) -- cited as {result, sha256} (round 5: the map's clean run's `results/f13_stop_reference.csv`,
-    `load_stops`), or a `resolution_range.StopReference` already built (the map's own diagnostic and the tests)."""
+    `load_stops`), or a `resolution_range.StopReference` already built (the map's own diagnostic and the tests). Both
+    cited: the map and the stop reference must be **one clean run's** (`resolution_range.check_one_run`: the same
+    `git_commit` and run name in both manifests; Q-264 round 6, n-4), refused otherwise."""
     require_s1()
     space = _narrow(SS.from_lever_space(slots=dict(slots)), sources, held, design_wide)
     if resolution is None:
@@ -285,7 +287,11 @@ def make_space(*, slots: Mapping[str, int], sources: Mapping[str, Sequence[str]]
     try:
         region = RES.load_map(Path(LS.ROOT) / str(resolution["result"]), sha256=str(resolution["sha256"]),
                               line=float(line))
-        return RES.resolved_space(space, region, load_stops(stops) if isinstance(stops, Mapping) else stops)
+        ref = stops
+        if isinstance(stops, Mapping):
+            ref = load_stops(stops)
+            RES.check_one_run(Path(LS.ROOT) / str(resolution["result"]), Path(LS.ROOT) / str(stops["result"]))
+        return RES.resolved_space(space, region, ref)
     except RES.RangeRefused as e:
         raise PartsRefused(str(e)) from None
 
@@ -429,6 +435,50 @@ def k_stepped(space: SS.Space) -> int:
         raise PartsRefused(f"REFUSED: the space's largest tested neighbourhood is {total}, above the declared "
                            f"{K_STEPPED_DECLARED}")
     return total
+
+
+#: section 7's plateau radius is one step: a real lever's step one sixteenth of its static loaded range
+PLATEAU_DIVISIONS = 16
+
+
+def plateau_steps(space: SS.Space) -> dict[str, Any]:
+    """Section 7's declared steps on the built space: a real lever one sixteenth of its **static** loaded range (a
+    dependent bound -- S1 under the resolution region, S3 and S4 under the risk bound -- never changes it: Q-264 round
+    6, n-3), an integer lever its lattice step (or one), a categorical its cells (read beside)."""
+    from extended import plateau as PL
+
+    out: dict[str, Any] = {}
+    for d in space.dims:
+        if d.kind == SS.CAT:
+            out[d.name] = PL.CELLS
+        elif d.kind == SS.INT:
+            out[d.name] = d.step or 1
+        else:
+            out[d.name] = (float(d.hi) - float(d.lo)) / PLATEAU_DIVISIONS
+    return out
+
+
+def plateau_rule(fields: Mapping[str, Any], space: SS.Space, n_seeds: int, *, margin: float = 0.0) -> Any:
+    """Section 7's plateau rule on the built space: the block's concrete fields (`plateau.rule` less the steps, the
+    tolerance and the margin, which are the build's), the steps `plateau_steps`, the tolerance
+    `plateau.critical_value(0.05, K_STEPPED_DECLARED, n_seeds)`, the margin given (delta* in the survey; steppability
+    does not depend on it)."""
+    from extended import plateau as PL
+
+    keep = {k: v for k, v in fields.items() if k not in ("steps", "tolerance_se", "margin")}
+    return PL.PlateauRule(steps=plateau_steps(space), tolerance_se=PL.critical_value(0.05, K_STEPPED_DECLARED,
+                                                                                     int(n_seeds)),
+                          margin=float(margin), **keep)
+
+
+def steppable_report(space: SS.Space, designs: Sequence[Mapping[str, Any]], rule: Any) -> list[dict[str, Any]]:
+    """Q-264 round 6 (the fix check's n-3): for each candidate, in order, the levers steppable under the plateau rule
+    by the space alone (`plateau.steppable`: {"steppable", "unsteppable": {lever: why}}) -- the pilot's report; the
+    survey's and the power gate's verdicts carry the same as `PlateauVerdict.steppable` and `unsteppable_why`."""
+    from extended import plateau as PL
+
+    return [{"candidate": i, "design_id": SS.design_id(d), **PL.steppable(space, d, rule)}
+            for i, d in enumerate(designs)]
 
 
 def cells(space: SS.Space, levers: Sequence[str]) -> int:
@@ -634,14 +684,15 @@ def realised_calibration(n_starts: int, sizes: Mapping[str, tuple[int, int]]) ->
 
 
 def make_runner(*, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]],
-                evaluator: str = "replay", audit_spec: str | None = None) -> Any:
+                evaluator: str = "replay", audit_spec: str | None = None, stops: Any = None) -> Any:
     """The runner part (F-13's survey-spec block, `parts.runner`): `survey_runner.DesignRunner` at its declared
     parameters (the coin role, the playbook side rules, RL3's kind and cutoff; Q-238: the stage-1 screen's evaluator,
-    `replay` unless the declaration names `fast` with its audit spec)."""
+    `replay` unless the declaration names `fast` with its audit spec; Q-264 round 6, n-4: `stops`, the space part's
+    stop-reference cite, held to every world the runner loads -- `DesignRunner`'s docstring)."""
     from extended import survey_runner as RN
 
     return RN.DesignRunner(coin_role=coin_role, side_rules=side_rules, source_params=source_params,
-                           evaluator=evaluator, audit_spec=audit_spec)
+                           evaluator=evaluator, audit_spec=audit_spec, stops=stops)
 
 
 def make_playbook() -> Any:
