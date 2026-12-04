@@ -27,7 +27,7 @@ from extended import three_way_seeds as H3S
 ProvenanceRefused = H3S.ProvenanceRefused
 
 #: the block, by role (section 12's order: the tests, SEED-0 to SEED-4, SEED-6, the real-bar identities' role (a
-#: spare until Q-234's fix round, the red team's m-5), two spares)
+#: spare until Q-234's fix round, the red team's m-5), the runtime pilot's role (a spare until Q-247), one spare)
 ROLES: dict[str, int] = {
     "survey_topstep_tests": 20264510,     # the build's unit tests and the reachability check (synthetic toys only)
     "survey_topstep_sample": 20264511,    # SEED-0: the survey's space-filling sample (the Sobol scramble)
@@ -37,7 +37,7 @@ ROLES: dict[str, int] = {
     "survey_topstep_heldout": 20264515,   # SEED-4: proposed for the held-out test's coin field, drawn by nothing here
     "survey_topstep_spare_6": 20264516,   # SEED-6
     "survey_topstep_identity": 20264517,  # the real-bar identities' draws (never a survey reading)
-    "survey_topstep_spare_8": 20264518,
+    "survey_topstep_pilot": 20264518,     # Q-247: the runtime pilot's draws (one design's cost; never a reading)
     "survey_topstep_spare_9": 20264519,
 }
 STATUS: dict[str, str] = {
@@ -50,17 +50,21 @@ STATUS: dict[str, str] = {
     "survey_topstep_identity": "identity: the real-bar identities' own draws (Q-223's screen identity, Q-234's "
                                "stop-column check) -- their sample's Sobol scramble, their base job and their race's "
                                "coin keys in part SV-I; never a survey reading, never a toy",
+    "survey_topstep_pilot": "pilot: Q-247's runtime pilot (`scripts/f13_pilot.py`, heavy, the lead's, under the lock) "
+                            "-- its design's Sobol scramble and its race's coin keys in part SV-P; it times one design "
+                            "and reports no measure, never a survey reading, never a toy",
     **{r: "spare, drawn by nothing" for r in ROLES if "_spare_" in r},
 }
 BLOCK = frozenset(ROLES.values())
 #: this block's part ids (every key carries its part): the build's tests, the coin field (designs and baselines), and
 #: the real-bar identities
-PARTS: dict[str, int] = {"SV-T": 15, "SV-C": 16, "SV-I": 17}
+PARTS: dict[str, int] = {"SV-T": 15, "SV-C": 16, "SV-I": 17, "SV-P": 18}
 #: each role's key kinds and parts; the sample, fit and plateau seeds seed the engine's own samplers and draw no key
 ROLE_USE: dict[str, tuple[frozenset, frozenset]] = {
     "survey_topstep_tests": (frozenset(H3S.ALL_KINDS), frozenset({"SV-T"})),
     "survey_topstep_coins": (frozenset({"coin", "enforce"}), frozenset({"SV-C"})),
     "survey_topstep_identity": (frozenset({"coin", "enforce"}), frozenset({"SV-I"})),
+    "survey_topstep_pilot": (frozenset({"coin", "enforce"}), frozenset({"SV-P"})),
     "survey_topstep_sample": (frozenset(), frozenset()),
     "survey_topstep_fit": (frozenset(), frozenset()),
     "survey_topstep_plateau": (frozenset(), frozenset()),
@@ -83,6 +87,11 @@ SPEC_SEEDS: dict[tuple[str, str], str] = {
     ("plateau", "seed"): "survey_topstep_plateau",
 }
 COIN_ROLE = "survey_topstep_coins"
+#: Q-247 item 2 (E-339 (4)): the plateau reads at the deciding size's count, its seed indices the first of the re-read
+#: range (fresh: disjoint from the selection and screen indices; `plateau_range`)
+PLATEAU_SEED_COUNT = 16
+#: Q-247 item 1: the runtime pilot's role (`pilot_coin`, part SV-P)
+PILOT_ROLE = "survey_topstep_pilot"
 
 
 class SurveySeed(int):
@@ -122,6 +131,18 @@ def identity_coin() -> tuple[SurveySeed, int]:
     seed, part = issue(IDENTITY_ROLE), PARTS["SV-I"]
     check_use(seed, "coin", part)
     return seed, part
+
+
+def pilot_coin() -> tuple[SurveySeed, int]:
+    """(seed, part) of the runtime pilot's draws (Q-247): its own role, checked to draw coin keys in part SV-P."""
+    seed, part = issue(PILOT_ROLE), PARTS["SV-P"]
+    check_use(seed, "coin", part)
+    return seed, part
+
+
+def plateau_range() -> tuple[int, ...]:
+    """Q-247 item 2: the plateau's seed indices -- the first `PLATEAU_SEED_COUNT` of the re-read range."""
+    return index_range("reread")[:PLATEAU_SEED_COUNT]
 
 
 def is_issued(seed: object) -> bool:
@@ -231,6 +252,10 @@ def check_spec_seeds(spec: dict) -> dict[str, int]:
                                     f"{INDEX_RANGES[size]} range")
     check_screen_size(spec.get("screen"))                   # E-326 (3): the screen's size, read from the spec
     sizes["screen"] = spec["screen"]["seeds"]
+    pl = (spec.get("plateau") or {}).get("seeds") if isinstance(spec.get("plateau"), dict) else None
+    if not isinstance(pl, list) or tuple(pl) != plateau_range():           # Q-247 item 2, E-339 (4)
+        raise ProvenanceRefused(f"REFUSED: the plateau's seed indices are {pl!r}, not the first "
+                                f"{PLATEAU_SEED_COUNT} of the re-read range (the deciding size's count)")
     flat = [i for got in sizes.values() for i in got]
     if len(set(flat)) != len(flat):
         raise ProvenanceRefused("REFUSED: the coin role's three index ranges overlap")
@@ -241,5 +266,6 @@ check_disjoint()                                            # at import: E-313's
 
 __all__ = ["ProvenanceRefused", "ROLES", "STATUS", "BLOCK", "PARTS", "ROLE_USE", "FIELD_RULES", "INDEX_RANGES",
            "SPEC_SEEDS", "COIN_ROLE", "IDENTITY_ROLE", "identity_coin", "SCREEN_SEED_COUNT", "SCREEN_STRIDE", "SurveySeed", "issue", "is_issued",
+           "PLATEAU_SEED_COUNT", "plateau_range", "PILOT_ROLE", "pilot_coin",
            "check_use", "seed_key", "index_range", "screen_range", "check_screen_size",
            "collisions", "check_disjoint", "check_spec_seeds"]

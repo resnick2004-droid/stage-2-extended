@@ -264,7 +264,7 @@ def _topstep_spec(screen: dict) -> dict:
             "finalists": {"candidates": 2, "reread_seeds": list(SVS.index_range("reread")), "z": 2.0},
             "no_harm": {"margin": 0.01, "margin_row": "fixture"},
             "plateau": {"rule": {"margin": "delta_star", "side": "worse"}, "seed": R["survey_topstep_plateau"],
-                        "box_seed": None},
+                        "box_seed": None, "seeds": list(SVS.plateau_range())},     # Q-247 item 2
             "parts": {"space": {"id": "extended.survey_parts:make_space", **part, "digest": h},
                       "gate": {"id": "extended.survey_parts:make_gate", **part, "keys": ["supply"]},
                       "schedule_builder": {"id": "extended.survey_parts:make_schedule", **part},
@@ -300,6 +300,10 @@ def test_the_run_refuses_a_topstep_screen_off_e326s_band_at_load():
     wrong["rounds"]["seed"] = SVS.ROLES["survey_topstep_plateau"]
     with pytest.raises(SV.SpecRefused):
         SV.load_spec(_block(wrong))
+    unplateaued = _topstep_spec(ok)                  # Q-247 item 2: F-13's block declares the plateau's own seeds
+    del unplateaued["plateau"]["seeds"]
+    with pytest.raises(SV.SpecRefused, match="plateau"):
+        SV.load_spec(_block(unplateaued))
     fixture = _topstep_spec(old)
     fixture["parts"]["runner"]["id"] = "survey_world:make_runner"
     assert SV.load_spec(_block(fixture)).screen["start_stride"] == 4

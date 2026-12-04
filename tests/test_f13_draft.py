@@ -59,7 +59,7 @@ DECLARED_USES = ("prereg/DRAFT_F-13_topstep_survey.md", "extended/survey_seeds.p
 #: the files the fold finds it in: this test (by arithmetic) and the seed module (its literal table, E-313 (1))
 DERIVED_USES = (THIS, "extended/survey_seeds.py")
 #: the roles, in section 12's order (S5 is H3's deciding roles, cited by role, between S4 and S6)
-ROLES = ("tests", "SEED-0", "SEED-1", "SEED-2", "SEED-3", "SEED-4", "SEED-6", "identity", "spare", "spare")
+ROLES = ("tests", "SEED-0", "SEED-1", "SEED-2", "SEED-3", "SEED-4", "SEED-6", "identity", "pilot", "spare")
 SKIP_DIRS = {".git", "data", "__pycache__", ".pytest_cache", "node_modules"}
 MARK = "**Declaration kind: design search.**"
 AWAIT = "awaiting W42-R2's application, Q-189"
@@ -317,12 +317,16 @@ def test_the_seed_table_by_role(text: str) -> None:
     for lab, role in zip(ROLES, roles):
         if lab.startswith("SEED-"):
             assert role.startswith(f"`{lab}`: "), (lab, role)
-    assert roles[0].startswith("the unit tests") and roles[8:] == ["spare, drawn by nothing"] * 2
+    assert roles[0].startswith("the unit tests") and roles[9:] == ["spare, drawn by nothing"]
     from extended import survey_seeds as SVS
     assert roles[7].startswith("the real-bar identities' role (`survey_topstep_identity`)")
     assert F13_BLOCK[7] == SVS.ROLES[SVS.IDENTITY_ROLE] and not SVS.STATUS[SVS.IDENTITY_ROLE].startswith("spare")
     for name in ("identity/screen_identity.py", "identity/stop_column_check.py"):
         assert f"`{name}`" in roles[7], name
+    # Q-247: the runtime pilot's own role, its part SV-P, never a spare and never a survey reading
+    assert roles[8].startswith("the runtime pilot's role (`survey_topstep_pilot`)") and "`scripts/f13_pilot.py`" in roles[8]
+    assert F13_BLOCK[8] == SVS.ROLES[SVS.PILOT_ROLE] and SVS.STATUS[SVS.PILOT_ROLE].startswith("pilot")
+    assert SVS.pilot_coin()[1] == SVS.PARTS["SV-P"] and "reports no measure" in roles[8]
     # the module's statuses agree with the table, seed by seed: a spare there is a spare here and nothing else
     for role, seed in SVS.ROLES.items():
         i = F13_BLOCK.index(seed)
@@ -778,8 +782,8 @@ def test_k_max_is_the_loaded_spaces(text: str) -> None:
     assert "22 + 4 x 10 + 11 = 73 at most" in s7 and "**75 is kept as the declared bound** (`survey_parts.K_MAX_DECLARED`)" in s7
     assert "the built space's count is `survey_parts.k_max`" in s7 and "23 + 4 x 10 + 11 = 74 at most;" not in s7
     # Q-246: the tolerance's k is the tested neighbourhood's (`test_q246_the_plateau_steps_continuous_and_integer_levers_only`)
-    assert "plateau.critical_value(0.05, 44, 64)" in s7 and "plateau.critical_value(0.05, 44, 64)" in _spec(text)[
-        "plateau"]["rule"]["tolerance_se"]
+    assert "plateau.critical_value(0.05, 44, 16)" in s7 and "plateau.critical_value(0.05, 44, 16)" in _spec(text)[
+        "plateau"]["rule"]["tolerance_se"]                                     # Q-247 item 2: the plateau's 16
     assert "768 + 4 + 300 = 1072" in _flat(_section(text, 13))
     assert _spec(text)["parts"]["space"]["params"].get("design_wide") == ["S2"]
 
@@ -807,7 +811,7 @@ def test_the_minors_of_both_reads(text: str) -> None:
         assert x in s11, x
     assert "**the schedule builder reads `day_calendar.day_context` for designs and baselines alike**" in _flat(
         _section(text, 4))
-    assert "the plateau's power against a spike of twice delta\\* at these 64 indices" in _flat(_section(text, 7))
+    assert "the plateau's power against a spike of twice delta\\* at these 16 indices" in _flat(_section(text, 7))
     assert "H4 read only through W42-R2's output" in _flat(_section(text, 9))
     assert "**the H3-D placeholder**" in _head(text)
     for gone in ("the lead's ruling, Q-214", "the lead's ruling on Q-214", "on this text's first read (Q-214)"):
@@ -1188,7 +1192,7 @@ def test_e325_2_b_i3_the_head_statuses_and_item_3s_reading_call(text: str) -> No
     assert "every survey reading, of a design or a baseline, runs at the causal threshold" in s1
     assert isinstance(SRP.VENDORED_D318, str)
     items = _head_items(text)
-    assert sorted(items) == list(range(1, 13))
+    assert sorted(items) == list(range(1, 14))                   # Q-247: item 13, the runtime
     for n, body in items.items():
         assert "**status: done**" in body or "**status: owed**" in body or "**status: the count done**" in body, n
     for n in (9, 10):
@@ -1318,7 +1322,7 @@ def test_e329_the_table_gate_and_its_recorded_differences(text: str) -> None:
               "`survey_reading.World.coin`", "`survey_seeds.identity_coin`, part SV-I"):
         assert x in s12, x
     assert SVS.ROLE_USE[SVS.IDENTITY_ROLE][1] == frozenset({"SV-I"}) and SVS.identity_coin()[1] == SVS.PARTS["SV-I"]
-    assert "the list's items 1 to 12" in s14
+    assert "the list's items 1 to 13" in s14
     s16 = _flat(_section(text, 16))
     assert "the reading call's round:" in s16 and "E-329 (5), (6)" in s16
 
@@ -1381,11 +1385,11 @@ def test_q246_the_plateau_steps_continuous_and_integer_levers_only(text: str) ->
 
     s6, s7, spec = _flat(_section(text, 6)), _flat(_section(text, 7)), _spec(text)
     rule = spec["plateau"]["rule"]
-    assert rule["categoricals"] == PL.BESIDE and "plateau.critical_value(0.05, 44, 64)" in rule["tolerance_se"]
+    assert rule["categoricals"] == PL.BESIDE and "plateau.critical_value(0.05, 44, 16)" in rule["tolerance_se"]
     assert "(read beside)" in rule["steps"]
     PL.PlateauRule(steps={"x": 1.0}, radius=1, tolerance_se=1.0, margin=0.0, side="worse", min_share=1.0,
                    min_neighbours=1, min_per_lever=1, categoricals=rule["categoricals"])   # the code takes the word
-    for x in ("**it steps continuous and integer levers only**", "`plateau.critical_value(0.05, 44, 64)`",
+    for x in ("**it steps continuous and integer levers only**", "`plateau.critical_value(0.05, 44, 16)`",
               "**k = 44**", "14 + 5 x 6 = 44", "`survey_parts.K_STEPPED_DECLARED` (44, met exactly)",
               "**a categorical or on/off lever is read and reported beside, never a refusal**",
               "**after the verdict is fixed**", "`PlateauVerdict.beside`", "**never counted**",
@@ -1395,7 +1399,8 @@ def test_q246_the_plateau_steps_continuous_and_integer_levers_only(text: str) ->
               "no neighbour that could be read is excused", "the held-out test, not the plateau, bounds the verdict"):
         assert x in s7, x
     assert "no safeguard is weakened" not in s7 and "every active lever stepped" not in s7          # m-1
-    assert "plateau.critical_value(0.05, 75, 64)" not in s7
+    assert "plateau.critical_value(0.05, 75, 64)" not in s7 and "plateau.critical_value(0.05, 75, 16)" not in s7
+    assert "plateau.critical_value(0.05, 44, 64)" not in s7                   # Q-247 item 2: never the 64
     assert "**and never on a plateau reading**" in s6
     assert "The plateau's categorical cells read beside (section 7, Q-246) are never in it" in s6
     # the tested k on the loaded space (S1's slot dimensions added where this tree lacks its git-ignored file)
@@ -1524,11 +1529,16 @@ def test_q246_the_fast_evaluators_option_is_stated_not_adopted(text: str) -> Non
 
 
 #: m-3 of the fix check: a literal `results/...` or `config/...` path (a string, or `"results" / "<x>"` joined) in a
-#: listed module or script
+#: listed module or script; Q-247 item 7 (the Q-246 fix check's f-3): an f-string path (`flit`, braces and all, so a hit
+#: is listed beside by its own text) and a `tests/`-rooted path, in each form
 _DATA_PATH = re.compile(r'''(?x)
-    ["'](?P<lit>(?:results|config)/[^"'\s{}]+)["']
-  | ["'](?P<head>results|config)["']\s*/\s*["'](?P<tail>[^"'{}]+)["']
-  | \b(?:RESULTS_DIR|CONFIG_DIR)\s*/\s*["'](?P<cfg>[^"'{}]+)["']''')
+    \b(?:[rR]?[fF]|[fF][rR])["'](?P<flit>(?:results|config|tests)/(?:\{[^{}]*\}|[^"'\s{}])+)["']
+  | ["'](?P<lit>(?:results|config|tests)/[^"'\s{}]+)["']
+  | ["'](?P<head>results|config|tests)["']\s*/\s*["'](?P<tail>[^"'{}]+)["']
+  | ["'](?P<nhead>results|config|tests)["']\s*/\s*
+      (?P<ntail>(?:[rR]?[fF]|[fF][rR])["'][^"']*["'] | (?![rRbBuU]{0,2}["'])[A-Za-z_][\w.]*)
+  | \b(?P<dir>RESULTS_DIR|CONFIG_DIR)\s*/\s*["'](?P<cfg>[^"'{}]+)["']
+  | \b(?P<fdir>RESULTS_DIR|CONFIG_DIR)\s*/\s*(?:[rR]?[fF]|[fF][rR])["'](?P<fcfg>[^"']*)["']''')
 #: a path expression building on the vendored tree (`VENDOR_STAGE2`, propedge's `CONFIG_DIR`, or `"vendor" / "stage2"`)
 _VENDOR_BASE = re.compile(r'''VENDOR_STAGE2|\bCONFIG_DIR\b|["']vendor["']\s*/\s*["']stage2["']''')
 #: by-path reads that are neither inputs on the line nor a part's data, each with why it binds nothing a reading uses
@@ -1544,6 +1554,20 @@ DATA_BESIDE = {
     "results/h4_(?P<kind>units|trades|readings)_(?:": "the licence guard's name pattern for H4-B's result files "
                                                       "(`extended/price_levels.py`, Q-243): it matches the names of "
                                                       "files the guard scans, and is no reading's input",
+    # Q-247 item 7 (the Q-246 fix check's f-3): the widened scan's hits, f-strings and `tests/` paths
+    "tests/price_level_allowlist.csv": "the licence guard's reviewed allowlist (`price_levels.ALLOWLIST_REL`, opened by "
+                                       "`load_allowlist`): a review record the guard reads, no reading's input",
+    "tests/price_level_pairs.csv": "the licence guard's reviewed pair list (`price_levels.PAIRS_REL`, opened by "
+                                   "`load_pairs`): a review record the guard reads, no reading's input",
+    "results/{Path(path).name}": "a label in the on-demand `price_levels.pair_usage` (the guard's schema lookup by "
+                                 "name), never opened",
+    "results/{e['name']}": "`run_clean.py`'s supply plan: the destination of a supplied file inside the clean "
+                           "checkout (each named and hashed in the plan), never a reading's own path",
+    # the red team's m-6 on Q-247: the widened scan's name-tail hits, each resolved and bound (the test checks the names)
+    "results/W.OUTPUT_NAME": "W42-R2's values file (`wave42_r2.OUTPUT_NAME`): bound by its verified application row "
+                             "(`survey.check_rows` on its raw sha256, `values_provenance_problems` on its manifest)",
+    "results/W.SEARCH_CALENDAR": "Q-197's search calendar (`wave42.SEARCH_CALENDAR`, `results/search_calendar.csv`): "
+                                 "in the runner part's declared data and held to `wave42.SEARCH_CALENDAR_SHA256`",
 }
 
 
@@ -1575,8 +1599,16 @@ def data_path_problems(files: set[str], bound: set[str], sources: dict[str, str]
             if ln.lstrip().startswith("#"):                 # a comment line reads nothing (Q-243's usage example)
                 continue
             for m in _DATA_PATH.finditer(ln):
-                rel = m.group("lit") or (f"{m.group('head')}/{m.group('tail')}" if m.group("head") else
-                                         f"config/{m.group('cfg')}")
+                if m.group("lit") or m.group("flit"):
+                    rel = m.group("lit") or m.group("flit")
+                elif m.group("head"):
+                    rel = f"{m.group('head')}/{m.group('tail')}"
+                elif m.group("nhead"):                      # the red team's m-6: a name or an f-string tail
+                    tail = re.sub(r"""^(?:[rR]?[fF]|[fF][rR])["']|["']$""", "", m.group("ntail"))
+                    rel = f"{m.group('nhead')}/{tail}"
+                else:                                       # RESULTS_DIR or CONFIG_DIR, a literal or an f-string
+                    d = m.group("dir") or m.group("fdir")
+                    rel = f"{'results' if d == 'RESULTS_DIR' else 'config'}/{m.group('cfg') or m.group('fcfg')}"
                 rel = rel.rstrip("/")
 
                 def ok(p: str) -> bool:
@@ -1621,4 +1653,64 @@ def test_q246_m3_every_data_file_read_by_path_is_bound(text: str) -> None:
     assert data_path_problems(files, bound, {"x.py": '    X = "results/new_input.csv"  # a read\n'}) == \
         ["x.py:1 reads results/new_input.csv by path"]
     assert data_path_problems(files, bound - {"results/search_calendar.csv"}), "a part's data unbound is caught"
+    # Q-247 item 7 (the fix check's f-3): an f-string path and a `tests/` path, in each form, are caught
+    got = data_path_problems(files, bound, {"y.py": 'X = f"results/{name}.csv"\nY = "tests/new_list.csv"\n'
+                                                    'Z = ROOT / "tests" / "other.csv"\nV = rf"config/{k}.yaml"\n'})
+    assert got == ["y.py:1 reads results/{name}.csv by path", "y.py:2 reads tests/new_list.csv by path",
+                   "y.py:3 reads tests/other.csv by path", "y.py:4 reads config/{k}.yaml by path"], got
+    # the red team's m-6 on Q-247: a literal head with a name or an f-string tail, a directory joined to an f-string
+    got = data_path_problems(files, bound, {"z.py": 'A = ROOT / "results" / NEW_NAME\nB = ROOT / "config" / f"{k}.yaml"\n'
+                                                    'C = RESULTS_DIR / f"{name}.csv"\nD = CONFIG_DIR / rf"x/{k}.json"\n'
+                                                    'E = ROOT / "results" / mod.OTHER\n'})
+    assert got == ["z.py:1 reads results/NEW_NAME by path", "z.py:2 reads config/{k}.yaml by path",
+                   "z.py:3 reads results/{name}.csv by path", "z.py:4 reads config/x/{k}.json by path",
+                   "z.py:5 reads results/mod.OTHER by path"], got
+    from extended import wave42 as W42, wave42_r2 as W42R2                     # the beside names resolve as listed
+    assert f"results/{W42.SEARCH_CALENDAR}" in bound and W42R2.OUTPUT_NAME.endswith(".csv")
     assert not (ROOT / "config" / "calendar_bea_gdp.csv").exists() or "config/calendar_bea_gdp.csv" in files
+
+
+# ------------------------------------------------------------------------------------------------ Q-247: the runtime
+
+
+def test_q247_the_runtime_items_are_declared_before_the_pin(text: str) -> None:
+    """Q-247 (E-339 (4), E-333): the plateau at the deciding size's 16 indices in the block and in section 7, bound in
+    the protocol's sha256; the prune, the parallel rounds and checkpoint, the warm start (empty, its rows cited) and the
+    evaluator's two switches in section 6; the pruned cells and the warm start in section 13; the f-2 clause; the head's
+    item 13 and the pilot's role."""
+    from extended import survey as SV, survey_seeds as SVS, topstep_seeds as TS
+
+    spec, s6, s7 = _spec(text), _flat(_section(text, 6)), _flat(_section(text, 7))
+    assert spec["plateau"]["seeds"] == list(SVS.plateau_range()) == list(range(16, 32))
+    assert len(spec["plateau"]["seeds"]) == SVS.PLATEAU_SEED_COUNT == len(spec["protocol"]["seeds"])
+    assert set(spec["plateau"]["seeds"]) <= set(spec["finalists"]["reread_seeds"])
+    assert set(spec["plateau"]) == set(SV.SPEC_KEYS["plateau"]) | set(SV.PLATEAU_OPTIONAL)
+    assert "the plateau's seeds" in spec["protocol"]["sha256"]
+    SVS.check_spec_seeds(spec)                                   # the block's seeds, the plateau's included
+    assert "**the plateau's seeds** (Q-247 item 2, E-339 (4)): the first 16 of the re-read indices, **16 to 31**" in s7
+    for x in ("**The zero-edge ceiling prune** (Q-247 item 3", "`survey.PRUNE_ROLES`",
+              "**only when an exact bound proves its `not_paid_within_B` reading is 1.0**",
+              "**It is audited on every design it lets through** (`survey.prune_audit`)",
+              "**The parallel rounds and the checkpoint** (Q-247 items 4 and 5",
+              "**every call still made by the survey in its own order**", "**a run killed mid-round is resumed**",
+              "**The warm start: none** (Q-247 item 6", "**every one is dropped**", "the warm start adds **0 cells**",
+              "**The evaluator: two switches built, neither chosen** (Q-247 item 8",
+              '`topstep_seeds.AUDIT_SPECS["f13_screen_64"]`',
+              "**measured by the pilot** (`scripts/f13_pilot.py`", "**E-320 (4)'s count**"):
+        assert x in s6, x
+    for row in ("D-504", "D-509", "D-513", "D-626", "D-523", "D-527", "D-532", "D-538", "D-542", "D-544", "D-547",
+                "D-551", "D-554"):
+        assert row in s6, row
+        assert f"| {row} |" in (ROOT / "vendor" / "stage2" / "DECISIONS.md").read_text(encoding="utf-8"), row
+    sp = TS.AUDIT_SPECS["f13_screen_64"]
+    assert (sp.role, sp.part, sp.share, sp.min_lanes, sp.tests_only) == ("q237_audit", TS.AUDIT_PART, 1 / 64, 1, False)
+    assert "evaluator" not in spec["parts"]["runner"]["params"]                  # neither switch chosen
+    s13 = _flat(_section(text, 13))
+    assert "**the pruned cells** (Q-247, section 6)" in s13 and "**the warm start:** 0 cells" in s13
+    assert "it calls `survey.news_check_arms` on the stress arms' reports" in _flat(text)
+    assert "F-HT's held-out stress floor applies the same count" in _flat(text)
+    items = _head_items(text)
+    assert items[13].startswith("**the runtime before the pin** (Q-247")
+    assert "**status: done** (Q-247: built), **but for the pilot's run, owed**" in items[13]
+    assert "built and not run: heavy, the lead's, under the lock, before the pin" in items[13]
+    assert (ROOT / "scripts" / "f13_pilot.py").is_file()

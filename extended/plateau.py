@@ -4,7 +4,7 @@ declared seed set beside **a re-read of the finalist on those same seeds**, and 
 a declared number of its own standard errors; a finalist that fails is refused, with the reason.
 
     from extended import plateau as PL
-    n = len(ledger.reread.seeds)                 # the re-read seeds the survey declared
+    n = len(ledger.plateau.seeds)                # the plateau's seeds (the re-read seeds unless declared apart)
     rule = PL.PlateauRule(steps=..., radius=1, tolerance_se=PL.critical_value(0.05, 10, n), margin=0.0,
                           side="worse", min_share=1.0, min_neighbours=4, min_per_lever=1)
     verdict = PL.check(finalist, space, rule, evaluate, ledger=ledger, ledger_seed=S3)
@@ -28,6 +28,11 @@ The tolerance is in standard-error units of that comparison. **The margin** is t
 in its own units (declared; zero allowed): stepping every lever, a categorical's cells included, would otherwise refuse
 any finalist whose neighbours differ at all once the re-read has seeds enough to see it. A natural margin is the size
 that matters (O-3, the lead's in Wave 4.2).
+
+**The plateau's own seeds** (Q-247 item 2; E-339 (4)): when the survey declares them (`CellLedger.plateau`: a subset
+of the re-read seeds, so fresh -- disjoint from the selection and screen seeds), the finalist's paired base and every
+neighbour, tested or beside, are read on them, and n below is their count; the finalist's limits stay on the full
+re-read seeds (F-3), where the survey decides them. Undeclared, the plateau reads the re-read seeds, as before.
 
 **The critical value** (the red team's rm-3, the lead's ruling). `critical_value(size, k, n)` is the tolerance at which
 a true plateau with k neighbours (each difference at most the margin) is accepted with probability at least 1 - size
@@ -552,7 +557,7 @@ def check(finalist: Any, space: SS.Space, rule: PlateauRule, evaluate: Callable[
                                                         for x in beside_refused):
         raise PlateauRefused("beside_refused is a tuple of exception classes")
     f = SS.admit_one(finalist, ledger=ledger, roles=SS.searched)
-    reread = ledger.reread
+    reread = ledger.plateau            # Q-247 item 2: the plateau's own seeds when declared, else the re-read seeds
     why = space.check(f.design)
     if why is not None:
         raise PlateauRefused(f"the finalist is a design the space refuses ({why[0]}: {why[1]})")
@@ -590,7 +595,7 @@ def _read_beside(f: SS.Reading, base: SS.Reading, space: SS.Space, rule: Plateau
             rows.append({"moved": moved, "levers": list(levers), "read": False,
                          "refused": f"{getattr(e, 'cls', type(e).__name__)}: {getattr(e, 'reason', e)}"})
             continue
-        got = SS.admit_one(raw, ledger=ledger, reread=True, roles=lambda x: x == role)
+        got = SS.admit_one(raw, ledger=ledger, plateau=True, roles=lambda x: x == role)
         if not echoes(got, nb, reread):
             raise PlateauRefused(f"the beside neighbour ({moved}) was not read as asked: its design on the re-read "
                                  "protocol")
@@ -606,7 +611,7 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
            reread: SS.Protocol, pen: SS.RolePen, seed: int | None, inert: Any = None,
            keep: dict[str, Any] | None = None) -> PlateauVerdict:
     role = pen.role
-    base = SS.admit_one(evaluate(dict(f.design), protocol=reread), ledger=ledger, reread=True, roles=SS.searched)
+    base = SS.admit_one(evaluate(dict(f.design), protocol=reread), ledger=ledger, plateau=True, roles=SS.searched)
     if not echoes(base, f.design, reread):
         raise PlateauRefused("the finalist's re-read was not read as asked: its design on the re-read protocol")
     if keep is not None:
@@ -628,7 +633,7 @@ def _check(f: SS.Reading, space: SS.Space, rule: PlateauRule, evaluate: Callable
         if r is not None:
             refused.append({"moved": moved, "levers": list(levers), "class": r[0], "reason": r[1]})
             continue
-        got = SS.admit_one(evaluate(nb, protocol=reread), ledger=ledger, reread=True, roles=lambda x: x == role)
+        got = SS.admit_one(evaluate(nb, protocol=reread), ledger=ledger, plateau=True, roles=lambda x: x == role)
         if not echoes(got, nb, reread):
             raise PlateauRefused(f"the neighbour ({moved}) was not read as asked: its design on the re-read protocol")
         d, se = paired(got, base)

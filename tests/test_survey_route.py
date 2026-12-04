@@ -721,7 +721,7 @@ def test_the_survey_never_learns_a_route_refusal_as_an_infeasible_cell(sp):
 
     proto = SimpleNamespace(seeds=(0,))
     ctx = SimpleNamespace(E=SimpleNamespace(SS=SS), memo={}, runner=runner, build_schedule=lambda d: d,
-                          protocol=proto, readings=[], spec=SimpleNamespace(reread_seeds=(1,)),
+                          protocol=proto, readings=[], spec=SimpleNamespace(reread_seeds=(1,), plateau_seeds=None),
                           ledger=SimpleNamespace(size=SV.DECIDING, current=proto))      # Q-234: read at its size
     with pytest.raises(SR.RouteRefused, match="T7"):
         SV.read_all(ctx, [RW.point(sp)], "survey")

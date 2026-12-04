@@ -90,6 +90,17 @@ refused there before any neighbour runs; the real path runs on first use and eac
 readings, the ledger and the survivors are the same with and without it (the identity, `tests/test_survey_screen.py`);
 the counts are `Outcome.screen`, beside.
 
+**Q-247** (E-339 (4), E-333; F-13 section 6): **the plateau's own seeds** -- the survey-spec block's optional
+`plateau.seeds` (a subset of the re-read seeds, bound in the protocol's sha256): the plateau's candidate and every
+neighbour read on them (`ledger.plateau`), the finalist's limits still on every re-read seed; **the zero-edge ceiling
+prune** (`survey_prune`, its exact bound there; `PRUNE`, `prunes`): in the survey and the rounds only, a design whose
+runner reports that no start complete at W can reach the Combine's target within W is refused before its campaign
+(`prune: <reason>`, a refused cell, counted), and every design run on those roles is audited against the bound
+(`prune_audit`: a unit paid within W where the bound says none can be refuses the run as a defect); **parallel rounds
+and the checkpoint** (`survey_parallel`): the runner part wrapped, its calls computed ahead in workers and journaled in
+the survey's own order, so a parallel or resumed run gives the serial run's bytes; under a pin the worker count and a
+resume come from the environment (`survey_parallel.WORKERS_ENV`, `RESUME_ENV`), the invocation unchanged.
+
 **Once** (F-5, m-1, Q-186 m-5, Q-186b F-4): a second run of one declaration is refused -- by the outputs and the
 variants ledger of its folder, by the decision log, and, under a pin, by a record **outside every checkout**: an
 exclusive marker `%LOCALAPPDATA%/stage2-extended-runs/survey_once/<sha256>.json`, created with `O_CREAT | O_EXCL`
@@ -198,6 +209,9 @@ SPEC_KEYS: dict[str, tuple[str, ...] | None] = {
     "plateau": ("rule", "seed", "box_seed"),
     "parts": PART_NAMES + ("engine",),
 }
+#: Q-247 item 2 (E-339 (4)): the plateau's optional key -- its own seeds, a subset of the re-read seeds (the plateau's
+#: candidate and neighbours read at the deciding size's count, the finalist's limits still on every re-read seed)
+PLATEAU_OPTIONAL = ("seeds",)
 #: Q-234 item 3 (F-13 section 6, the two reading sizes): the survey-spec block's optional `screen` key -- the screen's
 #: seeds and start stride and offset, the roles read at it (the survey and the first rounds), and the promotion's count
 SCREEN_KEYS = ("seeds", "start_stride", "start_offset", "roles", "promote")
@@ -210,6 +224,11 @@ TOPSTEP_RUNNER = "extended.survey_parts:make_runner"
 #: (`survey_screen`): the gate's table keys read before the campaign, the plateau gated first, the real path run on
 #: first use and the baseline arms once a protocol. Off, every design runs as before (the identity's reference arm).
 SAVINGS = True
+#: Q-247 item 3 (E-339 (4)): the zero-edge ceiling prune (`survey_prune`), taken only when the runner offers its
+#: `prune_report` and the objective a `not_paid_within_B` ceiling below one, on `PRUNE_ROLES` only. A declared rule of
+#: the search (a pruned design is a refused cell, never in the surrogate), not an identity-preserving saving.
+PRUNE = True
+PRUNE_ROLES = re.compile(r"survey|round-\d+")
 
 
 class SurveyRefused(RuntimeError):
@@ -692,6 +711,8 @@ class Spec:
     parts: Mapping[str, Any]
     #: Q-234 item 3: the screen's declared size (`SCREEN_KEYS`), or None (one size: every read the deciding one)
     screen: Mapping[str, Any] | None = None
+    #: Q-247 item 2: the plateau's own seeds (a subset of the re-read seeds), or None (the plateau reads the re-read's)
+    plateau_seeds: tuple[int, ...] | None = None
 
 
 def _block(raw: bytes) -> dict[str, Any]:
@@ -714,7 +735,8 @@ def load_spec(raw: bytes | str) -> Spec:
         raise SpecRefused(f"the survey-spec keys are exactly {sorted(SPEC_KEYS)}, with the optional {SCREEN!r} (Q-234), "
                           f"got {sorted(s)}")
     for k, want in SPEC_KEYS.items():
-        if want is not None and (not isinstance(s[k], dict) or set(s[k]) != set(want)):
+        opt = set(PLATEAU_OPTIONAL) if k == "plateau" else set()
+        if want is not None and (not isinstance(s[k], dict) or not set(want) <= set(s[k]) <= set(want) | opt):
             got = sorted(s[k]) if isinstance(s[k], dict) else type(s[k]).__name__
             raise SpecRefused(f"survey-spec {k} holds exactly {sorted(want)}, got {got}")
     pid = s["prereg_id"]
@@ -727,6 +749,12 @@ def load_spec(raw: bytes | str) -> Spec:
     seeds, reread = _ints(pr["seeds"], "a protocol seed"), _ints(fi["reread_seeds"], "a re-read seed")
     if len(set(reread)) != len(reread) or set(seeds) & set(reread):
         raise SpecRefused("the re-read seeds are distinct and fresh: disjoint from the selection seeds")
+    plateau_seeds = None
+    if "seeds" in pl:                                   # Q-247 item 2: the plateau's own seeds, among the re-read's
+        plateau_seeds = _ints(pl["seeds"], "a plateau seed")
+        if len(set(plateau_seeds)) != len(plateau_seeds) or not set(plateau_seeds) <= set(reread):
+            raise SpecRefused("the plateau's seeds are distinct re-read seeds (fresh: disjoint from the selection and "
+                              "screen seeds by the re-read seeds' own rule)")
     z = _num(fi["z"], "the finalists' z")
     if not z > 0:
         raise SpecRefused(f"the finalists' z is above zero, got {z!r}")
@@ -777,7 +805,7 @@ def load_spec(raw: bytes | str) -> Spec:
                baseline_seed=_int(bl["seed"], "the baselines' seed"),
                candidates=_int(fi["candidates"], "the candidates' count"), reread_seeds=reread, z=z,
                no_harm_margin=margin, margin_row=nh["margin_row"], values_row=ob["values_row"],
-               plateau_rule=dict(rule), plateau_seed=_int(pl["seed"], "the plateau seed"),
+               plateau_rule=dict(rule), plateau_seed=_int(pl["seed"], "the plateau seed"), plateau_seeds=plateau_seeds,
                plateau_box_seed=None if pl["box_seed"] is None else _int(pl["box_seed"], "the box seed"),
                parts=dict(parts), screen=_screen_spec(s.get(SCREEN), seeds, reread, _int(rd["count"], "the rounds")))
     if out.rounds < 0 or out.candidates < 1 or out.survey_n < 1:
@@ -1205,10 +1233,12 @@ def _w42_apply() -> Any:
     if not p.is_file():
         raise PartRefused(f"REFUSED: {W42_SCRIPT} is not in this checkout: the values' provenance is checked by its "
                           "own commit rule")
-    spec = importlib.util.spec_from_file_location("_survey_wave42_r2_apply", p)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from extended import survey_reading as RD
+
+    try:                    # Q-247 fix round: registered before it runs (its dataclasses read sys.modules)
+        return RD.load_script(p, "_survey_wave42_r2_apply")
+    except RD.ReadingRefused as e:
+        raise PartRefused(str(e)) from e
 
 
 def _verify_result(p: Path) -> tuple[bool, str]:
@@ -1431,6 +1461,9 @@ class Context:
     stats: Any = field(default_factory=lambda: SCR.ScreenStats())
     tables: dict[tuple[str, tuple], Any] = field(default_factory=dict)
     baselines: Any = field(default_factory=lambda: SCR.BaselineCache())
+    #: Q-247 item 3: the prune's reports by (design, blocks, starts), and every pruned cell (role, id, reason)
+    prune_reports: dict[tuple, Any] = field(default_factory=dict)
+    pruned: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def limit_names(self) -> tuple[str, ...]:
@@ -1497,9 +1530,12 @@ def _deferred(out: RunOutput) -> bool:
 
 def _real_check(ctx: "Context", out: RunOutput, protocol: Any) -> Callable[[Mapping[str, Any]], None]:
     """Q-223: the checks `_check_output` makes of an eager real path, made of a lazy one when it runs: both readings,
-    every key, one start-by-seed matrix each on the run's starts and seeds, every value valid."""
+    every key, one start-by-seed matrix each on the run's starts and seeds, every value valid. Holds the run's starts
+    only (Q-247: never the run, whose positions the memo drops once the book has read them)."""
+    starts = tuple(out.starts)
+
     def check(real: Mapping[str, Mapping[str, Any]]) -> None:
-        sl = sessions_left(ctx, out.starts)
+        sl = sessions_left(ctx, starts)
         _real_keys(real, set(ctx.W.REQUIRED))
         shapes = {np.asarray(x).shape for arm in real.values() for x in arm.values()}
         if shapes != {(len(sl), len(protocol.seeds))}:
@@ -1700,12 +1736,14 @@ def screen(ctx: Context, out: RunOutput) -> None:
 
 
 def _reading(ctx: Context, design: Mapping[str, Any], per: Any, value: float | None, out: RunOutput, measure: str,
-             reread: bool, roles: Callable[[str], bool]) -> Any:
+             reread: bool, roles: Callable[[str], bool], plateau: bool = False) -> Any:
     SS = ctx.E.SS
     per = np.asarray(per, float).ravel()
     se = float(per.std(ddof=1) / math.sqrt(len(per))) if len(per) > 1 else 0.0
     r = SS.Reading(dict(design), float(per.mean()) if value is None else float(value), tuple(out.blocks),
                    tuple(out.seeds), str(out.tag), measure, out.horizon, se, tuple(per))
+    if plateau:                                         # Q-247 item 2: admitted on the plateau's own protocol
+        return SS.admit_one(r, ledger=ctx.ledger, measure=measure, plateau=True, roles=roles)
     return SS.admit_one(r, ledger=ctx.ledger, measure=measure, reread=reread, roles=roles)
 
 
@@ -1718,6 +1756,9 @@ def _row_of(ctx: Context, role: str, design: Mapping[str, Any], measure: str, r:
 
 def _roles(ctx: Context, role: str) -> Callable[[str], bool]:
     if role == "plateau":
+        if ctx.spec.plateau_seeds is not None:          # Q-247 item 2: the finalist's own base read on the plateau's
+            searched = ctx.E.SS.searched                # seeds (a searched cell; plateau.check re-checks each
+            return lambda r: r.startswith("plateau:") or searched(r)     # neighbour in its own role)
         return lambda r: r.startswith("plateau:")
     return ctx.E.SS.searched
 
@@ -1839,10 +1880,73 @@ def _split_run(ctx: Context, schedule: Any, protocol: Any) -> RunOutput:
     return dataclasses.replace(out, arms={DESIGN_ARM: out.arms[DESIGN_ARM], **base}, real_path=real)
 
 
+def _not_paid_limit(ctx: Context) -> Mapping[str, Any] | None:
+    return next((x for x in ctx.obj.limits if x["name"] == NOT_PAID), None)
+
+
+def prunes(ctx: Context, role: str) -> bool:
+    """Q-247 item 3: whether the prune applies to a read of `role` -- `PRUNE`, a role of `PRUNE_ROLES` (the survey and
+    the rounds; never the promotion, the re-read or the plateau), the runner's `prune_report`, and the objective's
+    `not_paid_within_B` ceiling."""
+    if not PRUNE or not PRUNE_ROLES.fullmatch(str(role)):
+        return False
+    lim = _not_paid_limit(ctx) if getattr(ctx, "obj", None) is not None else None
+    return callable(getattr(getattr(ctx, "runner", None), "prune_report", None)) and lim is not None
+
+
+def prune_report(ctx: Context, design: Mapping[str, Any], protocol: Any) -> Any:
+    """The runner's prune report for the design on the protocol's starts (once a design, blocks and starts), checked
+    (`survey_prune.check_report`) and on the run's own start set (refused otherwise, a defect)."""
+    from extended import survey_prune as PR
+
+    key = (ctx.E.SS.design_id(design), tuple(tuple(b) for b in protocol.blocks),
+           tuple(getattr(protocol, "starts", (1, 0))))
+    if key in ctx.prune_reports:
+        return ctx.prune_reports[key]
+    rep = ctx.runner.prune_report(ctx.build_schedule(dict(design)), protocol)
+    try:
+        PR.check_report(rep, int(ctx.W.W))
+    except PR.PruneRefused as e:
+        raise SurveyRefused(f"the runner's prune report is refused (Q-247): {e}") from e
+    ctx.prune_reports[key] = rep
+    return rep
+
+
+def prune_why(ctx: Context, rep: Any) -> str | None:
+    """`survey_prune.prune_reason` on the report, the survey's own sessions left and the objective's ceiling."""
+    from extended import survey_prune as PR
+
+    lim = _not_paid_limit(ctx)
+    return PR.prune_reason(rep, float(lim["bound"]), list(sessions_left(ctx, rep.starts)), lim["direction"])
+
+
+def prune_audit(ctx: Context, design: Mapping[str, Any], protocol: Any, out: RunOutput) -> None:
+    """Q-247 item 3, the bound audited on every design the prune let through: at each start whose reach the report
+    proves short of the target, no unit of the design's arm is paid within W (`first_payout_days` at most W) --
+    else the bound is broken and the run refuses (a defect: a pruned design could have passed)."""
+    from extended import survey_prune as PR
+
+    key = (ctx.E.SS.design_id(design), tuple(tuple(b) for b in protocol.blocks),
+           tuple(getattr(protocol, "starts", (1, 0))))
+    rep = ctx.prune_reports.get(key)
+    if rep is None:
+        return
+    if tuple(rep.starts) != tuple(str(x) for x in out.starts):
+        raise SurveyRefused("the prune report's starts are not the run's (Q-247): the bound is read on the run's starts")
+    fp = np.asarray(out.arms[DESIGN_ARM]["first_payout_days"], float)
+    short = [k for k, x in enumerate(rep.reach) if x < float(rep.target) - PR.MARGIN]
+    bad = [rep.starts[k] for k in short if bool(np.any(fp[k] <= int(ctx.W.W)))]
+    if bad:
+        raise SurveyRefused(f"REFUSED: the prune's bound is broken (Q-247): the design {ctx.E.SS.design_id(design)} is "
+                            f"paid within {ctx.W.W} sessions from {bad[:3]}, where the bound proves no pass possible")
+
+
 def _run(ctx: Context, design: Mapping[str, Any], protocol: Any, role: str) -> tuple[RunOutput, Any]:
     """The design's run, and its table report (None without saving 1). **Saving 1**: a design whose table the gate
     refuses is never run -- its refused row written exactly as the full gate's (`gate: <reason>`) and `_Refused`
-    raised, the same verdict on every unit (`survey_screen`'s proof)."""
+    raised, the same verdict on every unit (`survey_screen`'s proof). **The prune** (Q-247 item 3, `prunes`): on the
+    survey and the rounds, a design the zero-edge bound proves cannot be paid within W from any complete start is
+    never run -- its refused row `prune: <reason>`, `_Refused` raised, the cell counted."""
     rep = None
     if saves(ctx, "table"):
         why = table_refusal(ctx, design, protocol)
@@ -1851,6 +1955,12 @@ def _run(ctx: Context, design: Mapping[str, Any], protocol: Any, role: str) -> t
             ctx.stats.dropped.append({"role": role, "id": ctx.E.SS.design_id(design), "reason": why})
             _row_of(ctx, role, design, "", None, f"gate: {why}")
             raise _Refused("gate", why)
+    if prunes(ctx, role):
+        why = prune_why(ctx, prune_report(ctx, design, protocol))
+        if why:
+            ctx.pruned.append({"role": role, "id": ctx.E.SS.design_id(design), "reason": why})
+            _row_of(ctx, role, design, "", None, f"prune: {why}")
+            raise _Refused("prune", why)
     schedule = ctx.build_schedule(dict(design))
     if saves(ctx, "split"):
         return _split_run(ctx, schedule, protocol), rep
@@ -1896,6 +2006,8 @@ def read_design(ctx: Context, design: Mapping[str, Any], protocol: Any, role: st
     {baseline: Reading}, `"out"`: the run, `"sl"`: its sessions left; `_Refused` when the book or the gate refuses
     (Q-223: the gate's table keys before the run, `_run`)."""
     reread = tuple(protocol.seeds) == tuple(ctx.spec.reread_seeds)
+    plateau = not reread and ctx.spec.plateau_seeds is not None and \
+        tuple(protocol.seeds) == tuple(ctx.spec.plateau_seeds)                 # Q-247 item 2: the plateau's own seeds
     key = memo_key(ctx, design, protocol)
     if key in ctx.memo:
         got = ctx.memo[key]
@@ -1904,19 +2016,21 @@ def read_design(ctx: Context, design: Mapping[str, Any], protocol: Any, role: st
     out, rep = _run(ctx, design, protocol, role)
     sl = _check_output(ctx, out, protocol)
     _check_table(ctx, out, rep)
+    prune_audit(ctx, design, protocol, out)
     try:
         screen(ctx, out)
     except _Refused as g:
         _row_of(ctx, role, design, "", None, f"{g.cls}: {g.reason}")
         raise
+    out = dataclasses.replace(out, positions=MappingProxyType({}))    # Q-247: read by the book only, now done
     m, roles = ctx.spec.measure, _roles(ctx, role)
     got: dict[str, Any] = {m: _reading(ctx, design, -composite(ctx, out.arms[DESIGN_ARM], sl), None, out, m, reread,
-                                       roles)}
+                                       roles, plateau)}
     for lim in ctx.obj.limits:                                  # every read: a neighbour may later be a candidate
         v, per = limit_value(ctx, out.arms[DESIGN_ARM], sl, lim)
-        got[lim["name"]] = _reading(ctx, design, per, v, out, lim["name"], reread, roles)
+        got[lim["name"]] = _reading(ctx, design, per, v, out, lim["name"], reread, roles, plateau)
     got[BASELINE_ROLE] = {b: _reading(ctx, {"baseline": b}, -composite(ctx, out.arms[b], sl), None, out, m, reread,
-                                      lambda r: r == BASELINE_ROLE) for b in ctx.spec.baselines}
+                                      lambda r: r == BASELINE_ROLE, plateau) for b in ctx.spec.baselines}
     got["out"], got["sl"] = out, sl
     _rows_of(ctx, role, design, got)
     ctx.memo[key] = got
@@ -1939,9 +2053,53 @@ def _keep(ctx: Context, got: Mapping[str, Any], size: str = DECIDING) -> None:
         ctx.limit_readings.setdefault(name, []).append(got[name])
 
 
+def _skips(fn: Callable[[], Any]) -> Any:
+    """A prefetch gate's verdict, an exception counted as a refusal (the design is then not prefetched: the survey's own
+    call raises it where the serial run does)."""
+    try:
+        return fn()
+    except Exception:                                       # noqa: BLE001 -- a prefetch decides nothing
+        return True
+
+
+def _prefetch(ctx: Context, designs: Sequence[Mapping[str, Any]], protocol: Any, role: str) -> None:
+    """Q-247 item 4: the runner part computes ahead what these reads will ask for (`survey_parallel.CachedRunner.
+    prefetch`, when the part is wrapped), gated as the reads gate them -- the gate's table refusal and, on the prune's
+    roles, the prune -- so a design either refuses is not run ahead. Changes no reading: every call is still the
+    survey's, in its order."""
+    rn = getattr(ctx, "runner", None)
+    if not callable(getattr(rn, "prefetch", None)):
+        return
+    todo, seen = [], set()
+    for d in designs:
+        k = memo_key(ctx, d, protocol)
+        if k in ctx.memo or k in seen:
+            continue
+        seen.add(k)
+        todo.append(d)
+    if not todo:
+        return
+    tg = pg = None
+    if saves(ctx, "table"):
+        keys = tuple(ctx.gate.table_keys)
+        tg = lambda rep: _skips(lambda: ctx.gate.table(MappingProxyType(SCR.table_view(rep, keys))))   # noqa: E731
+    if prunes(ctx, role):
+        pg = lambda rep: _skips(lambda: prune_why(ctx, rep))                                          # noqa: E731
+    rn.prefetch([ctx.build_schedule(dict(d)) for d in todo], protocol, table_gate=tg, prune_gate=pg,
+                split=saves(ctx, "split"))
+
+
+def _checkpoint(ctx: Context, label: str) -> None:
+    """Q-247 item 5: a round's end -- the runner part's journal synced (`survey_parallel.CachedRunner.checkpoint`)."""
+    rn = getattr(ctx, "runner", None)
+    if callable(getattr(rn, "checkpoint", None)):
+        rn.checkpoint(label)
+
+
 def read_all(ctx: Context, designs: Sequence[Mapping[str, Any]], role: str) -> None:
     """Every design read at the ledger's current size (the screen's until the promotion, Q-234)."""
     size, protocol = ctx.ledger.size, ctx.ledger.current
+    _prefetch(ctx, designs, protocol, role)
     for d in designs:
         try:
             _keep(ctx, read_design(ctx, d, protocol, role), size)
@@ -1956,7 +2114,8 @@ def draw_survey(ctx: Context) -> list[dict[str, Any]]:
     kw = {"screen": ctx.screen_obj} if ctx.screen_obj is not None else {}
     return ctx.E.SS.Sampler(ctx.space, seed=s.survey_seed, method=s.method).survey(
         s.survey_n, ledger=ctx.ledger, protocol=ctx.protocol, reread_seeds=s.reread_seeds,
-        measures=ctx.limit_names, declaration_sha256=s.protocol_sha256, max_proposals=s.max_proposals, **kw)
+        measures=ctx.limit_names, declaration_sha256=s.protocol_sha256, max_proposals=s.max_proposals, **kw,
+        **({"plateau_seeds": s.plateau_seeds} if s.plateau_seeds is not None else {}))
 
 
 def check_engine_rereads(ctx: Context) -> None:
@@ -1998,6 +2157,7 @@ def run_rounds(ctx: Context) -> None:
                         limit_readings=dict(limit_readings) if ctx.limits else None)
         ctx.rounds.append(rnd)
         read_all(ctx, rnd.designs, role)
+        _checkpoint(ctx, role)
     if ctx.ledger.size == SCREEN:
         promote(ctx)
 
@@ -2024,6 +2184,7 @@ def promote(ctx: Context) -> None:
         raise SurveyRefused("REFUSED (every-design-failed-a-gate): no screened cell passes the floors on its screen "
                             "reading; nothing is promoted")
     kept = 0
+    _prefetch(ctx, [r.design for r in passing[:int(ctx.spec.screen["promote"])]], ctx.protocol, "promotion")
     for r in passing[:int(ctx.spec.screen["promote"])]:
         ctx.promoted.append({"id": r.id, "screen_value": float(r.value)})
         try:
@@ -2034,6 +2195,7 @@ def promote(ctx: Context) -> None:
     if not kept:                        # E-325 (3) m-1: the rounds 5 to 8 surrogate would have no deciding reading
         raise SurveyRefused("REFUSED (every-design-failed-a-gate): every promoted cell is refused by the book or a "
                             "gate at the deciding size; no deciding-size reading exists")
+    _checkpoint(ctx, "promotion")
 
 
 def beats_baselines(ctx: Context, got: Mapping[str, Any]) -> tuple[bool, dict[str, Any]]:
@@ -2149,7 +2311,7 @@ def plateau_gate_first(ctx: Context, finalist: Any, rule: Any) -> tuple[int, str
         return None
     nbs, _, _ = ctx.E.PL.neighbours(ctx.space, dict(finalist.design), rule, seed=ctx.spec.plateau_box_seed)
     admitted = [nb for nb, _, _ in nbs if ctx.space.check(nb) is None]
-    got = SCR.first_refused(admitted, lambda nb: table_refusal(ctx, nb, ctx.ledger.reread))
+    got = SCR.first_refused(admitted, lambda nb: table_refusal(ctx, nb, ctx.ledger.plateau))
     if got is None:
         return None
     pos, why = got
@@ -2172,6 +2334,11 @@ def plateau_step(ctx: Context, finalist: Any) -> Any:
     refusal of one (`_Refused`) recorded beside it (`PlateauVerdict.beside`), never the candidate's."""
     PL, SS = ctx.E.PL, ctx.E.SS
     rule = PL.PlateauRule(**dict(ctx.spec.plateau_rule, margin=ctx.obj.delta))
+    if callable(getattr(getattr(ctx, "runner", None), "prefetch", None)):           # Q-247 item 4: ahead, in workers
+        nbs, _, _ = PL.neighbours(ctx.space, dict(finalist.design), rule, seed=ctx.spec.plateau_box_seed)
+        side = PL.beside_neighbours(ctx.space, dict(finalist.design), rule)
+        _prefetch(ctx, [dict(finalist.design)] + [nb for nb, _, _ in list(nbs) + list(side)
+                                                  if ctx.space.check(nb) is None], ctx.ledger.plateau, "plateau")
     first = plateau_gate_first(ctx, finalist, rule)
     ahead = 1 + len(ctx.ledger.measures)                # the finalist's re-read and its limits, read first
     seen: dict[str, Any] = {"n": 0, "base": None}
@@ -2201,7 +2368,7 @@ def plateau_step(ctx: Context, finalist: Any) -> Any:
     def inert(design: Mapping[str, Any], centre: Mapping[str, Any]) -> bool:   # E-323 m2-4
         if SS.design_id(design) in stand:
             return False
-        return same_journey(ctx, design, centre, ctx.ledger.reread)
+        return same_journey(ctx, design, centre, ctx.ledger.plateau)       # Q-247 item 2: the plateau's seeds
 
     v = PL.check(finalist, ctx.space, rule, evaluate, ledger=ctx.ledger, ledger_seed=ctx.spec.plateau_seed,
                  seed=ctx.spec.plateau_box_seed, inert=inert, beside_refused=(_Refused,))
@@ -2214,7 +2381,9 @@ def choose_finalists(ctx: Context) -> list[dict[str, Any]]:
     """Step 7 (the module docstring): the finalists in order; every candidate's record in `ctx.records`."""
     SS = ctx.E.SS
     finalists = []
-    for rank, cand in enumerate(finalist_candidates(ctx), 1):
+    cands = finalist_candidates(ctx)
+    _prefetch(ctx, [c.design for c in cands], ctx.ledger.reread, "reread")
+    for rank, cand in enumerate(cands, 1):
         rec: dict[str, Any] = {"rank": rank, "id": cand.id, "selection_value": float(cand.value),
                                "design": dict(cand.design)}
         ctx.records.append(rec)
@@ -2253,6 +2422,7 @@ def choose_finalists(ctx: Context) -> list[dict[str, Any]]:
                    kept=bool(v.accepted), reason=v.reason)
         if v.accepted:
             finalists.append(rec)
+        _checkpoint(ctx, f"finalist-{rank}")
     return finalists
 
 
@@ -2433,12 +2603,86 @@ class Outcome:
     screen: dict[str, Any] = field(default_factory=dict)    # Q-223: the screen's counts (`ScreenStats`), beside
 
 
+def checkpoint_header(sha: str, spec: Spec, process: Mapping[str, Any], bound: Mapping[str, Any], name: str,
+                      out_dir: Path, fixture: bool, once_line: str | None) -> dict[str, Any]:
+    """Q-247 item 5: what binds a checkpoint to its run (`survey_parallel.resume_problems` refuses any change): the
+    declaration, the commit and entry script, the spec (every seed in it, named apart too), the protocol, the parts'
+    and engine's bindings, the run's name and folder (under a pin, the checkout's `results`), the once-line."""
+    from extended import survey_parallel as SPL
+
+    seeds = {"survey": spec.survey_seed, "rounds": spec.round_seed, "baselines": spec.baseline_seed,
+             "plateau": spec.plateau_seed, "plateau_box": spec.plateau_box_seed, "protocol": list(spec.seeds),
+             "reread": list(spec.reread_seeds), "plateau_seeds": None if spec.plateau_seeds is None else
+             list(spec.plateau_seeds), "screen": None if spec.screen is None else list(spec.screen["seeds"])}
+    return SPL.header_of(declaration_sha256=sha, commit=process["commit"], entry_sha256=process["entry_sha256"],
+                         spec_digest=_digest(spec.raw), seeds=seeds, protocol_sha256=spec.protocol_sha256,
+                         bindings=dict(bound), name=name, fixture=bool(fixture),
+                         results_dir="<checkout>/results" if not fixture else str(out_dir), once_line=once_line)
+
+
+def resume_once_problems(saved_line: Any, once: Path | None, sha: str) -> list[str]:
+    """Q-247 item 5: a resume's once-record -- the marker exists and holds the checkpoint's once-line exactly (the run
+    resumed is the run recorded)."""
+    if once is None:
+        return [] if saved_line is None else ["the checkpoint names a once-line, the run none"]
+    marker = once_marker(once, sha)
+    if not marker.is_file():
+        return [f"no once-marker {marker}: nothing to resume (a run never recorded begins afresh)"]
+    if marker.read_text(encoding="utf-8").strip() != str(saved_line):
+        return ["the once-marker is not the checkpoint's once-line: another run's checkpoint"]
+    return []
+
+
+def _journal_sha(journal: Any) -> str | None:
+    try:
+        return journal.sha256()
+    except Exception:                                       # noqa: BLE001 -- beside, never a check
+        return None
+
+
+def _mark(ckpt: Path, fname: str, body: Mapping[str, Any]) -> None:
+    fd = os.open(ckpt / fname, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(json.dumps(dict(body), sort_keys=True).encode("utf-8"))
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _ended(ckpt: Path | None, journal: Any, how: str, exc: BaseException | None) -> None:
+    """Q-247 item 5: the checkpoint marked ended (`ended.json`, exclusive) -- a run that finished or raised is never
+    resumed; only a run killed (no end written) can be. The final journal's sha256 beside (the red team's m-3)."""
+    if ckpt is None or journal is None:
+        return
+    _mark(ckpt, "ended.json", {"how": how, "exception": None if exc is None else type(exc).__name__,
+                               "message": None if exc is None else str(exc)[:500],
+                               "journal_sha256": _journal_sha(journal)})
+
+
+def _emitting(ckpt: Path | None, journal: Any, params: dict[str, Any]) -> None:
+    """The red team's m-5: before the outputs are written, the journal's sha256 and record count put into the
+    result's parameters (m-3) and the checkpoint marked `survey_parallel.EMITTING` (exclusive) -- a run killed between
+    its emit and its end is never resumed into a second emission (an emit begun is spent)."""
+    from extended import survey_parallel as SPL
+
+    if ckpt is None or journal is None:
+        return
+    params["journal"] = {"sha256": _journal_sha(journal), "records": int(journal._at + journal.appended),
+                         "replayed_prefix_sha256": journal.prefix_sha256}
+    _mark(ckpt, SPL.EMITTING, params["journal"])
+
+
 def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, pin_fixture: str | None = None,
                engine: Engine | None = None, writer: Callable[..., Any] | None = None,
-               variants_writer: Callable[..., Path] | None = None, once_file: Path | str | None = None) -> Outcome:
+               variants_writer: Callable[..., Path] | None = None, once_file: Path | str | None = None,
+               workers: int | None = None, checkpoint_dir: Path | str | None = None, resume: bool = False) -> Outcome:
     """The whole loop (the module docstring): refusals first, then steps 2-8. `engine`, the writers and `once_file`
     are honoured only under a fixture pin (and the engine is still bound); under a pin the once-record is `ONCE_FILE`,
-    outside the checkout."""
+    outside the checkout. **Q-247**: `workers`, `checkpoint_dir` and `resume` likewise under a fixture pin only; under
+    a pin the checkpoint is `RUNS_DIR/survey_checkpoints/<sha256>/` (always), the worker count
+    `survey_parallel.WORKERS_ENV` (default one) and a resume `survey_parallel.RESUME_ENV` set to the declaration's
+    sha256."""
+    from extended import survey_parallel as SPL
+
     path, out_dir = Path(declaration), Path(results_dir)
     if not path.is_file():
         raise NotPinned(f"REFUSED: the declaration {path} does not exist")
@@ -2451,9 +2695,29 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
     if fixture and own:
         raise PartRefused(f"REFUSED: a fixture pin builds no extended. part ({own}; Q-186b F-5): a preview of a real "
                           "search on real parts would be counted nowhere -- pin the declaration and run it once")
-    if not fixture and any(x is not None for x in (engine, writer, variants_writer, once_file)):
-        raise PartRefused("REFUSED: under a pin the engine, the writers and the once-record are this repository's "
-                          "own; an injected one is honoured only under a fixture pin")
+    if not fixture and (any(x is not None for x in (engine, writer, variants_writer, once_file, workers,
+                                                     checkpoint_dir)) or resume):
+        raise PartRefused("REFUSED: under a pin the engine, the writers, the once-record, the worker count and the "
+                          "checkpoint are this repository's own; an injected one is honoured only under a fixture pin")
+    if fixture:
+        nworkers, resuming = int(workers or 1), bool(resume)
+        ckpt = None if checkpoint_dir is None else Path(checkpoint_dir)
+    else:
+        nworkers = SPL.workers_from_env()
+        want = os.environ.get(SPL.RESUME_ENV)
+        if want is not None and want != sha:
+            raise PartRefused(f"REFUSED: {SPL.RESUME_ENV} names {want[:12]!r}, not this declaration ({sha[:12]}): a "
+                              "resume names its own run")
+        resuming = want == sha
+        ckpt = Path(RUNS_DIR) / SPL.CHECKPOINTS / sha
+    if nworkers < 1:
+        raise PartRefused(f"REFUSED: at least one worker, got {nworkers}")
+    if resuming and ckpt is None:
+        raise PartRefused("REFUSED: a resume reads its checkpoint: none named")
+    for mark in ("ended.json", SPL.EMITTING):                # Q-247 item 5, m-5: only a run killed before its emit
+        if resuming and os.path.lexists(ckpt / mark):
+            raise RunRepeated(f"REFUSED: the checkpoint {ckpt} records an ended run or an emit begun ({mark}: "
+                              f"{(ckpt / mark).read_text(encoding='utf-8')[:200]}): only a killed run resumes")
     E = engine or Engine.default()
     E.check()
     bound = check_bindings(spec, E)
@@ -2467,7 +2731,8 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
         where = once_location_problem(once)
         if where:
             raise PartRefused(f"REFUSED: {where} (Q-186 m-5)")
-        check_once_record(sha, once)
+        if not resuming:
+            check_once_record(sha, once)
     check_data(spec)
     W = _wave42()
     obj = load_objective(W)
@@ -2486,16 +2751,36 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
     limit_names = tuple(lim["name"] for lim in obj.limits)
     screen_obj = None if spec.screen is None else E.SS.Screen(**dict(spec.screen))     # Q-234 item 3
     if E.SS.protocol_sha256(protocol, spec.reread_seeds, limit_names,
-                            **({"screen": screen_obj} if screen_obj is not None else {})) != spec.protocol_sha256:
+                            **({"screen": screen_obj} if screen_obj is not None else {}),
+                            **({"plateau_seeds": spec.plateau_seeds} if spec.plateau_seeds is not None else {})
+                            ) != spec.protocol_sha256:
         raise SpecRefused("REFUSED: the declared protocol sha256 is not the protocol's (Q-192's protocol_sha256 of the "
-                          f"measure, blocks, seeds, horizon, re-read seeds, {W42_RULE}'s limits and the screen)")
+                          f"measure, blocks, seeds, horizon, re-read seeds, {W42_RULE}'s limits, the screen and "
+                          "the plateau's seeds)")
     bad = heldout_problems(_existing_rows(out_dir / "variants.jsonl"))
     if bad:
         raise HeldOutRow(f"REFUSED: the variants ledger in {out_dir} already holds a held-out row: {bad[:3]}")
     check_once(sha, out_dir, name)
     limits = tuple(E.P.Limit(lim["name"], lim["bound"], lim["direction"]) for lim in obj.limits)
+    journal, saved = None, None
+    if resuming:                                            # Q-247 item 5: every binding the same, or refused
+        try:
+            journal = SPL.Journal.open(ckpt)
+        except SPL.CheckpointHeld as e:                     # the red team's m-4: one run on a checkpoint
+            raise RunRepeated(str(e)) from e
+        saved = journal.header.get("once_line")
+        bad = SPL.resume_problems(journal.header, checkpoint_header(sha, spec, process, bound, name, out_dir, fixture,
+                                                                    saved)) + resume_once_problems(saved, once, sha)
+        if bad:
+            journal.close()
+            raise RunRepeated(f"REFUSED: the run differs from its checkpoint (Q-247: a resume changes no commit, spec "
+                              f"or seed): {bad}")
+    runner = parts["runner"]
+    if ckpt is not None or nworkers > 1:
+        runner = SPL.CachedRunner(parts["runner"], part=spec.parts["runner"], fixture=fixture, workers=nworkers,
+                                  journal=journal, checkpointed=ckpt is not None)
     ctx = Context(spec, E, W, obj, tuple(str(d) for d in cal.dates), cal, parts["space"], parts["gate"], tuple(spec.parts["gate"]["keys"]),
-                  parts["schedule_builder"], parts["runner"], parts["playbook"], new_ledger(E), protocol, limits, sha,
+                  parts["schedule_builder"], runner, parts["playbook"], new_ledger(E), protocol, limits, sha,
                   writer, variants_writer, fixture)
     ctx.screen_obj = screen_obj
     check_bea_declared(ctx)                                 # the red team's m-2: before any reading or once record
@@ -2506,14 +2791,35 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
               "no_harm": {"margin": spec.no_harm_margin, "margin_row": spec.margin_row},
               "round_spec": asdict(E.P.RoundSpec(**spec.round_kw)), "task": TASK}
     once_line = None
-    if once is not None:                                    # m-5: recorded before the first cell, never rewritten
-        from datetime import datetime, timezone
+    from datetime import datetime, timezone
+    if resuming:                                            # Q-247 item 5: the run recorded once, resumed
+        once_line = saved
+        if once is not None:
+            params["once_record"] = str(once)
+            with open(once, "a", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps({"declaration_sha256": sha, "resume": True, "run_id": os.environ.get(RUN_ID_ENV),
+                                     "replay_records": journal.records, "replay_sha256": journal.prefix_sha256,
+                                     "when": datetime.now(timezone.utc).isoformat(timespec="seconds")},
+                                    sort_keys=True) + "\n")
+        params["resume"] = {"replay_records": journal.records, "replay_sha256": journal.prefix_sha256}   # m-3
+        print(f"survey-resume: {once_line} (checkpoint {ckpt}, {journal.records} calls replayed first, their sha256 "
+              f"{journal.prefix_sha256})", flush=True)
+    elif once is not None:                                  # m-5: recorded before the first cell, never rewritten
         once_line = record_once(sha, once, {"prereg_id": spec.prereg_id, "declaration": path.as_posix(), "pin_row": pin_row,
                                 "commit": process["commit"], "run_id": os.environ.get(RUN_ID_ENV),
                                 "results_dir": str(out_dir), "name": name,
                                 "when": datetime.now(timezone.utc).isoformat(timespec="seconds")})
         params["once_record"] = str(once)
         print(f"survey-once: {once_line}", flush=True)       # Q-186c: in the clean run's log, whatever follows
+    if ckpt is not None and journal is None:                # Q-247 item 5: begun before the first cell
+        try:
+            journal = SPL.Journal.create(ckpt, checkpoint_header(sha, spec, process, bound, name, out_dir, fixture,
+                                                                 once_line))
+        except SPL.CheckpointHeld as e:
+            raise RunRepeated(str(e)) from e
+        runner.journal = journal
+    if nworkers > 1:
+        print(f"survey-parallel: {nworkers} workers (E-320 (4); the count changes no byte)", flush=True)
     try:
         designs = draw_survey(ctx)
         if ctx.ledger.protocol_sha256 != spec.protocol_sha256:
@@ -2523,13 +2829,26 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
         check_engine_rereads(ctx)
         record_baselines(ctx)
         read_all(ctx, designs, "survey")
+        _checkpoint(ctx, "survey")
         run_rounds(ctx)
         finalists = choose_finalists(ctx)
+        _emitting(ckpt, journal, params)                    # m-5: an emit begun is never resumed
         em = emit(ctx, finalists, params=params, results_dir=out_dir, name=name)
-    except Exception as exc:
-        if ctx.ledger.rows:
-            emit_failure(ctx, exc, params=params, results_dir=out_dir, name=name)
+    except SPL.WorkerCrashed as exc:                        # Q-247 fix round, the lead's ruling: a dead worker is a
+        print(f"survey-crashed: {exc}", flush=True)         # crash -- no ended marker, no failure record, resumable
         raise
+    except Exception as exc:
+        try:
+            _ended(ckpt, journal, "refused", exc)                # a run that raised is spent: never resumed
+        finally:
+            if ctx.ledger.rows:
+                emit_failure(ctx, exc, params=params, results_dir=out_dir, name=name)
+        raise
+    finally:
+        if isinstance(runner, SPL.CachedRunner):
+            runner.close()
+            print(f"survey-parallel-counts: {json.dumps(runner.counts, sort_keys=True)}", flush=True)
+    _ended(ckpt, journal, "done", None)
     return Outcome(sha, pin_row, finalists, list(ctx.records), list(ctx.floored), em["token"], em["list"],
                    em["list_sha256"], em["readings"], em["candidates"], em["variants"], ctx.ledger.counts(),
                    ctx.ledger, ctx.rounds, bound, once_line, ctx.stats.as_dict())
@@ -2550,6 +2869,8 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
 
 
 __all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
+           "PRUNE", "PRUNE_ROLES", "PLATEAU_OPTIONAL", "prunes", "prune_report", "prune_why", "prune_audit",
+           "checkpoint_header", "resume_once_problems",
            "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",

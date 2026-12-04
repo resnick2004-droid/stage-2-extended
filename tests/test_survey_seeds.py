@@ -26,7 +26,7 @@ def _spec() -> dict:
         "survey": {"seed": ROLES["survey_topstep_sample"]},
         "baselines": {"seed": ROLES["survey_topstep_coins"]},
         "rounds": {"seed": ROLES["survey_topstep_fit"]},
-        "plateau": {"seed": ROLES["survey_topstep_plateau"]},
+        "plateau": {"seed": ROLES["survey_topstep_plateau"], "seeds": list(SVS.plateau_range())},
         "protocol": {"seeds": list(SVS.index_range("deciding"))},
         "finalists": {"reread_seeds": list(SVS.index_range("reread"))},
         "screen": {"seeds": list(SVS.screen_range(SVS.SCREEN_SEED_COUNT[0])), "start_stride": SVS.SCREEN_STRIDE[0]},
@@ -150,6 +150,8 @@ def test_the_spec_seeds_are_the_roles_and_a_planted_defect_refuses():
     x = _spec(); x["protocol"]["seeds"] = x["protocol"]["seeds"][1:]                         # one fewer
     plants.append(x)                                                                            # a fixed range left
     e = _spec(); e["baselines"]["seed"] = True; plants.append(e)
+    p = _spec(); p["plateau"]["seeds"] = list(SVS.index_range("reread"))[16:32]; plants.append(p)   # Q-247: off its range
+    q = _spec(); del q["plateau"]["seeds"]; plants.append(q)                                       # Q-247: undeclared
     for p in plants:
         with pytest.raises(SVS.ProvenanceRefused):
             SVS.check_spec_seeds(copy.deepcopy(p))
@@ -180,3 +182,23 @@ def test_the_real_bar_identities_draw_their_own_declared_role():
     hits = [str(p.relative_to(root)) for d in ("extended", "tests", "scripts", "identity") for p in (root / d).rglob("*.py")
             if text in p.read_text(encoding="utf-8", errors="replace")]
     assert hits == [str(Path("extended") / "survey_seeds.py")], hits
+
+
+def test_q247_the_plateau_reads_the_first_16_reread_indices_and_the_pilot_its_own_role():
+    """Q-247 items 1 and 2: the plateau's indices are the first `PLATEAU_SEED_COUNT` of the re-read range (the deciding
+    size's count; fresh: disjoint from the deciding and screen indices); the runtime pilot draws from its own role in
+    its own part SV-P, one of the block's ten (a spare taken), checked before any draw, refused in another part."""
+    pl, d, r = set(SVS.plateau_range()), set(SVS.index_range("deciding")), SVS.index_range("reread")
+    assert SVS.PLATEAU_SEED_COUNT == len(d) == len(pl) and tuple(sorted(pl)) == r[:SVS.PLATEAU_SEED_COUNT]
+    assert not pl & d and not pl & set(SVS.screen_range(SVS.SCREEN_SEED_COUNT[0]))
+    role = SVS.PILOT_ROLE
+    assert role in ROLES and SVS.STATUS[role].startswith("pilot") and "reports no measure" in SVS.STATUS[role]
+    seed, part = SVS.pilot_coin()
+    assert SVS.is_issued(seed) and seed.role == role and part == SVS.PARTS["SV-P"] and SVS.collisions() == []
+    assert len(set(SVS.PARTS.values())) == len(SVS.PARTS)
+    for other in ("SV-C", "SV-T", "SV-I"):
+        with pytest.raises(SVS.ProvenanceRefused):
+            SVS.check_use(seed, "coin", SVS.PARTS[other])
+    with pytest.raises(SVS.ProvenanceRefused):
+        SVS.check_use(SVS.issue("survey_topstep_coins"), "coin", part)
+    assert sum(1 for s in SVS.STATUS.values() if s == "spare, drawn by nothing") == 2      # SEED-6 and one more
