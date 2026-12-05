@@ -71,8 +71,8 @@ SPACE_PARAMS = {"slots": {"evening": 1, "asia": 1, "london": 1, "ny_am": 1, "ny_
                 "sources": {"evening": ["p14"], "asia": ["p14"], "london": ["p14"], "ny_am": ["p14", "rl3"],
                             "ny_pm": ["p14"]},
                 "held": {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed"}, "design_wide": ["S2"],
-                "resolution": {"result": "results/f13_resolution_map.csv", "sha256": "<...> the map's clean run"},
-                "stops": {"result": "results/f13_stop_reference.csv", "sha256": "<...> the map's clean run"}}
+                "resolution": {"result": "results/f13_resolution_map.csv", "sha256": "7006e351e5145e34cfc82a7ce784e5193ed4a75bcabecf34f36e98be4d979d72"},
+                "stops": {"result": "results/f13_stop_reference.csv", "sha256": "b26aeeac4bd87f12a81e34c66d9587148d5cef50807485fe2c706d316fa3838a"}}
 SIDE_RULES = {"p14": "with_breakout", "rl3": "fade"}
 PAIR_CAP = 0.05                                       # the draft's gate part parameter
 SAMPLE = 16

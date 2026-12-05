@@ -517,7 +517,8 @@ def test_the_real_bar_identity_on_synthetic_bars():
 def test_the_screen_identitys_space_is_the_draft_blocks_and_refuses_while_the_map_is_not_cited():
     """The Q-264 red team's m-4: `SPACE_PARAMS` is exactly the draft block's `parts.space.params` (the resolution map
     and the stop reference cited), so the identity draws from the declared, bounded space; with the placeholders the
-    space refuses before any design is drawn."""
+    space refuses before any design is drawn; once cited (E-357), the cites are raw sha256 and a synthetic S1 does not build
+    on the real map."""
     import sys
 
     root = Path(__file__).resolve().parent.parent
@@ -530,8 +531,18 @@ def test_the_screen_identitys_space_is_the_draft_blocks_and_refuses_while_the_ma
     ID = _identity_module()
     assert ID.SPACE_PARAMS == FP.block()["parts"]["space"]["params"]
     assert {"resolution", "stops"} <= set(ID.SPACE_PARAMS)
+    import re
+
     import survey_route_world as RW
 
-    with RW.s1_loaded():
-        with pytest.raises(SP.PartsRefused, match="not cited"):
-            SP.make_space(**ID.SPACE_PARAMS)
+    uncited = [k for k in ("resolution", "stops") if str(ID.SPACE_PARAMS[k]["sha256"]).startswith("<")]
+    if uncited:                                           # before the map's clean run (E-357): refused uncited
+        with RW.s1_loaded():
+            with pytest.raises(SP.PartsRefused, match="not cited"):
+                SP.make_space(**ID.SPACE_PARAMS)
+    else:                                                 # cited (E-357): both raw sha256, the real files' build
+        # is held by test_f13_pilot's preflight test on the real S1; the synthetic S1 here must not build on them
+        assert all(re.fullmatch(r"[0-9a-f]{64}", ID.SPACE_PARAMS[k]["sha256"]) for k in ("resolution", "stops"))
+        with RW.s1_loaded():
+            with pytest.raises(SP.PartsRefused):
+                SP.make_space(**ID.SPACE_PARAMS)
