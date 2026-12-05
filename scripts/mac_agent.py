@@ -183,6 +183,10 @@ LABEL = "com.stage2x.mac-agent"
 INTERVAL_S = 1800
 TAIL = 60
 RECORD, LOG = "run.json", "run.log"
+#: the read ledger a clean run's identity read appends to, and its line's keys (Q-268 m-7; equal to
+#: `extended.reader.LEDGER_REL` and `LEDGER_KEYS`, a test holds them so; the reader is not imported here)
+LEDGER_REL = "results/read_ledger.jsonl"
+LEDGER_KEYS = ("ledger", "when", "who", "what", "dates", "declaration", "purpose", "repeat")
 OK, BAD, HELD, MEMORY, FAILED, BLOCKED = 0, 2, 3, 4, 5, 6
 #: the identity a `mac/<run>` commit is made under (no personal detail)
 IDENT = {"GIT_AUTHOR_NAME": "stage2x mac agent", "GIT_AUTHOR_EMAIL": "mac-agent@localhost.invalid",
@@ -743,6 +747,10 @@ class Agent:
                 if v:
                     shown, _ = MC.mask_obj(MC.shrink(v[-1]))
                     why = f"the check exited {rc}; its verdict: {json.dumps(shown, sort_keys=True)[:600]} ({why})"
+                led, lbad = self.ledger_delta(wt)         # Q-268 m-7: a read happened even though the check failed
+                if led or lbad:
+                    why += "; " + self.ledger_words(led, lbad)
+                    return self.fail(run, why, lines[-TAIL:], {"ledger_lines": led, "ledger_problems": lbad})
             return self.fail(run, why, lines[-TAIL:])
         self.say(f"{run.name}: exit 0; checking its files")
         if run.is_check:
@@ -763,9 +771,42 @@ class Agent:
                 skip = p[0] in "RC"
         return paths
 
-    def file_problems(self, run: MA.Run, wt: Path) -> list[str]:
-        """Why the checkout's changes are not exactly the assignment's outputs, each at the commit and clean."""
-        want, got = MA.expected_files(run), set(self.changed(wt))
+    def ledger_delta(self, wt: Path) -> tuple[list[dict], list[str]]:
+        """Q-268 m-7: the read-ledger lines this run appended in its checkout (`results/read_ledger.jsonl`, tracked: an
+        identity read inside a clean run is ledgered there, `extended.reader`), as (the new lines, scrubbed and
+        masked, each a ledger record; the problems). A problem: the earlier lines are not an unchanged prefix, or a new
+        line is not a ledger record. Nothing here is pushed to master; the lines ride in the check's own record."""
+        path = wt / LEDGER_REL
+        if not path.is_file():
+            return [], []
+        cur = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        old = subprocess.run(["git", "show", f"HEAD:{LEDGER_REL}"], cwd=wt, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace").stdout.splitlines()
+        if cur[:len(old)] != old:
+            return [], [f"the checkout's {LEDGER_REL} no longer starts with the commit's {len(old)} line(s)"]
+        out, bad = [], []
+        for i, raw in enumerate(cur[len(old):], start=len(old) + 1):
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                rec = None
+            if not isinstance(rec, dict) or any(k not in rec for k in LEDGER_KEYS):
+                bad.append(f"{LEDGER_REL} line {i} is not a ledger record")
+                continue
+            masked, _ = MC.mask_obj(scrub_obj({k: rec[k] for k in LEDGER_KEYS}))
+            out.append(masked)
+        return out, bad
+
+    @staticmethod
+    def ledger_words(lines: list[dict], bad: list[str]) -> str:
+        """The failure reason's sentence for a read-ledger delta (Q-268 m-7)."""
+        return (f"READ LEDGER: {len(lines)} ledger line(s) were written on this machine (not on master) and must be "
+                "brought home; they are in the failure marker's ledger_lines" + ("; " + "; ".join(bad) if bad else ""))
+
+    def file_problems(self, run: MA.Run, wt: Path, allow: tuple[str, ...] = ()) -> list[str]:
+        """Why the checkout's changes are not exactly the assignment's outputs, each at the commit and clean (`allow`:
+        paths a check may change, the read ledger -- Q-268 m-7)."""
+        want, got = MA.expected_files(run), set(self.changed(wt)) - set(allow)
         bad = [f"missing: {p}" for p in sorted(want - got)] + [f"not assigned: {p}" for p in sorted(got - want)]
         if bad:
             return bad
@@ -950,9 +991,12 @@ class Agent:
         n = MC.levels_in(json.dumps(check.get("verdicts"), sort_keys=True))
         if n:
             bad.append(f"the shipped verdicts hold {n} number(s) in the NQ level band on the tick grid")
+        n = MC.levels_in(json.dumps(check.get("ledger_lines"), sort_keys=True))
+        if n:
+            bad.append(f"the shipped ledger lines hold {n} number(s) in the NQ level band on the tick grid")
         return bad
 
-    def check_package(self, run: MA.Run, log: Path) -> Package:
+    def check_package(self, run: MA.Run, log: Path, ledger: list[dict] | None = None) -> Package:
         """(q): the check's shipped log (its host line and its tail) and record (its verdicts and summary), scrubbed and
         masked, the guard's index of the two, and what the re-scan still finds."""
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -973,10 +1017,13 @@ class Agent:
             o, n = MC.mask_obj(scrub_obj(MC.shrink(v)))
             verdicts.append(o)
             masked += n
-        check = {"summary": MC.summary(verdicts, 0), "verdicts": verdicts, "log_lines": len(lines),
+        ledger = list(ledger or [])
+        check = {"summary": MC.summary(verdicts, 0, len(ledger)), "verdicts": verdicts, "log_lines": len(lines),
                  "tail_lines": len(tail), "masked_levels": masked,
                  "form": "run.log: the host line and the log's tail; every number in the NQ level band on the tick grid "
                          "masked (extended.mac_checks)"}
+        if ledger:                                  # Q-268 m-7: only when the run wrote one
+            check["ledger_lines"] = ledger
         self.tmp.mkdir(parents=True, exist_ok=True)
         slog = self.tmp / f"{run.name}.check.log"
         slog.write_text(log_text, encoding="utf-8", newline="\n")
@@ -992,10 +1039,14 @@ class Agent:
         return Package(self.build_index(run, ship), ship, record, self.check_texts(log_text, check))
 
     def publish_check(self, run: MA.Run, wt: Path, log: Path) -> int:
-        bad = self.file_problems(run, wt)
-        if bad:
-            return self.fail(run, "a check run writes no file, and this one changed its checkout: " + "; ".join(bad))
-        pkg = self.check_package(run, log)
+        led, lbad = self.ledger_delta(wt)            # Q-268 m-7: the one change a check may make, and it is brought home
+        bad = self.file_problems(run, wt, allow=(LEDGER_REL,))
+        if bad or lbad:
+            why = "a check run writes no file, and this one changed its checkout: " + "; ".join(bad + lbad)
+            if led or lbad:
+                why += "; " + self.ledger_words(led, lbad)
+            return self.fail(run, why, None, {"ledger_lines": led, "ledger_problems": lbad} if led or lbad else None)
+        pkg = self.check_package(run, log, led)
         bad = pkg.problems + self.guard(run, pkg.guard_idx)
         if bad:
             return self.fail(run, CHECK_GUARD_REFUSED + "; ".join(bad))

@@ -212,7 +212,14 @@ def _check_branch(repo: Path, run: MA.Run, entries: dict[str, str],
     first = log_lines[0].strip()
     if not (first.endswith(")") and first.startswith(f"host: {host} (")):
         raise CollectRefused(f"the log's first line ({first[:80]!r}) does not name the record's host {host!r}")
-    n = (MC.levels_in("\n".join(log_lines[1:])) + MC.levels_in(json.dumps(check["verdicts"], sort_keys=True))
+    led = check.get("ledger_lines")
+    want = check["summary"].get("ledger_lines", 0)
+    if (led is not None and not (isinstance(led, list) and all(isinstance(x, dict) for x in led))) \
+            or len(led or []) != want:
+        raise CollectRefused(f"{RECORD}'s check.ledger_lines ({0 if led is None else len(led)}) and its summary's "
+                             f"ledger_lines ({want}) do not agree (Q-268 m-7)")
+    n = (MC.levels_in(json.dumps(led, sort_keys=True)) + MC.levels_in("\n".join(log_lines[1:]))
+         + MC.levels_in(json.dumps(check["verdicts"], sort_keys=True))
          + MC.levels_in(json.dumps(check["summary"], sort_keys=True)))
     if n:
         raise CollectRefused(f"the check's log or verdicts hold {n} number(s) in the NQ level band on the tick grid: "
@@ -248,6 +255,7 @@ def collect(repo: Path, run_name: str, hold: Path, *, remote: str = REMOTE,
                     "host": record.get("host"), "branch": f"mac/{run_name}", "branch_commit": sha,
                     "exit": record.get("exit"), "summary": record["check"]["summary"],
                     "verdicts": record["check"]["verdicts"], "supply": record.get("supply"),
+                    "ledger_lines": record["check"].get("ledger_lines", []),
                     "collected_by": "scripts/mac_collect.py (Q-265)"}
             (stage / VERDICT).write_text(json.dumps(lead, indent=2, sort_keys=True) + "\n", encoding="utf-8")
             os.replace(stage, dest)
@@ -256,6 +264,10 @@ def collect(repo: Path, run_name: str, hold: Path, *, remote: str = REMOTE,
                 shutil.rmtree(stage)
         say(f"COLLECTED the check mac/{run_name} into {dest}: {MC.summary_words(record['check']['summary'])}, at "
             f"{run.commit[:12]}; {evidence}; its record {VERDICT}")
+        if record["check"].get("ledger_lines"):
+            say(f"READ LEDGER: this check wrote {len(record['check']['ledger_lines'])} ledger line(s) on the Mac, "
+                f"none on master; they are in {VERDICT} (ledger_lines): bring them home, so that no read stays "
+                "unseen (Q-268 m-7).")
         return dest
     try:
         compressed = json.loads(blobs[RECORD].decode("utf-8")).get("compressed") or {}

@@ -168,13 +168,16 @@ def shrink(v: dict) -> dict:
     return {**keep, "truncated": True, "keys": sorted(map(str, v))}
 
 
-def summary(verdicts: list[dict], exit_code: int | None) -> dict:
+def summary(verdicts: list[dict], exit_code: int | None, ledger_lines: int = 0) -> dict:
     """The scalars a watcher line names: the exit, and the last verdict line's `preflight` (Q-265 m-4: a check run
     with `--preflight` reads no bar and says only that it could run), `holds` and `verdict` (when scalars)."""
     last = verdicts[-1] if verdicts else {}
     pick = {k: last.get(k) for k in ("preflight", "holds", "verdict", "identity", "check")
             if isinstance(last.get(k), (str, int, float, bool))}
-    return {"exit": exit_code, "verdict_lines": len(verdicts), **pick}
+    out = {"exit": exit_code, "verdict_lines": len(verdicts), **pick}
+    if ledger_lines:                    # Q-268 m-7: only when the run wrote some, so a run without one is as before
+        out["ledger_lines"] = ledger_lines
+    return out
 
 
 def summary_words(s: dict) -> str:
@@ -185,6 +188,9 @@ def summary_words(s: dict) -> str:
     for k in ("holds", "verdict"):
         if k in s:
             parts.append(f"{k} {s[k]}")
+    if s.get("ledger_lines"):
+        parts.append(f"READ LEDGER: {s['ledger_lines']} line(s) written on the Mac, not on master -- bring them home "
+                     "(the record's check.ledger_lines)")
     return ", ".join(parts)
 
 

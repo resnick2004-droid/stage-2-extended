@@ -680,3 +680,42 @@ def test_every_q237_test_stream_has_its_own_key():
             assert k >= 10, (k, f)
             seen[k] = f
     assert len(seen) == 6, seen
+
+
+MAC_ROW = ("extended/mac_assignments.py", "string:topstep_fast")
+#: sha256 of the second ALLOW row's reason text (Q-268 n-1): a change to its words is a reviewed change, not a drift
+MAC_ROW_SHA = "07f8dc00f644a0bbc6954e371101877c56c30b37926cf57af5dce42877d41834"
+
+
+def test_the_mac_schemas_allow_row_is_pinned_in_text_and_scope():
+    """Q-268 n-1 (Q-265 fix check): the row is keyed by kind (`string:topstep_fast`), so any later dynamic-import string
+    in `extended/mac_assignments.py` would pass under it. Pinned three ways: the row's reason text by sha256 (a change
+    to what was reviewed fails here), the file's string constants containing `topstep_fast` are exactly the one path of
+    the reviewed check, and the file imports or calls nothing of the fast path or the audit (no import of a module
+    whose name holds `topstep_fast`, `three_way_fastkeys` or `audit`; no `import_module`/`__import__`/`importlib`)."""
+    import hashlib
+    assert hashlib.sha256(ALLOW[MAC_ROW].encode("utf-8")).hexdigest() == MAC_ROW_SHA
+    tree = ast.parse((ROOT / MAC_ROW[0]).read_text(encoding="utf-8"))
+    strings = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+               and "topstep_fast" in n.value}
+    assert strings == {"identity/topstep_fast_levers_identity.py"}, strings
+    names: list[str] = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            names += [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom):
+            names += [n.module or ""] + [a.name for a in n.names]
+        elif isinstance(n, ast.Name):
+            names.append(n.id)
+        elif isinstance(n, ast.Attribute):
+            names.append(n.attr)
+    bad = [x for x in names if re.search(r"topstep_fast|three_way_fastkeys|audit|import_module|__import__|importlib", x)]
+    assert not bad, bad
+
+
+def test_the_mac_row_pin_catches_a_planted_dynamic_import_string():
+    """The positive control: a planted `extended.topstep_fast` constant breaks the exact-set assertion's premise."""
+    planted = ast.parse('X = "identity/topstep_fast_levers_identity.py"\n_PLANT = "extended.topstep_fast"\n')
+    strings = {n.value for n in ast.walk(planted) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+               and "topstep_fast" in n.value}
+    assert strings != {"identity/topstep_fast_levers_identity.py"}
