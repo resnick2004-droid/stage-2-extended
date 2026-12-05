@@ -298,3 +298,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-05: F-13's resolution map and stop reference written by one clean run and cited; the pilot's preflight holds (E-357).
 - 2026-12-05: F-13's pilot failed on a build defect (the route's day blocks without trade times), on record; Q-264 round 8 dispatched (E-358).
 - 2026-12-05: Q-269 merged: the Mac installs its own hash-pinned numba and llvmlite; its levers identity reassigned as `mac-q238-levers-identity-2` (E-359).
+- 2026-12-05: Q-264 round 8 merged; the pilot rerun stopped on record (slow Python replay path, memory past its declaration, silent log); round 9 and Q-270 dispatched (E-360).

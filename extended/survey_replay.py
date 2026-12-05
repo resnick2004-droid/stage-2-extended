@@ -31,6 +31,20 @@ after the path (`check_shared`, m2-1).
 RD-03's cells source them (`extended/cl_reading.py` 142-143); A9 at `exp_none` -> `expiry="none"`. The counters are
 on (the identity reads them). **RD-03's crossing rule stands** (`Levers.__post_init__`, `levers_path.py` 222-227:
 Back2Funded and house money never together): a design with both is refused here (`ReplayRefused`), never re-mapped.
+
+**A window with no trade** (Q-264 round 8; the pilot's failure, E-358). The base job's draws hold each position to its
+own exit under the one-at-a-time rule (D-351, D-429), which the vendored `SharedDayDraws` admits only when every trade
+day carries its entry and exit times (D-159). The route's blocks carry them on every day (`score_fv3_grid.gate_blocks`,
+held by `survey_runner.check_block_times`); but on a start whose window holds **no trade at all** the vendored
+availability reads the log as untimed and refused the holding. `window_draws` lifts the two timed switches there only
+-- where no position can ever open, the router holding no trade; a window with any trade day takes the job's draws
+unchanged. What guarantees that the lifted switches act on nothing is `window_draws`' own condition (every block of the
+window empty) and the vendored router's early return on a day with no trade (`TradeRouter.begin_day`); `check_vacuous`
+is the belt that confirms it after the path (the red team's m-1). The path on an empty window equals the vendored
+engine's with the holding on and an empty log read as timed (`tests/survey_runner_child.py` `empty-window`). **Only
+this replay lifts**: `three_way_baseline.replay` (the levers-off path, `survey_route.route_simulate` with `levers`
+None) still refuses an empty window with the vendored D-351 error -- it fails closed -- and the survey never reaches
+it (its design, real and baseline arms all run through `simulate` here; the red team's m-4).
 """
 from __future__ import annotations
 
@@ -173,6 +187,67 @@ def check_offered(cache: Mapping[float, float], rrs: Sequence[float], min_rpc: f
                             "log's smallest stop was read")
 
 
+#: Q-264 round 8: the job's draw switches that need the log's entry and exit times (D-159's flat routing) -- the holding
+#: of each position to its own exit (D-351) and the one-at-a-time rule (D-429, which implies it) -- and their values on
+#: a window with no trade (`window_draws`)
+TIMED_SWITCHES: dict[str, Any] = {"hold_to_own_exit": False, "one_at_a_time": None}
+
+
+def window_draws(window: Sequence[Any], draws: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Q-264 round 8 (the pilot's failure, E-358): (the draws the vendored `SharedDayDraws` takes on one replay window,
+    whether the window's timed switches were lifted).
+
+    **A window with a trade day**: the job's draws unchanged -- every vendored check applies in full, and a trade day
+    without its entry and exit times refuses (D-159, D-351). **A window with no trade at all** (a start whose sessions
+    to the block's end hold none of the design's trades, `survey_reading.starts_of`), under rotation with a timed switch
+    on: the switches set to `TIMED_SWITCHES`. The vendored availability (`shared_days.flat_routing_available`) reads a
+    log with no trade day as untimed -- its list of timed trade days is empty -- and `SharedDayDraws` then refuses the
+    holding (D-351), though no position can open on that window: both switches act only on a trade the router routes
+    (`TradeRouter.begin_day`), and its every day holds none. Nothing is defaulted (the window has no time to miss), the
+    job's declared draws are unchanged in its record. This condition, with the vendored router's early return on a
+    day with no trade, is what guarantees the lift acts on nothing; `check_vacuous` confirms it after the path. Refused rather than lifted: a flip stream or the
+    cross-account rule (they act beside the log's trades, D-339), the XFA second trade or collect (D-368)."""
+    d = dict(draws)
+    if any(len(b) for b in window):
+        return d, False
+    if d.get("mode") != "rotation" or not (d.get("hold_to_own_exit") or d.get("one_at_a_time") is not None):
+        return d, False
+    if d.get("flip") is not None or d.get("cross_account"):
+        raise ReplayRefused("REFUSED (Q-264 round 8): a window with no trade under a flip stream or the cross-account "
+                            "rule: those act beside the log's trades, so the timed switches are not lifted")
+    params = getattr(d.get("protocol"), "params", None) or {}
+    if params.get("xfa_second_trade") or params.get("xfa_collect_from") is not None:
+        raise ReplayRefused("REFUSED (Q-264 round 8): a window with no trade under the XFA second trade or collect "
+                            "(D-368): the timed switches are not lifted")
+    return {**d, **TIMED_SWITCHES}, True
+
+
+def check_vacuous(sd: Any, log: Sequence[Any] | None) -> None:
+    """The belt, after the path on a window whose timed switches were lifted (`window_draws`): refused unless its
+    router held no trade on any day and routed, skipped, skipped as busy or opposite and passed over none, and the
+    lane's race log is empty. The guarantee itself is `window_draws`' condition (every block empty) and the vendored
+    router's early return on a day with no trade (`TradeRouter.begin_day`); this confirms it, so a later change that
+    lifted on a traded window while reporting the lift refuses here (the red team's m-1)."""
+    r = getattr(sd, "router", None)
+    if r is None or any(int(x) for x in r.n_trades) or r.routed or r.skipped or r.skipped_busy or r.passed_over \
+            or r.skipped_opposite or log:
+        raise ReplayRefused("REFUSED (Q-264 round 8): a window replayed with its timed switches lifted held, routed or "
+                            "logged a trade")
+
+
+def draws_for_window(blocks: Sequence[Any], args: Mapping[str, Any]) -> tuple[Any, bool]:
+    """(the vendored `SharedDayDraws` over one replay window, as-happened, on the job's draws through `window_draws`;
+    whether the window's timed switches were lifted)."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.shared_days import SharedDayDraws
+
+    window = list(blocks)
+    draws, lifted = window_draws(window, args["draws"])
+    return SharedDayDraws({0: window}, seed=args["seed"], replay=True, **draws), lifted
+
+
 def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, levers: LP.Levers,
            dates: Sequence[str] | None = None, unit: Any = None, lane: int = 0, outcome: str = "race",
            log: list | None = None, counts: dict | None = None, published: list | None = None,
@@ -193,9 +268,7 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
-    from propedge.campaign.shared_days import SharedDayDraws
-
-    sd = SharedDayDraws({0: list(blocks[:n])}, seed=args["seed"], replay=True, **args["draws"])
+    sd, lifted = draws_for_window(blocks[:n], args)
     cache = None
     if min_rpc is None or (isinstance(min_rpc, str) and min_rpc != VENDORED_D318):
         raise ReplayRefused(f"REFUSED (E-323 m2-2): min_rpc is the declared threshold or {VENDORED_D318!r}, got "
@@ -222,6 +295,8 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
                                   **kw, levers=lv)
     got = LP.take_published()
+    if lifted:
+        check_vacuous(sd, log)
     if cache is not None:
         check_shared(built, cache)
         check_offered(cache, rrs, min_rpc)
@@ -252,4 +327,5 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
 
 
 __all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "levers_of", "policy_rrs", "causal_offered",
-           "check_offered", "check_shared", "VENDORED_D318", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate"]
+           "check_offered", "check_shared", "VENDORED_D318", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate",
+           "TIMED_SWITCHES", "window_draws", "check_vacuous", "draws_for_window"]

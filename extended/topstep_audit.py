@@ -747,7 +747,8 @@ def _fail(st: _State) -> None:
 REFERENCE: dict[str, tuple[str, ...]] = {
     "extended.three_way_baseline": ("simulate", "replay", "RaceOver"),
     "extended.survey_replay": ("simulate", "replay", "levers_of", "policy_rrs", "causal_offered", "check_offered",
-                               "check_shared", "cache_source_problems"),
+                               "check_shared", "cache_source_problems",
+                               "draws_for_window", "window_draws", "check_vacuous"),   # Q-264 round 8
     "extended.levers_path": ("simulate_lockstep_path", "LeverState", "Levers", "check_levers", "take_published"),
 }
 _REF_SEEN: dict = {}

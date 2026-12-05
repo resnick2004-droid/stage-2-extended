@@ -57,6 +57,12 @@ baseline's trades to the same stops (`extended/stop_columns.py`).
 through the baseline mode at their causal thresholds, the real path at the route's other outcomes (beside, the
 no-harm floor's), on the protocol's own seeds and starts (E-326 (3)).
 
+**The blocks' times (Q-264 round 8; the pilot's failure, E-358).** The base job's draws hold each position to its own
+exit under the one-at-a-time rule (`BaseJob.draws`; D-351, D-429), which read every trade's entry and exit time:
+`prepare` refuses blocks that do not carry the route's own walk's times (`check_block_times`), and the survey's replay
+builds a window with no trade at all without the vendored refusal it met there (`survey_replay.window_draws`).
+`window_check` is the pilot's preflight's synthetic check of that construction, no bar read.
+
 **The stage-1 screen's evaluator (Q-238; E-326 (3), E-330).** `DesignRunner` carries the evaluator the declaration
 names (`EVALUATORS`; `survey_parts.make_runner`'s `evaluator` and `audit_spec`): `replay` -- `run_unit`, the route's
 replay above, **the default** -- or `fast`, which runs in `extended/survey_fast.py` (`run_units`: Q-237's vectorised
@@ -526,6 +532,99 @@ def _gate_blocks(table: Any, dates: Sequence[str], tick_value: float) -> list:
     return list(blocks)
 
 
+def check_block_times(table: Any, blocks: Sequence[Any], dates: Sequence[str]) -> list[str]:
+    """Q-264 round 8: every trade day's block carries each trade's entry and exit time from the route's own walk at the
+    trade's own w -- `entry_t` the table's fill bar, `exit_t` and `exit_by_rr` at the own w (`aux["rr"]`) the table's
+    `exit_t_<w>` (the walk's exit bar, `survey_route.build`), finite, the exit at or after the entry -- in the order
+    `score_fv3_grid.gate_blocks` lays a day (by entry, stable); each block holds exactly its day's trades. What the
+    holding (D-351) and the one-at-a-time rule (D-429) read; never defaulted. The problems, empty when all hold."""
+    import numpy as np
+
+    t, a = table.trades, table.aux
+    out: list[str] = []
+    if len(blocks) != len(dates):
+        return [f"{len(blocks)} blocks for {len(dates)} sessions"]
+    by: dict[str, list[int]] = {}
+    for p, d in (enumerate(t["date"].astype(str)) if len(t) else ()):
+        by.setdefault(d, []).append(p)
+    if set(by) - {str(d) for d in dates}:
+        out.append(f"trades on {len(set(by) - {str(d) for d in dates})} day(s) outside the sessions")
+    for i, d in enumerate(dates):
+        rows, b = by.get(str(d), []), blocks[i]
+        if len(b) != len(rows):
+            out.append(f"{d}: the block holds {len(b)} trade(s), the table {len(rows)}")
+            continue
+        if not rows:
+            continue
+        if b.entry_t is None or b.exit_t is None or b.exit_by_rr is None:
+            out.append(f"{d}: a trade day without its entry and exit times (D-159, D-351)")
+            continue
+        rows = [rows[k] for k in np.argsort(t["entry_t"].to_numpy(float)[rows], kind="stable")]
+        for j, p in enumerate(rows):
+            w = float(a["rr"].iloc[p])
+            ent, ex = float(t["entry_t"].iloc[p]), float(t[f"exit_t_{w:g}"].iloc[p])
+            got = (float(b.entry_t[j]), float(b.exit_t[j]),
+                   float(np.asarray(b.exit_by_rr[w])[j]) if w in b.exit_by_rr else float("nan"))
+            if not (np.isfinite(ent) and np.isfinite(ex) and ex >= ent):
+                out.append(f"{d} trade {j}: the walk's entry {ent} and exit {ex} at its own w {w:g}")
+            elif got != (ent, ex, ex):
+                out.append(f"{d} trade {j}: the block's entry, exit and exit at w {w:g} are {got}, the walk's "
+                           f"{(ent, ex, ex)}")
+    return out
+
+
+#: `window_check`'s synthetic sessions (four search-year weekdays) and its one trade's day, bars, stop and w
+WINDOW_CHECK_DAYS = ("2021-03-01", "2021-03-02", "2021-03-03", "2021-03-04")
+WINDOW_CHECK_TRADE = {"day": 2, "entry_t": 600.0, "exit_t": 645.0, "stop_ticks": 40, "rr": 1.0}
+
+
+def window_check(base: BaseJob) -> list[str]:
+    """Q-264 round 8, the pilot's preflight (light, no bar read): the base job's draws through the survey's replay
+    construction (`survey_replay.draws_for_window`, the vendored `SharedDayDraws`) on two synthetic windows laid by the
+    runner's own `_gate_blocks` -- the sessions before `WINDOW_CHECK_TRADE`'s day (no trade: the pilot's failure) and
+    all of `WINDOW_CHECK_DAYS` (one timed trade) -- each built without a refusal, the empty window's timed switches
+    lifted, the traded window's kept with flat routing on. The problems, empty when all hold."""
+    import types
+
+    import pandas as pd
+
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.protocols import Protocol
+
+    tr, w = WINDOW_CHECK_TRADE, float(WINDOW_CHECK_TRADE["rr"])
+    row = {"date": WINDOW_CHECK_DAYS[tr["day"]], "stop_ticks": tr["stop_ticks"], "entry_t": tr["entry_t"],
+           "exit_t": tr["exit_t"], "flat": False, "dir": 1, "fee_micro_eq": 0.0, f"r_{w:g}": 1.0, f"mae_{w:g}": 0.0,
+           f"exit_t_{w:g}": tr["exit_t"]}
+    table = types.SimpleNamespace(trades=pd.DataFrame([row]), rr_grid=(w,))
+    out: list[str] = []
+    try:
+        blocks = _gate_blocks(table, list(WINDOW_CHECK_DAYS), float(base.tick_value))
+        risk = float(tr["stop_ticks"]) * float(base.tick_value)
+        proto = Protocol(name="window_check", combine_rr=w, combine_risk=risk, funded_rr=w, funded_risk=risk,
+                         trades_per_day=1, payout_path="standard", max_concurrent_accounts=1,
+                         params=dict(PROTOCOL_PARAMS))
+    except Exception as e:                                       # noqa: BLE001 -- a refusal is reported
+        return [f"the synthetic window: {type(e).__name__}: {e}"]
+    args = {"seed": int(base.seed), "draws": {"protocol": proto, **dict(base.draws), "sizing": base.sizing}}
+    timed = base.draws.get("mode") == "rotation" and (bool(base.draws.get("hold_to_own_exit"))
+                                                      or base.draws.get("one_at_a_time") is not None)
+    for name, window in (("empty", blocks[:tr["day"]]), ("traded", blocks)):
+        try:
+            sd, lifted = SRP.draws_for_window(window, args)
+        except Exception as e:                                   # noqa: BLE001 -- the pilot's failure, in seconds
+            out.append(f"the {name} window: {type(e).__name__}: {e}")
+            continue
+        if name == "empty" and lifted != timed:
+            out.append(f"the empty window's timed switches lifted: {lifted}, the job's draws timed: {timed}")
+        if name == "traded" and (lifted or (timed and not sd.flat_routing)
+                                 or sd.one_at_a_time != base.draws.get("one_at_a_time")):
+            out.append(f"the traded window: lifted {lifted}, flat routing {sd.flat_routing}, the strict rule "
+                       f"{sd.one_at_a_time}")
+    return out
+
+
 def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str], news_windows: Any,
             fee_for_stop: Any, tick_value: float, market_entry_ticks: float) -> Prepared:
     """The route's table (`survey_route.build`), the policy checked against it **before** the job is built (a flip
@@ -544,6 +643,9 @@ def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str]
     dates = tuple(str(d) for d in hist.days)
     facts = SR.facts(table, dates, tick_value=tick_value)
     blocks = _gate_blocks(table, dates, tick_value)
+    bad = check_block_times(table, blocks, dates)
+    if bad:
+        raise RunnerRefused(f"REFUSED (Q-264 round 8): the blocks do not carry the walk's times: {bad[:3]}")
     busiest = int(table.trades["date"].astype(str).value_counts().max())
     proto = job.args["draws"]["protocol"]
     if int(proto.trades_per_day) < busiest:
