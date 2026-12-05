@@ -37,9 +37,14 @@ own exit under the one-at-a-time rule (D-351, D-429), which the vendored `Shared
 day carries its entry and exit times (D-159). The route's blocks carry them on every day (`score_fv3_grid.gate_blocks`,
 held by `survey_runner.check_block_times`); but on a start whose window holds **no trade at all** the vendored
 availability reads the log as untimed and refused the holding. `window_draws` lifts the two timed switches there only
--- where no position can ever open, the router holding no trade -- and `check_vacuous` holds that after the path; a
-window with any trade day takes the job's draws unchanged. The path on an empty window equals the vendored engine's
-with the holding on and an empty log read as timed (`tests/survey_runner_child.py` `empty-window`).
+-- where no position can ever open, the router holding no trade; a window with any trade day takes the job's draws
+unchanged. What guarantees that the lifted switches act on nothing is `window_draws`' own condition (every block of the
+window empty) and the vendored router's early return on a day with no trade (`TradeRouter.begin_day`); `check_vacuous`
+is the belt that confirms it after the path (the red team's m-1). The path on an empty window equals the vendored
+engine's with the holding on and an empty log read as timed (`tests/survey_runner_child.py` `empty-window`). **Only
+this replay lifts**: `three_way_baseline.replay` (the levers-off path, `survey_route.route_simulate` with `levers`
+None) still refuses an empty window with the vendored D-351 error -- it fails closed -- and the survey never reaches
+it (its design, real and baseline arms all run through `simulate` here; the red team's m-4).
 """
 from __future__ import annotations
 
@@ -199,8 +204,8 @@ def window_draws(window: Sequence[Any], draws: Mapping[str, Any]) -> tuple[dict[
     log with no trade day as untimed -- its list of timed trade days is empty -- and `SharedDayDraws` then refuses the
     holding (D-351), though no position can open on that window: both switches act only on a trade the router routes
     (`TradeRouter.begin_day`), and its every day holds none. Nothing is defaulted (the window has no time to miss), the
-    job's declared draws are unchanged in its record, and after the path `check_vacuous` refuses unless the router
-    held no trade and routed, skipped and passed over none. Refused rather than lifted: a flip stream or the
+    job's declared draws are unchanged in its record. This condition, with the vendored router's early return on a
+    day with no trade, is what guarantees the lift acts on nothing; `check_vacuous` confirms it after the path. Refused rather than lifted: a flip stream or the
     cross-account rule (they act beside the log's trades, D-339), the XFA second trade or collect (D-368)."""
     d = dict(draws)
     if any(len(b) for b in window):
@@ -218,8 +223,11 @@ def window_draws(window: Sequence[Any], draws: Mapping[str, Any]) -> tuple[dict[
 
 
 def check_vacuous(sd: Any, log: Sequence[Any] | None) -> None:
-    """After the path on a window whose timed switches were lifted (`window_draws`): its router held no trade on any
-    day and routed, skipped and passed over none, and the lane's race log is empty -- else refused."""
+    """The belt, after the path on a window whose timed switches were lifted (`window_draws`): refused unless its
+    router held no trade on any day and routed, skipped, skipped as busy or opposite and passed over none, and the
+    lane's race log is empty. The guarantee itself is `window_draws`' condition (every block empty) and the vendored
+    router's early return on a day with no trade (`TradeRouter.begin_day`); this confirms it, so a later change that
+    lifted on a traded window while reporting the lift refuses here (the red team's m-1)."""
     r = getattr(sd, "router", None)
     if r is None or any(int(x) for x in r.n_trades) or r.routed or r.skipped or r.skipped_busy or r.passed_over \
             or r.skipped_opposite or log:

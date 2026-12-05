@@ -102,21 +102,26 @@ def test_the_stress_arms_are_h4s_and_reach_the_race():
 
 def test_a_window_with_no_trade_runs_under_the_base_jobs_draws_and_the_times_are_the_walks():
     """Q-264 round 8 (the pilot's failure, E-358): `run_unit` -> `route_simulate` -> the survey's replay -> the vendored
-    `SharedDayDraws`, with the base job's own draws, on a window with no trade (refused at 4160223 with the pilot's
-    D-351 error) and on a traded one: the traded window's router timed, held and strict; the empty window's lifted and
-    idle, its run equal to the vendored engine's with the holding on and an empty log read as timed; every trade's
+    `SharedDayDraws`, with the base job's own draws, on two windows with no trade -- the leading sessions, and a tail
+    after the last trade run to the block's end (the red team's m-3; the toy's tail variant) -- refused at 4160223 with
+    the pilot's D-351 error, and on a traded one: the traded window's router timed, held and strict; each empty
+    window's lifted and idle, its run equal to the vendored engine's with the holding on and an empty log read as timed; every trade's
     block times equal to its order re-filled and re-walked alone; the four mutants killed."""
     out = _child("empty-window")
     assert out["ok"], out["problems"]
-    assert out["reference_equal"] and all(out["reference_equal"].values())
+    assert set(out["reference_equal"]) == {"empty_lead", "empty_tail"} and all(out["reference_equal"].values())
     n = out["times"]
     assert n["trades"] > 0 and n["entries"] == n["exits"] == n["trades"]
     w = out["windows"]
     assert w["empty_lead"]["trades"] == 0 and w["empty_lead"]["horizon"] > 1 and w["traded"]["taken"] > 0
     assert all(r["gap"] is not None and r["held"] and r["timed"] for r in w["traded"]["routers"])
-    assert all(not r["held"] and r["routed"] == 0 for r in w["empty_lead"]["routers"])
+    t = w["empty_tail"]
+    assert t["trades"] == 0 and t["horizon"] > 1 and t["start"] + t["horizon"] == w["traded"]["start"] + w["traded"]["horizon"]
+    for name in ("empty_lead", "empty_tail"):
+        assert all(not r["held"] and r["routed"] == 0 for r in w[name]["routers"])
     m = out["mutants"]
     assert m["exemption_removed"] and m["exemption_widened"]
+    assert m["exemption_removed_by_window"] == {"empty_lead": True, "empty_tail": True}
     assert all(m[k]["by_walk"] and m[k]["by_guard"] for k in ("times_dropped", "times_defaulted"))
 
 
@@ -126,6 +131,22 @@ def test_the_pilot_preflight_builds_the_replays_draws_on_a_window_with_no_trade(
     out = _child("window-check")
     assert out["ok"], out["problems"]
     assert out["mutant_killed"] and out["preflight_mutant_killed"] and out["widened_killed"]
+
+
+def test_check_vacuous_and_the_prepare_times_guard_refuse_and_their_deleted_calls_are_killed():
+    """Q-264 round 8, the red team's m-1 and m-2: `survey_replay.check_vacuous` refuses a router holding a trade,
+    each counter non-zero, no router and a non-empty race log, and passes an idle one; a gutted check and the replay
+    with its call deleted are killed (a lift widened to a traded window then runs unrefused). `survey_runner.prepare`
+    itself refuses zeroed or dropped block times naming Q-264 round 8; the prepare with its guard call deleted is
+    killed."""
+    out = _child("vacuous-and-prepare")
+    assert out["ok"], out["problems"]
+    assert out["idle_passes"] and all(out["refused"].values()) and len(out["refused"]) == 8
+    assert out["widened_refused_by_belt"]
+    m = out["mutants"]
+    assert m["check_gutted"] and m["call_deleted"]
+    assert out["prepare_refuses"] == {"zeroed": True, "dropped": True}
+    assert m["guard_call_deleted"] == {"zeroed": True, "dropped": True}
 
 
 def test_the_boundary_calls_and_their_mutants():

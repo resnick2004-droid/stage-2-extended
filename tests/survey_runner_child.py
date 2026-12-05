@@ -18,6 +18,8 @@
     python tests/survey_runner_child.py empty-window  # Q-264 round 8: the base job's draws on a window with no trade
                                                       # and a traded one; the times against the walk; the mutants
     python tests/survey_runner_child.py window-check  # Q-264 round 8: the preflight's synthetic check and its mutants
+    python tests/survey_runner_child.py vacuous-and-prepare   # Q-264 round 8 m-1, m-2: check_vacuous and prepare's
+                                                      # times guard, directly, and the mutants deleting their calls
 
 The race's coin field is the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T); the draws are none.
 **The band** (Q-264 round 2): the toys' large risks (`TOY`, so the room, the evaluation's ceiling and the funded tiers
@@ -1005,16 +1007,40 @@ def _unit_at(prep, start: int, horizon: int):
                        history=0, calendar=frozenset(date.fromisoformat(x) for x in prep.dates))
 
 
-def _windows(prep) -> dict[str, tuple[int, int]]:
-    """The units the section runs: every session before the design's first trade (the S1 warm-up: a window with no
-    trade, as the pilot's late starts were), the sessions after its last trade when there are any (a start's window run
-    to the block's end, `survey_reading.starts_of`, holding no trade: the pilot's case exactly), and a traded window."""
+#: Q-264 round 8 (the red team's m-3): the tail variant's sessions without a trade at the block's end -- each held
+#: under a whole-day news window, so every offer is refused there (`triggers.admit`) and the design's last trade falls
+#: before them
+TAIL_SESSIONS = 5
+
+
+def prepared_tail(sp, rsp):
+    """The toy design on the toy world with its last `TAIL_SESSIONS` sessions under a whole-day news window (the red
+    team's m-3: the toy design trades on the block's last session, so it has no empty tail): a start after its last
+    trade, its window run to the block's end, holds no trade -- the pilot's case exactly."""
+    w = world()
+    n = len(w["hist"])
+    whole = (T.Window(0, T.DAY_SLOTS - 1, "news", "q264r8_toy_tail"),)
+    job = RN.design_job(toy_design(sp), rsp, base=base(), side_rules=RW.SIDE_RULES,
+                        source_params={"rl3": RW.RL3_PARAMS})
+    return RN.prepare(job, w["hist"], cal=w["cal"], day_kinds=w["kinds"],
+                      news_windows=lambda i: whole if i >= n - TAIL_SESSIONS else (),
+                      fee_for_stop=lambda s: RW.FEE, tick_value=RW.TICK_VALUE, market_entry_ticks=RW.ENTRY_TICKS)
+
+
+def _windows(prep, tail=None) -> dict[str, tuple]:
+    """The units the section runs, each (prep, start, horizon): every session before the design's first trade (the S1
+    warm-up: a window with no trade), the sessions after the tail variant's last trade (`prepared_tail`: a start's
+    window run to the block's end, `survey_reading.starts_of`, holding no trade -- the pilot's case exactly), and a
+    traded window."""
     days = sorted({i for i, _ in prep.facts})
-    n = len(prep.dates)
-    out = {"empty_lead": (0, days[0])}
-    if days[-1] < n - 1:
-        out["empty_tail"] = (days[-1] + 1, n - 1 - days[-1])
-    out["traded"] = window(prep)
+    out = {"empty_lead": (prep, 0, days[0])}
+    for p in (prep, tail):
+        if p is None:
+            continue
+        last, n = max(i for i, _ in p.facts), len(p.dates)
+        if last < n - 1 and "empty_tail" not in out:
+            out["empty_tail"] = (p, last + 1, n - 1 - last)
+    out["traded"] = (prep, *window(prep))
     return out
 
 
@@ -1122,8 +1148,9 @@ def times_against_walk(prep, blocks=None) -> tuple[list[str], dict]:
 def empty_window() -> dict:
     """Q-264 round 8 (the pilot's failure, E-358): the base job's own draws (rotation, `one_at_a_time`,
     `hold_to_own_exit`) through `run_unit` -> `route_simulate` -> the survey's replay -> the vendored `SharedDayDraws`,
-    on a window with no trade (it refused there: the vendored D-159 availability reads a log with no trade day as
-    untimed) and on a traded window (the holding and the strict rule on, the router timed); the empty window's run
+    on two windows with no trade -- the leading sessions, and the tail after the last trade of the `prepared_tail`
+    variant, run to the block's end (the red team's m-3) -- (it refused there: the vendored D-159 availability reads a
+    log with no trade day as untimed) and on a traded window (the holding and the strict rule on, the router timed); the empty window's run
     equals the reference in which the vendored availability reads an empty log as timed (its own "an empty day needs
     none") with the holding on -- every record field, log and taken trade; the traded window's block times against
     the walk (`times_against_walk`); and the mutants: the exemption removed, the exemption widened to a traded
@@ -1143,18 +1170,20 @@ def empty_window() -> dict:
     if got != want or want.get("mode") != "rotation" or not want.get("hold_to_own_exit") or want.get(
             "one_at_a_time") is None:
         problems.append(f"the draws are not the base job's rotation with the holding and the strict rule: {got}")
-    wins = _windows(prep)
+    wins = _windows(prep, prepared_tail(sp, rsp))
     out: dict = {"windows": {}, "mutants": {}}
+    if "empty_tail" not in wins:
+        problems.append("no empty tail window (the red team's m-3)")
     seen: list = []
     orig, spy = _router_spy(seen)
     runs = {}
     LP.simulate_lockstep_path = spy
     try:
-        for name, (s, h) in wins.items():
-            trades = int(sum(len(b) for b in prep.blocks[s:s + h]))
+        for name, (pw, s, h) in wins.items():
+            trades = int(sum(len(b) for b in pw.blocks[s:s + h]))
             seen.clear()
             try:
-                run = _unit_at(prep, s, h)
+                run = _unit_at(pw, s, h)
             except Exception as e:                                       # noqa: BLE001 -- the failure, on record
                 problems.append(f"{name} ({s}, {h}, {trades} trades): {type(e).__name__}: {e}"[:400])
                 continue
@@ -1186,7 +1215,7 @@ def empty_window() -> dict:
         SRP.window_draws = lambda window, draws: (dict(draws), False)
     try:
         for name in [k for k in wins if k.startswith("empty") and k in runs]:
-            ref = _unit_at(prep, *wins[name])
+            ref = _unit_at(*wins[name])
             d = RCH._eq(runs[name].records, ref.records, "records")
             if runs[name].taken != ref.taken:
                 d.append("the taken-trade logs differ")
@@ -1211,7 +1240,7 @@ def empty_window() -> dict:
     elif check(prep.table, prep.blocks, prep.dates):
         problems.append(f"check_block_times refuses the route's own blocks: {check(prep.table, prep.blocks, prep.dates)[:3]}")
     # the mutants
-    s, h = wins["traded"]
+    _, s, h = wins["traded"]
     first = min(i for i, _ in prep.facts)
 
     def mutated(fn):
@@ -1232,16 +1261,19 @@ def empty_window() -> dict:
         if not (by_walk and by_guard):
             problems.append(f"mutant {name} survives: {out['mutants'][name]}")
     if wd is not None:
-        e = wins.get("empty_tail", wins["empty_lead"])
+        removed = {}
         SRP.window_draws = lambda window, draws: (dict(draws), False)          # the exemption removed
         try:
-            _unit_at(prep, *e)
-            killed = False
-        except ValueError as x:
-            killed = "D-351" in str(x)
+            for name in [k for k in wins if k.startswith("empty")]:
+                try:
+                    _unit_at(*wins[name])
+                    removed[name] = False
+                except ValueError as x:
+                    removed[name] = "D-351" in str(x)
         finally:
             SRP.window_draws = wd
-        out["mutants"]["exemption_removed"] = killed
+        out["mutants"]["exemption_removed_by_window"] = removed
+        out["mutants"]["exemption_removed"] = bool(removed) and all(removed.values())
 
         def widened(window, draws):                                              # the exemption on every window
             return {**draws, "hold_to_own_exit": False, "one_at_a_time": None}, True
@@ -1264,6 +1296,147 @@ def empty_window() -> dict:
         problems.append("survey_replay.window_draws is missing")
     out["first_trade_day"] = first
     return {"ok": not problems, "problems": problems[:12], **out}
+
+
+#: the vendored router's counters `survey_replay.check_vacuous` reads, each planted non-zero alone (the red team's m-1)
+VACUOUS_COUNTERS = ("routed", "skipped", "skipped_busy", "passed_over", "skipped_opposite")
+#: `survey_replay.replay`'s call of the belt and `survey_runner.prepare`'s call of the times guard, as written (the
+#: mutants delete each)
+VACUOUS_CALL = "    if lifted:\n        check_vacuous(sd, log)\n"
+GUARD_CALL = ("    bad = check_block_times(table, blocks, dates)\n    if bad:\n        raise RunnerRefused(f\"REFUSED "
+              "(Q-264 round 8): the blocks do not carry the walk's times: {bad[:3]}\")\n")
+
+
+def _srp_mutant(fn: str, old: str, new: str):
+    from extended import survey_replay as SRP
+
+    src = textwrap.dedent(inspect.getsource(getattr(SRP, fn)))
+    assert src.count(old) == 1, (fn, old)
+    ns: dict = {}
+    exec(compile("from __future__ import annotations\n" + src.replace(old, new), SRP.__file__, "exec"),
+         dict(SRP.__dict__), ns)
+    return ns[fn]
+
+
+def vacuous_and_prepare() -> dict:
+    """The red team's m-1 and m-2 (Q-264 round 8).
+
+    m-1: `survey_replay.check_vacuous` called directly refuses a router holding a trade, each counter of
+    `VACUOUS_COUNTERS` non-zero alone, no router, and a non-empty race log, and passes an idle router with an empty
+    log; a gutted `check_vacuous` is killed by those cases. End to end, a lift widened to the traded window (reported
+    lifted) is refused by `check_vacuous` after the path; the replay with its call deleted (`VACUOUS_CALL`) is killed,
+    the widened lift then running unrefused.
+
+    m-2: `survey_runner.prepare` itself refuses (`RunnerRefused`, naming Q-264 round 8) when the blocks' times are
+    zeroed or dropped on the trade days (`_gate_blocks` wrapped); the prepare with its guard call deleted (`GUARD_CALL`)
+    is killed, building the defective blocks unrefused."""
+    import types
+
+    from extended import survey_replay as SRP
+
+    problems: list[str] = []
+    out: dict = {"mutants": {}}
+    idle = {"n_trades": [0, 0, 0], **{k: 0 for k in VACUOUS_COUNTERS}}
+
+    def sd_of(**over):
+        return types.SimpleNamespace(router=types.SimpleNamespace(**{**idle, **over}))
+
+    cases = {"held_trade": (sd_of(n_trades=[0, 1, 0]), []), "no_router": (types.SimpleNamespace(router=None), []),
+             "race_log": (sd_of(), [{"law": "target", "i": 0, "j": 0}]),
+             **{k: (sd_of(**{k: 1}), []) for k in VACUOUS_COUNTERS}}
+
+    def refusals(fn) -> dict[str, bool]:
+        got = {}
+        for name, (sd, log) in cases.items():
+            try:
+                fn(sd, log)
+                got[name] = False
+            except SRP.ReplayRefused:
+                got[name] = True
+        return got
+
+    try:
+        SRP.check_vacuous(sd_of(), [])
+        out["idle_passes"] = True
+    except SRP.ReplayRefused as e:
+        out["idle_passes"] = False
+        problems.append(f"check_vacuous refuses an idle router: {e}")
+    out["refused"] = refusals(SRP.check_vacuous)
+    if not all(out["refused"].values()):
+        problems.append(f"check_vacuous passes {[k for k, v in out['refused'].items() if not v]}")
+    out["mutants"]["check_gutted"] = not all(refusals(lambda sd, log: None).values())
+
+    sp, rsp = toy_space()
+    prep = prepared(sp, rsp)
+    s, h = window(prep)
+    wd, rp = SRP.window_draws, SRP.replay
+
+    def widened(window_, draws):                         # the lift on every window, reported as lifted
+        return {**draws, **SRP.TIMED_SWITCHES}, True
+
+    def widened_run() -> str:
+        try:
+            _unit_at(prep, s, h)
+            return ""
+        except SRP.ReplayRefused as e:
+            return str(e)
+
+    SRP.window_draws = widened
+    try:
+        msg = widened_run()
+        out["widened_refused_by_belt"] = "Q-264 round 8" in msg and "held, routed or logged" in msg
+        if not out["widened_refused_by_belt"]:
+            problems.append(f"a lift widened to a traded window is not refused by check_vacuous: {msg!r}")
+        SRP.replay = _srp_mutant("replay", VACUOUS_CALL, "")
+        try:
+            out["mutants"]["call_deleted"] = widened_run() == ""
+        finally:
+            SRP.replay = rp
+    finally:
+        SRP.window_draws = wd
+    for k in ("check_gutted", "call_deleted"):
+        if not out["mutants"][k]:
+            problems.append(f"mutant {k} survives")
+
+    # m-2: prepare itself refuses blocks whose times are not the walk's
+    gate = RN._gate_blocks
+
+    def planted(how):
+        def g(table, dates, tick_value):
+            bl = gate(table, dates, tick_value)
+            if how == "dropped":
+                return [dataclasses.replace(b, entry_t=None, exit_t=None) if len(b) else b for b in bl]
+            return [dataclasses.replace(b, entry_t=np.zeros(len(b)), exit_t=np.zeros(len(b)),
+                                        exit_by_rr={k: np.zeros(len(b)) for k in b.exit_by_rr}) if len(b) else b
+                    for b in bl]
+        return g
+
+    out["prepare_refuses"], unguarded = {}, {}
+    orig_prepare = RN.prepare
+    for how in ("zeroed", "dropped"):
+        RN._gate_blocks = planted(how)
+        try:
+            try:
+                prepared(sp, rsp)
+                out["prepare_refuses"][how] = False
+            except RN.RunnerRefused as e:
+                out["prepare_refuses"][how] = "Q-264 round 8" in str(e)
+            RN.prepare = _runner_mutant("prepare", GUARD_CALL, "")
+            try:
+                prepared(sp, rsp)
+                unguarded[how] = True                    # built unrefused: the test's assertion fails -- killed
+            except RN.RunnerRefused:
+                unguarded[how] = False
+            finally:
+                RN.prepare = orig_prepare
+        finally:
+            RN._gate_blocks = gate
+    out["mutants"]["guard_call_deleted"] = unguarded
+    if not all(out["prepare_refuses"].values()):
+        problems.append(f"prepare does not refuse the planted times: {out['prepare_refuses']}")
+    if not all(unguarded.values()):
+        problems.append(f"mutant guard_call_deleted survives: {unguarded}")
+    return {"ok": not problems, "problems": problems[:8], **out}
 
 
 def window_check() -> dict:
@@ -1318,7 +1491,7 @@ def window_check() -> dict:
 SECTIONS = {"mapping": mapping, "out-of-room": out_of_room, "crossed-identity": crossed_identity, "arms": arms,
             "playbook": playbook, "calls": calls, "threshold": threshold, "a3-refusals": a3_and_refusals,
             "seed-inert": seed_inert, "ceiling-under-band": ceiling_under_band, "empty-window": empty_window,
-            "window-check": window_check}
+            "window-check": window_check, "vacuous-and-prepare": vacuous_and_prepare}
 
 
 def main(argv: list[str]) -> int:
