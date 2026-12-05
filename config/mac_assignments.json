@@ -79,6 +79,18 @@
         "results/h4_trades_p16_p3.csv",
         "results/h4_readings_p16_p3.csv"
       ]
+    },
+    {
+      "name": "mac-q234-stop-columns",
+      "commit": "47cb9a1022776bc2d7ff787c16fac8bef7014489",
+      "command": "python identity/stop_column_check.py",
+      "hours": 4,
+      "mem_gb": 4,
+      "task": "Q-234",
+      "outputs": [],
+      "supply": [
+        "results/s1_range.csv"
+      ]
     }
   ],
   "failures_acknowledged": [
