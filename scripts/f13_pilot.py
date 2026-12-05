@@ -248,7 +248,9 @@ def designs(space: Any, seed: int, n: int = PILOT_DESIGNS) -> list[dict[str, Any
 
 
 def preflight(root: Path = ROOT) -> dict[str, Any]:
-    """Every refusal that needs no bars (Q-245 (d)), in order: the draft's block, every timed part present, S1 supplied, the space at the block's
+    """Every refusal that needs no bars (Q-245 (d)), in order: the draft's block, every timed part present, S1 supplied,
+    the base job's draws through the replay's construction on a synthetic window with no trade and on a timed one
+    (`survey_runner.window_check`, Q-264 round 8), the space at the block's
     parameters, the gate at its pair cap, the schedule builder, the runner at the pilot's role and the block's side
     rules, the pilot's seed, the candidates drawn and each one's job built, the inputs on disk. `{"preflight": "Q-247",
     "holds": bool, "why": [...]}`."""
@@ -283,6 +285,13 @@ def preflight(root: Path = ROOT) -> dict[str, Any]:
     except LS.LeverRefused as e:
         out["why"].append(f"REFUSED: S1 does not load in this checkout ({type(e).__name__}: {e}); results/s1_range.csv "
                           "is git-ignored (E-245): run_clean.py --supply puts S1's reading in place")
+        return done()
+    try:                                                     # Q-264 round 8: the replay's draws on a window with no
+        bad = RN.window_check(RN.base_job(seed=int(SVS.pilot_coin()[0]), bankroll=1e6))   # trade, and a timed one
+    except Exception as e:                                   # noqa: BLE001
+        bad = [f"{type(e).__name__}: {e}"]
+    if bad:
+        out["why"].append(f"REFUSED (Q-264 round 8): the base job's draws on the replay's synthetic windows: {bad}"[:600])
         return done()
     parts = b["parts"]
     side_rules = dict(parts["runner"]["params"]["side_rules"])

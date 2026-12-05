@@ -12,7 +12,10 @@ on synthetic bars only (the child `tests/survey_runner_child.py`, the vendored t
 * item 3's calls: a mismatched R refused before the facts, a flip leaf refused by name before the table, every lane's
   log through `check_taken_rr`, and each mutant runner (a call dropped, the route bypassed) caught;
 * statically: the runner names none of the vendored pnl channel's readers and reaches the engine only through the
-  route's `facts` and `route_simulate` (a planted bypass fails the scan).
+  route's `facts` and `route_simulate` (a planted bypass fails the scan);
+* Q-264 round 8 (the pilot's failure, E-358): a window with no trade runs under the base job's own draws, equal to
+  the vendored engine with the holding on; a traded window's router timed, held and strict; every block time the
+  walk's, re-run apart; the pilot's preflight's synthetic check; each mutant killed.
 """
 from __future__ import annotations
 
@@ -95,6 +98,34 @@ def test_the_stress_arms_are_h4s_and_reach_the_race():
     out = _child("arms")
     assert out["ok"], out["problems"]
     assert out["worse_checked"] > 0 and 0.05 < out["missed_share"] < 0.15
+
+
+def test_a_window_with_no_trade_runs_under_the_base_jobs_draws_and_the_times_are_the_walks():
+    """Q-264 round 8 (the pilot's failure, E-358): `run_unit` -> `route_simulate` -> the survey's replay -> the vendored
+    `SharedDayDraws`, with the base job's own draws, on a window with no trade (refused at 4160223 with the pilot's
+    D-351 error) and on a traded one: the traded window's router timed, held and strict; the empty window's lifted and
+    idle, its run equal to the vendored engine's with the holding on and an empty log read as timed; every trade's
+    block times equal to its order re-filled and re-walked alone; the four mutants killed."""
+    out = _child("empty-window")
+    assert out["ok"], out["problems"]
+    assert out["reference_equal"] and all(out["reference_equal"].values())
+    n = out["times"]
+    assert n["trades"] > 0 and n["entries"] == n["exits"] == n["trades"]
+    w = out["windows"]
+    assert w["empty_lead"]["trades"] == 0 and w["empty_lead"]["horizon"] > 1 and w["traded"]["taken"] > 0
+    assert all(r["gap"] is not None and r["held"] and r["timed"] for r in w["traded"]["routers"])
+    assert all(not r["held"] and r["routed"] == 0 for r in w["empty_lead"]["routers"])
+    m = out["mutants"]
+    assert m["exemption_removed"] and m["exemption_widened"]
+    assert all(m[k]["by_walk"] and m[k]["by_guard"] for k in ("times_dropped", "times_defaulted"))
+
+
+def test_the_pilot_preflight_builds_the_replays_draws_on_a_window_with_no_trade():
+    """Q-264 round 8: `survey_runner.window_check` (the preflight's synthetic check) holds on the base job and refuses,
+    naming D-351, with the exemption removed or widened; the pilot's preflight runs it and refuses by it."""
+    out = _child("window-check")
+    assert out["ok"], out["problems"]
+    assert out["mutant_killed"] and out["preflight_mutant_killed"] and out["widened_killed"]
 
 
 def test_the_boundary_calls_and_their_mutants():

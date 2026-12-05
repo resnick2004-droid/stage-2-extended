@@ -15,6 +15,9 @@
     python tests/survey_runner_child.py seed-inert    # m-7: the path's seed inert on the replay
     python tests/survey_runner_child.py ceiling-under-band   # Q-264: the evaluation's ceiling and the funded tiers
                                                       # unreachable at the band's floor, at every risk
+    python tests/survey_runner_child.py empty-window  # Q-264 round 8: the base job's draws on a window with no trade
+                                                      # and a traded one; the times against the walk; the mutants
+    python tests/survey_runner_child.py window-check  # Q-264 round 8: the preflight's synthetic check and its mutants
 
 The race's coin field is the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T); the draws are none.
 **The band** (Q-264 round 2): the toys' large risks (`TOY`, so the room, the evaluation's ceiling and the funded tiers
@@ -994,9 +997,328 @@ def ceiling_under_band() -> dict:
     return {"ok": not problems, "problems": problems[:8], "states": most, "before": before}
 
 
+# ------------------------------------------------------------------------------------------------ Q-264 round 8
+
+
+def _unit_at(prep, start: int, horizon: int):
+    return RN.run_unit(prep, start, SEEDS, horizon, arm=RN.POINT, seed=coin_seed(), part=SVS.PARTS["SV-T"],
+                       history=0, calendar=frozenset(date.fromisoformat(x) for x in prep.dates))
+
+
+def _windows(prep) -> dict[str, tuple[int, int]]:
+    """The units the section runs: every session before the design's first trade (the S1 warm-up: a window with no
+    trade, as the pilot's late starts were), the sessions after its last trade when there are any (a start's window run
+    to the block's end, `survey_reading.starts_of`, holding no trade: the pilot's case exactly), and a traded window."""
+    days = sorted({i for i, _ in prep.facts})
+    n = len(prep.dates)
+    out = {"empty_lead": (0, days[0])}
+    if days[-1] < n - 1:
+        out["empty_tail"] = (days[-1] + 1, n - 1 - days[-1])
+    out["traded"] = window(prep)
+    return out
+
+
+def _router_spy(seen: list):
+    """`levers_path.simulate_lockstep_path` (the survey's replay's path) wrapped: the vendored router it is handed (its
+    `day_hook`'s owner) recorded with its timing flags, and its counts after the path."""
+    from extended import levers_path as LP
+
+    orig = LP.simulate_lockstep_path
+
+    def spy(*a, **k):
+        rt = getattr(k.get("day_hook"), "__self__", None)
+        p = orig(*a, **k)
+        seen.append(None if rt is None else {
+            "timed": rt.times is not None, "held": rt.exits_by_rr is not None, "gap": rt.one_at_a_time,
+            "days": len(rt.n_trades), "trades": int(sum(rt.n_trades)), "routed": int(rt.routed),
+            "skipped": int(rt.skipped), "busy": int(rt.skipped_busy), "passed_over": int(rt.passed_over)})
+        return p
+
+    return orig, spy
+
+
+def times_against_walk(prep, blocks=None) -> tuple[list[str], dict]:
+    """Every trade day's block times against the route's own walk, re-run here order by order and apart from the
+    table: each trade's offer read from `survey_route.decisions` (its alert, its live slot, its side, its working
+    stretches), its order filled and walked alone by the walker (`walker.trade`, the stretch's `triggers.rules_for`,
+    the trade's stop and its own w); the block's entry the fill bar, which opens at or after the alert plus the
+    declared L (and at or after the order's live slot), and its exit -- `exit_t` and `exit_by_rr` at the own w -- the
+    walk's exit bar (where a window's flatten shortens the walk, `rules_for` other than the journey's, a flattened
+    position's exit the window's flatten bar, `triggers.flatten_bar`, as `design_trades._walk` books it; counted)."""
+    from extended import walker as W
+
+    blocks = prep.blocks if blocks is None else blocks
+    w = world()
+    hist, rt = w["hist"], prep.job.route
+    trail = SR.trailing(hist, day_kinds=w["kinds"], cal=w["cal"])
+    t, a = prep.table.trades, prep.table.aux
+    problems: list[str] = []
+    n = {"trades": 0, "entries": 0, "exits": 0, "shortened": 0}
+    slots = {sl.name: sl for sl in rt.slots}
+    dates = t["date"].astype(str).to_numpy()
+    for di in sorted({i for i, _ in prep.facts}):
+        b = blocks[di]
+        rows = np.flatnonzero(dates == prep.dates[di])
+        if b.entry_t is None or b.exit_t is None or b.exit_by_rr is None:
+            problems.append(f"day {di}: a trade day without its times")
+            continue
+        recs = SR.decisions(rt, hist, di, cal=w["cal"], day_kinds=w["kinds"], news_windows=NO_NEWS, trail=trail)
+        o, h, l, c = hist.day(di)
+        wins = rt.windows_on(date.fromisoformat(prep.dates[di]))
+        for j, p in enumerate(rows):
+            n["trades"] += 1
+            comp, R, S = str(a["component"].iloc[p]), float(a["rr"].iloc[p]), int(t["S"].iloc[p])
+            sl = slots[comp]
+            lat = 0 if sl.latency is None else int(sl.latency)
+            ent, ex = float(b.entry_t[j]), float(b.exit_t[j])
+            exr = float(np.asarray(b.exit_by_rr.get(R, [np.nan] * len(b)))[j])
+            dec = int(t["decision_slot_minutes"].iloc[p])
+            offers = [r for r in recs if r["slot"] == comp and r["kind"] == "offer" and r["decision"] == dec
+                      and not r["refused"] and not r["void"]]
+            if not offers:
+                problems.append(f"day {di} trade {j}: no admitted offer of {comp} at decision {dec}")
+                continue
+            ctx = SR._context(sl.trigger(*wins[comp]), w["cal"], hist, di, NO_NEWS)
+            cands = []
+            for r in offers:
+                off = T.Offer(sl.source, 0, r["decision"], r["sub"], r["alert"], r["live"], r["entry"],
+                              float("nan") if r["level"] is None else float(r["level"]), r["role"], r["expires"],
+                              r["group"], tag=r["tag"])
+                kind, price = T.order_for(off, int(r["side"]))
+                for lv, last in r["segments"]:
+                    er = T.rules_for(int(lv), ctx, T.JOURNEY)
+                    tr = W.trade(W.Order(kind, int(r["side"]), int(lv), price, None if last is None else int(last) + 1),
+                                 o, h, l, c, S, (R,), rules=er)
+                    if tr.fill.status == "filled":
+                        x = int(tr.rule.exit[0])
+                        short = er != T.JOURNEY
+                        if (short and int(tr.rule.kind[0]) == W.FLATTEN and int(er.walk_end) < int(T.JOURNEY.walk_end)
+                                and W.walk_end(o, er) == int(er.walk_end)):
+                            fbw = T.flatten_bar(o, er, T.JOURNEY)          # the window's flatten booking
+                            x = x if fbw is None else int(fbw)
+                        cands.append((int(tr.fill.bar), x, short, r))
+                        break
+                    if tr.fill.status == "void":
+                        break
+            hit = [x for x in cands if float(x[0]) == ent]
+            if not hit:
+                problems.append(f"day {di} trade {j}: entry {ent} is no re-walked fill of its offers "
+                                f"({[x[0] for x in cands]})")
+                continue
+            fb, wx, short, r = hit[0]
+            if not (ent - 1 >= int(r["alert"]) + lat and ent - 1 >= int(r["live"])):
+                problems.append(f"day {di} trade {j}: entry bar {ent} opens before alert {r['alert']} + L {lat} "
+                                f"or live {r['live']}")
+            n["entries"] += 1
+            if not (ex == exr and ex >= ent):
+                problems.append(f"day {di} trade {j}: exit_t {ex}, exit at its own w {exr}, entry {ent}")
+            n["shortened"] += int(short)
+            if exr != float(wx):
+                problems.append(f"day {di} trade {j}: exit {exr} is not the walk's exit {wx} at w {R:g}")
+            n["exits"] += 1
+    return problems, n
+
+
+def empty_window() -> dict:
+    """Q-264 round 8 (the pilot's failure, E-358): the base job's own draws (rotation, `one_at_a_time`,
+    `hold_to_own_exit`) through `run_unit` -> `route_simulate` -> the survey's replay -> the vendored `SharedDayDraws`,
+    on a window with no trade (it refused there: the vendored D-159 availability reads a log with no trade day as
+    untimed) and on a traded window (the holding and the strict rule on, the router timed); the empty window's run
+    equals the reference in which the vendored availability reads an empty log as timed (its own "an empty day needs
+    none") with the holding on -- every record field, log and taken trade; the traded window's block times against
+    the walk (`times_against_walk`); and the mutants: the exemption removed, the exemption widened to a traded
+    window, the times dropped, the times defaulted."""
+    import propedge.campaign.shared_days as SD
+
+    from extended import levers_path as LP
+    from extended import survey_replay as SRP
+
+    import survey_replay_child as RCH
+
+    sp, rsp = toy_space()
+    prep = prepared(sp, rsp)
+    problems: list[str] = []
+    want = RN.BaseJob.__dataclass_fields__["draws"].default_factory()
+    got = {k: prep.args["draws"].get(k) for k in want}
+    if got != want or want.get("mode") != "rotation" or not want.get("hold_to_own_exit") or want.get(
+            "one_at_a_time") is None:
+        problems.append(f"the draws are not the base job's rotation with the holding and the strict rule: {got}")
+    wins = _windows(prep)
+    out: dict = {"windows": {}, "mutants": {}}
+    seen: list = []
+    orig, spy = _router_spy(seen)
+    runs = {}
+    LP.simulate_lockstep_path = spy
+    try:
+        for name, (s, h) in wins.items():
+            trades = int(sum(len(b) for b in prep.blocks[s:s + h]))
+            seen.clear()
+            try:
+                run = _unit_at(prep, s, h)
+            except Exception as e:                                       # noqa: BLE001 -- the failure, on record
+                problems.append(f"{name} ({s}, {h}, {trades} trades): {type(e).__name__}: {e}"[:400])
+                continue
+            runs[name] = run
+            lanes = run.accounting["lanes"]
+            out["windows"][name] = {"start": s, "horizon": h, "trades": trades, "routers": list(seen),
+                                    "taken": len(run.taken),
+                                    "handed": int(sum(x.get("handed_to_race", 0) for x in lanes))}
+            if len(seen) != len(SEEDS) or any(x is None for x in seen):
+                problems.append(f"{name}: {len(seen)} routers seen for {len(SEEDS)} lanes")
+                continue
+            if trades:
+                if not all(x["timed"] and x["held"] and x["gap"] == float(want["one_at_a_time"]) for x in seen):
+                    problems.append(f"{name}: a traded window's router is not timed, held and strict: {seen[0]}")
+                if not run.taken:
+                    problems.append(f"{name}: a traded window took no trade")
+            else:
+                if any(x["trades"] or x["routed"] or x["skipped"] or x["busy"] or x["passed_over"] for x in seen):
+                    problems.append(f"{name}: an empty window's router saw a trade: {seen[0]}")
+                if run.taken or out["windows"][name]["handed"]:
+                    problems.append(f"{name}: an empty window took a trade")
+    finally:
+        LP.simulate_lockstep_path = orig
+    # the reference: the vendored availability reading an empty log as timed, the holding and the strict rule on
+    avail, wd = SD.flat_routing_available, getattr(SRP, "window_draws", None)
+    ref_eq = {}
+    SD.flat_routing_available = lambda blocks: (not any(len(b) for b in blocks)) or avail(blocks)
+    if wd is not None:
+        SRP.window_draws = lambda window, draws: (dict(draws), False)
+    try:
+        for name in [k for k in wins if k.startswith("empty") and k in runs]:
+            ref = _unit_at(prep, *wins[name])
+            d = RCH._eq(runs[name].records, ref.records, "records")
+            if runs[name].taken != ref.taken:
+                d.append("the taken-trade logs differ")
+            ref_eq[name] = not d
+            problems += [f"{name} against the reference: {x}" for x in d[:4]]
+    finally:
+        SD.flat_routing_available = avail
+        if wd is not None:
+            SRP.window_draws = wd
+    out["reference_equal"] = ref_eq
+    if not ref_eq:
+        problems.append("no empty window was compared to the reference")
+    # the traded window's times against the walk
+    bad, n = times_against_walk(prep)
+    problems += bad[:6]
+    out["times"] = n
+    if not (n["trades"] and n["entries"] == n["trades"] == n["exits"]):
+        problems.append(f"the times check read too little: {n}")
+    check = getattr(RN, "check_block_times", None)
+    if check is None:
+        problems.append("survey_runner.check_block_times is missing")
+    elif check(prep.table, prep.blocks, prep.dates):
+        problems.append(f"check_block_times refuses the route's own blocks: {check(prep.table, prep.blocks, prep.dates)[:3]}")
+    # the mutants
+    s, h = wins["traded"]
+    first = min(i for i, _ in prep.facts)
+
+    def mutated(fn):
+        return [fn(b) if len(b) else b for b in prep.blocks]
+
+    dropped = mutated(lambda b: dataclasses.replace(b, entry_t=None, exit_t=None))
+    zero = mutated(lambda b: dataclasses.replace(b, entry_t=np.zeros(len(b)), exit_t=np.zeros(len(b)),
+                                                exit_by_rr={k: np.zeros(len(b)) for k in b.exit_by_rr}))
+    for name, blocks in (("times_dropped", dropped), ("times_defaulted", zero)):
+        by_walk = bool(times_against_walk(prep, blocks)[0])
+        by_guard = check is not None and bool(check(prep.table, blocks, prep.dates))
+        try:
+            _unit_at(dataclasses.replace(prep, blocks=blocks), s, h)
+            by_engine = False
+        except Exception:                                                # noqa: BLE001 -- refused: killed
+            by_engine = True
+        out["mutants"][name] = {"by_walk": by_walk, "by_guard": by_guard, "by_engine": by_engine}
+        if not (by_walk and by_guard):
+            problems.append(f"mutant {name} survives: {out['mutants'][name]}")
+    if wd is not None:
+        e = wins.get("empty_tail", wins["empty_lead"])
+        SRP.window_draws = lambda window, draws: (dict(draws), False)          # the exemption removed
+        try:
+            _unit_at(prep, *e)
+            killed = False
+        except ValueError as x:
+            killed = "D-351" in str(x)
+        finally:
+            SRP.window_draws = wd
+        out["mutants"]["exemption_removed"] = killed
+
+        def widened(window, draws):                                              # the exemption on every window
+            return {**draws, "hold_to_own_exit": False, "one_at_a_time": None}, True
+
+        seen.clear()
+        SRP.window_draws, LP.simulate_lockstep_path = widened, spy
+        try:
+            try:
+                _unit_at(prep, s, h)
+                killed = any(not (x["timed"] and x["held"] and x["gap"] is not None) for x in seen if x)
+            except Exception:                                            # noqa: BLE001 -- refused: killed
+                killed = True
+        finally:
+            SRP.window_draws, LP.simulate_lockstep_path = wd, orig
+        out["mutants"]["exemption_widened"] = killed
+        for k in ("exemption_removed", "exemption_widened"):
+            if not out["mutants"][k]:
+                problems.append(f"mutant {k} survives")
+    else:
+        problems.append("survey_replay.window_draws is missing")
+    out["first_trade_day"] = first
+    return {"ok": not problems, "problems": problems[:12], **out}
+
+
+def window_check() -> dict:
+    """Q-264 round 8: the pilot's preflight's synthetic check (`survey_runner.window_check`) holds on the base job, and
+    refuses -- naming D-351 -- with the empty-window exemption removed (the pilot's failure, in seconds); the pilot's
+    preflight (`scripts/f13_pilot.py`, S1 stood in) carries no refusal of it, and refuses by it under the same mutant."""
+    import importlib.util
+
+    from extended import survey_replay as SRP
+
+    spec = importlib.util.spec_from_file_location("f13_pilot_window_check", ROOT / "scripts" / "f13_pilot.py")
+    PI = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = PI
+    spec.loader.exec_module(PI)
+    problems: list[str] = []
+    out: dict = {}
+    b = base()
+    got = RN.window_check(b)
+    if got:
+        problems.append(f"the check refuses the base job: {got}")
+    wd = SRP.window_draws
+    SRP.window_draws = lambda window, draws: (dict(draws), False)                # the exemption removed
+    try:
+        bad = RN.window_check(b)
+        with RW.s1_loaded():
+            pf_bad = PI.preflight()
+    finally:
+        SRP.window_draws = wd
+    out["mutant_killed"] = bool(bad) and "D-351" in " ".join(bad)
+    if not out["mutant_killed"]:
+        problems.append(f"the check passes with the exemption removed: {bad}")
+    mine = [x for x in pf_bad["why"] if "Q-264 round 8" in x]
+    out["preflight_mutant_killed"] = bool(mine) and not pf_bad["holds"] and "D-351" in mine[0]
+    if not out["preflight_mutant_killed"]:
+        problems.append(f"the preflight passes the mutant: {pf_bad['why'][:2]}")
+    with RW.s1_loaded():
+        pf = PI.preflight()
+    out["preflight_why"] = [x[:160] for x in pf["why"]]
+    if any("Q-264 round 8" in x for x in pf["why"]):
+        problems.append(f"the preflight refuses the base job's draws: {pf['why']}")
+    keep = SRP.window_draws
+    SRP.window_draws = lambda window, draws: ({**draws, **SRP.TIMED_SWITCHES}, True)   # lifted on every window
+    try:
+        out["widened_killed"] = bool(RN.window_check(b))
+    finally:
+        SRP.window_draws = keep
+    if not out["widened_killed"]:
+        problems.append("the check passes with the exemption widened to the traded window")
+    return {"ok": not problems, "problems": problems[:6], **out}
+
+
 SECTIONS = {"mapping": mapping, "out-of-room": out_of_room, "crossed-identity": crossed_identity, "arms": arms,
             "playbook": playbook, "calls": calls, "threshold": threshold, "a3-refusals": a3_and_refusals,
-            "seed-inert": seed_inert, "ceiling-under-band": ceiling_under_band}
+            "seed-inert": seed_inert, "ceiling-under-band": ceiling_under_band, "empty-window": empty_window,
+            "window-check": window_check}
 
 
 def main(argv: list[str]) -> int:
