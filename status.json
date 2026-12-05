@@ -1,0 +1,64 @@
+{
+ "agent_head": "77de52b72cfd4af81ae73e5db5f962cc441927f5",
+ "diagnostics": null,
+ "failed_markers": [
+  "h4-b-coin-p5",
+  "h4-b-coin-p6",
+  "h4-b-coin-p7",
+  "h4-b-p16-p1",
+  "h4-b-p16-p2",
+  "h4-b-p16-p3",
+  "mac-q238-levers-identity"
+ ],
+ "host": "Mac.lan",
+ "lock": null,
+ "log": {
+  "changed_utc": null,
+  "name": null,
+  "size_kb": null,
+  "tail": []
+ },
+ "memory": {
+  "free_gb": 5.886,
+  "run": null,
+  "run_tree_rss_gb": null
+ },
+ "reason": "UPDATED the agent's tree 37f57c96e7a3 -> 77de52b72cfd; its code changed (3 file(s) under scripts/ or extended/): nothing starts now, the new code runs from the next wake",
+ "rechecks": {
+  "h4-b-coin-p6": {
+   "at": "c363d4d41c2f8a57cc916b441bd22a323a280dc3",
+   "detail": "pushed",
+   "outcome": "passed",
+   "when": "2026-12-03T18:00:51+00:00"
+  },
+  "h4-b-coin-p7": {
+   "at": "cf59ff721b1689c00776c49cb5353243e7ffc3f2",
+   "detail": "pushed",
+   "outcome": "passed",
+   "when": "2026-12-04T12:19:56+00:00"
+  },
+  "h4-b-p16-p1": {
+   "at": "eae5b3acf066781c93abf878addfa4e17541f3e4",
+   "detail": "pushed",
+   "outcome": "passed",
+   "when": "2026-12-05T04:17:26+00:00"
+  },
+  "h4-b-p16-p2": {
+   "at": "c363d4d41c2f8a57cc916b441bd22a323a280dc3",
+   "detail": "pushed",
+   "outcome": "passed",
+   "when": "2026-12-03T18:33:57+00:00"
+  },
+  "h4-b-p16-p3": {
+   "at": "cf59ff721b1689c00776c49cb5353243e7ffc3f2",
+   "detail": "pushed",
+   "outcome": "passed",
+   "when": "2026-12-04T13:23:17+00:00"
+  }
+ },
+ "run": null,
+ "schema": 1,
+ "state": "idle",
+ "time_utc": "2026-12-05T21:56:02+00:00",
+ "wake_exit": 0
+}
