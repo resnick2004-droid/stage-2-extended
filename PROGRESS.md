@@ -296,3 +296,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-04: Q-264 round 7 merged, F-13's route identity holds on the real bars; P-16 merged and exported (all four baselines now); the Mac's stop-column check holds, its levers identity assigned (E-355).
 - 2026-12-04: the Mac's levers identity refused for want of numba (on record); Q-269 dispatched: the Mac installs its own pinned packages (E-356).
 - 2026-12-05: F-13's resolution map and stop reference written by one clean run and cited; the pilot's preflight holds (E-357).
+- 2026-12-05: F-13's pilot failed on a build defect (the route's day blocks without trade times), on record; Q-264 round 8 dispatched (E-358).
