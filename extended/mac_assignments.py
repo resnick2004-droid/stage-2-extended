@@ -55,6 +55,7 @@ Light: the standard library, `extended.reader`'s constants (which import no engi
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -84,6 +85,14 @@ FORBIDDEN_SCRIPTS = ("scripts/mac_agent.py", "scripts/mac_collect.py", "scripts/
                      # Q-265 B-1: run_clean's line-convention runner, called from run_clean's own tree only; as an
                      # assignment's script it would run any file and void every check of the command
                      "scripts/run_with_linesep.py")
+
+def script_key(script: str) -> str:
+    """A script path as compared with `FORBIDDEN_SCRIPTS` (Q-268 n-2): normalised and case-folded, because the
+    filesystems a run lands on (Windows, macOS APFS by default) ignore case, so `Scripts/Mac_Agent.py` is the file."""
+    return posixpath.normpath(script).casefold()
+
+
+FORBIDDEN_KEYS = frozenset(script_key(x) for x in FORBIDDEN_SCRIPTS)
 #: a check run's command (Q-265): it alone may give `outputs: []`
 CHECK_PREFIX = "python identity/"
 #: the reviewed check scripts (Q-265 m-3): only these may run as a check (`outputs: []`); each one's print surface was
@@ -224,7 +233,7 @@ def check_run(r: Any, i: int) -> list[str]:
             script = cmd.split()[1]
             if ".." in script.split("/"):
                 bad.append(f"{who}: the script path climbs out of its folder")
-            if script in FORBIDDEN_SCRIPTS:
+            if script_key(script) in FORBIDDEN_KEYS:
                 bad.append(f"{who}: the command runs {script}, one of the agent's own scripts")
     for k, hi in (("hours", MAX_HOURS), ("mem_gb", MAX_MEM_GB)):
         if k in r and not (_num(r[k]) and 0 < r[k] <= hi):

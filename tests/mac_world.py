@@ -100,7 +100,7 @@ Path(out + ".manifest.json").write_text(json.dumps(m, indent=2, sort_keys=True) 
 '''
 
 #: Q-265: a fake check (`identity/fake_check.py`): JSON verdict lines and no file; each `--need` file must be there;
-#: `--mode` ok, price (a planted level in its log and verdict), fail (exit 1), write (writes a file), preflight (only
+#: `--mode` ok, price (a planted level in its log and verdict), fail (exit 1), write (writes a file), ledger / ledgerfail (append a read-ledger line, then hold / exit 1), preflight (only
 #: its preflight line, exit 0)
 FAKE_CHECK = r'''"""A fake check run (Q-265 tests): prints its verdict lines, writes no file."""
 import json, sys
@@ -128,6 +128,15 @@ if mode == "price":
 if mode == "fail":
     print(json.dumps({"identity": "fake", "holds": False, "verdict": "DIFFERS", "lanes": 7, "at": 15000.25}), flush=True)
     sys.exit(1)
+if mode in ("ledger", "ledgerfail"):          # Q-268 m-7: an identity read ledgered in the checkout, as extended.reader does
+    Path("results").mkdir(exist_ok=True)
+    with open("results/read_ledger.jsonl", "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"ledger": 1, "when": "2026-12-04T10:00:00+00:00", "who": {"run_id": "t-check", "script": "identity/fake_check.py"},
+                             "what": "bars NQ", "dates": ["2024-01-02", "2026-07-16"], "declaration": "E-004",
+                             "purpose": "identity", "repeat": False}, sort_keys=True) + "\n")
+    if mode == "ledgerfail":
+        print(json.dumps({"identity": "fake", "holds": False, "verdict": "DIFFERS", "lanes": 7}), flush=True)
+        sys.exit(1)
 if mode == "write":
     Path("results").mkdir(exist_ok=True)
     Path("results/check_wrote.csv").write_text("a\n1\n")

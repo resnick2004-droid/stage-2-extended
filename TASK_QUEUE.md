@@ -77,7 +77,7 @@ Rows whose state begins with `done` are moved, verbatim and under their section,
 | Q-265 | The Mac takes the lead's heavy checks (E-349): S1's range rebuilt on the Mac and used only at the pinned sha256, never shipped; check runs without result files in the assignment schema | wt-mac | done (E-352) | Q-262 | light | 0 | E-349 |
 | Q-266 | The Mac runs a commit's fast tier in a race with the PC's (E-349): the first passing verdict bound to the exact tree counts, a failure on either refuses; darwin and win32 parity measured first | wt-mac | queued (E-349), FULL | Q-265 | light | 0 | E-349 |
 | Q-267 | F-13's survey split across the PC and the Mac (E-349): designs partitioned, journals merged, equal to one machine's bytes | wt-fs1 | queued (E-349), FULL | Q-264, the pilot's T | light | 0 | E-349 |
-| Q-268 | Q-265's follow-up minors (E-352): n-1 the second ALLOW row pinned; n-2 a forbidden script's case variants refused; n-3 the scripts or identity folder itself a link refused; m-7 an identity check's read-ledger line brought home with the run | wt-mac | running (E-353) | Q-265 | light | 0 | E-352 |
+| Q-268 | Q-265's follow-up minors (E-352): n-1 the second ALLOW row pinned; n-2 a forbidden script's case variants refused; n-3 the scripts or identity folder itself a link refused; m-7 an identity check's read-ledger line brought home with the run | wt-mac | done (E-354) | Q-265 | light | 0 | E-352 |
 
 ## Done before the bootstrap (the handoff's section 7)
 

@@ -157,6 +157,41 @@ def test_the_runner_wrapped_is_refused_as_an_assignment(cmd):
     assert "scripts/run_with_linesep.py" in MA.FORBIDDEN_SCRIPTS
 
 
+def _case_variants(script: str) -> list[str]:
+    folder, name = script.split("/", 1)
+    """The variants the command grammar itself accepts (the name in other case)."""
+    return [f"{folder}/{name.upper().replace('.PY', '.py')}", f"{folder}/{name.title().replace('.Py', '.py')}",
+            f"{folder}/{name.swapcase().replace('.PY', '.py')}"]
+
+
+def _grammar_refused_variants(script: str) -> list[str]:
+    """Variants the grammar refuses on its own (a folder or suffix in other case, a `./` prefix, doubled or dotted separators): refused, for any reason."""
+    folder, name = script.split("/", 1)
+    return [f"{folder.capitalize()}/{name}", script.upper().replace(".PY", ".py"), f"./{script}",
+            f"{folder}//{name}", f"{folder}/./{name}", f"{folder}/{name[:-3]}.PY"]
+
+
+@pytest.mark.parametrize("script", MA.FORBIDDEN_SCRIPTS)
+def test_every_forbidden_script_is_refused_in_any_case_and_form(script):
+    """Q-268 n-2: on a case-insensitive filesystem `Scripts/Mac_Agent.py` is the agent's file. Each listed script,
+    its exact form and each variant (case, `./`, doubled and dotted separators: the first group named by the schema, the rest by its grammar), as a result run and as a runner's
+    wrapped target. The control: a neighbouring unlisted script is not refused for being one."""
+    for form in [script] + _case_variants(script):
+        got = problems(dict(GOOD, command=f"python {form}", outputs=["results/y.csv"]))
+        assert "one of the agent's own scripts" in got, form
+    for form in _grammar_refused_variants(script):
+        problems(dict(GOOD, command=f"python {form}", outputs=["results/y.csv"]))     # refused, whatever the reason
+    ok = MA.parse(doc(dict(GOOD, command="python scripts/h4_rebaseline.py", outputs=["results/y.csv"])))
+    assert ok.runs[0].command == "python scripts/h4_rebaseline.py"
+
+
+def test_the_case_variants_are_each_a_different_string_for_a_case_sensitive_comparison():
+    """The positive control of the test above: every variant differs from the listed text, so an exact comparison
+    would have accepted it."""
+    for script in MA.FORBIDDEN_SCRIPTS:
+        assert all(v != script for v in _case_variants(script) + _grammar_refused_variants(script))
+
+
 @pytest.mark.parametrize("script", MA.CHECK_SCRIPTS)
 def test_each_reviewed_check_script_may_run_as_a_check(script):
     assert script.startswith("identity/") and (ROOT / script).is_file()
@@ -303,6 +338,29 @@ def test_the_runner_refuses_a_script_reached_through_a_link_out_of_its_folder(tm
         assert not (repo / "ran.txt").exists()
     finally:
         os.rmdir(repo / "scripts" / "link") if os.name == "nt" else (repo / "scripts" / "link").unlink()
+
+
+@pytest.mark.parametrize("top", RW.ROOTS)
+def test_the_runner_refuses_a_scripts_or_identity_folder_that_is_itself_a_link(top, tmp_path, monkeypatch, capsys):
+    """Q-268 n-3: `scripts` (or `identity`) a link or junction out of the checkout: every path under it resolves
+    outside the checkout and, before, inside the (outside) folder, so it was run. A junction on Windows, a symlink
+    elsewhere (`_link_dir`); the control is the same layout with a real folder."""
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    repo.mkdir()
+    outside.mkdir()
+    (outside / "x.py").write_text(RAN, encoding="utf-8")
+    _link_dir(repo / top, outside)
+    monkeypatch.chdir(repo)
+    try:
+        assert RW.refused(f"{top}/x.py") and "outside the checkout" in RW.refused(f"{top}/x.py")
+        assert RW.main(["--linesep", "crlf", f"{top}/x.py"]) == 2
+        assert "link or junction resolving outside the checkout" in capsys.readouterr().err
+        assert not (repo / "ran.txt").exists()
+    finally:
+        os.rmdir(repo / top) if os.name == "nt" else (repo / top).unlink()
+    (repo / top).mkdir()
+    (repo / top / "x.py").write_text(RAN, encoding="utf-8")
+    assert RW.refused(f"{top}/x.py") is None                                # a real folder is still run
 
 
 @pytest.mark.parametrize("script", ["scripts/x.py", "identity/x.py"])
@@ -676,6 +734,113 @@ def test_a_check_that_writes_a_file_is_refused(world):
     a, said = agent(world)
     assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == []
     assert "a check run writes no file" in failed(world, "t-check")["reason"]
+
+
+def test_the_agents_ledger_constants_equal_the_readers():
+    """Q-268 m-7: the agent does not import the reader; its two constants are the reader's."""
+    from extended import reader as RD
+    assert AG.LEDGER_REL == RD.LEDGER_REL and AG.LEDGER_KEYS == RD.LEDGER_KEYS
+
+
+def test_a_check_runs_ledger_line_reaches_the_collected_record(world):
+    """Q-268 m-7: a check whose identity read is ledgered in the Mac checkout is not refused for the changed file; it
+    ships, and its ledger line rides with the verdict -- in the pushed record, the watcher's words and the lead-side
+    verdict.json -- never as a file of the branch (the branch is still exactly run.json and run.log)."""
+    world.assign([check_entry(world, mode="ledger", supply=(), need=())])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    files = world.branch_files("refs/heads/mac/t-check")
+    assert sorted(files) == ["run.json", "run.log"]
+    rec = json.loads(files["run.json"])
+    assert rec["check"]["summary"]["ledger_lines"] == 1 and len(rec["check"]["ledger_lines"]) == 1
+    line = rec["check"]["ledger_lines"][0]
+    assert line["purpose"] == "identity" and line["dates"] == ["2024-01-02", "2026-07-16"]
+    assert line["who"]["run_id"] == "t-check" and set(line) == set(AG.LEDGER_KEYS)
+    said2: list[str] = []
+    dest = CO.collect(world.pc, "t-check", world.tmp / "held", say=said2.append)
+    lead = json.loads((dest / "verdict.json").read_text(encoding="utf-8"))
+    assert lead["ledger_lines"] == rec["check"]["ledger_lines"] and lead["summary"]["ledger_lines"] == 1
+    assert any("READ LEDGER" in x and "bring them home" in x for x in said2), said2
+    assert "READ LEDGER: 1 line(s)" in MC.summary_words(lead["summary"])
+
+
+def test_the_watch_names_a_check_branchs_ledger_line(world):
+    world.assign([check_entry(world, mode="ledger", supply=(), need=())])
+    st = world.tmp / "watch" / "mac-watch.json"
+    WA.check(world.pc, st)
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    events, line = WA.check(world.pc, st)
+    words = dict(events)["branch|t-check"]
+    assert "READ LEDGER: 1 line(s) written on the Mac" in words and "bring them home" in words, words
+
+
+def test_a_check_without_a_ledger_line_is_as_before(world):
+    world.assign([check_entry(world, supply=(), need=())])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    rec = json.loads(world.branch_files("refs/heads/mac/t-check")["run.json"])
+    assert "ledger_lines" not in rec["check"] and "ledger_lines" not in rec["check"]["summary"]
+    dest = CO.collect(world.pc, "t-check", world.tmp / "held", say=lambda s: None)
+    assert json.loads((dest / "verdict.json").read_text(encoding="utf-8"))["ledger_lines"] == []
+
+
+def test_a_failed_check_that_ledgered_a_read_says_so_in_its_failure(world):
+    """The read happened although the check exited 1: the failure reason and the marker carry the ledger line."""
+    world.assign([check_entry(world, mode="ledgerfail", supply=(), need=())])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED and world.mac_refs_on_origin() == []
+    f = failed(world, "t-check")
+    assert "READ LEDGER: 1 ledger line(s) were written on this machine" in f["reason"]
+    assert len(f["ledger_lines"]) == 1 and f["ledger_lines"][0]["purpose"] == "identity"
+    assert "READ LEDGER" in world.status()["reason"]
+
+
+@pytest.mark.parametrize("edit,why", [
+    (lambda c: c["summary"].update({"ledger_lines": 2}), "do not agree"),
+    (lambda c: c.pop("ledger_lines"), "do not agree"),
+    (lambda c: c.update({"ledger_lines": "x"}), "do not agree"),
+])
+def test_the_collect_refuses_a_ledger_count_that_does_not_match(world, edit, why):
+    world.assign([check_entry(world, mode="ledger", supply=(), need=())])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+
+    def e(f):
+        rec = json.loads(f["run.json"])
+        edit(rec["check"])
+        f["run.json"] = (json.dumps(rec, indent=2, sort_keys=True) + "\n").encode()
+    craft(world, "t-check", e)
+    with pytest.raises(CO.CollectRefused, match=why):
+        CO.collect(world.pc, "t-check", world.tmp / "held", say=lambda s: None)
+
+
+def _ledger_repo(tmp_path: Path, committed: list[str]) -> Path:
+    repo = tmp_path / "led"
+    (repo / "results").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / AG.LEDGER_REL).write_text("".join(x + "\n" for x in committed), encoding="utf-8", newline="\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"], cwd=repo, check=True)
+    return repo
+
+
+def _rec(i: int) -> str:
+    return json.dumps({k: (i if k == "ledger" else "x") for k in AG.LEDGER_KEYS})
+
+
+def test_the_ledger_delta_is_the_appended_lines_and_refuses_an_edited_prefix(tmp_path, world):
+    a, _ = agent(world)
+    repo = _ledger_repo(tmp_path, [_rec(1)])
+    p = repo / AG.LEDGER_REL
+    assert a.ledger_delta(repo) == ([], [])                                  # unchanged: nothing
+    p.write_text(_rec(1) + "\n" + _rec(2) + "\n" + _rec(3) + "\n", encoding="utf-8", newline="\n")
+    lines, bad = a.ledger_delta(repo)
+    assert [x["ledger"] for x in lines] == [2, 3] and not bad
+    p.write_text(_rec(9) + "\n" + _rec(2) + "\n", encoding="utf-8", newline="\n")      # an earlier line changed
+    assert a.ledger_delta(repo)[1] and "no longer starts" in a.ledger_delta(repo)[1][0]
+    p.write_text(_rec(1) + "\nnot json\n" + json.dumps({"ledger": 1}) + "\n", encoding="utf-8", newline="\n")
+    assert len(a.ledger_delta(repo)[1]) == 2                                 # a line that is not a ledger record
 
 
 def test_a_check_whose_text_guard_finds_a_level_pushes_nothing(world, monkeypatch):

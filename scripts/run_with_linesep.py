@@ -45,13 +45,16 @@ USAGE = f"usage: run_with_linesep.py --linesep {{{'|'.join(LINESEPS)}}} <script.
 
 def refused(script: str) -> str | None:
     """Why `script` is not run (None: a `.py` file of this repository's `scripts/` or `identity/`, by a relative path
-    that stays inside that folder)."""
+    that stays inside that folder, which itself stays inside the checkout)."""
     p = Path(script)
     if os.path.isabs(script) or p.anchor or p.drive:
         return "is an absolute path; only a repository-relative scripts/ or identity/ path is run"
     if not script.endswith(".py") or not p.parts or p.parts[0] not in ROOTS or ".." in p.parts:
         return f"is not a .py path under {' or '.join(r + '/' for r in ROOTS)} (no climbing)"
+    top = Path.cwd().resolve()
     root = (Path.cwd() / p.parts[0]).resolve()
+    if top not in root.parents:         # Q-268 n-3: the scripts/ or identity/ folder is itself a link out of the checkout
+        return f"has a {p.parts[0]}/ folder that is a link or junction resolving outside the checkout"
     real = (Path.cwd() / p).resolve()
     if root not in real.parents:
         return f"resolves outside the repository's {p.parts[0]}/"

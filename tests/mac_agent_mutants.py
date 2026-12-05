@@ -65,7 +65,7 @@ MUTANTS = [
     ("S10 a year option unchecked", MA_, [("        if parts & DATE_OPTION_WORDS and YEAR.fullmatch(val) and int(val) > SEAL_START.year:", "        if False:")], "markers"),
     ("S11 names and outputs unscanned", MA_, [("    texts = [v for v in (name, cmd, t, note) if isinstance(v, str)]", "    texts = [v for v in (cmd,) if isinstance(v, str)]")], "markers_in_names"),
     ("S12 an unknown field accepted", MA_, [("        if k not in FIELDS and k not in OPTIONAL:", "        if False:")], "malformed"),
-    ("S13 the agent's own scripts accepted", MA_, [("            if script in FORBIDDEN_SCRIPTS:", "            if False:")], "own_scripts"),
+    ("S13 the agent's own scripts accepted", MA_, [("            if script_key(script) in FORBIDDEN_KEYS:", "            if False:")], "own_scripts"),
     # the lock's TAKEN line
     ("L1 TAKEN without the memory", RL_, [('          f"{memory_words(lock)}")', '          "")')], "taken_line"),
     ("L2 the memory words not from the record", RL_, [('    have, need = lock.get("mem_gb_available_at_start"), lock.get("mem_gb_needed")', '    have, need = None, lock.get("mem_gb_needed")')], "taken_line or memory_words"),
