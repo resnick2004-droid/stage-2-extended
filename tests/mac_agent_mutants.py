@@ -1,6 +1,7 @@
 """Mutation probes of the Mac run agent (Q-229 part 2; its guard recheck and the guard's declared schema, Q-243) against
 `tests/test_mac_agent.py` (and `tests/test_price_level_schema.py` for the P mutants; `tests/test_mac_watch.py` for the
-W mutants; `tests/test_mac_supply.py` for Q-265's supply rebuilt at its pin and its check runs). Not collected by pytest; run
+W mutants; `tests/test_mac_supply.py` for Q-265's supply rebuilt at its pin and its check runs; `tests/test_mac_packages.py`
+for Q-269's K mutants and W12, W13: the agent's own pinned packages). Not collected by pytest; run
 by hand when the agent, its schema, its collect step or their tests change:
 
     python tests/mac_agent_mutants.py            # prints KILLED / SURVIVED per mutant and the count
@@ -47,6 +48,7 @@ PS_ = "extended/price_levels.py"
 PST = "tests/test_price_level_schema.py"
 MC_ = "extended/mac_checks.py"
 ST = "tests/test_mac_supply.py"
+PK = "tests/test_mac_packages.py"
 RW_ = "scripts/run_with_linesep.py"
 
 #: (id, file, [(old, new), ...], -k selection[, test file (default tests/test_mac_agent.py)])
@@ -256,6 +258,47 @@ MUTANTS = [
     ("W11 a check's verdict not named", WA_, [("            if verdicts and b in verdicts:", "            if False:")], "check_verdict_once", ST),
     ("X1 the text guard misses decimals", MC_, [('NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?:\\.\\d+)?(?![0-9])")', 'NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?![0-9.])")')], "text_guard_masks", ST),
     ("X2 the text guard ignores the tick grid", MC_, [("    return abs(q - round(q)) <= GRID_TOL", "    return True")], "text_guard_masks", ST),
+    # Q-269: the agent provisions its own pinned packages (r) and refuses a run while they are short (s)
+    ("K1 the hash flag skipped", AG_, [('"--only-binary=:all:", "--require-hashes", "--no-input",', '"--only-binary=:all:", "--no-input",')], "installed_once", PK),
+    ("K2 no check after pip", AG_, [('            after = self.short_of(pins)\n            doc["short_after"] = after', '            after = []\n            doc["short_after"] = after')], "failed_install", PK),
+    ("K3 installed on a held lock (the wake's look)", AG_, [("            if stop is not None:\n                return stop\n            self.provision()                # (r): after the self-update, before anything of the wake runs\n", "            if stop is not None:\n                return stop\n        self.provision()\n")], "held_lock", PK),
+    ("K4 installed on a held lock (provision's own look)", AG_, [("        if held is not None:                                   # the wake only calls it with the lock free: said", "        if False:")], "held_lock", PK),
+    ("K5 a requirement without a digest accepted", AG_, [('((?:[ \\t]+--hash=sha256:[0-9a-f]{64})+)")', '((?:[ \\t]+--hash=sha256:[0-9a-f]{64})*)")')], "hashless or malformed", PK),
+    ("K6 the dependencies installed too", AG_, [('"install", "--no-deps", "--only-binary=:all:"', '"install", "--only-binary=:all:"')], "installed_once", PK),
+    ("K7 a run started while the packages are short", AG_, [('        if short:\n            self.say(f"REFUSED to start {run.name}', '        if False:\n            self.say(f"REFUSED to start {run.name}')], "failed_install", PK),
+    ("K8 pip retried on the same wake", AG_, [("                                          pip_started)\n", "                                          pip_started)\n                if rc != 0:\n                    rc, text = self.installer(pip_argv(self.python, req, force=bool(forced)), PIP_TIMEOUT_S, self.tmp, pip_started)\n")], "no_retry or failed_install", PK),
+    ("K9 the file read from the agent's own tree", AG_, [('        got = self.git("show", f"{self.remote}/master:{PACKAGES_REL}", check=False)', '        got = self.git("show", f"HEAD:{PACKAGES_REL}", check=False)')], "origin_master", PK),
+    ("K10 pip run off the Mac", AG_, [('    if platform != "darwin":\n        return None, f"REFUSED: the agent installs', '    if False:\n        return None, f"REFUSED: the agent installs')], "run_pip", PK),
+    ("K11 pip's configuration kept", AG_, [('if not k.upper().startswith(("PIP_", "PYTHON"))}', 'if True}')], "run_pip", PK),
+    ("K12 a failed pip read as success", AG_, [('        if rc != 0:\n            what = "pip did not finish"', '        if False:\n            what = "pip did not finish"')], "failed_install", PK),
+    ("K13 the gate ignores this wake's failed install", AG_, [('        if p.get("state") == "failed":\n            return f"their install failed', '        if False:\n            return f"their install failed')], "failed_install", PK),
+    ("K14 a refused file lets a run start", AG_, [('        if p.get("state") == "refused":\n            return f"the package file is refused', '        if False:\n            return f"the package file is refused')], "hashless", PK),
+    ("K15 a run without this wake's check", AG_, [('            return "they were not checked on this wake (its run lock was held at its start)"', '            return None')], "not_checked", PK),
+    # Q-269 fix round (red team 2026-12-05): B-1, m-1 .. m-4, m-7
+    ("K16 pip given the file's raw bytes again (B-1)", AG_, [("        req.write_bytes(pip_file)", "        req.write_bytes(data)")], "installed_once or judged_pins", PK),
+    ("K17 a coding declaration accepted (B-1)", AG_, [("    if _CODING.search(raw_bytes):", "    if False:")], "utf7 or malformed", PK),
+    ("K18 a non-ASCII byte accepted (B-1)", AG_, [("    if odd is not None:", "    if False:")], "malformed", PK),
+    ("K19 a byte-order mark accepted (B-1)", AG_, [("    if raw_bytes.startswith(_BOMS):", "    if False:")], "byte_order_mark", PK),
+    ("K20 pip run without the agent's own lock (m-2)", AG_, [("        if not self.take_provision_lock():", "        if False:")], "own_lock or cannot_be_taken", PK),
+    ("K21 no forced reinstall after a failure (m-3)", AG_, [("            forced = sorted(set(earlier if isinstance(earlier, list) else pins) & set(pins))", "            forced = []")], "forced", PK),
+    ("K22 a dead wake's provisioning lock kept (m-3)", AG_, [("            held = self.release_provision_lock(held)     # m-2/m-3: an earlier wake died inside pip (n-1: and pip too)", "            pass")], "interrupted", PK),
+    ("K23 the PYTHON* variables kept (m-1)", AG_, [('if not k.upper().startswith(("PIP_", "PYTHON"))}', 'if not k.upper().startswith("PIP_")}')], "run_pip", PK),
+    ("K24 pip run without isolated mode (m-1)", AG_, [('    return [python, "-I", "-m", "pip",', '    return [python, "-m", "pip",')], "installed_once", PK),
+    ("K25 pip run in the caller's directory (m-1)", AG_, [("stdin=subprocess.DEVNULL, cwd=cwd)", "stdin=subprocess.DEVNULL)")], "run_pip", PK),
+    ("K26 the agent's tmp not given as pip's directory (m-1)", AG_, [("force=bool(forced)), PIP_TIMEOUT_S, self.tmp,\n", "force=bool(forced)), PIP_TIMEOUT_S, None,\n")], "installed_once", PK),
+    ("K27 the machine not recorded (m-4)", AG_, [('"when": _now(), "machine": PF.machine(),', '"when": _now(), "machine": None,')], "installed_once", PK),
+    ("K28 a wake keeps the last wake's packages outcome (m-7; the red team's R6)", AG_, [("        self.packages, self._pins = None, None          # (s): only this wake's own check lets a run start", "        pass")], "starts_without_the_last", PK),
+    # Q-269 cycle-2 minors (red team re-read 2026-12-05): n-1, n-2
+    ("K29 a run may be named mac-provision (n-1)", MA_, [('RESERVED_NAMES = frozenset({"status", PROVISION_JOB})', 'RESERVED_NAMES = frozenset({"status"})')], "named_mac_provision", PK),
+    ("K30 a provisioning lock's task unchecked (n-1)", AG_, [('held.get("job") == PROVISION_JOB and held.get("task") == PROVISION_TASK', 'held.get("job") == PROVISION_JOB')], "own_dead_provisioning", PK),
+    ("K31 a provisioning lock released while its pid lives (n-1)", AG_, [('        if pid_alive(held.get("pid")):\n            self.say(f"the provisioning lock is kept', '        if False:\n            self.say(f"the provisioning lock is kept')], "pid_lives or own_dead_provisioning", PK),
+    ("K32 pip's pid not put in the lock (n-1)", AG_, [('self._lock_call("set-pid", "--job", PROVISION_JOB, "--pid", str(int(pid)))', 'None')], "pips_own_pid", PK),
+    ("K33 run_pip never gives pip's pid (n-1)", AG_, [("            on_start(proc.pid)", "            pass")], "run_pip", PK),
+    ("K34 the installing mark not written before pip (n-2; the red team's R11)", AG_, [('        mark("installing")                                     # left so if the wake dies inside pip (m-3)', "        pass")], "stopped_inside_pip", PK),
+    ("K35 pip left running when the agent is interrupted", AG_, [("    except BaseException:\n        proc.kill()", "    except BaseException:\n        pass")], "run_pip", PK),
+    ("K36 pip left running after its time-out", AG_, [("    except subprocess.TimeoutExpired:\n        proc.kill()", "    except subprocess.TimeoutExpired:\n        pass")], "run_pip", PK),
+    ("W12 the watch ignores the packages", WA_, [('    if isinstance(pk, dict) and pk.get("state") in PACKAGES_BAD:', '    if False:')], "watch_reports_a_packages", PK),
+    ("W13 a packages failure fires every check", WA_, [("        if key not in reported:\n            events.append((key, f\"the Mac's pinned packages", "        if True:\n            events.append((key, f\"the Mac's pinned packages")], "watch_reports_a_packages", PK),
 ]
 
 

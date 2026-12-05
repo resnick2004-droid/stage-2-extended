@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -160,6 +161,127 @@ def lf_platform(folder: Path) -> Path:
     (folder / "sitecustomize.py").write_text('import os\nos.linesep = "\\n"   # the Mac emulated (Q-265 tests)\n',
                                              encoding="utf-8")
     return folder
+
+
+#: Q-269: the agent's pinned package file, as committed (the fake origin's master carries a copy)
+PACKAGES_FILE = ROOT / "config" / "mac_packages.txt"
+PACKAGES_REL = "config/mac_packages.txt"
+#: pip's own reading of a requirements file, re-made here independently of the agent's parser (Q-269 B-1): pip decodes
+#: by a byte-order mark, else by a PEP 263 declaration on one of the first two lines when that line starts with `#`,
+#: else as UTF-8 (`pip._internal.req.req_file`); it ends a continued line at a comment and strips `(^|\s+)#.*$`
+_PIP_BOMS = ((b"\xef\xbb\xbf", "utf-8"), (b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be"))
+_PIP_PEP263 = re.compile(rb"coding[:=]\s*([-\w.]+)")
+_PIP_COMMENT = re.compile(r"(^|\s+)#.*$")
+
+
+def pip_decode(data: bytes) -> str:
+    for bom, enc in _PIP_BOMS:
+        if data.startswith(bom):
+            return data[len(bom):].decode(enc)
+    for line in data.split(b"\n")[:2]:
+        if line[:1] == b"#":
+            m = _PIP_PEP263.search(line)
+            if m:
+                return data.decode(m.group(1).decode("ascii"))
+    return data.decode("utf-8")
+
+
+def pip_read(data: bytes) -> tuple[list[str], list[tuple[str, str, list[str]]]]:
+    """A requirements file as pip reads it: (its option lines, its requirements as (name, version, sha256 digests)),
+    names as written (lower-cased). Independent of `scripts/mac_agent.py`."""
+    joined: list[str] = []
+    buf: list[str] = []
+    for line in pip_decode(data).splitlines():
+        if not line.endswith("\\") or _PIP_COMMENT.search(line):
+            joined.append("".join(buf + [line]))
+            buf = []
+        else:
+            buf.append(line.strip("\\"))
+    if buf:
+        joined.append("".join(buf))
+    options: list[str] = []
+    reqs: list[tuple[str, str, list[str]]] = []
+    for line in joined:
+        line = _PIP_COMMENT.sub("", line).strip()
+        if not line:
+            continue
+        if line.startswith("-"):
+            options.append(line)
+            continue
+        words = line.split()
+        name, _, version = words[0].partition("==")
+        reqs.append((name.lower(), version, [w.split(":", 1)[1] for w in words[1:] if w.startswith("--hash=")]))
+    return options, reqs
+
+
+def file_pins(data: bytes | None = None) -> dict[str, str]:
+    """The package file's pins {name: version} (default: the committed file), as pip itself would read them."""
+    return {n: v for n, v, _ in pip_read(PACKAGES_FILE.read_bytes() if data is None else data)[1]}
+
+
+def rendered(data: bytes | None = None, names=None) -> bytes:
+    """The bytes the agent must give pip for these pins (B-1), re-made here by pip's reading: one line each, sorted."""
+    reqs = sorted(r for r in pip_read(PACKAGES_FILE.read_bytes() if data is None else data)[1]
+                  if names is None or r[0] in names)
+    return "".join(f"{n}=={v} " + " ".join(f"--hash=sha256:{h}" for h in hs) + "\n" for n, v, hs in reqs).encode()
+
+
+class FakePip:
+    """Q-269: pip and importlib.metadata stood in for -- no network, no install. `installed` is the fake interpreter's
+    distributions {name: version} (`version` reads it); a call records (argv, timeout, the -r file's bytes, cwd) and
+    reads the -r file **as pip would** (`pip_read`, not the agent's parser), then by `mode`: ok (installs every
+    requirement it read, at its version -- and, without `--no-deps`, a dependency outside the file, `numpy`, as pip's
+    resolver would; an option line read, such as an extra index, is kept in `options`), mismatch (pip's hash refusal,
+    nothing installed), timeout, noop (exit 0, nothing installed), late (installs, then exits 1), interrupt (installs,
+    then the wake is interrupted inside pip: KeyboardInterrupt, as a stop of the agent would). When `pid` is set it is
+    given to the agent's `on_start` first, as pip's own pid (n-1)."""
+
+    def __init__(self, installed: dict[str, str] | None = None, mode: str = "ok"):
+        self.installed = dict(installed or {})
+        self.mode = mode
+        self.calls: list[tuple[list[str], float, bytes, object]] = []
+        self.added: list[str] = []
+        self.options: list[str] = []
+        self.during: Callable[[], None] | None = None      # called inside pip, as a run might start then (m-2)
+        self.pid: int | None = None                         # pip's pid as given to the agent's on_start (n-1)
+
+    def version(self, name: str) -> str | None:
+        return self.installed.get(name.lower().replace("_", "-"))
+
+    def __call__(self, argv: list[str], timeout: float, cwd=None, on_start=None) -> tuple[int | None, str]:
+        data = Path(argv[argv.index("-r") + 1]).read_bytes()
+        self.calls.append((list(argv), timeout, data, cwd))
+        if on_start is not None and self.pid is not None:
+            on_start(self.pid)
+        if self.during is not None:
+            self.during()
+        if self.mode == "timeout":
+            return None, f"pip timed out after {timeout:.0f} s (stopped)"
+        if self.mode == "mismatch":
+            return 1, ("ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE. If you have updated "
+                       "the package versions, please update the hashes. Otherwise, examine the package contents "
+                       "carefully; someone may have tampered with them.\n    numba==0.68.1 from https://files.example/"
+                       "numba.whl:\n        Expected sha256 " + "a" * 64 + "\n             Got        " + "b" * 64)
+        if self.mode == "noop":
+            return 0, "Successfully installed (a planted defect: nothing was)"
+        options, reqs = pip_read(data)
+        self.options += options
+        for name, version, _ in reqs:
+            self.installed[name] = version
+            self.added.append(name)
+        if "--no-deps" not in argv:                     # pip's resolver: a dependency the file does not name
+            self.installed["numpy"] = "9.9.9"
+            self.added.append("numpy")
+        if self.mode == "interrupt":
+            raise KeyboardInterrupt("a planted stop of the agent inside pip")
+        if self.mode == "late":
+            return 1, "ERROR: a planted failure after the install"
+        return 0, "Successfully installed " + " ".join(self.added)
+
+
+def satisfied_pip() -> FakePip:
+    """A fake interpreter already holding every pin of the committed file (the default of the agent's tests)."""
+    return FakePip(installed=file_pins())
 
 
 ALLOWLIST = "file,rule,column,reason\n"
@@ -311,6 +433,8 @@ def make_world(tmp: Path) -> World:
     (lead / "identity" / "fake_check.py").write_text(FAKE_CHECK, encoding="utf-8")
     (lead / "tests").mkdir()
     (lead / "tests" / "price_level_allowlist.csv").write_text(ALLOWLIST, encoding="utf-8")
+    (lead / "config").mkdir()                                                           # Q-269
+    (lead / PACKAGES_REL).write_text(PACKAGES_FILE.read_text(encoding="utf-8"), encoding="utf-8")  # as every file here
     (lead / ".gitignore").write_text("__pycache__/\n" + "".join(f"{f}\n{f}.manifest.json\n" for f in SUPPLIED),
                                      encoding="utf-8")
     git(lead, "add", "-A")

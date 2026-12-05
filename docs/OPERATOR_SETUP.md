@@ -130,6 +130,9 @@ decision). Five steps, about half an hour; the sessions do the rest.
 2. **The repository**, outside iCloud Drive (iCloud locks files as OneDrive does):
    `mkdir -p ~/stage2x && cd ~/stage2x && gh repo clone resnick2004-droid/stage-2-extended && cd stage-2-extended`
    then `python3.12 -m venv ~/stage2x/venv && source ~/stage2x/venv/bin/activate && python -m pip install numpy==2.5.2 scipy==1.18.1 pandas==3.0.5 pyarrow==25.0.1 PyYAML==6.0.3 pytest==9.1.1 pytest-xdist==3.6.1`
+   The compiled kernel's two packages (numba and llvmlite) are not in this line and need nothing from you: the run
+   agent (item 13) installs them into this venv by itself, from its own hash-pinned file `config/mac_packages.txt`
+   (Q-269), and says so in its status.
 3. **The data, directly between your two machines on the home network** -- never through OneDrive, iCloud, GitHub,
    e-mail or a chat (the licence: private use, no redistribution). On the Mac: System Settings > General > Sharing >
    Remote Login on. On this PC, in a terminal in the repository, type one encrypted copy of the two folders (about 64 MB)

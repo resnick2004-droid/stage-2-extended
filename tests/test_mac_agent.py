@@ -92,7 +92,16 @@ def agent(w: MW.World, run_clean=None, **kw) -> tuple[AG.Agent, list[str]]:
     rc = run_clean or MW.in_process_run_clean(RC)
     kw.setdefault("report_dirs", (w.tmp / "no-reports",))
     kw.setdefault("sh", lambda argv, timeout: (None, f"(not available: {argv[0]} is not on this machine)"))
+    _pip(kw)
     return AG.Agent(repo=w.mac, runs=w.runs, state=w.state, run_clean=rc, say=said.append, **kw), said
+
+
+def _pip(kw: dict) -> None:
+    """Q-269: no pip and no metadata of this machine -- a fake interpreter holding every pin, unless a test gives one."""
+    if "installer" not in kw:
+        fp = MW.satisfied_pip()
+        kw["installer"] = fp
+        kw.setdefault("version_of", fp.version)
 
 
 def sha256(b: bytes) -> str:

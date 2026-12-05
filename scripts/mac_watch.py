@@ -16,6 +16,9 @@ assignments (`origin/master`'s `config/mac_assignments.json`), and finds the **e
 - a result branch `mac/<run>` appeared since the last check (the first check only records the branches); for a
   **check run** (Q-265: `outputs: []`) the event names its verdict -- the summary in its `run.json` (exit, holds,
   verdict; `check_verdicts`) -- once, as every branch event is once;
+- the agent's pinned packages (Q-269: the status's `packages`, kept by the agent whatever its state) `failed` or
+  `refused`: one event per outcome, package file and reason (its numbers ignored), until a `satisfied` or `installed`
+  outcome clears it;
 - the heartbeat is older than `STALE_MIN` minutes, or absent, while an assignment remains (one not on a `mac/<run>`
   branch and not an acknowledged failure): the Mac asleep, off or stuck. Fired once; a fresh heartbeat clears it.
   With nothing remaining it is ignored.
@@ -58,6 +61,8 @@ STALE_MIN = 90
 INTERVAL_S = 900
 FETCH_FAILS = 4
 QUIET, EVENT, GIT_FAILED = 0, 1, 2
+#: Q-269: the agent's provisioning outcomes that are events (its status's `packages.state`)
+PACKAGES_BAD = ("failed", "refused")
 
 
 class FetchFailed(RuntimeError):
@@ -172,6 +177,15 @@ def evaluate(status: dict | None, branches: list[str], book: MA.Book | None, mem
             words = f"recheck of {name} passed at {at} ({r.get('detail')}) but mac/{name} has not arrived"
         events.append((key, words))
         reported.add(key)
+    pk = (status or {}).get("packages")                 # Q-269: the agent's pinned packages, kept whatever its state
+    if isinstance(pk, dict) and pk.get("state") in PACKAGES_BAD:
+        why = str(pk.get("reason") or "")
+        key = f"packages|{pk['state']}|{pk.get('file_sha256')}|{re.sub(r'[0-9.]+', '#', why)}"
+        if key not in reported:
+            events.append((key, f"the Mac's pinned packages {pk['state']} ({pk.get('file')}): {why[:300]}"))
+            reported.add(key)
+    elif isinstance(pk, dict) and pk.get("state") in ("satisfied", "installed"):     # cleared: a later failure is new
+        reported = {k for k in reported if not k.startswith("packages|")}
     age = _age_min(status, now)
     if age is not None and age <= STALE_MIN:
         memo["stale_reported"] = False
