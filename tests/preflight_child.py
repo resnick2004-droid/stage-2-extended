@@ -6,6 +6,7 @@ sources, the stop-column check's two parts -- so a pre-flight that let a run thr
     python tests/preflight_child.py missing stop_columns|levers|screen   # main() as run_clean launches it, S1 absent
     python tests/preflight_child.py holds   levers|screen                 # S1 stood in, inputs in a temporary tree
     python tests/preflight_child.py planted levers|screen                 # a planted variant / side rule / input
+    python tests/preflight_child.py budget  levers                        # Q-238b: the sample over a planted budget
 
 S1 absent is `survey_route_world.s1_absent` (a fresh temporary path, whatever `results/` holds); stood in,
 `s1_loaded` (the tests' k ranges). Prints one JSON line last."""
@@ -111,8 +112,26 @@ def planted(which: str) -> dict:
     return out
 
 
+def budget(which: str) -> dict:
+    """Q-238b: the levers identity's sample over a budget planted below it -- the pre-flight names the sample, and
+    `--preflight` and a run each exit 1 before any stub."""
+    if which != "levers":
+        raise SystemExit(f"the budget mode is the levers identity's, not {which!r}")
+    mod = _load(which)
+    with tempfile.TemporaryDirectory(prefix="q245_pf_") as d, RW.s1_loaded():
+        mod.MAX_LANE_SESSIONS = 1
+        pf = mod.preflight(root=_tree(Path(d), mod.INPUTS))
+        mod.INPUTS = ()                                # main reads its own ROOT: no input checked there
+        only = _main(mod, ["--preflight"])
+        t = time.perf_counter()
+        full = _main(mod, [])
+        main_s = round(time.perf_counter() - t, 2)
+    return {"pf": pf, "preflight_exit": only, "run_exit": full, "main_s": main_s}
+
+
 def main(mode: str, which: str) -> int:
-    out = {"mode": mode, "which": which, **{"missing": missing, "holds": holds, "planted": planted}[mode](which)}
+    out = {"mode": mode, "which": which,
+           **{"missing": missing, "holds": holds, "planted": planted, "budget": budget}[mode](which)}
     out["child_s"] = round(time.perf_counter() - T0, 2)
     print(json.dumps(out, sort_keys=True, default=str), flush=True)
     return 0
