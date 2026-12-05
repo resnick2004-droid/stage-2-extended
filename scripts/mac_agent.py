@@ -148,8 +148,11 @@ never re-run. When the guard itself is fixed on master, its files need not be re
     --only-binary=:all: --require-hashes --no-input --disable-pip-version-check --index-url <PyPI, pip's default>
     [--force-reinstall] -r <that copy>` in `<state>/tmp/`, under `PIP_TIMEOUT_S` (`run_pip`: on macOS only; Python
     isolated, every `PIP_*` and `PYTHON*` variable dropped and `PIP_CONFIG_FILE` the null device, so no configuration
-    names another index; m-1) -- then every package is checked again. A provisioning lock left by a wake that died
-    inside pip is released at the next wake (one wake runs at a time) and recorded in `lock-releases.jsonl`.
+    names another index; m-1) -- then every package is checked again. pip's own pid is recorded in that lock and the
+    marker as soon as it runs (n-1). A provisioning lock left by a wake that died inside pip is released at the next
+    wake (one wake runs at a time) and recorded in `lock-releases.jsonl` -- only when its job is `PROVISION_JOB` (a
+    name the schema refuses for a run), its task `PROVISION_TASK`, its holder this agent, and its pid not alive: a pip
+    that outlived its wake keeps it held (n-1).
     The outcome (satisfied / installed / failed / refused, `installing` while pip runs, the machine
     (`platform.machine()`), the packages short, pip's exit and the tail of its output) is the marker
     `<state>/packages.json`, carried by every status (h) as `packages`, which the watch reports
@@ -264,7 +267,8 @@ PYPI_INDEX = "https://pypi.org/simple/"
 PACKAGES_MARKER = "packages.json"
 PIP_TAIL = 15
 #: (r), Q-269 m-2: the run lock's job while pip runs (the agent's own take, released after the check that follows)
-PROVISION_JOB = "mac-provision"
+PROVISION_JOB = MA.PROVISION_JOB          # "mac-provision", a name no run may take (the schema, n-1)
+PROVISION_TASK = "Q-269"                  # the task the provisioning lock carries (n-1: checked before a release)
 #: Q-269 B-1: what pip would decode a requirements file by before UTF-8 -- a byte-order mark, or a PEP 263 declaration
 #: (pip's `coding[:=]`); the agent refuses a file holding either, or any byte that is not printable ASCII
 _BOMS = (b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff")
@@ -385,21 +389,33 @@ def pip_env(base: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def run_pip(argv: list[str], timeout: float, cwd: Path | str | None = None,
-            platform: str | None = None) -> tuple[int | None, str]:
+            on_start: Callable[[int], None] | None = None, platform: str | None = None) -> tuple[int | None, str]:
     """(r) pip run under the time limit in `cwd` (the agent's temporary folder): (its exit, its output); a time-out or a
-    start failure is (None, words). Only on the Mac (darwin): anywhere else it refuses without starting anything (no
-    install on another machine)."""
+    start failure is (None, words). `on_start` is given pip's own pid as soon as it runs (n-1: the agent records it in
+    the provisioning lock, so a pip that outlives the agent keeps the lock held). Only on the Mac (darwin): anywhere
+    else it refuses without starting anything (no install on another machine). pip is stopped if the agent's wait
+    ends otherwise (a time-out, an interrupt)."""
     platform = sys.platform if platform is None else platform
     if platform != "darwin":
         return None, f"REFUSED: the agent installs its packages on the Mac (darwin) only, not on {platform}"
     try:
-        out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             timeout=timeout, env=pip_env(), stdin=subprocess.DEVNULL, cwd=cwd)
-    except subprocess.TimeoutExpired:
-        return None, f"pip timed out after {timeout:.0f} s (stopped)"
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                errors="replace", env=pip_env(), stdin=subprocess.DEVNULL, cwd=cwd)
     except OSError as exc:
         return None, f"pip could not start: {exc}"
-    return out.returncode, (out.stdout or "") + (out.stderr or "")
+    try:
+        if on_start is not None:
+            on_start(proc.pid)
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        return None, f"pip timed out after {timeout:.0f} s (stopped)"
+    except BaseException:
+        proc.kill()
+        proc.communicate()
+        raise
+    return proc.returncode, out or ""
 
 
 def caffeinate_argv(pid: int) -> list[str]:
@@ -624,7 +640,7 @@ class Agent:
                  sample_s: float = SAMPLE_S, heartbeat_s: float = HEARTBEAT_S,
                  keep_awake: Callable[[list[str]], subprocess.Popen] | None | str = "auto",
                  gz_limit: int = MT.GZ_LIMIT_BYTES,
-                 installer: Callable[[list[str], float, Path], tuple[int | None, str]] = run_pip,
+                 installer: Callable[[list[str], float, Path, Callable[[int], None]], tuple[int | None, str]] = run_pip,
                  version_of: Callable[[str], str | None] = installed_version):
         self.repo, self.runs = Path(repo), Path(runs)
         self.installer, self.version_of = installer, version_of      # (r): pip, and importlib.metadata
@@ -816,8 +832,8 @@ class Agent:
     def _wake(self) -> int:
         self.packages, self._pins = None, None          # (s): only this wake's own check lets a run start
         held = RL.read()
-        if held is not None and held.get("job") == PROVISION_JOB and held.get("holder") == self.own_holder:
-            held = self.release_provision_lock(held)     # m-2/m-3: an earlier wake died inside pip
+        if self.stale_provision_lock(held):
+            held = self.release_provision_lock(held)     # m-2/m-3: an earlier wake died inside pip (n-1: and pip too)
         if held is not None:
             why = self.dead_own_run(held)
             if why is not None:
@@ -1916,7 +1932,7 @@ class Agent:
         doc: dict = {"file": PACKAGES_REL, "file_sha256": None, "when": _now(), "machine": PF.machine(),
                      "origin_master": self._has(f"refs/remotes/{self.remote}/master"), "state": None, "reason": None,
                      "pinned": {}, "short": [], "short_names": [], "forced": [], "after_failure": None,
-                     "pip_file_sha256": None, "short_after": None, "pip_exit": None, "pip_tail": []}
+                     "pip_file_sha256": None, "pip_pid": None, "short_after": None, "pip_exit": None, "pip_tail": []}
 
         def mark(state: str, reason: str | None = None) -> None:
             doc.update(state=state, reason=reason)
@@ -1970,11 +1986,18 @@ class Agent:
         if not self.take_provision_lock():                     # m-2: pip runs under the agent's own take
             return None
         mark("installing")                                     # left so if the wake dies inside pip (m-3)
+
+        def pip_started(pid: int) -> None:                     # n-1: pip's own pid in the lock and the marker, so a
+            self._lock_call("set-pid", "--job", PROVISION_JOB, "--pid", str(int(pid)))   # pip outliving the agent
+            doc["pip_pid"] = int(pid)                                                     # keeps the lock held
+            mark("installing")
+
         self.say(f"packages short: {doc['short']}{' (forced: ' + str(forced) + ')' if forced else ''}; pip installs "
                  f"{todo} from {PACKAGES_REL}'s judged pins alone, hash-checked, once")
         try:
             try:
-                rc, text = self.installer(pip_argv(self.python, req, force=bool(forced)), PIP_TIMEOUT_S, self.tmp)
+                rc, text = self.installer(pip_argv(self.python, req, force=bool(forced)), PIP_TIMEOUT_S, self.tmp,
+                                          pip_started)
             except Exception as exc:                           # noqa: BLE001 -- an installer that raises: failed
                 rc, text = None, f"pip raised {type(exc).__name__}: {exc}"
             lines = [x.rstrip()[:300] for x in str(text or "").splitlines() if x.strip()]
@@ -2001,7 +2024,7 @@ class Agent:
     def take_provision_lock(self) -> bool:
         """m-2: the run lock taken for pip (job `PROVISION_JOB`, this host's agent, its pid), so nothing starts against
         a half-replaced package; False (said) when it cannot be taken."""
-        rc, out = self._lock_call("take", "--job", PROVISION_JOB, "--task", "Q-269", "--holder", self.own_holder,
+        rc, out = self._lock_call("take", "--job", PROVISION_JOB, "--task", PROVISION_TASK, "--holder", self.own_holder,
                                   "--hours", repr(round(PIP_TIMEOUT_S / 3600 + 0.25, 3)), "--mem-gb", "0.5",
                                   "--cmd", f"pip install -r <the agent's copy of {PACKAGES_REL}'s judged pins>")
         if rc == 0:
@@ -2016,12 +2039,26 @@ class Agent:
         if rc:
             self.say(f"the provisioning lock was not released ({out})")
 
+    def stale_provision_lock(self, held: dict | None) -> bool:
+        """n-1: True only for this agent's own provisioning lock whose process is gone -- job `PROVISION_JOB` (a name
+        the schema refuses for a run), task `PROVISION_TASK`, this host's agent as holder, and its recorded pid (pip's
+        own once pip started, else the agent's) not alive. A live pid -- a pip that outlived its wake -- keeps it held
+        (said); anything else is never released here."""
+        if not (isinstance(held, dict) and held.get("job") == PROVISION_JOB and held.get("task") == PROVISION_TASK
+                and held.get("holder") == self.own_holder):
+            return False
+        if pid_alive(held.get("pid")):
+            self.say(f"the provisioning lock is kept: its process (pid {held.get('pid')}) is still alive -- a pip "
+                     "install of an earlier wake still runs")
+            return False
+        return True
+
     def release_provision_lock(self, held: dict) -> dict | None:
-        """An earlier wake of this agent ended inside pip and left its provisioning lock. Only this agent takes that
-        job, and one wake runs at a time (`single_instance`, held now), so it is stale: released, the reason recorded
-        in `lock-releases.jsonl`. The marker it left (`installing`) makes the next install forced (m-3). The lock as
-        it is after (None when released)."""
-        why = "an earlier wake of the agent ended inside its pip install and left the provisioning lock"
+        """An earlier wake of this agent ended inside pip and left its provisioning lock, its process gone
+        (`stale_provision_lock`). Only this agent takes that job, and one wake runs at a time (`single_instance`, held
+        now), so it is stale: released, the reason recorded in `lock-releases.jsonl`. The marker it left
+        (`installing`) makes the next install forced (m-3). The lock as it is after (None when released)."""
+        why = "an earlier wake of the agent ended inside its pip install and left the provisioning lock (pid not alive)"
         self.state.mkdir(parents=True, exist_ok=True)
         with open(self.state / "lock-releases.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"when": _now(), "job": PROVISION_JOB, "holder": held.get("holder"), "reason": why,

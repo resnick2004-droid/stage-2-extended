@@ -15,7 +15,8 @@ Each run has exactly the fields `FIELDS` (and the optional `note` and `supply`):
 
 - `name`     the run's name: the clean checkout's folder, its log, and the branch `mac/<name>` (`NAME`: lower-case
              letters and digits in words joined by `-` or `_`, at most 64 characters); unique in the file; never `status`
-             (`RESERVED_NAMES`: `mac/status` is the agent's heartbeat branch);
+             or `mac-provision` (`RESERVED_NAMES`: `mac/status` is the agent's heartbeat branch, `mac-provision` the
+             agent's own run-lock job while it installs its pinned packages, Q-269 n-1);
 - `commit`   the full 40-character sha the run is made from (a short sha is refused);
 - `command`  the exact command, starting `python scripts/` or `python identity/` (`COMMAND`); only the characters of
              `SAFE` (no shell syntax, no quoting: it is split on spaces and run without a shell); never one of the
@@ -73,8 +74,11 @@ MANIFEST_SUFFIX = ".manifest.json"          # the vendored writer's (propedge.re
 
 NAME = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*")
 NAME_MAX = 64
-#: names a run may not take: `mac/status` is the agent's heartbeat branch (scripts/mac_agent.py), not a result
-RESERVED_NAMES = frozenset({"status"})
+#: the job name of the Mac agent's own run-lock take while pip installs its pinned packages (Q-269 n-1)
+PROVISION_JOB = "mac-provision"
+#: names a run may not take: `mac/status` is the agent's heartbeat branch (scripts/mac_agent.py), not a result;
+#: `mac-provision` is the agent's own lock job for its package install, which a run's lock must never share (n-1)
+RESERVED_NAMES = frozenset({"status", PROVISION_JOB})
 SHA = re.compile(r"[0-9a-f]{40}")
 TASK = re.compile(r"Q-\d+[a-z]?")
 OUTPUT = re.compile(r"results/[A-Za-z0-9][A-Za-z0-9_.-]*\.csv")
@@ -217,7 +221,8 @@ def check_run(r: Any, i: int) -> list[str]:
     if "name" in r and not (isinstance(name, str) and NAME.fullmatch(name) and len(name) <= NAME_MAX):
         bad.append(f"{who}: the name must be lower-case words joined by - or _ (at most {NAME_MAX} characters)")
     if isinstance(name, str) and name in RESERVED_NAMES:
-        bad.append(f"{who}: the name {name!r} is reserved (mac/{name} is the agent's heartbeat branch, not a result)")
+        bad.append(f"{who}: the name {name!r} is reserved (mac/status is the agent's heartbeat branch; "
+                   f"{PROVISION_JOB} is the agent's own lock job for its package install)")
     c = r.get("commit")
     if "commit" in r and not (isinstance(c, str) and SHA.fullmatch(c)):
         bad.append(f"{who}: the commit must be a full 40-character lower-case sha (a short sha is refused)")
@@ -364,5 +369,5 @@ def same_identity(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return all(a.get(k) == b.get(k) for k in IDENTITY_FIELDS)
 
 
-__all__ = ["CONFIG_REL", "CHECK_PREFIX", "CHECK_SCRIPTS", "FIELDS", "RESERVED_NAMES", "AssignmentError", "Run", "Book", "parse", "check", "check_run",
+__all__ = ["CONFIG_REL", "CHECK_PREFIX", "CHECK_SCRIPTS", "FIELDS", "PROVISION_JOB", "RESERVED_NAMES", "AssignmentError", "Run", "Book", "parse", "check", "check_run",
            "window_markers", "expected_files", "same_identity", "IDENTITY_FIELDS", "MANIFEST_SUFFIX"]

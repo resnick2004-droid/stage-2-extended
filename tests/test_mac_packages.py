@@ -3,14 +3,15 @@
 
 No network and no pip: `tests/mac_world.FakePip` stands in for pip and for importlib.metadata (the fake interpreter's
 distributions), on the synthetic origin of `tests/mac_world.py`; the real `run_pip` is exercised only with
-`subprocess.run` replaced, and refuses off the Mac. The cases: already satisfied (no pip); missing, then installed once
+`subprocess.Popen` replaced, and refuses off the Mac. The cases: already satisfied (no pip); missing, then installed once
 with the exact command; a version that differs replaced, nothing else touched; a hash mismatch, a time-out, still short
 after a "successful" pip, and a failure after the install -- each refusing the run before it starts, no failure marker;
 a file with a line without a digest (or any other form) refused before pip; the file read from origin/master; never
 under a held lock; never retried on one wake; the gate when the packages were not checked on the wake; the status and
 the watch; the red team's fix round (B-1: pip reads only the judged pins, re-made; a UTF-7, BOM, coding or non-ASCII
-file refused; m-1 to m-4, m-7). Each guard's mutant is in `tests/mac_agent_mutants.py` (K1 to K28 --
-K28 the red team's R6 -- W12, W13).
+file refused; m-1 to m-4, m-7) and its cycle-2 minors (n-1: `mac-provision` reserved, a provisioning lock released
+only when its pid is dead, pip's own pid recorded; n-2: the agent's own `installing` mark). Each guard's mutant is in
+`tests/mac_agent_mutants.py` (K1 to K36 -- K28 the red team's R6, K34 its R11 -- W12, W13).
 """
 from __future__ import annotations
 
@@ -438,6 +439,89 @@ def test_another_holders_provisioning_lock_is_never_released(world):
     assert a.wake() == AG.HELD and json.loads(RL.LOCK.read_text(encoding="utf-8")) == lock and fp.calls == []
 
 
+# ---------------------------------------------------------------------------- the cycle-2 minors n-1, n-2
+
+def test_a_run_named_mac_provision_is_refused_by_the_schema(world):
+    """n-1: no run may take the provisioning lock's job name, so a run's lock is never read as a leftover of pip."""
+    assert AG.PROVISION_JOB == "mac-provision" and AG.PROVISION_JOB in AG.MA.RESERVED_NAMES
+    doc = {"version": 1, "about": "x", "runs": [world.entry(name="mac-provision")], "failures_acknowledged": []}
+    with pytest.raises(AG.MA.AssignmentError, match="reserved"):
+        AG.MA.parse(json.dumps(doc))
+    world.assign([world.entry(name="mac-provision")])
+    fp = MW.satisfied_pip()
+    a, said = agent(world, fp)
+    assert a.wake() == AG.BAD and not a.run_clean.calls and not RL.LOCK.exists()
+    assert any("reserved" in s for s in said), said
+
+
+def _provision_lock(a: AG.Agent, **kw) -> dict:
+    lock = {"job": AG.PROVISION_JOB, "task": "Q-269", "holder": a.own_holder, "pid": None,
+            "start": "2026-12-05T00:00:00+00:00", "expected_end": "2026-12-05T00:30:00+00:00", **kw}
+    RL.LOCK.write_text(json.dumps(lock), encoding="utf-8")
+    return lock
+
+
+def test_a_provisioning_lock_whose_pid_lives_is_never_released(world):
+    """n-1: a pip that outlived its wake (its pid alive, recorded in the lock) keeps the lock held: nothing is
+    released, nothing installed, nothing started."""
+    world.assign([world.entry()])
+    fp = MW.FakePip({})
+    a, said = agent(world, fp)
+    lock = _provision_lock(a, pid=os.getpid())                     # a live process
+    assert a.wake() == AG.HELD, said
+    assert json.loads(RL.LOCK.read_text(encoding="utf-8")) == lock
+    assert not (world.state / "lock-releases.jsonl").exists() and fp.calls == [] and not a.run_clean.calls
+    assert any("still alive" in s for s in said), said
+
+
+def test_only_the_agents_own_dead_provisioning_lock_is_stale(world):
+    """n-1: job, task, holder and a dead pid, each required."""
+    a, said = agent(world, MW.satisfied_pip())
+    base = {"job": AG.PROVISION_JOB, "task": "Q-269", "holder": a.own_holder, "pid": None}
+    assert a.stale_provision_lock(base)
+    assert not a.stale_provision_lock(None)
+    assert not a.stale_provision_lock({**base, "job": "t-run"})
+    assert not a.stale_provision_lock({**base, "task": "Q-229"})
+    assert not a.stale_provision_lock({**base, "holder": "mac_agent (another-host)"})
+    assert not a.stale_provision_lock({**base, "pid": os.getpid()})
+
+
+def test_pips_own_pid_is_recorded_in_the_lock_and_the_marker(world):
+    """n-1: once pip runs, the lock and the marker carry pip's pid (not the agent's), so a pip that outlives the
+    agent keeps the lock held."""
+    world.assign([])
+    fp = MW.FakePip({})
+    fp.pid = 424242
+    seen: list[tuple] = []
+    fp.during = lambda: seen.append((RL.read()["pid"], marker(world)["state"], marker(world)["pip_pid"]))
+    a, said = agent(world, fp)
+    assert a.wake() == AG.OK, said
+    assert seen == [(424242, "installing", 424242)]
+    assert marker(world)["pip_pid"] == 424242 and marker(world)["state"] == "installed" and not RL.LOCK.exists()
+
+
+def test_an_install_stopped_inside_pip_leaves_its_own_mark_and_the_next_wake_forces(world):
+    """n-2: the fake stops the wake inside pip after installing (KeyboardInterrupt); the `installing` mark is the
+    agent's own (no marker written by hand), the lock is released on the way out, and the next wake -- whose
+    versions read right -- reinstalls those pins by force."""
+    world.assign([])
+    fp = MW.FakePip({}, mode="interrupt")
+    seen: list[str] = []
+    fp.during = lambda: seen.append(marker(world)["state"])
+    a, said = agent(world, fp)
+    with pytest.raises(KeyboardInterrupt):
+        a.wake()
+    assert seen == ["installing"] and marker(world)["state"] == "installing"
+    assert marker(world)["short_names"] == ["llvmlite", "numba"] and not RL.LOCK.exists()
+    assert fp.installed == MW.file_pins()                            # installed before the stop: versions read right
+    fp2 = MW.FakePip(dict(fp.installed))
+    a2, said2 = agent(world, fp2)
+    assert a2.wake() == AG.OK, said2
+    assert len(fp2.calls) == 1 and "--force-reinstall" in fp2.calls[0][0]
+    assert fp2.calls[0][2] == MW.rendered() and marker(world)["state"] == "installed"
+    assert marker(world)["forced"] == ["llvmlite", "numba"]
+
+
 def test_each_wake_starts_without_the_last_wakes_outcome(world, monkeypatch):
     """m-7: one agent woken twice; the second wake's lock is held at its start (no check) and released before the
     run would start: the run is refused "not checked on this wake", never let through on the first wake's outcome."""
@@ -497,26 +581,51 @@ def test_a_recheck_or_an_unpushed_branch_is_not_held_by_the_packages():
 
 # ------------------------------------------------------------------------------------- the real pip, stood in
 
-def test_run_pip_runs_only_on_the_mac_with_a_clean_environment(monkeypatch):
-    seen: list[dict] = []
+class _Popen:
+    """subprocess.Popen stood in for: records each start; `communicate` answers by `plan` (an output, or an
+    exception class raised at the first wait)."""
+    started: list[dict] = []
+    plan: object = "ok out"
 
-    def fake_run(argv, **kw):
-        seen.append({"argv": argv, **kw})
-        return subprocess.CompletedProcess(argv, 0, "ok out\n", "")
+    def __init__(self, argv, **kw):
+        self.argv, self.kw, self.pid, self.returncode, self.killed, self.waits = argv, kw, 31337, None, False, 0
+        _Popen.started.append({"argv": argv, "popen": self, **kw})
 
-    monkeypatch.setattr(AG.subprocess, "run", fake_run)
+    def communicate(self, timeout=None):
+        self.waits += 1
+        if self.waits == 1 and isinstance(_Popen.plan, type):
+            if _Popen.plan is subprocess.TimeoutExpired:
+                raise subprocess.TimeoutExpired(self.argv, timeout)
+            raise _Popen.plan("a planted stop")
+        self.returncode = -9 if self.killed else 0
+        return (_Popen.plan if isinstance(_Popen.plan, str) else ""), None
+
+    def kill(self):
+        self.killed = True
+
+
+@pytest.fixture()
+def popen(monkeypatch):
+    _Popen.started, _Popen.plan = [], "ok out"
+    monkeypatch.setattr(AG.subprocess, "Popen", _Popen)
+    return _Popen
+
+
+def test_run_pip_runs_only_on_the_mac_with_a_clean_environment(monkeypatch, popen):
     argv = [sys.executable, *FLAGS, "req.txt"]
     for plat in ("win32", "linux"):
         rc, text = AG.run_pip(argv, 5.0, platform=plat)
-        assert rc is None and text.startswith("REFUSED") and seen == []
+        assert rc is None and text.startswith("REFUSED") and popen.started == []
     for k, v in (("PIP_INDEX_URL", "https://elsewhere.example/simple"), ("PIP_EXTRA_INDEX_URL", "https://x.example"),
                  ("pip_find_links", "/tmp/w"), ("PIP_CONFIG_FILE", "/tmp/pip.conf"), ("PIP_REQUIRE_HASHES", "0"),
                  ("PYTHONPATH", "/tmp/shadow"), ("PYTHONHOME", "/tmp/home"), ("PYTHONUSERBASE", "/tmp/user")):
         monkeypatch.setenv(k, v)
-    rc, text = AG.run_pip(argv, 5.0, cwd="the-agents-tmp", platform="darwin")
-    assert rc == 0 and text == "ok out\n" and len(seen) == 1
-    s = seen[0]
-    assert s["argv"] == argv and s["timeout"] == 5.0 and s["stdin"] == subprocess.DEVNULL
+    pids: list[int] = []
+    rc, text = AG.run_pip(argv, 5.0, cwd="the-agents-tmp", on_start=pids.append, platform="darwin")
+    assert rc == 0 and text == "ok out" and len(popen.started) == 1
+    s = popen.started[0]
+    assert s["argv"] == argv and s["stdin"] == subprocess.DEVNULL and s["popen"].waits == 1
+    assert pids == [31337]                                          # n-1: pip's own pid, given as it starts
     assert s["cwd"] == "the-agents-tmp"                             # m-1: never the repository
     env = s["env"]
     assert [k for k in env if k.upper().startswith("PIP_")] == ["PIP_CONFIG_FILE"] and env["PIP_CONFIG_FILE"] == os.devnull
@@ -524,13 +633,17 @@ def test_run_pip_runs_only_on_the_mac_with_a_clean_environment(monkeypatch):
     assert env.get("PATH") == os.environ.get("PATH")
 
 
-def test_run_pip_names_a_time_out(monkeypatch):
-    def slow(argv, **kw):
-        raise subprocess.TimeoutExpired(argv, kw["timeout"])
-
-    monkeypatch.setattr(AG.subprocess, "run", slow)
+def test_run_pip_names_a_time_out_and_stops_pip(popen):
+    popen.plan = subprocess.TimeoutExpired
     rc, text = AG.run_pip(["pip"], 7.0, platform="darwin")
-    assert rc is None and "timed out after 7 s" in text
+    assert rc is None and "timed out after 7 s" in text and popen.started[0]["popen"].killed
+
+
+def test_run_pip_stops_pip_when_the_agent_is_interrupted(popen):
+    popen.plan = KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        AG.run_pip(["pip"], 7.0, platform="darwin")
+    assert popen.started[0]["popen"].killed
 
 
 def test_the_agents_defaults_are_pip_and_importlib_metadata(tmp_path):

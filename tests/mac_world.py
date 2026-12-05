@@ -232,7 +232,9 @@ class FakePip:
     reads the -r file **as pip would** (`pip_read`, not the agent's parser), then by `mode`: ok (installs every
     requirement it read, at its version -- and, without `--no-deps`, a dependency outside the file, `numpy`, as pip's
     resolver would; an option line read, such as an extra index, is kept in `options`), mismatch (pip's hash refusal,
-    nothing installed), timeout, noop (exit 0, nothing installed), late (installs, then exits 1)."""
+    nothing installed), timeout, noop (exit 0, nothing installed), late (installs, then exits 1), interrupt (installs,
+    then the wake is interrupted inside pip: KeyboardInterrupt, as a stop of the agent would). When `pid` is set it is
+    given to the agent's `on_start` first, as pip's own pid (n-1)."""
 
     def __init__(self, installed: dict[str, str] | None = None, mode: str = "ok"):
         self.installed = dict(installed or {})
@@ -241,13 +243,16 @@ class FakePip:
         self.added: list[str] = []
         self.options: list[str] = []
         self.during: Callable[[], None] | None = None      # called inside pip, as a run might start then (m-2)
+        self.pid: int | None = None                         # pip's pid as given to the agent's on_start (n-1)
 
     def version(self, name: str) -> str | None:
         return self.installed.get(name.lower().replace("_", "-"))
 
-    def __call__(self, argv: list[str], timeout: float, cwd=None) -> tuple[int | None, str]:
+    def __call__(self, argv: list[str], timeout: float, cwd=None, on_start=None) -> tuple[int | None, str]:
         data = Path(argv[argv.index("-r") + 1]).read_bytes()
         self.calls.append((list(argv), timeout, data, cwd))
+        if on_start is not None and self.pid is not None:
+            on_start(self.pid)
         if self.during is not None:
             self.during()
         if self.mode == "timeout":
@@ -267,6 +272,8 @@ class FakePip:
         if "--no-deps" not in argv:                     # pip's resolver: a dependency the file does not name
             self.installed["numpy"] = "9.9.9"
             self.added.append("numpy")
+        if self.mode == "interrupt":
+            raise KeyboardInterrupt("a planted stop of the agent inside pip")
         if self.mode == "late":
             return 1, "ERROR: a planted failure after the install"
         return 0, "Successfully installed " + " ".join(self.added)
