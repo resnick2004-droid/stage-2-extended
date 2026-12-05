@@ -58,7 +58,9 @@ reading, and the red team checks the diff (section 14 step 1).
      unrounded k x T(d) outside `lever_space.stop_caps()`), `below_band` and `above_band` (the rounded stop outside the
      design's own stop band, `lever_space.design_band` at its S3 and S4: one band for the route and the gate, Q-264;
      the route's real-bar identity, `identity/survey_route_identity.py`, holds the stand-aside days at the caps and,
-     since Q-264 round 6, at one design's own band, `route_band`, held only when both band reasons occur);
+     since Q-264 round 6, at one design's own band, `route_band`, held only when both band reasons occur -- its k,
+     S3 and S4 by a declared rule on the stops only (round 7), and refused as vacuous, never planted, where no
+     admissible band straddles the stops);
      **the contracts:** each trade's contracts are **the sizing
      the evaluation applies (E-313 (2)): the firm path's vendored `TierSizedDraw` under the registered sizing rule
      (`survey_runner.registered_sizing`: `score_fv3_grid.sizing_rule` on

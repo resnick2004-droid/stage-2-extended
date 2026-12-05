@@ -293,3 +293,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-04: Q-265 merged: the Mac takes the heavy checks (E-352). Q-264 merged after rounds 4 to 6 and the red team's two passes; the map's clean run is next, then the pilot. Memory freed outside the project for the fast tier.
 - 2026-12-04: the Mac's first heavy check (stop columns) assigned; Q-268 running; F-13's route identity failed in its new band part (vacuous on the real bars, the route itself equal); round 7 fixes the band design before the map's run (E-353).
 - 2026-12-04: Q-268 merged: the Mac's guard follow-ups, a check's read-ledger lines now brought home (E-354).
+- 2026-12-04: Q-264 round 7 merged, F-13's route identity holds on the real bars; P-16 merged and exported (all four baselines now); the Mac's stop-column check holds, its levers identity assigned (E-355).

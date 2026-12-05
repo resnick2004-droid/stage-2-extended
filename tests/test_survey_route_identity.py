@@ -196,7 +196,9 @@ def test_i2s_stand_aside_check_reads_every_day_not_the_counts():
 def test_i2_at_a_design_band_exercises_both_band_stand_asides_and_fails_on_a_planted_band(toy, sp1, monkeypatch):
     """The Q-264 red team's m-4: the route read at a design's own band (S3, S4 placed so the band sits inside the
     toy's stops) stands days aside both `below_band` and `above_band`, and I-2 holds against the references and the
-    stand-asides computed apart; a route whose band floor is planted one tick higher fails the stand-aside check."""
+    stand-asides computed apart; a route whose band floor is planted just above the lowest in-band stop (Q-264 round 7:
+    the design's band need not sit on a stop, so the plant is placed where it moves a day) fails the stand-aside
+    check."""
     import inspect
     import textwrap
 
@@ -208,15 +210,20 @@ def test_i2_at_a_design_band_exercises_both_band_stand_asides_and_fails_on_a_pla
     rt = SR.at_caps(SR.route(sp1, ID.rl3_point(sp1), side_rules={"rl3": "fade"},
                              source_params={"rl3": {"kind": "pd", "cutoff": cutoff}}))
     trail = SR.trailing(toy["hist"], day_kinds=toy["kinds"], cal=toy["cal"])
+    bd = ID.band_design(sp1, trail, tick=W.TICK)          # Q-264 round 7: main's own rule
+    assert ID.band_design(sp1, trail, tick=W.TICK) == bd   # deterministic
+    s3, s4, k = bd["S3"], bd["S4"], bd["k"]
+    rt = SR.at_caps(SR.route(sp1, dict(ID.rl3_point(sp1), **{"ny_am.0.S1": k}), side_rules={"rl3": "fade"},
+                             source_params={"rl3": {"kind": "pd", "cutoff": cutoff}}))
     st = sorted(s for s, _ in SR.stops(rt, trail, tick=W.TICK)[ID.SLOT] if s is not None)
-    s3, s4 = ID.band_risks(sp1, st)                       # Q-264 round 6 (n-2): main's own rule
-    assert ID.band_risks(sp1, st) == (s3, s4)             # deterministic
+    assert ID.band_risks(sp1, st) == (s3, s4)             # the same grid on that k's stops
     db = LS.design_band(s3, s4)
     assert st[0] < db["lo_ticks"] <= db["hi_ticks"] < st[-1], (st[0], st[-1], db)
     ok = ID.route_identity(sp1, toy["hist"], toy["kinds"], toy["cal"], kind="pd", cutoff=cutoff,
                            rule={"hi": "fade", "lo": "fade"}, early=early, record=_record(early),
                            fee_for_stop=lambda s: RW.FEE + s / 1000.0, tick_value=RW.TICK_VALUE,
-                           market_entry_ticks=RW.ENTRY_TICKS, tick=W.TICK, risks=(s3, s4))
+                           market_entry_ticks=RW.ENTRY_TICKS, tick=W.TICK, risks=(s3, s4), k=k)
+    assert ok["k"] == k
     assert ok["holds"] is True and ok["stand_aside_equal"] is True and ok["stop_groups_unequal"] == [], ok
     assert ok["band"] == (db["lo_ticks"], db["hi_ticks"])
     assert ok["stand_aside_apart"]["below_band"] > 0 and ok["stand_aside_apart"]["above_band"] > 0, ok
@@ -230,11 +237,66 @@ def test_i2_at_a_design_band_exercises_both_band_stand_asides_and_fails_on_a_pla
     old = 'if s < int(caps["band_lo_ticks"]):'
     assert src.count(old) == 1
     ns: dict = {}
-    exec(compile("from __future__ import annotations\n" + src.replace(old, 'if s < int(caps["band_lo_ticks"]) + 1:'),
+    delta = min(s for s in st if s >= db["lo_ticks"]) - db["lo_ticks"] + 1   # just above the lowest in-band stop
+    exec(compile("from __future__ import annotations\n" + src.replace(old, f'if s < int(caps["band_lo_ticks"]) + {delta}:'),
                  SR.__file__, "exec"), SR.__dict__, ns)
     monkeypatch.setattr(SR, "stop_on", ns["stop_on"])
     bad = ID.route_identity(sp1, toy["hist"], toy["kinds"], toy["cal"], kind="pd", cutoff=cutoff,
                             rule={"hi": "fade", "lo": "fade"}, early=early, record=_record(early),
                             fee_for_stop=lambda s: RW.FEE + s / 1000.0, tick_value=RW.TICK_VALUE,
-                            market_entry_ticks=RW.ENTRY_TICKS, tick=W.TICK, risks=(s3, s4))
+                            market_entry_ticks=RW.ENTRY_TICKS, tick=W.TICK, risks=(s3, s4), k=k)
     assert bad["holds"] is False and bad["stand_aside_equal"] is False, bad
+
+
+def test_band_risks_refuses_a_vacuous_pick_never_the_grids_first_pair(sp1):
+    """Q-264 round 7: stops all above every reachable band floor (the real run's shape at the midpoint k: no band on
+    the grid leaves a stop below it) refuse as vacuous; stops spread across the floors' reach give a pair."""
+    with pytest.raises(ID.BandVacuous, match="vacuous|both below and above"):
+        ID.band_risks(sp1, list(range(300, 2000, 5)))
+    with pytest.raises(ID.BandVacuous):
+        ID.band_risks(sp1, [500] * 40)                                   # one stop width: nothing straddles
+    s3, s4 = ID.band_risks(sp1, list(range(50, 2000, 5)))                 # the positive control
+    assert (s3, s4) != (float(sp1.dim("S3").lo), float(sp1.dim("S4").lo))
+
+
+def _planted_trail(sp1, lo_ticks, hi_ticks, n=400):
+    """NY trailing ranges whose stops at the box's midpoint k run from `lo_ticks` to `hi_ticks` (the other sessions
+    NaN)."""
+    d1 = sp1.dim("ny_am.0.S1")
+    k_mid = 0.5 * (float(d1.lo) + float(d1.hi))
+    t = np.linspace(lo_ticks, hi_ticks, n) * W.TICK / k_mid
+    nan = np.full(n, np.nan)
+    return {"ny": t, "evening": nan, "asia": nan, "london": nan}, k_mid
+
+
+def test_band_design_steps_k_down_to_the_regions_narrow_stops_when_the_midpoint_is_vacuous(sp1):
+    """Q-264 round 7: the midpoint k's stops all lie above every reachable band floor (the real run's failure), so
+    `band_risks` at the midpoint refuses; `band_design` walks k up from the box's low end and takes the smallest k
+    whose best band leaves `BAND_MIN_SIDE` days on each side -- below the midpoint, every smaller k on the grid short
+    of it."""
+    from extended import lever_space as LS
+    from extended import survey_route as SR
+
+    trail, k_mid = _planted_trail(sp1, 300, 1200)
+    c = LS.stop_caps()
+    caps = dict(c, band_lo_ticks=c["floor_ticks"], band_hi_ticks=c["cap_ticks"])
+    mid = [s for s, _ in (SR.stop_on(k_mid, float(x), caps, W.TICK) for x in trail["ny"]) if s is not None]
+    assert min(mid) >= 299
+    with pytest.raises(ID.BandVacuous):
+        ID.band_risks(sp1, mid)
+    d1 = sp1.dim("ny_am.0.S1")
+    assert float(d1.lo) / k_mid * 300 < 100                               # the planted world can straddle low down
+    bd = ID.band_design(sp1, trail, tick=W.TICK)
+    assert bd["met"] and bd["best"] >= ID.BAND_MIN_SIDE and bd["k"] < k_mid, bd
+    before = [r for r in bd["tried"] if r["k"] < bd["k"]]
+    assert all(r["best"] < ID.BAND_MIN_SIDE for r in before)              # the smallest qualifying k
+    assert len(bd["tried"]) == ID.BAND_K_DIVISIONS + 1
+    assert bd["tried"][0]["k"] == pytest.approx(float(d1.lo)) and bd["tried"][-1]["k"] == pytest.approx(float(d1.hi))
+
+
+def test_band_design_refuses_when_no_k_and_band_straddle(sp1):
+    """Q-264 round 7: one trailing range on every day (every k's stops one width) -- no admissible (k, S3, S4) leaves a
+    stop on both sides: refused as vacuous, the part not held, never a planted pick."""
+    trail, _ = _planted_trail(sp1, 400, 400)
+    with pytest.raises(ID.BandVacuous, match="cannot be held"):
+        ID.band_design(sp1, trail, tick=W.TICK)

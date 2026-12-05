@@ -91,6 +91,18 @@
       "supply": [
         "results/s1_range.csv"
       ]
+    },
+    {
+      "name": "mac-q238-levers-identity",
+      "commit": "dc497531f7efd723db2293bfb3c95afe6f435eb6",
+      "command": "python identity/topstep_fast_levers_identity.py",
+      "hours": 5,
+      "mem_gb": 3,
+      "task": "Q-238",
+      "outputs": [],
+      "supply": [
+        "results/s1_range.csv"
+      ]
     }
   ],
   "failures_acknowledged": [
