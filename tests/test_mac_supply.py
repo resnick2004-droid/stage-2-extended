@@ -88,6 +88,9 @@ def agent(w: MW.World, **kw) -> tuple[AG.Agent, list[str]]:
     said: list[str] = []
     kw.setdefault("report_dirs", (w.tmp / "no-reports",))
     kw.setdefault("sh", lambda argv, timeout: (None, f"(not available: {argv[0]} is not on this machine)"))
+    if "installer" not in kw:                           # Q-269: a fake interpreter holding every pin
+        fp = MW.satisfied_pip()
+        kw["installer"], kw["version_of"] = fp, fp.version
     return AG.Agent(repo=w.mac, runs=w.runs, state=w.state, run_clean=MW.in_process_run_clean(RC), say=said.append,
                     **kw), said
 

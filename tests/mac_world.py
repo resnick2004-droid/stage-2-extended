@@ -162,6 +162,63 @@ def lf_platform(folder: Path) -> Path:
     return folder
 
 
+#: Q-269: the agent's pinned package file, as committed (the fake origin's master carries a copy)
+PACKAGES_FILE = ROOT / "config" / "mac_packages.txt"
+PACKAGES_REL = "config/mac_packages.txt"
+
+
+def file_pins(data: bytes | None = None) -> dict[str, str]:
+    """The package file's pins {canonical name: version} (default: the committed file), by the agent's own parser."""
+    import mac_agent as AG
+    text = (PACKAGES_FILE.read_bytes() if data is None else data).decode("utf-8")
+    return {n: v for n, (v, _) in AG.parse_packages(text).items()}
+
+
+class FakePip:
+    """Q-269: pip and importlib.metadata stood in for -- no network, no install. `installed` is the fake interpreter's
+    distributions {canonical name: version} (`version` reads it); a call records (argv, timeout, the -r file's bytes)
+    and, by `mode`: ok (installs each pinned package of the -r file at its pin -- and, without `--no-deps`, a
+    dependency outside the file, `numpy`, as pip's resolver would), mismatch (pip's hash refusal, nothing installed),
+    timeout, noop (exit 0, nothing installed), late (installs, then exits 1)."""
+
+    def __init__(self, installed: dict[str, str] | None = None, mode: str = "ok"):
+        self.installed = dict(installed or {})
+        self.mode = mode
+        self.calls: list[tuple[list[str], float, bytes]] = []
+        self.added: list[str] = []
+
+    def version(self, name: str) -> str | None:
+        import mac_agent as AG
+        return self.installed.get(AG.canonical(name))
+
+    def __call__(self, argv: list[str], timeout: float) -> tuple[int | None, str]:
+        data = Path(argv[argv.index("-r") + 1]).read_bytes()
+        self.calls.append((list(argv), timeout, data))
+        if self.mode == "timeout":
+            return None, f"pip timed out after {timeout:.0f} s (stopped)"
+        if self.mode == "mismatch":
+            return 1, ("ERROR: THESE PACKAGES DO NOT MATCH THE HASHES FROM THE REQUIREMENTS FILE. If you have updated "
+                       "the package versions, please update the hashes. Otherwise, examine the package contents "
+                       "carefully; someone may have tampered with them.\n    numba==0.68.1 from https://files.example/"
+                       "numba.whl:\n        Expected sha256 " + "a" * 64 + "\n             Got        " + "b" * 64)
+        if self.mode == "noop":
+            return 0, "Successfully installed (a planted defect: nothing was)"
+        for name, version in file_pins(data).items():
+            self.installed[name] = version
+            self.added.append(name)
+        if "--no-deps" not in argv:                     # pip's resolver: a dependency the file does not name
+            self.installed["numpy"] = "9.9.9"
+            self.added.append("numpy")
+        if self.mode == "late":
+            return 1, "ERROR: a planted failure after the install"
+        return 0, "Successfully installed " + " ".join(self.added)
+
+
+def satisfied_pip() -> FakePip:
+    """A fake interpreter already holding every pin of the committed file (the default of the agent's tests)."""
+    return FakePip(installed=file_pins())
+
+
 ALLOWLIST = "file,rule,column,reason\n"
 STATUS_REF = "refs/heads/mac/status"
 
@@ -311,6 +368,8 @@ def make_world(tmp: Path) -> World:
     (lead / "identity" / "fake_check.py").write_text(FAKE_CHECK, encoding="utf-8")
     (lead / "tests").mkdir()
     (lead / "tests" / "price_level_allowlist.csv").write_text(ALLOWLIST, encoding="utf-8")
+    (lead / "config").mkdir()                                                           # Q-269
+    (lead / PACKAGES_REL).write_text(PACKAGES_FILE.read_text(encoding="utf-8"), encoding="utf-8")  # as every file here
     (lead / ".gitignore").write_text("__pycache__/\n" + "".join(f"{f}\n{f}.manifest.json\n" for f in SUPPLIED),
                                      encoding="utf-8")
     git(lead, "add", "-A")

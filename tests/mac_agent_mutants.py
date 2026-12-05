@@ -1,6 +1,7 @@
 """Mutation probes of the Mac run agent (Q-229 part 2; its guard recheck and the guard's declared schema, Q-243) against
 `tests/test_mac_agent.py` (and `tests/test_price_level_schema.py` for the P mutants; `tests/test_mac_watch.py` for the
-W mutants; `tests/test_mac_supply.py` for Q-265's supply rebuilt at its pin and its check runs). Not collected by pytest; run
+W mutants; `tests/test_mac_supply.py` for Q-265's supply rebuilt at its pin and its check runs; `tests/test_mac_packages.py`
+for Q-269's K mutants and W12, W13: the agent's own pinned packages). Not collected by pytest; run
 by hand when the agent, its schema, its collect step or their tests change:
 
     python tests/mac_agent_mutants.py            # prints KILLED / SURVIVED per mutant and the count
@@ -47,6 +48,7 @@ PS_ = "extended/price_levels.py"
 PST = "tests/test_price_level_schema.py"
 MC_ = "extended/mac_checks.py"
 ST = "tests/test_mac_supply.py"
+PK = "tests/test_mac_packages.py"
 RW_ = "scripts/run_with_linesep.py"
 
 #: (id, file, [(old, new), ...], -k selection[, test file (default tests/test_mac_agent.py)])
@@ -256,6 +258,24 @@ MUTANTS = [
     ("W11 a check's verdict not named", WA_, [("            if verdicts and b in verdicts:", "            if False:")], "check_verdict_once", ST),
     ("X1 the text guard misses decimals", MC_, [('NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?:\\.\\d+)?(?![0-9])")', 'NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?![0-9.])")')], "text_guard_masks", ST),
     ("X2 the text guard ignores the tick grid", MC_, [("    return abs(q - round(q)) <= GRID_TOL", "    return True")], "text_guard_masks", ST),
+    # Q-269: the agent provisions its own pinned packages (r) and refuses a run while they are short (s)
+    ("K1 the hash flag skipped", AG_, [('"--only-binary=:all:", "--require-hashes", "--no-input",', '"--only-binary=:all:", "--no-input",')], "installed_once", PK),
+    ("K2 no check after pip", AG_, [('        after = self.short_of(pins)\n        doc["short_after"] = after', '        after = []\n        doc["short_after"] = after')], "failed_install", PK),
+    ("K3 installed on a held lock (the wake's look)", AG_, [("            if stop is not None:\n                return stop\n            self.provision()                # (r): after the self-update, before anything of the wake runs\n", "            if stop is not None:\n                return stop\n        self.provision()\n")], "held_lock", PK),
+    ("K4 installed on a held lock (provision's own look)", AG_, [("        if held is not None:                                   # the wake only calls it with the lock free: said", "        if False:")], "held_lock", PK),
+    ("K5 a requirement without a digest accepted", AG_, [('((?:[ \\t]+--hash=sha256:[0-9a-f]{64})+)")', '((?:[ \\t]+--hash=sha256:[0-9a-f]{64})*)")')], "hashless or malformed", PK),
+    ("K6 the dependencies installed too", AG_, [('"install", "--no-deps", "--only-binary=:all:"', '"install", "--only-binary=:all:"')], "installed_once", PK),
+    ("K7 a run started while the packages are short", AG_, [('        if short:\n            self.say(f"REFUSED to start {run.name}', '        if False:\n            self.say(f"REFUSED to start {run.name}')], "failed_install", PK),
+    ("K8 pip retried on the same wake", AG_, [("            rc, text = self.installer(pip_argv(self.python, req), PIP_TIMEOUT_S)\n", "            rc, text = self.installer(pip_argv(self.python, req), PIP_TIMEOUT_S)\n            if rc != 0:\n                rc, text = self.installer(pip_argv(self.python, req), PIP_TIMEOUT_S)\n")], "no_retry or failed_install", PK),
+    ("K9 the file read from the agent's own tree", AG_, [('        got = self.git("show", f"{self.remote}/master:{PACKAGES_REL}", check=False)', '        got = self.git("show", f"HEAD:{PACKAGES_REL}", check=False)')], "origin_master", PK),
+    ("K10 pip run off the Mac", AG_, [('    if platform != "darwin":\n        return None, f"REFUSED: the agent installs', '    if False:\n        return None, f"REFUSED: the agent installs')], "run_pip", PK),
+    ("K11 pip's configuration kept", AG_, [('if not k.upper().startswith("PIP_")}', 'if True}')], "run_pip", PK),
+    ("K12 a failed pip read as success", AG_, [('        if rc != 0:\n            what = "pip did not finish"', '        if False:\n            what = "pip did not finish"')], "failed_install", PK),
+    ("K13 the gate ignores this wake's failed install", AG_, [('        if p.get("state") == "failed":\n            return f"their install failed', '        if False:\n            return f"their install failed')], "failed_install", PK),
+    ("K14 a refused file lets a run start", AG_, [('        if p.get("state") == "refused":\n            return f"the package file is refused', '        if False:\n            return f"the package file is refused')], "hashless", PK),
+    ("K15 a run without this wake's check", AG_, [('            return "they were not checked on this wake (its run lock was held at its start)"', '            return None')], "not_checked", PK),
+    ("W12 the watch ignores the packages", WA_, [('    if isinstance(pk, dict) and pk.get("state") in PACKAGES_BAD:', '    if False:')], "watch_reports_a_packages", PK),
+    ("W13 a packages failure fires every check", WA_, [("        if key not in reported:\n            events.append((key, f\"the Mac's pinned packages", "        if True:\n            events.append((key, f\"the Mac's pinned packages")], "watch_reports_a_packages", PK),
 ]
 
 

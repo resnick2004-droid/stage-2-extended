@@ -131,12 +131,35 @@ never re-run. When the guard itself is fixed on master, its files need not be re
     until acknowledged), its reason carrying the last verdict line, masked. The status's log tail (h) is masked the
     same way for every run.
 
+**Its own pinned packages (Q-269): no manual step on the Mac.**
+
+(r) **Provisioned.** At a wake whose run lock is free, after the self-update (k) and before anything else of the wake
+    (`provision`): the package file `PACKAGES_REL` (`config/mac_packages.txt`, a pip requirements file in
+    `--require-hashes` form) is read **from origin/master** (`git show`, never a local copy), and refused whole, before
+    pip is called, unless every logical line is a comment or `name==version` with its `--hash=sha256:<64 hex>` digests
+    and nothing else (`parse_packages`: no option, URL, extra, marker or variable). Each pinned package is compared with
+    `importlib.metadata.version` in the agent's own interpreter (`installed_version`). When one is missing or differs,
+    the file's bytes go to `<state>/tmp/` and `pip_argv` runs once -- `<its python> -m pip install --no-deps
+    --only-binary=:all: --require-hashes --no-input --disable-pip-version-check --index-url <PyPI, pip's default> -r
+    <that copy>`, under `PIP_TIMEOUT_S` (`run_pip`: on macOS only; every `PIP_*` variable dropped and
+    `PIP_CONFIG_FILE` the null device, so no configuration names another index) -- then every package is checked again.
+    The outcome (satisfied / installed / failed / refused, the packages short, pip's exit and the tail of its output)
+    is the marker `<state>/packages.json`, carried by every status (h) as `packages`, which the watch reports
+    (`scripts/mac_watch.py`). It is never retried on the same wake; the next lock-free wake tries again. Nothing
+    outside the file is installed (`--no-deps`), no other package is upgraded or removed, and no index but PyPI's.
+(s) **A run refused while the packages are short.** Before any run starts (`start`, after the lock and the memory
+    look), `packages_short` checks again: the packages not checked on this wake, a refused file, a failed install on
+    this wake, or a pinned package missing or at another version -- the run is not started (exit 7, status `blocked`
+    with the reason), and no failure marker is written: it starts at a later wake once the packages are there. A
+    recheck (l) or an unpushed branch (n) runs nothing and is not held by it.
+
 It writes no record and no result into the tree it runs from (its markers live in `<RUNS_DIR>/mac-agent/`), reads no
 data but what the run reads, and calls no broker or firm. `STOP` in its state folder makes every wake exit at once.
 
 Exit codes: 0 done or nothing to do (a recheck pushed included); 2 the file refused, git failed, a commit not on
 origin, a push failed (retried next wake); 3 the lock held (or another agent running); 4 memory short or unreadable;
-5 a failure marked now, or a recheck refused; 6 blocked by an unacknowledged failure. A refused self-update is 2.
+5 a failure marked now, or a recheck refused; 6 blocked by an unacknowledged failure; 7 a run refused while the pinned
+packages are short (s). A refused self-update is 2.
 """
 from __future__ import annotations
 
@@ -187,7 +210,7 @@ RECORD, LOG = "run.json", "run.log"
 #: `extended.reader.LEDGER_REL` and `LEDGER_KEYS`, a test holds them so; the reader is not imported here)
 LEDGER_REL = "results/read_ledger.jsonl"
 LEDGER_KEYS = ("ledger", "when", "who", "what", "dates", "declaration", "purpose", "repeat")
-OK, BAD, HELD, MEMORY, FAILED, BLOCKED = 0, 2, 3, 4, 5, 6
+OK, BAD, HELD, MEMORY, FAILED, BLOCKED, PACKAGES = 0, 2, 3, 4, 5, 6, 7
 #: the identity a `mac/<run>` commit is made under (no personal detail)
 IDENT = {"GIT_AUTHOR_NAME": "stage2x mac agent", "GIT_AUTHOR_EMAIL": "mac-agent@localhost.invalid",
          "GIT_COMMITTER_NAME": "stage2x mac agent", "GIT_COMMITTER_EMAIL": "mac-agent@localhost.invalid"}
@@ -224,6 +247,115 @@ CHECK_GUARD_REFUSED = "the check's text guard refused what it would ship: "
 TOO_LARGE = "a compressed output is over the push limit: "
 #: (o) the keep-awake command: no system sleep while the process `pid` lives
 CAFFEINATE = "/usr/bin/caffeinate"
+#: (r) the agent's own pinned packages: the file (read from origin/master), pip's time limit, its index (pip's default,
+#: named so that no configuration file can replace it), the marker of the last outcome
+PACKAGES_REL = "config/mac_packages.txt"
+PIP_TIMEOUT_S = 900
+PYPI_INDEX = "https://pypi.org/simple/"
+PACKAGES_MARKER = "packages.json"
+PIP_TAIL = 15
+#: a requirement line as the agent accepts it: `name==version`, then one or more sha256 digests, nothing else
+_REQ = re.compile(r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)==([0-9][A-Za-z0-9.+!]*)"
+                  r"((?:[ \t]+--hash=sha256:[0-9a-f]{64})+)")
+_HASH = re.compile(r"--hash=sha256:([0-9a-f]{64})")
+
+
+class PackageFileError(ValueError):
+    """The package file is refused (r); `problems` lists every reason. pip is never called on it."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = list(problems)
+        super().__init__("; ".join(self.problems))
+
+
+def canonical(name: str) -> str:
+    """A distribution's name as pip and importlib.metadata compare it (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def parse_packages(text: str) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """(r) The package file's pins, {canonical name: (version, its sha256 digests)}, or PackageFileError with every
+    problem. Accepted: blank lines, `#` comment lines, and `name==version --hash=sha256:<64 hex> [...]` with pip's line
+    continuation (a trailing backslash); anything else -- an option (`--index-url`, `-r`, `-e`, ...), a URL, an extra,
+    a marker, an inline comment, a requirement without a digest, a name twice -- refuses the whole file."""
+    bad: list[str] = []
+    logical: list[tuple[int, str]] = []
+    buf, start = "", 0
+    for i, raw in enumerate(text.splitlines(), start=1):
+        if raw.strip().startswith("#"):
+            if buf:                                      # pip would end the requirement here: refused, never guessed
+                bad.append(f"line {i}: a comment inside the requirement begun on line {start}")
+            continue                                     # a comment line (pip never continues one)
+        if not buf:
+            start = i
+        if raw.endswith("\\"):
+            buf += raw[:-1] + " "
+            continue
+        logical.append((start, buf + raw))
+        buf = ""
+    if buf:
+        bad.append(f"line {start}: a continuation runs past the end of the file")
+    pins: dict[str, tuple[str, tuple[str, ...]]] = {}
+    for n, line in logical:
+        s = line.strip()
+        if not s:
+            continue
+        m = _REQ.fullmatch(s)
+        if m is None:
+            bad.append(f"line {n}: not `name==version --hash=sha256:<64 hex>` alone ({s[:80]!r})")
+            continue
+        name = canonical(m.group(1))
+        if name in pins:
+            bad.append(f"line {n}: {m.group(1)} is pinned twice")
+            continue
+        pins[name] = (m.group(2), tuple(_HASH.findall(m.group(3))))
+    if not pins and not bad:
+        bad.append("the file pins no package")
+    if bad:
+        raise PackageFileError(bad)
+    return pins
+
+
+def installed_version(name: str) -> str | None:
+    """(r) The version of the distribution `name` installed for this interpreter (importlib.metadata, its caches
+    cleared first so an install a moment ago is seen), or None."""
+    import importlib
+    import importlib.metadata
+    importlib.invalidate_caches()
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def pip_argv(python: str, req: Path) -> list[str]:
+    """(r) The one pip command the agent ever runs: the file's wheels alone, hash-checked, from PyPI."""
+    return [python, "-m", "pip", "install", "--no-deps", "--only-binary=:all:", "--require-hashes", "--no-input",
+            "--disable-pip-version-check", "--index-url", PYPI_INDEX, "-r", str(req)]
+
+
+def pip_env(base: dict[str, str] | None = None) -> dict[str, str]:
+    """(r) pip's environment: every `PIP_*` variable dropped and `PIP_CONFIG_FILE` the null device (pip then loads no
+    configuration file), so nothing but the command names an index, a source or an option."""
+    env = {k: v for k, v in (os.environ if base is None else base).items() if not k.upper().startswith("PIP_")}
+    env["PIP_CONFIG_FILE"] = os.devnull
+    return env
+
+
+def run_pip(argv: list[str], timeout: float, platform: str | None = None) -> tuple[int | None, str]:
+    """(r) pip run under the time limit: (its exit, its output); a time-out or a start failure is (None, words). Only on
+    the Mac (darwin): anywhere else it refuses without starting anything (no install on another machine)."""
+    platform = sys.platform if platform is None else platform
+    if platform != "darwin":
+        return None, f"REFUSED: the agent installs its packages on the Mac (darwin) only, not on {platform}"
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=timeout, env=pip_env(), stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None, f"pip timed out after {timeout:.0f} s (stopped)"
+    except OSError as exc:
+        return None, f"pip could not start: {exc}"
+    return out.returncode, (out.stdout or "") + (out.stderr or "")
 
 
 def caffeinate_argv(pid: int) -> list[str]:
@@ -447,8 +579,15 @@ class Agent:
                  report_dirs: tuple[Path, ...] | None = None,
                  sample_s: float = SAMPLE_S, heartbeat_s: float = HEARTBEAT_S,
                  keep_awake: Callable[[list[str]], subprocess.Popen] | None | str = "auto",
-                 gz_limit: int = MT.GZ_LIMIT_BYTES):
+                 gz_limit: int = MT.GZ_LIMIT_BYTES,
+                 installer: Callable[[list[str], float], tuple[int | None, str]] = run_pip,
+                 version_of: Callable[[str], str | None] = installed_version):
         self.repo, self.runs = Path(repo), Path(runs)
+        self.installer, self.version_of = installer, version_of      # (r): pip, and importlib.metadata
+        #: (r) this wake's outcome: None until `provision` ran on this wake
+        self.packages: dict | None = None
+        self.provision_calls = 0                # how often `provision` was entered, for the tests
+        self._pins: dict[str, tuple[str, tuple[str, ...]]] | None = None
         self.keep_awake = default_keep_awake() if keep_awake == "auto" else keep_awake
         self._no_caffeinate_said = False
         self.gz_limit = gz_limit
@@ -631,6 +770,7 @@ class Agent:
                     shutil.rmtree(d, ignore_errors=True)
 
     def _wake(self) -> int:
+        self.packages, self._pins = None, None          # (s): only this wake's own check lets a run start
         held = RL.read()
         if held is not None:
             why = self.dead_own_run(held)
@@ -645,6 +785,7 @@ class Agent:
             stop = self.self_update()
             if stop is not None:
                 return stop
+            self.provision()                # (r): after the self-update, before anything of the wake runs
         try:
             book = self.assignments()
         except MA.AssignmentError as exc:
@@ -707,6 +848,12 @@ class Agent:
         if gb < run.mem_gb:
             self.say(f"{gb:.2f} GB available, {run.name} needs {run.mem_gb:.2f} GB: nothing started")
             return MEMORY
+        short = self.packages_short()                   # (s): refused before it starts, never started and failed
+        if short:
+            self.say(f"REFUSED to start {run.name}: the agent's pinned packages ({PACKAGES_REL}) are short -- "
+                     f"{short}; nothing started and nothing marked failed: it starts at a later wake once they are "
+                     "installed")
+            return PACKAGES
         wt, log = self.runs / run.name, self.runs / f"{run.name}.log"
         if wt.exists() or log.exists():
             last = (tail_lines(log, 1) or [""])[0] if log.exists() else ""
@@ -1417,7 +1564,8 @@ class Agent:
                 "memory": {"free_gb": None if free is None else round(free, 3),
                            "run_tree_rss_gb": _gb(tree_rss_kb(self.table(), root)) if isinstance(root, int) else None,
                            "run": self.mem},
-                "lock": lock, "failed_markers": failed, "rechecks": self.recheck_status(), "diagnostics": diagnostics}
+                "lock": lock, "failed_markers": failed, "rechecks": self.recheck_status(),
+                "packages": self.packages_status(), "diagnostics": diagnostics}
 
     def push_status(self, doc: dict) -> str:
         """Push `doc` as `status.json`, the one file of a parentless commit, to `refs/heads/mac/status` -- forced
@@ -1670,6 +1818,110 @@ class Agent:
         self.say(f"run_lock release --job {job}: exit {rc}, {buf.getvalue().strip()} (reason: {why})")
         return FAILED
 
+    # ------------------------------------------------------------------------- (r), (s) its own pinned packages
+    def short_of(self, pins: dict[str, tuple[str, tuple[str, ...]]]) -> list[str]:
+        """Each pinned package not installed at its pinned version in this interpreter, in words (empty: none)."""
+        out = []
+        for name, (version, _) in sorted(pins.items()):
+            try:
+                got = self.version_of(name)
+            except Exception as exc:                           # noqa: BLE001 -- unreadable: short, said
+                got = f"unreadable ({type(exc).__name__})"
+            if got != version:
+                out.append(f"{name} {got or 'missing'} (pinned {version})")
+        return out
+
+    def packages_status(self) -> dict | None:
+        """The last provisioning outcome as this Mac holds it (`<state>/packages.json`), for the status (h)."""
+        try:
+            doc = json.loads((self.state / PACKAGES_MARKER).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return doc if isinstance(doc, dict) else None
+
+    def provision(self) -> dict | None:
+        """(r) The pinned packages checked and, when short, installed once from origin/master's file; the outcome
+        (also `self.packages` and the marker). None when the lock is held: nothing is installed under a run."""
+        self.provision_calls += 1
+        held = RL.read()
+        if held is not None:                                   # the wake only calls it with the lock free: said
+            self.say(f"the pinned packages are not checked: the run lock is held ({RL.describe(held)}); nothing is "
+                      "installed under a run")
+            return None
+        doc: dict = {"file": PACKAGES_REL, "file_sha256": None, "when": _now(),
+                     "origin_master": self._has(f"refs/remotes/{self.remote}/master"), "state": None, "reason": None,
+                     "pinned": {}, "short": [], "short_after": None, "pip_exit": None, "pip_tail": []}
+
+        def outcome(state: str, reason: str | None = None) -> dict:
+            doc.update(state=state, reason=reason)
+            self.packages = doc
+            self.state.mkdir(parents=True, exist_ok=True)
+            (self.state / PACKAGES_MARKER).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n",
+                                                      encoding="utf-8")
+            pinned = ", ".join(f"{n} {v}" for n, v in doc["pinned"].items())
+            if state == "satisfied":
+                self.say(f"packages: {pinned} as pinned ({PACKAGES_REL})")
+            elif state == "installed":
+                self.say(f"PACKAGES INSTALLED: {pinned} from {PACKAGES_REL} (pip exit 0, each checked again)")
+            else:
+                self.say(f"PACKAGES {state.upper()}: {reason} -- no run starts while they are short; tried again at "
+                         "the next wake whose lock is free, never again on this one")
+            return doc
+
+        if self.python != sys.executable:
+            return outcome("refused", f"the run's interpreter {self.python} is not the agent's own {sys.executable}: "
+                                      "the check after pip would read another environment")
+        got = self.git("show", f"{self.remote}/master:{PACKAGES_REL}", check=False)
+        if got.returncode:
+            return outcome("refused", f"{self.remote}/master has no {PACKAGES_REL}")
+        data = got.stdout
+        doc["file_sha256"] = hashlib.sha256(data).hexdigest()
+        try:
+            pins = parse_packages(data.decode("utf-8"))
+        except UnicodeDecodeError:
+            return outcome("refused", f"{PACKAGES_REL} is not UTF-8 text; pip is not called")
+        except PackageFileError as exc:
+            return outcome("refused", f"{PACKAGES_REL} is refused, pip is not called: {exc}")
+        self._pins = pins
+        doc["pinned"] = {n: v for n, (v, _) in sorted(pins.items())}
+        short = self.short_of(pins)
+        doc["short"] = short
+        if not short:
+            return outcome("satisfied")
+        self.tmp.mkdir(parents=True, exist_ok=True)
+        req = self.tmp / "mac_packages.txt"
+        req.write_bytes(data)                                  # origin/master's bytes, exactly as parsed
+        self.say(f"packages short: {short}; pip installs {PACKAGES_REL}'s wheels alone, hash-checked, once")
+        try:
+            rc, text = self.installer(pip_argv(self.python, req), PIP_TIMEOUT_S)
+        except Exception as exc:                               # noqa: BLE001 -- an installer that raises: failed
+            rc, text = None, f"pip raised {type(exc).__name__}: {exc}"
+        lines = [x.rstrip()[:300] for x in str(text or "").splitlines() if x.strip()]
+        doc["pip_exit"], doc["pip_tail"] = rc, lines[-PIP_TAIL:]
+        after = self.short_of(pins)
+        doc["short_after"] = after
+        if rc != 0:
+            what = "pip did not finish" if rc is None else f"pip exited {rc}"
+            if "DO NOT MATCH THE HASHES" in str(text).upper():
+                what += " (a hash mismatch: a downloaded wheel is not the pinned digest)"
+            return outcome("failed", f"{what}: {(lines or ['(no output)'])[-1][:300]}; short after it: {after}")
+        if after:
+            return outcome("failed", f"pip exited 0 but the packages are still short after it: {after}")
+        return outcome("installed")
+
+    def packages_short(self) -> str | None:
+        """(s) Why a run may not start now for the pinned packages, or None: they were not checked on this wake, the
+        file was refused, the install failed on this wake, or a package is not at its pin now."""
+        p = self.packages
+        if p is None or self._pins is None and p.get("state") not in ("refused", "failed"):
+            return "they were not checked on this wake (its run lock was held at its start)"
+        if p.get("state") == "refused":
+            return f"the package file is refused: {p.get('reason')}"
+        if p.get("state") == "failed":
+            return f"their install failed on this wake: {p.get('reason')}"
+        short = self.short_of(self._pins or {})
+        return f"short now: {short}" if short else None
+
     # ----------------------------------------------------------------------------------- (k) the self-update
     def self_update(self) -> int | None:
         """`git pull --ff-only origin master` on a clean tree on master; None to go on, or the wake's exit."""
@@ -1714,6 +1966,10 @@ class Agent:
             self.say(f"the last status written: {last.get('state')} at {last.get('time_utc')} -- {last.get('reason')}")
         except (OSError, ValueError):
             self.say("no status written yet")
+        pk = self.packages_status()                    # (r): the last provisioning outcome
+        self.say("the pinned packages: not checked yet" if pk is None else
+                 f"the pinned packages ({PACKAGES_REL}): {pk.get('state')} at {pk.get('when')}"
+                 + (f" -- {pk.get('reason')}" if pk.get("reason") else ""))
         try:
             book = self.assignments()
         except (MA.AssignmentError, RuntimeError) as exc:

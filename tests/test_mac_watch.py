@@ -42,6 +42,9 @@ def world(tmp_path, monkeypatch):
 
 def mac(w: MW.World, **kw) -> AG.Agent:
     kw.setdefault("sh", lambda argv, timeout: (None, "(not available)"))
+    if "installer" not in kw:                           # Q-269: a fake interpreter holding every pin
+        fp = MW.satisfied_pip()
+        kw["installer"], kw["version_of"] = fp, fp.version
     return AG.Agent(repo=w.mac, runs=w.runs, state=w.state, run_clean=MW.in_process_run_clean(RC),
                     say=lambda s: None, update=False, report_dirs=(w.tmp / "none",), **kw)
 
