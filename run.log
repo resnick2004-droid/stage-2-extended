@@ -1,0 +1,28 @@
+host: Mac.lan (darwin)
+SUPPLY BUILD results/q121_vol_descriptive_a1.csv: python scripts/vol_descriptive.py under its declared line convention crlf (Q-265; its pin f1cbb7b88f412fa98c5c8e5fb983e6d70242a9a65b90a9cf6d296064d7a34e26, E-177 (scripts/s1_range.py Q121_SHA256); its line convention: the lead's ruling on Q-265, 2026-12-04: the pinned file was written on the PC and every line ends CRLF (the lead's byte count))
+  identity days: 1034 sessions against A1's days table -- HELD
+  identity walk: <n> walk-brackets against fv3_rung_walk -- HELD
+  rows: session 1034, range 84, band 2520, band_mark <n>
+  wrote q121_vol_descriptive_a1.csv; describe 16 s, total 36 s, peak working set nan MB
+SUPPLY VERIFIED results/q121_vol_descriptive_a1.csv: its raw sha256 is the pin; its manifest this checkout's
+SUPPLY BUILD results/s1_range.csv: python scripts/s1_range.py under its declared line convention crlf (Q-265; its pin a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6, E-240, E-245 (the F-13 draft's S1 row; extended.s1_range.PINNED_SHA256); its line convention: the lead's ruling on Q-265, 2026-12-04: the pinned file was written on the PC and every line ends CRLF (the lead's byte count))
+  read 2020-01-02 to 2020-12-31: 259 days; peak working set nan MB
+  read 2021-01-01 to 2021-12-31: 259 days; peak working set nan MB
+  read 2022-01-01 to 2022-12-31: 258 days; peak working set nan MB
+  read 2023-01-01 to 2023-12-29: 258 days; peak working set nan MB
+  identity q121: ny's trail20_range_pts by year against 4 admitted Q-121 rows -- HELD
+  identity a1_days: 1034 days against A1's days table -- HELD
+  rows: days 20, range_k 24, k_quantile 44
+  wrote s1_range.csv; read 1 s, total 1 s, peak working set nan MB
+SUPPLY VERIFIED results/s1_range.csv: its raw sha256 is the pin; its manifest this checkout's; extended.s1_range.load_range passes
+{"designs": 18, "holds": true, "preflight": "Q-234 stop columns", "seconds": 12.2, "why": []}
+  naive_coin: <n> trades, 0 problems, 105 s
+P-13's campaign from the A3 rung cache...
+  p14: <n> trades, 0 problems, 10 s
+  the walk: <n> walks (<n> mark-days x 2 sides) at delay 0, 14 s
+  p15: <n> trades, 0 problems, 54 s
+  the walk at [37.5] points: <n> walks (<n> mark-days x 2 sides), 13 s
+  p16: <n> trades, 0 problems, 45 s
+{"arms": 22, "check": "Q-234 search years' stop columns", "design_trades": {"s1_hi": 0, "s1_lo": 374, "sample_0": 270, "sample_1": 1788, "sample_10": 0, "sample_11": 2738, "sample_12": 0, "sample_13": 72, "sample_14": 318, "sample_15": 504, "sample_2": 69, "sample_3": 2078, "sample_4": 143, "sample_5": 0, "sample_6": 678, "sample_7": 114, "sample_8": <level>, "sample_9": 0}, "holds": true, "problems": {}, "seconds": 291.0}
+supply re-checked after the command: 4 file(s) unchanged
+EXIT 0

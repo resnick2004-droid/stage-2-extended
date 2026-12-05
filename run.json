@@ -1,0 +1,96 @@
+{
+  "agent_head": "eae5b3acf066781c93abf878addfa4e17541f3e4",
+  "assignment": {
+    "command": "python identity/stop_column_check.py",
+    "commit": "47cb9a1022776bc2d7ff787c16fac8bef7014489",
+    "hours": 4.0,
+    "mem_gb": 4.0,
+    "name": "mac-q234-stop-columns",
+    "outputs": [],
+    "supply": [
+      "results/s1_range.csv"
+    ],
+    "task": "Q-234"
+  },
+  "check": {
+    "form": "run.log: the host line and the log's tail; every number in the NQ level band on the tick grid masked (extended.mac_checks)",
+    "log_lines": 28,
+    "masked_levels": 2,
+    "summary": {
+      "check": "Q-234 search years' stop columns",
+      "exit": 0,
+      "holds": true,
+      "verdict_lines": 2
+    },
+    "tail_lines": 27,
+    "verdicts": [
+      {
+        "designs": 18,
+        "holds": true,
+        "preflight": "Q-234 stop columns",
+        "seconds": 12.2,
+        "why": []
+      },
+      {
+        "arms": 22,
+        "check": "Q-234 search years' stop columns",
+        "design_trades": {
+          "s1_hi": 0,
+          "s1_lo": 374,
+          "sample_0": 270,
+          "sample_1": 1788,
+          "sample_10": 0,
+          "sample_11": 2738,
+          "sample_12": 0,
+          "sample_13": 72,
+          "sample_14": 318,
+          "sample_15": 504,
+          "sample_2": 69,
+          "sample_3": 2078,
+          "sample_4": 143,
+          "sample_5": 0,
+          "sample_6": 678,
+          "sample_7": 114,
+          "sample_8": "<level>",
+          "sample_9": 0
+        },
+        "holds": true,
+        "problems": {},
+        "seconds": 291.0
+      }
+    ]
+  },
+  "compressed": {},
+  "exit": 0,
+  "files": {},
+  "finished": "2026-12-05T04:53:04+00:00",
+  "host": "Mac.lan",
+  "log": "run.log",
+  "log_sha256": "bae7c498883fb99bf05297671183ab456e5564c38d14f9ea30ed2b7f2adba08b",
+  "origin_master": "eae5b3acf066781c93abf878addfa4e17541f3e4",
+  "platform": "darwin",
+  "python": "3.12.14",
+  "run": "mac-q234-stop-columns",
+  "supply": {
+    "built": true,
+    "files": {
+      "results/q121_vol_descriptive_a1.csv": {
+        "pinned_sha256": "f1cbb7b88f412fa98c5c8e5fb983e6d70242a9a65b90a9cf6d296064d7a34e26",
+        "sha256": "f1cbb7b88f412fa98c5c8e5fb983e6d70242a9a65b90a9cf6d296064d7a34e26"
+      },
+      "results/q121_vol_descriptive_a1.csv.manifest.json": {
+        "pinned_sha256": null,
+        "sha256": "c1e1f788e7da94c4a269a850b417910a0613604e0c54a1cb82de0fe053d8bf39"
+      },
+      "results/s1_range.csv": {
+        "pinned_sha256": "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6",
+        "sha256": "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6"
+      },
+      "results/s1_range.csv.manifest.json": {
+        "pinned_sha256": null,
+        "sha256": "f518107a7d185f1521ba42d9390a1dc5379600e22cb21ca4cd416770aadb7578"
+      }
+    },
+    "record": "mac-q234-stop-columns.supply.json"
+  }
+}
