@@ -1,23 +1,27 @@
 # The Mac run agent's own pinned packages (Q-269): the compiled walk kernel's numba and llvmlite (E-320 (2);
 # extended/topstep_kernel.py refuses without them, no fallback; pyproject.toml's `fast` extra pins the same versions).
-# The agent (scripts/mac_agent.py, (r)) installs this file by itself at a wake whose run lock is free, after its
-# self-update and before any run, read from origin/master, with its own interpreter:
-#   <python> -m pip install --no-deps --only-binary=:all: --require-hashes -r <this file>
-# The operator does nothing with it. Edited on master only, like any code; every requirement line must be
-# `name==version` with its sha256 digests (`--hash=sha256:<64 hex>`), and nothing else -- no option, no URL, no extra,
-# no marker: the agent refuses the whole file otherwise, before pip is called.
+# The agent (scripts/mac_agent.py, (r)) installs these pins by itself at a wake whose run lock is free, after its
+# self-update and before any run, read from origin/master, with its own interpreter, under its own take of the lock:
+#   <python> -I -m pip install --no-deps --only-binary=:all: --require-hashes ... -r <the judged pins, re-made>
+# pip never reads this file itself: it reads one line `name==version --hash=...` a pin, re-made by the agent from what
+# it judged here. The operator does nothing with it. Edited on master only, like any code. The file must be plain
+# ASCII (no byte-order mark, no encoding declaration), and every requirement line must be `name==version` with its
+# sha256 digests (`--hash=sha256:<64 hex>`), and nothing else -- no option, no URL, no extra, no marker: the agent
+# refuses the whole file otherwise, before pip is called.
 #
 # The digests are PyPI's own published file list, read with curl from the JSON API on 2026-12-05 UTC (2026-12-04
 # local):
 #   https://pypi.org/pypi/numba/0.68.1/json
 #   https://pypi.org/pypi/llvmlite/0.50.0/json
-# The Mac is Apple silicon (docs/OPERATOR_SETUP.md item 12; Homebrew's python@3.12). PyPI publishes, for each of the two
-# versions, one macOS cp312 wheel, for arm64 (macosx_12_0_arm64) and none for x86_64 (no x86_64 or universal2 macOS
-# wheel of any Python version), so each line carries the arm64 wheel's digest alone:
+# The Mac is ASSUMED to be arm64 (Apple silicon): no record the agent reads holds its machine (it now writes
+# `platform.machine()` into its packages marker and its status, so the lead sees it). PyPI publishes, for each of the
+# two versions, one macOS cp312 wheel, for arm64 (macosx_12_0_arm64), and none for x86_64 (no x86_64 or universal2
+# macOS wheel of any Python version), so each line carries the arm64 wheel's digest alone:
 #   numba-0.68.1-cp312-cp312-macosx_12_0_arm64.whl
 #   llvmlite-0.50.0-cp312-cp312-macosx_12_0_arm64.whl
-# An x86_64 interpreter (Rosetta) finds no matching wheel under --only-binary: pip refuses, and the agent names it in
-# its status. The same JSON lists the win_amd64 digests pyproject.toml records; they are equal.
+# On any other machine (an Intel Mac, or an x86_64 interpreter under Rosetta) pip finds no matching wheel under
+# --only-binary and refuses; the agent reports the failure in its status and no run starts. The same JSON lists the
+# win_amd64 digests pyproject.toml records; they are equal.
 numba==0.68.1 \
     --hash=sha256:7de5e5d00e6c8967fc861be2a015eb8ad701ab3cf65d7f4a2c4d950990cf65d3
 llvmlite==0.50.0 \
