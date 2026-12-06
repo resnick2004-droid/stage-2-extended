@@ -7,12 +7,16 @@ search years' bars and the race; the lead's, under `run.lock`, through `scripts/
 
 **The pilot's own time** (Q-275, the re-read's n-4): since Q-273 part 2 the deciding-size part (the design arm, its
 real path and the baselines) runs again at the **re-read size**, the finalists' re-read seeds a start against the
-deciding size's (`reread_multiplier_text`: the multiplier read from the block, in `--help`), on the same strided
+deciding size's (`reread_multiplier_text`: the multiplier read from the block, in `--help`'s epilog, read for `--help` only), on the same strided
 starts -- so that part costs about that multiple of the deciding part's seconds. `--deciding-stride S` divides both
 by about S (every S-th start); the memory rows read at a strided re-read say so (`MEASURED`). Before the first
 measured run the pilot prints one `pilot-plan:` line (`plan`): each size's seeds, starts and units at this run's
 stride and thinning, and `reread_over_deciding`; the result's parameters keep it. **The rows written** are a closed
-list (`ROWS_ALLOWED`, Q-275 n-6): seconds, counts, memory and the screen run's bytes, no statistic of any run.
+list (`ROWS_ALLOWED`, Q-275 n-6): seconds, counts, memory and the screen run's bytes, **no outcome statistic of any run** (Q-276 r-5: a call's wall
+seconds and in-call memory, the re-read size's among them, depend weakly on its trade counts and on how long its accounts
+survive, which the coin draws set; they are written as a cost, never read as an outcome, and rank no design). The
+limit covers the result's rows, the log's `pilot-call:` lines (`call_line`) and the plan's and the parameters' keys
+(`param_problems`); other values are reviewed, not guarded.
 
 **Reported as it goes** (Q-264 round 9 (1)): every timed call prints its rows as one JSON line (`pilot-call:`,
 `call_line`) the moment it ends -- its wall, parts, units, seeds, starts, per-unit seconds and the process's peak
@@ -247,6 +251,9 @@ def call_line(rows: Sequence[Mapping[str, Any]]) -> str:
     labels = {str(r["label"]) for r in rows}
     if len(labels) != 1:
         raise PilotRefused(f"a call line reads one call's rows, got the labels {sorted(labels)}")
+    bad = row_problems(rows)                                 # Q-276 (r-4): the log is held to the result's closed list
+    if bad:
+        raise PilotRefused(f"REFUSED (Q-276, r-4): a log line of rows outside the closed list: {bad[:5]}")
     body = {"label": labels.pop(), **{str(r["metric"]): float(r["value"]) for r in rows}}
     return CALL_LINE + json.dumps(body, sort_keys=True)
 
@@ -840,7 +847,7 @@ def summary_lines(rows: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 #: Q-275 (the re-read's n-6): **the closed list of the result's rows** -- (kind, the label's full pattern, the metrics
-#: allowed). The pilot writes seconds, counts, memory and bytes only: no statistic of any run but **the screen run's
+#: allowed). The pilot writes seconds, counts, memory and bytes only: no outcome statistic of any run but **the screen run's
 #: byte size** (`sizes_of_run`, the screen size's design run: `measure`); a call row is a call's cost, never its value.
 #: A row outside the list refuses the write (`main`), so a later change that wrote a run's statistic -- at the re-read
 #: size above all, whose seed indices the survey keeps fresh for its finalists and plateau -- is caught before a file
@@ -879,6 +886,35 @@ def row_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
         if not any(k == kind and re.fullmatch(pat, lab) and met in mets for kind, pat, mets in ROWS_ALLOWED):
             out.append(f"{k} {lab!r} {met!r}")
     return out
+
+
+#: Q-276 (r-4): the closed shape of the `pilot-plan:` line and of the result's parameters. The plan holds each size's
+#: starts, seeds, units and stride, the pilot's units and the re-read's multiple of the deciding size's: counts only.
+PLAN_SIZE_KEYS = frozenset({"starts", "seeds", "units", "start_stride"})
+PLAN_KEYS = frozenset({"sizes", "units", "reread_over_deciding"})
+#: the manifest's parameters: exactly the keys `main` writes (a statistic of a run is a new key and is refused)
+PARAMS_ALLOWED = frozenset({"task", "draft", "design_index", "design_id", "design", "role", "pilot_designs",
+                            "deciding_stride", "screen_thin", "result", "sizes", "screen_starts", "all_starts",
+                            "timers", "timers_missing", "pilot_designs_max", "table_reasons", "steppable", "plan",
+                            "plateau_counts"})
+
+
+def plan_problems(p: Mapping[str, Any]) -> list[str]:
+    """Q-276 (r-4): the keys of a plan outside `PLAN_KEYS` / `PLAN_SIZE_KEYS` (an empty plan, the stubs', is none)."""
+    if not p:
+        return []
+    out = [f"plan key {k!r}" for k in p if k not in PLAN_KEYS]
+    for size, v in dict(p.get("sizes", {})).items():
+        out += [f"plan size {size!r} key {k!r}" for k in v if k not in PLAN_SIZE_KEYS]
+    return out
+
+
+def param_problems(params: Mapping[str, Any]) -> list[str]:
+    """Q-276 (r-4): every parameter key outside `PARAMS_ALLOWED`, and the plan's keys outside its own list. **The limit,
+    stated:** the closed lists guard the result's rows, the log's `pilot-call:` lines and the plan's and the
+    parameters' *keys*; the values under an allowed key (the design, the table's reasons and keys at the screen size,
+    the steppable levers) and the `pilot-table:` lines are space- and screen-size quantities, reviewed, not guarded."""
+    return [f"parameter {k!r}" for k in params if k not in PARAMS_ALLOWED] + plan_problems(params.get("plan") or {})
 
 
 # ------------------------------------------------------------------------------------------------ m-2: the wrapped path
@@ -1051,6 +1087,8 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
         except ValueError as e:                              # resolution_range.RangeRefused
             raise PilotRefused(str(e)) from None
     units_plan = plan(prot, starts_of)                       # Q-275 (n-4): the pilot's own units, before any run
+    if plan_problems(units_plan):
+        raise PilotRefused(f"REFUSED (Q-276, r-4): the plan holds {plan_problems(units_plan)}")
     print_line(PLAN_LINE + json.dumps(units_plan, sort_keys=True))
     chosen = None
     reasons: list[dict[str, Any]] = []
@@ -1118,12 +1156,14 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    wants_help = any(x in ("-h", "--help") for x in (sys.argv[1:] if argv is None else argv))
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],     # Q-276 (r-3): the block is read for `--help` only
+                                 epilog=reread_multiplier_text() if wants_help else None)
     ap.add_argument("--preflight", action="store_true", help="the refusals that need no bars, then exit (light)")
     ap.add_argument("--deciding-stride", type=int, default=1,
                     help="the deciding size's start stride for the measurement (1, the declared size; a larger one "
                          "only to bound the pilot's own time, its per-unit cost then read on fewer starts). Q-275 "
-                         "(n-4): " + reread_multiplier_text().replace("%", "%%"))
+                         "(n-4): the re-read-size calls' multiplier is in the epilog below")
     ap.add_argument("--result", default=RESULT,
                     help="Q-273 part 2 (m-1): this run's result name, RESULT or RESULT_<suffix> -- a rerun's own; the "
                          "pre-flight refuses one already written")
@@ -1212,6 +1252,11 @@ def main(argv: list[str] | None = None) -> int:
               "timers_missing": timers.missing, "pilot_designs_max": PILOT_DESIGNS_MAX,
               "table_reasons": info["table_reasons"], "steppable": pf.get("steppable"), "plan": info["plan"],
               "plateau_counts": {k: v for k, v in dict(pf.get("plateau_counts") or {}).items() if k != "rows"}}
+    bad = param_problems(params)                             # Q-276 (r-4): the parameters' keys, before any file exists
+    if bad:
+        print(json.dumps({"refused": "REFUSED (Q-276, r-4): parameters outside the closed list", "keys": bad[:20]}),
+              flush=True)
+        return 1
     RES.write_result(df, a.result, script="scripts/f13_pilot.py", seed=int(seed), parameters=params,
                      description="F-13's runtime pilot (Q-247 item 1): seconds by part, peak memory, record bytes and "
                                  "the projected T; no outcome read")

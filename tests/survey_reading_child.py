@@ -7,6 +7,7 @@ toy world), the vendored tree on its path, never the bar store. Prints one JSON 
     python tests/survey_reading_child.py reading        # the reading call's units, keys, book and its controls
     python tests/survey_reading_child.py e2e            # survey.read_all (the screen), promote, the inert check
     python tests/survey_reading_child.py stop-columns   # the stop-column check on the toy route and its plants
+    python tests/survey_reading_child.py residue-control   # Q-276 (r-2): the residue filter's positive control
     python tests/survey_reading_child.py retained       # Q-264 round 9 (2): an arm keeps its keys only, values same
 
 **The synthetic world** (`world`): the toy bars, calendar and day kinds of `survey_runner_child`, a stop band wide
@@ -658,26 +659,32 @@ LEDGER_KB_A_UNIT = 20.0
 RETAINED_ARMS = ("baseline", "design", "real")
 
 
-#: Q-275 (the isolation defect of E-366's merge): the reading leaves out the allocator residue of numpy's own Python
-#: helpers -- blocks of the Python allocator's domain (0) whose innermost frame is a file of numpy's package. Found by
-#: the failure protocol (Q-275's hand-back): after a full collection, a few hundred such blocks (numpy's dimension-cache
-#: blocks, a few a size, and small blocks under the coin keys' `np.broadcast_arrays`) are still traced with no Python
-#: owner, and how many varies from process to process and from call to call, by as much as a kept row's bound over
-#: the units between the two sizes -- so the arm's growth a unit, on one code, read either side of the bound. Every
-#: array's data (numpy's own trace domain), and everything this repository's and the engine's code allocates, are
-#: still read.
-RESIDUE = (tracemalloc.Filter(False, "*/numpy/*", domain=0),)
+#: Q-275 (the isolation defect of E-366's merge), narrowed by Q-276 (r-2): the reading leaves out the allocator residue
+#: the note measured and no more -- blocks of the Python allocator's domain (0) whose innermost frame is numpy's
+#: `lib/_stride_tricks_impl.py` (`broadcast_arrays`, under the coin keys: numpy's cached dimension blocks, no Python
+#: owner, capped by the cache and not by the units; flat in the units within 1.5 KB, measured by numpy line in the
+#: Q-275 review). Found by the failure protocol (Q-275's hand-back): after a full collection a few hundred such blocks
+#: are still traced and how many varies from process to process, by as much as a kept row's bound over the units
+#: between the two sizes. The first form of the filter (Q-275) left out every numpy file, which also hid a per-unit
+#: retention made of objects numpy's Python helpers allocate (a reduction's scalar, `np.cumsum`'s array): a scalar
+#: kept a unit read at about a quarter of its size. Every other numpy file, every array's data (numpy's own trace
+#: domain) and all of this repository's and the engine's allocations are read. The residue's own growth is printed
+#: beside the reading (`filtered_out_kb_a_unit`), and `residue_control` plants a per-unit retention of numpy-made
+#: scalars and shows it read.
+RESIDUE = (tracemalloc.Filter(False, "*/numpy/lib/_stride_tricks_impl.py", domain=0),)
+#: the first form's filter (the mutant of `residue_control`: it must read the plant below the bound)
+RESIDUE_WIDE = (tracemalloc.Filter(False, "*/numpy/*", domain=0),)
 
 
-def _traced() -> int:
-    """The bytes traced now, less the allocator residue (`RESIDUE`)."""
-    snap = tracemalloc.take_snapshot().filter_traces(RESIDUE)
+def _traced(residue=RESIDUE) -> int:
+    """The bytes traced now, less the allocator residue (`residue`, `RESIDUE` by default)."""
+    snap = tracemalloc.take_snapshot().filter_traces(residue) if residue else tracemalloc.take_snapshot()
     return int(sum(t.size for t in snap.traces))
 
 
 def _held(fn, strip=None) -> tuple:
     """(the traced bytes an arm holds by reference when its first matrices are built, its value, the rows it keeps to
-    that moment, the bytes `strip` releases from its value). `strip(value)` drops what the arm returns by design
+    that moment, the bytes `strip` releases from its value, the bytes `RESIDUE` left out at that moment). `strip(value)` drops what the arm returns by design
     beside its matrices (the design's positions and major-news report, m-4): measured once the arm returns, as the
     traced bytes before and after, both after the collector. Every reading is `_traced`'s: numpy's allocator residue
     left out (`RESIDUE`, Q-275)."""
@@ -689,6 +696,7 @@ def _held(fn, strip=None) -> tuple:
         if "held" not in at:
             gc.collect()                                  # what is held by reference, not cycles awaiting the collector
             at["held"] = _traced() - at["base"]
+            at["dropped"] = (_traced(()) - _traced()) - at["base_dropped"]
             at["per"] = [list(lanes) for lanes in per]
         return real(per, keys)
 
@@ -696,6 +704,7 @@ def _held(fn, strip=None) -> tuple:
     tracemalloc.start(1)
     try:
         at["base"] = _traced()
+        at["base_dropped"] = _traced(()) - at["base"]
         v = fn()
         at["stripped"] = 0
         if strip is not None:
@@ -707,7 +716,7 @@ def _held(fn, strip=None) -> tuple:
     finally:
         tracemalloc.stop()
         RD.matrices = real
-    return float(at["held"]), v, at["per"], float(at["stripped"])
+    return float(at["held"]), v, at["per"], float(at["stripped"]), float(at["dropped"])
 
 
 def _same(a, b) -> bool:
@@ -748,7 +757,7 @@ def retained() -> dict:
                    lambda v: (v[0], len(v[1]), None)),       # the positions and the news report released, measured
         "real": (lambda starts, pr: RD.real_arms(prep, starts, RETAINED_SEEDS, world=w), None),
     }
-    growth, structure, by_design = {}, {}, {}
+    growth, structure, by_design, dropped = {}, {}, {}, {}
     for arm in RETAINED_ARMS:
         call, strip = calls[arm]
         growth[arm] = {}
@@ -762,8 +771,9 @@ def retained() -> dict:
                 for stride in RETAINED_STRIDES:
                     pr = protocol(w, RETAINED_SEEDS, stride)
                     starts = RD.starts_of(w.dates, pr)
-                    h, _, per, out = _held(lambda: call(starts, pr), strip)
+                    h, _, per, out, dr = _held(lambda: call(starts, pr), strip)
                     held.append((h - out, len(starts) * len(RETAINED_SEEDS)))
+                    dropped[f"{arm}:{which}:{stride}"] = dr / 1024.0
                     by_design[f"{arm}:{which}:{stride}"] = out / 1024.0
                     structure[f"{arm}:{which}:{stride}"] = bool(per) and all(
                         set(u) == keys and all(isinstance(v, (int, float, str, np.number)) for v in u.values())
@@ -812,12 +822,54 @@ def retained() -> dict:
             or len(got["new"]["real"]) != 2 or len(got["new"]["baselines"]) != len(w.baselines)):
         problems.append(f"an identity compared nothing: units {units}, counted {counted}, keys missing {short}")
     return {"ok": not problems, "problems": problems, "growth_kb_a_unit": growth, "same": same,
-            "structure": structure, "kept_by_design_kb": by_design, "counted": counted, "units": units}
+            "structure": structure, "kept_by_design_kb": by_design, "filtered_out_kb": dropped, "counted": counted, "units": units}
+
+
+RESIDUE_CONTROL_UNITS = (400, 800)         # the planted retention's two unit counts (declared here, before any run)
+RESIDUE_CONTROL_SCALARS = 100              # numpy-made scalars the plant keeps a unit
+
+
+def _planted_growth(residue) -> float:
+    """KB a unit the plant (a list of `np.mean` scalars kept a unit, outside any row `per` checks) adds between the two
+    unit counts, read with `residue` as the filter."""
+    import gc
+
+    a = np.arange(8, dtype=float)
+    held = []
+    for n in RESIDUE_CONTROL_UNITS:
+        gc.collect()
+        tracemalloc.start(1)
+        try:
+            base = _traced(residue)
+            keep = [[np.mean(a) for _ in range(RESIDUE_CONTROL_SCALARS)] for _ in range(n)]
+            gc.collect()
+            held.append((_traced(residue) - base, n))
+            del keep
+        finally:
+            tracemalloc.stop()
+    (h1, n1), (h2, n2) = held
+    return (h2 - h1) / 1024.0 / (n2 - n1)
+
+
+def residue_control() -> dict:
+    """Q-276 (r-2): the residue filter's own positive control. A per-unit retention of numpy-made scalars
+    (`RESIDUE_CONTROL_SCALARS` `np.mean` results a unit) is read above `RETAINED_KB_A_UNIT` under `RESIDUE`, and the
+    first form's filter (`RESIDUE_WIDE`, the mutant) reads it below: the control can fail, and the narrowing is what
+    makes it read."""
+    problems = []
+    got = {"narrow": _planted_growth(RESIDUE), "wide": _planted_growth(RESIDUE_WIDE), "none": _planted_growth(())}
+    if not got["narrow"] > RETAINED_KB_A_UNIT:
+        problems.append(f"the planted per-unit retention of numpy-made scalars is not read: {got}")
+    if not got["wide"] < RETAINED_KB_A_UNIT:
+        problems.append(f"the wide filter (the mutant) reads the plant: the control cannot fail ({got})")
+    if not got["none"] > RETAINED_KB_A_UNIT:
+        problems.append(f"the plant is too small to cross the bound unfiltered: {got}")
+    return {"ok": not problems, "problems": problems, "growth_kb_a_unit": got}
 
 
 KEPT = RD.kept
 
-SECTIONS = {"stops": stops, "reading": reading, "e2e": e2e, "stop-columns": stop_columns, "retained": retained}
+SECTIONS = {"stops": stops, "reading": reading, "e2e": e2e, "stop-columns": stop_columns, "retained": retained, "residue-control": residue_control}
 
 
 def main(argv: list[str]) -> int:
