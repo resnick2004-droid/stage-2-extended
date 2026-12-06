@@ -145,26 +145,62 @@ class RunnerRefused(ValueError):
 # ------------------------------------------------------------------------------------------------ the base job
 
 
+#: Q-264 round 9 (3): the vendored files `registered_sizing` and `micro_tick_value` parse (relative to
+#: `vendor/stage2`): the registered configuration, the instrument parameters, the fills, the rules ledger, the
+#: instruments
+PARSED_SOURCES = (REGISTERED_CONFIG, "config/orb_model.yaml", "config/fills.yaml", "config/rules.yaml",
+                  "config/instruments.yaml")
+_PARSED: dict[tuple, Any] = {}
+
+
+def parsed_once(what: str, arg: Any, make: Any) -> Any:
+    """Q-264 round 9 (3): `make()` parsed once for each content of `PARSED_SOURCES` -- keyed by `what`, `arg` and the
+    sha256 of every source's bytes, read at each call, so a changed file is parsed again. `run_unit` read the
+    registered sizing and a micro's tick value from the YAML on every unit (the toy design arm's largest per-unit
+    setup); the value each call returns is the same parse of the same bytes, so every check made with it is the
+    check made before (`check_sizing` compares the job's sizing to it on every unit as before).
+
+    **Shared, and keyed without the parser** (Q-264 round 9, the red team's m-3): every caller with the same key gets
+    the one object first made -- immutable here (`SizingRule` and its ladder are frozen dataclasses of tuples,
+    strings and numbers; a tick value is a float), so no caller can change another's -- and the key omits `make`, so
+    a test that patches the parser (`orb_kit.params`, `score_fv3_grid.sizing_rule`) is served the earlier parse
+    unless it clears `_PARSED` or plants a changed source."""
+    import hashlib
+
+    from extended import VENDOR_STAGE2
+
+    key = (str(what), arg, tuple(hashlib.sha256((VENDOR_STAGE2 / r).read_bytes()).hexdigest() for r in PARSED_SOURCES))
+    if key not in _PARSED:
+        _PARSED[key] = make()
+    return _PARSED[key]
+
+
 def registered_sizing(tick_value: float) -> Any:
     """The registered job's sizing rule (`score_fv3_grid.sizing_rule` on `REGISTERED_CONFIG`): its room cap, its
-    stand-aside, its tier and headroom, its fee at the contracts held."""
+    stand-aside, its tier and headroom, its fee at the contracts held (parsed once for each content of its sources,
+    `parsed_once`; the rule is a frozen dataclass)."""
     from extended import VENDOR_STAGE2, use_vendored_stage2
 
     use_vendored_stage2()
     import score_fv3_grid as gf
 
-    return gf.sizing_rule(gf.config(VENDOR_STAGE2 / REGISTERED_CONFIG), float(tick_value))
+    return parsed_once("registered_sizing", float(tick_value),
+                       lambda: gf.sizing_rule(gf.config(VENDOR_STAGE2 / REGISTERED_CONFIG), float(tick_value)))
 
 
 def micro_tick_value() -> float:
-    """A micro's dollars a tick (`orb_kit.params("NQ")`), the blocks' and the stand-aside floor's unit."""
+    """A micro's dollars a tick (`orb_kit.params("NQ")`), the blocks' and the stand-aside floor's unit (parsed once
+    for each content of its sources, `parsed_once`)."""
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
     from propedge.data.orb_kit import params
 
-    q = params("NQ")
-    return float(q["micro_tick"]) * float(q["micro_point_value"])
+    def make() -> float:
+        q = params("NQ")
+        return float(q["micro_tick"]) * float(q["micro_point_value"])
+
+    return parsed_once("micro_tick_value", None, make)
 
 
 @dataclass(frozen=True)

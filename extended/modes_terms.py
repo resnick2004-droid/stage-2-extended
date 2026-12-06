@@ -226,7 +226,7 @@ def s2_note(key: str) -> str:
     e = FT._stage2().get(key)
     if e is None or e.get("status") != "verified":
         raise UnverifiedTerm(f"Stage 2's {key} is not verified")
-    return " ".join(str(e.get("note", "")).split())
+    return FT._flat(e.get("note", ""))       # Q-273 part 2: " ".join(str(note).split()), memoised for a str
 
 
 def micros_per_mini() -> int:

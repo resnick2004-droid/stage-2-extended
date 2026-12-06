@@ -11,7 +11,12 @@ the plateau on its own seeds and the zero-edge prune -- on the synthetic survey 
 * **the prune on the world**: every pruned cell a barren design read on the survey or a round, every barren design on
   those roles pruned, none pruned elsewhere; its planted lie (a start reported short while paid) refused by the audit;
 * **the plateau's seeds**: every plateau reading on the declared 16 seeds;
-* the unit pieces: the worker count (E-320 (4)), the call keys, the journal's records and torn tail.
+* the unit pieces: the worker count (E-320 (4)), the call keys, the journal's records and torn tail;
+* **Q-273 (1)**: the plateau computes no real path, ahead or forced (a runner whose plateau real path kills its worker
+  and raises in the survey's process completes, wrapped serially and with two workers, byte for byte the reference);
+  the mutant computing it ahead on every role crashes;
+* **Q-273 (3)**: the workers' world loads staggered under one lock (no two overlap; the mutant without it overlaps), a
+  load refused in the initializer left to the first call, and the survey's runner part lazy enough for it.
 
 The world's seeds are its own small literals; the randomness of this file is none.
 """
@@ -122,7 +127,7 @@ def declare(tmp: Path, parts, *, name: str = "decl", **over) -> Path:
 
 
 def child(root: Path, decl: Path, out: Path, *, ckpt: Path | None = None, workers: int = 1, kill_after: int | None = None,
-          resume: bool = False, kill_worker_after: int | None = None) -> tuple[int, str]:
+          resume: bool = False, kill_worker_after: int | None = None, mutant: str | None = None) -> tuple[int, str]:
     cmd = [sys.executable, str(CHILD), "--root", str(root), "--decl", str(decl), "--out", str(out),
            "--workers", str(workers)]
     if ckpt is not None:
@@ -133,6 +138,8 @@ def child(root: Path, decl: Path, out: Path, *, ckpt: Path | None = None, worker
         cmd += ["--kill-worker-after", str(kill_worker_after)]
     if resume:
         cmd += ["--resume"]
+    if mutant is not None:
+        cmd += ["--mutant", mutant]
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     env.pop(SPL.WORKERS_ENV, None)
     env.pop(SPL.RESUME_ENV, None)
@@ -422,6 +429,34 @@ def test_the_plateau_reads_its_declared_16_seeds(world):
     assert len(rr) and all(len(json.loads(x)) == len(W.SPEC["finalists"]["reread_seeds"]) for x in rr["per_seed"])
 
 
+def test_the_plateau_computes_no_real_path_ahead_or_forced(world, tmp_path):
+    """Q-273 (1), E-365's lever 1: the plateau's prefetch computes no real path ahead (`survey.NO_FLOOR_ROLES`), and
+    nothing in the survey forces one -- on a runner whose real path on the plateau's seeds kills the worker computing
+    it and raises in the survey's own process (`survey_parallel_world`'s `plateau_real_dies`):
+
+    * the run wrapped serially (one worker, its journal: every deferral over the wrapper's own `real_path` call, so a
+      forced plateau real path would raise there) completes -- nothing forces one;
+    * the run with two workers completes, no crash -- none is computed ahead;
+    * both give the serial reference's readings, candidates and finalists byte for byte (the plateau's readings among
+      them, present: no vacuous check);
+    * **the mutant** (the real path ahead on every role, the code before Q-273) crashes the two-worker run: a worker
+      computes a plateau real path and dies -- the check can fail."""
+    assert PW.PLATEAU_SEEDS == tuple(PLATEAU_SEEDS)
+    with W.world_w42_shas():
+        decl = declare(tmp_path, PW.parts_of("plateau", defect="plateau_real_dies"))
+    ref = outputs(world["tmp"] / "ref")
+    assert (_readings(world["tmp"] / "ref")["role"] == "plateau").any(), "no plateau reading: a vacuous check"
+    for name, workers in (("ser", 1), ("par", 2)):
+        code, log = child(world["root"], decl, tmp_path / name, ckpt=tmp_path / f"ck_{name}", workers=workers)
+        assert code == 0 and "survey-crashed:" not in log, (name, log[-3000:])
+        got = outputs(tmp_path / name)
+        for k in OUTS:
+            assert got[k] == ref[k], (name, k)
+    code, log = child(world["root"], decl, tmp_path / "mut", ckpt=tmp_path / "ck_mut", workers=2,
+                      mutant="real-ahead-everywhere")
+    assert code not in (0, 3) and "survey-crashed:" in log and "BrokenProcessPool" in log, log[-3000:]
+
+
 def test_a_lie_in_the_prune_report_is_refused_by_the_audit(world, tmp_path):
     with W.world_w42_shas():
         decl = declare(tmp_path, PW.parts_of("plateau", defect="lie"))
@@ -567,3 +602,140 @@ def test_a_resume_reads_the_marks_again_under_its_hold(tmp_path, monkeypatch):
     j = SV.open_checkpoint(folder)
     assert (folder / SPL.RUNNING).exists()
     j.close()
+
+
+# ------------------------------------------------------------------------------------------------ Q-273 (3): the stagger
+
+
+def test_the_workers_world_loads_are_staggered_and_the_unstaggered_mutant_overlaps(tmp_path):
+    """Q-273 (3): each worker loads its runner's world in its initializer under one lock shared by the pool, so no two
+    loads overlap in time (three workers spawned at once, each load three seconds); the mutant without the lock
+    (`stagger_loads=False`, the workers loading at their first call as before) overlaps -- the check can fail. The
+    values are the same either way (each call's own)."""
+    import stagger_world as SGW
+
+    from extended import search_space as SS
+
+    p = SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (1, 2), 0)
+
+    def run(stagger: bool, log: Path):
+        part = {"id": "stagger_world:make_runner", "params": {"log": str(log), "load_s": 3.0}}
+        cr = SPL.CachedRunner(SGW.make_runner(str(tmp_path / "inner"), 0.0), part=part, fixture=True, workers=3,
+                              stagger_loads=stagger)
+        try:
+            got = cr._map([[("table_keys", ({"d": i}, p))] for i in range(6)])
+        finally:
+            cr.close()
+        return got, SGW.intervals(log)
+
+    got, iv = run(True, tmp_path / "staggered")
+    assert all(st == "ok" for b in got for st, _ in b) and len(iv) == 3 and len({x[0] for x in iv}) == 3, (got, iv)
+    assert all(b[1] >= a[2] for a, b in zip(iv, iv[1:])), iv           # each load begins after the one before ends
+    got, iv = run(False, tmp_path / "mutant")
+    assert all(st == "ok" for b in got for st, _ in b) and len(iv) == 3, (got, iv)
+    assert any(b[1] < a[2] for a, b in zip(iv, iv[1:])), iv             # the mutant's loads overlap: killed
+
+
+def test_the_surveys_own_world_load_waits_for_the_workers_and_the_unguarded_mutant_overlaps(tmp_path):
+    """Q-273 part 2 (the red team's B-1): once the pool exists, a call computed in the survey's own process (its inner
+    runner's lazy world, three seconds) loads under the workers' lock, so its load overlaps no worker's (two workers
+    spawned by a submit just before); the mutant that loads it outside the lock (`_own_world` a no-op, the part-1
+    code) overlaps a worker's load -- the check can fail. The values are each call's own either way."""
+    import stagger_world as SGW
+
+    from extended import search_space as SS
+
+    p = SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (1, 2), 0)
+
+    def run(guarded: bool, log: Path):
+        part = {"id": "stagger_world:make_runner", "params": {"log": str(log), "load_s": 3.0}}
+        cr = SPL.CachedRunner(SGW.make_runner(str(log), 3.0), part=part, fixture=True, workers=2)
+        if not guarded:
+            cr._own_world = lambda: None                    # the mutant: the survey's load outside the lock
+        try:
+            futs = cr._submit([[("table_keys", ({"d": i}, p))] for i in range(2)])
+            here = cr.table_keys({"d": 9}, p)               # computed in this process: its world loaded here
+            got = [f.result() for f in futs]
+        finally:
+            cr.close()
+        return here, got, SGW.intervals(log)
+
+    here, got, iv = run(True, tmp_path / "guarded")
+    assert here == os.getpid() and all(st == "ok" for b in got for st, _ in b), (here, got)
+    assert len(iv) == 3 and os.getpid() in {x[0] for x in iv}, iv
+    assert all(b[1] >= a[2] for a, b in zip(iv, iv[1:])), iv           # no two loads overlap, the survey's among them
+    here, got, iv = run(False, tmp_path / "mutant")
+    assert len(iv) == 3 and any(b[1] < a[2] for a, b in zip(iv, iv[1:])), iv   # the mutant overlaps: killed
+
+
+def test_the_surveys_own_load_never_waits_on_a_lock_no_live_worker_can_release(tmp_path, monkeypatch):
+    """Q-273 part 2: a lock held by a worker that died is never released (a multiprocessing lock is not freed with its
+    holder); `_own_world` waits for it in `GATE_POLL_S` steps only while a worker is alive (`_workers_alive`), then
+    loads -- never a hang. The positive control: with a worker reported alive, it is still waiting after a second;
+    released, it loads. Without a pool, or with the world loaded, it takes no lock at all."""
+    import threading
+
+    import stagger_world as SGW
+
+    monkeypatch.setattr(SPL, "GATE_POLL_S", 0.05)
+    cr = SPL.CachedRunner(SGW.make_runner(str(tmp_path / "dead"), 0.0), workers=1)
+    assert cr._gate is None and not cr._workers_alive()
+    cr._own_world()
+    assert SPL.lazy_world(cr.inner)                           # no pool: nothing loaded ahead of the call
+    held = threading.Lock()
+    held.acquire()                                            # the dead worker's lock, never released
+    cr._gate = held
+    cr._own_world()
+    assert not SPL.lazy_world(cr.inner) and held.locked()     # loaded without it; the lock left as it was
+    alive = SPL.CachedRunner(SGW.make_runner(str(tmp_path / "alive"), 0.0), workers=1)
+    alive._gate = held
+    monkeypatch.setattr(alive, "_workers_alive", lambda: True)
+    t = threading.Thread(target=alive._own_world, daemon=True)
+    t.start()
+    t.join(1.0)
+    assert t.is_alive() and SPL.lazy_world(alive.inner)       # a live worker's lock is waited for
+    held.release()
+    t.join(5.0)
+    assert not t.is_alive() and not SPL.lazy_world(alive.inner) and not held.locked()
+
+
+def test_a_world_load_that_raises_in_the_initializer_is_left_to_the_first_call(tmp_path):
+    """Q-273 (3): a load refused in a worker's initializer neither breaks the pool nor is swallowed: the worker's first
+    call loads again and its refusal is raised at the survey's call (a refusal, never `WorkerCrashed`); in-process,
+    `load_world_staggered` returns False on the refusal and acts on no runner without a lazy world or without a gate."""
+    import threading
+
+    import stagger_world as SGW
+
+    from extended import search_space as SS
+
+    rn = SGW.make_runner(str(tmp_path / "unit"), 0.0, fail=True)
+    assert SPL.lazy_world(rn) and SPL.load_world_staggered(rn, threading.Lock()) is False and SPL.lazy_world(rn)
+    ok = SGW.make_runner(str(tmp_path / "unit_ok"), 0.0)
+    assert SPL.load_world_staggered(ok, None) is False and SPL.lazy_world(ok)
+    assert SPL.load_world_staggered(ok, threading.Lock()) is True and not SPL.lazy_world(ok)
+    assert SPL.load_world_staggered(ok, threading.Lock()) is False                   # loaded once
+    assert not SPL.lazy_world(object())
+    p = SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (1, 2), 0)
+    part = {"id": "stagger_world:make_runner", "params": {"log": str(tmp_path / "pool"), "load_s": 0.0, "fail": True}}
+    cr = SPL.CachedRunner(SGW.make_runner(str(tmp_path / "inner"), 0.0), part=part, fixture=True, workers=2)
+    try:
+        st, err = cr._map([[("table_keys", ({"d": 1}, p))]])[0][0]
+    finally:
+        cr.close()
+    assert st == "err" and isinstance(err, SGW.LoadRefused) and SGW.LOAD_TEXT in str(err), (st, err)
+
+
+def test_the_survey_runner_loads_its_world_lazily_so_the_stagger_acts_on_it():
+    """Q-273 (3): the declared runner part (`survey_parts.make_runner`, a `survey_runner.DesignRunner`) has a lazy
+    world the stagger sees (`lazy_world`, read statically: no load is made here)."""
+    from extended import survey_parts as SP
+    from extended import survey_runner as RN
+    from extended import survey_seeds as SVS
+    from extended import walker as WK
+
+    # m-3: not the pilot's role; the runner admits only the survey's coin role and the pilot's (the tests' role is
+    # refused by `DesignRunner`), so the coin role, as the other runner unit tests take it -- nothing is drawn here
+    rn = SP.make_runner(coin_role=SVS.COIN_ROLE, side_rules=dict(RN.SIDE_RULES),
+                        source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": WK.slot(14, 30)}})
+    assert SPL.lazy_world(rn) and rn._world is None

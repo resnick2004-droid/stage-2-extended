@@ -50,6 +50,7 @@ MC_ = "extended/mac_checks.py"
 ST = "tests/test_mac_supply.py"
 PK = "tests/test_mac_packages.py"
 RW_ = "scripts/run_with_linesep.py"
+MS_ = "extended/mac_supply.py"
 
 #: (id, file, [(old, new), ...], -k selection[, test file (default tests/test_mac_agent.py)])
 MUTANTS = [
@@ -258,6 +259,17 @@ MUTANTS = [
     ("W11 a check's verdict not named", WA_, [("            if verdicts and b in verdicts:", "            if False:")], "check_verdict_once", ST),
     ("X1 the text guard misses decimals", MC_, [('NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?:\\.\\d+)?(?![0-9])")', 'NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\\d+(?![0-9.])")')], "text_guard_masks", ST),
     ("X2 the text guard ignores the tick grid", MC_, [("    return abs(q - round(q)) <= GRID_TOL", "    return True")], "text_guard_masks", ST),
+    # Q-271: one builder run writing several supplied files (F-13's resolution map and stop reference), each at its pin
+    ("S21 the table indexes an item's first file only", MS_, [("        for p in s.paths():\n            if p in out:", "        for p in s.paths()[:1]:\n            if p in out:")], "f13_files_are_one", ST),
+    ("S22 a file written by two builders accepted", MS_, [("            if p in out:\n                raise SupplyError", "            if False:\n                raise SupplyError")], "written_by_two_builders", ST),
+    ("S23 the closure's index check skipped", MS_, [("    for k, s in tab.items():\n        if k not in s.paths():", "    for k, s in []:\n        if k not in s.paths():")], "key_not_its_items_file", ST),
+    ("S24 a builder run once per file named", MS_, [("        key = s.path ", "        key = p ")], "closure_of_the_map", ST),
+    ("S25 touches_supply reads first files only", MS_, [("for s in SUPPLY.values() for p in s.paths())", "for s in SUPPLY.values() for p in (s.path,))")], "second_file_of_a_run", ST),
+    ("R23 the second file not verified", RC_, [("for pin in item.pins() for w in verify_file(wt, pin, head)]", "for pin in item.pins()[:1] for w in verify_file(wt, pin, head)]")], "mismatch_in_either_file or second_files_manifest", ST),
+    ("R24 a second file already in the checkout accepted", RC_, [("for s in items for fp in s.paths() for rel", "for s in items for fp in s.paths()[:1] for rel")], "second_file_already", ST),
+    ("R25 a second file left writable and unrecorded", RC_, [("        for rel in (r for fp in s.paths() for r in (fp, fp + MANIFEST_SUFFIX)):", "        for rel in (s.path, s.path + MANIFEST_SUFFIX):")], "one_builder_run_writes_both", ST),
+    ("R26 a second file's pin not recorded", RC_, [("            if rel in pins:", "            if rel == s.path:")], "one_builder_run_writes_both", ST),
+    ("R27 a second file's name not checked", RC_, [("        for rel in s.paths():                         # Q-271", "        for rel in s.paths()[:1]:                         # Q-271")], "second_file_not_a_plain", ST),
     # Q-269: the agent provisions its own pinned packages (r) and refuses a run while they are short (s)
     ("K1 the hash flag skipped", AG_, [('"--only-binary=:all:", "--require-hashes", "--no-input",', '"--only-binary=:all:", "--no-input",')], "installed_once", PK),
     ("K2 no check after pip", AG_, [('            after = self.short_of(pins)\n            doc["short_after"] = after', '            after = []\n            doc["short_after"] = after')], "failed_install", PK),

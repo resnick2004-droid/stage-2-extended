@@ -381,12 +381,84 @@ def _working_hits(base: Path) -> set[str]:
     return found
 
 
+#: Q-273 (5), E-365: a clean run's result manifest names its run's seed by design (`extended.results.write_result`'s
+#: `seed`), so a result of a role of the block carries that role's seed. Each manifest here is a declared use **of one
+#: role's seed, by role**: the file may carry that seed once, as its `seed` field, and no other literal of the block
+#: (`_manifest_use_problems`); any other file -- another results manifest among them -- stays refused.
+MANIFEST_USES = {"results/f13_pilot_cost.csv.manifest.json": "pilot"}
+
+
+def _role_seed(role: str) -> int:
+    """A role's seed by its place in section 12's order (`ROLES`), checked against the seed module's own table."""
+    from extended import survey_seeds as SVS
+
+    seed = F13_BLOCK[ROLES.index(role)]
+    if role == "pilot":
+        assert int(SVS.ROLES[SVS.PILOT_ROLE]) == seed, "the pilot's seed is the seed module's pilot role"
+    return seed
+
+
+def _manifest_use_problems(base: Path, rel: str) -> list[str]:
+    """Why `rel` is not a declared manifest use (`MANIFEST_USES`): not one at all; or a block literal other than its
+    role's seed; or that seed more than once, or not as the manifest's top-level `seed` field. Empty: a declared use."""
+    role = MANIFEST_USES.get(rel)
+    if role is None:
+        return [f"{rel}: not a declared manifest use"]
+    data = (Path(base) / rel).read_bytes()
+    want = str(_role_seed(role)).encode("ascii")
+    found = _BLOCK_BYTES.findall(data)
+    out = []
+    if set(found) - {want}:
+        out.append(f"{rel}: carries a literal of the block other than the {role} role's seed")
+    if found.count(want) != 1:
+        out.append(f"{rel}: carries the {role} role's seed {found.count(want)} times, not once")
+    try:
+        seed = json.loads(data.decode("utf-8")).get("seed")
+    except (ValueError, AttributeError):
+        seed = None
+    if seed != int(want):
+        out.append(f"{rel}: its seed field is not the {role} role's seed")
+    return out
+
+
+def _outside_uses(base: Path, hits: set[str]) -> set[str]:
+    """The files holding a literal of the block outside `DECLARED_USES` and the declared manifest uses."""
+    return {h for h in hits if h not in DECLARED_USES and _manifest_use_problems(base, h)}
+
+
 def test_the_block_nowhere_else() -> None:
     tracked = _git_hits(ROOT)
-    assert tracked <= set(DECLARED_USES), f"a literal of the block outside its declared uses: {sorted(tracked)}"
+    assert not _outside_uses(ROOT, tracked), \
+        f"a literal of the block outside its declared uses: {sorted(_outside_uses(ROOT, tracked))}"
     working = _working_hits(ROOT)
     assert DECLARED_USES[0] in working, "the scan must find the draft's own table (positive control)"
-    assert working <= set(DECLARED_USES), f"a literal of the block outside its declared uses: {sorted(working)}"
+    assert not _outside_uses(ROOT, working), \
+        f"a literal of the block outside its declared uses: {sorted(_outside_uses(ROOT, working))}"
+
+
+def test_only_the_declared_manifest_may_carry_its_roles_seed(tmp_path: Path) -> None:
+    """Q-273 (5): the pilot's result manifest carrying the pilot role's seed as its `seed` field passes; the same
+    manifest under another results name, one carrying another role's seed, one carrying the pilot's seed twice (also
+    in its parameters) and one with the seed elsewhere than its `seed` field are all refused -- by the tracked scan
+    and the working-tree scan alike."""
+    pilot, other = _role_seed("pilot"), F13_BLOCK[ROLES.index("SEED-2")]
+    rel = next(iter(MANIFEST_USES))
+    cases = {
+        "declared": (rel, {"seed": pilot, "parameters": {"role": "survey_topstep_pilot"}}, True),
+        "another results manifest": ("results/f13_other.csv.manifest.json", {"seed": pilot}, False),
+        "another role's seed": (rel, {"seed": other}, False),
+        "the seed twice": (rel, {"seed": pilot, "parameters": {"again": pilot}}, False),
+        "not the seed field": (rel, {"seed": None, "parameters": {"s": pilot}}, False),
+    }
+    for name, (path, body, allowed) in cases.items():
+        repo = tmp_path / name.replace(" ", "_").replace("'", "")
+        (repo / "results").mkdir(parents=True)
+        _git("init", "-q", cwd=repo)
+        (repo / path).write_text(json.dumps(body, sort_keys=True), encoding="utf-8")
+        _git("add", "-f", path, cwd=repo)
+        for hits in (_git_hits(repo), _working_hits(repo)):
+            assert hits == {path}, (name, hits)               # the scans find it (positive control)
+            assert (not _outside_uses(repo, hits)) == allowed, (name, _manifest_use_problems(repo, path))
 
 
 def test_the_scans_find_a_planted_seed(tmp_path: Path) -> None:
