@@ -1,0 +1,1581 @@
+{
+  "columns": [
+    "kind",
+    "label",
+    "metric",
+    "value"
+  ],
+  "description": "F-13's runtime pilot (Q-247 item 1): seconds by part, peak memory, record bytes and the projected T; no outcome read",
+  "exploratory": false,
+  "git_commit": "aa12409bbd52170af0954969e370d7306ce86f21",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "all_starts": 1034,
+    "deciding_stride": 64,
+    "design": {
+      "A10": "house_zero",
+      "A11": 13,
+      "A12": 0,
+      "A18": null,
+      "A3": "cap",
+      "A4": "standard",
+      "A5": "consistency",
+      "A6": 4,
+      "A7": 7,
+      "A8": "off",
+      "S2": 1.0,
+      "S3": 1008.2984324647114,
+      "S4": 370.2790005505085,
+      "asia.0.S1": 0.25760380659548476,
+      "asia.0.T1": "p14",
+      "asia.0.T4": 3,
+      "asia.0.T5": "market",
+      "asia.0.first": 10,
+      "asia.0.last": 195,
+      "asia.0.on": "on",
+      "evening.0.S1": 0.625224161078813,
+      "evening.0.T1": "p14",
+      "evening.0.T4": 3,
+      "evening.0.T5": "market",
+      "evening.0.first": 20,
+      "evening.0.last": 45,
+      "evening.0.on": "on",
+      "london.0.S1": 0.1573426573426573,
+      "london.0.T1": "p14",
+      "london.0.T4": 5,
+      "london.0.T5": "market",
+      "london.0.first": 320,
+      "london.0.last": 320,
+      "london.0.on": "on",
+      "ny_am.0.S1": null,
+      "ny_am.0.T1": null,
+      "ny_am.0.T4": null,
+      "ny_am.0.T5": null,
+      "ny_am.0.first": null,
+      "ny_am.0.last": null,
+      "ny_am.0.on": "off",
+      "ny_pm.0.S1": null,
+      "ny_pm.0.T1": null,
+      "ny_pm.0.T4": null,
+      "ny_pm.0.T5": null,
+      "ny_pm.0.first": null,
+      "ny_pm.0.last": null,
+      "ny_pm.0.on": "off"
+    },
+    "design_id": "a5559446d76ce4ed",
+    "design_index": 1,
+    "draft": "prereg/DRAFT_F-13_topstep_survey.md",
+    "pilot_designs": 8,
+    "pilot_designs_max": 64,
+    "plan": {
+      "reread_over_deciding": 4.0,
+      "sizes": {
+        "deciding": {
+          "seeds": 16,
+          "start_stride": 64,
+          "starts": 17,
+          "units": 272
+        },
+        "reread": {
+          "seeds": 64,
+          "start_stride": 64,
+          "starts": 17,
+          "units": 1088
+        },
+        "screen": {
+          "seeds": 16,
+          "start_stride": 64,
+          "starts": 17,
+          "units": 272
+        }
+      },
+      "units": 1632
+    },
+    "plateau_counts": {
+      "beside_max": 28,
+      "beside_mean": 16.953125,
+      "declared_bound": 76,
+      "designs": 64,
+      "reads_max": 56,
+      "reads_mean": 36.125,
+      "space_bound": 74,
+      "tested_max": 27,
+      "tested_mean": 18.171875,
+      "twins_max": 4,
+      "twins_mean": null
+    },
+    "result": "f13_pilot_cost_r10",
+    "role": "survey_topstep_pilot",
+    "screen_starts": 130,
+    "screen_thin": 8,
+    "sizes": {
+      "batch": 32,
+      "candidates": 4,
+      "deciding_seeds": 16,
+      "k_max": 75,
+      "plateau_seeds": 16,
+      "promote": 32,
+      "reread_seeds": 64,
+      "rounds": 8,
+      "screen_rounds": 4,
+      "screen_seeds": 16,
+      "screen_stride": 8,
+      "stress_arms": 2,
+      "survey": 512,
+      "twins": 4
+    },
+    "steppable": [
+      {
+        "candidate": 0,
+        "design_id": "66b929358056a21b",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 1,
+        "design_id": "a5559446d76ce4ed",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 2,
+        "design_id": "9725885256310108",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 3,
+        "design_id": "77cca6089e98fd7e",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 4,
+        "design_id": "e5d2b6a00c768d94",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "evening.0.last": "no step generated: one cell, or every step outside the range",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 5,
+        "design_id": "fa8a6b7ef6254cfe",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 6,
+        "design_id": "d683504c00c42c9d",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "evening.0.last": "no step generated: one cell, or every step outside the range",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 7,
+        "design_id": "a4ddfab79eead0f3",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "evening.0.first",
+          "evening.0.last",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 8,
+        "design_id": "f066f3c2eb954f76",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 9,
+        "design_id": "3b3ac88e9cf94a82",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 10,
+        "design_id": "2c62e5cb0a450b29",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "asia.0.first",
+          "asia.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 11,
+        "design_id": "d8d366fd96b66fa0",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 12,
+        "design_id": "d5083d580bfc1a1c",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 13,
+        "design_id": "d9c47000823777db",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 14,
+        "design_id": "38107b0e7d0b64b4",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 15,
+        "design_id": "1a22c87ad4bc45f2",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 16,
+        "design_id": "6a6beb130571fe35",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "asia.0.first",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "asia.0.last": "no step generated: one cell, or every step outside the range"
+        }
+      },
+      {
+        "candidate": 17,
+        "design_id": "1f75393bf62965fe",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 18,
+        "design_id": "b70fe614d82ee595",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 19,
+        "design_id": "c1a69435120cead3",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 20,
+        "design_id": "6f3a9e84319b305a",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "evening.0.first",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "evening.0.last": "no step generated: one cell, or every step outside the range",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 21,
+        "design_id": "55b23155ab92349c",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 22,
+        "design_id": "c256f4a65417581a",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 23,
+        "design_id": "ad5234ef30280e7b",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 24,
+        "design_id": "bc0cb564e23c7019",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 25,
+        "design_id": "c610e75ef675ead9",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 26,
+        "design_id": "42f60a1e070af5a9",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 27,
+        "design_id": "6ace15159d8c3ac6",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 28,
+        "design_id": "016828863c4d6c7e",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 29,
+        "design_id": "6c6e3c510bdf3fdd",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 30,
+        "design_id": "06f6dfdfd125618d",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 31,
+        "design_id": "7569f310a84dd8eb",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 32,
+        "design_id": "7adc7569e6d1ff59",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "evening.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 33,
+        "design_id": "1ba5eb2def0c65cc",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 34,
+        "design_id": "49f7a73f77a48e19",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 35,
+        "design_id": "24f1fb406a03fa08",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 36,
+        "design_id": "e2716ecbd7447c4a",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 37,
+        "design_id": "abbf63de8c3b781a",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "evening.0.first",
+          "evening.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 38,
+        "design_id": "6a743daa08af4798",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 39,
+        "design_id": "f74e2e85c4f84e01",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "evening.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 40,
+        "design_id": "9176f92ad98c40f4",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 41,
+        "design_id": "683980b26b21ef60",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 42,
+        "design_id": "23e3736022e33ab8",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 43,
+        "design_id": "f554632ddfee38e9",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 44,
+        "design_id": "8763428e13a7f07f",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 45,
+        "design_id": "180f56b4915d4201",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "evening.0.first",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "evening.0.last": "no step generated: one cell, or every step outside the range",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 46,
+        "design_id": "c31b3e70143cefad",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 47,
+        "design_id": "e5dee148593dadca",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 48,
+        "design_id": "0e6b6a5492a352ff",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 49,
+        "design_id": "073fb8c048ee2c7c",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 50,
+        "design_id": "6abc0842404712bd",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 51,
+        "design_id": "d82fa5b5468afe3e",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 52,
+        "design_id": "f52743b836b1f6ad",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 53,
+        "design_id": "f11d6522c0f7235b",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 54,
+        "design_id": "c2aa40d7d5fe3312",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 55,
+        "design_id": "efec5b8105abe415",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 56,
+        "design_id": "e9af63b315308ba8",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 57,
+        "design_id": "587acac40b2e5fcb",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "london.0.first",
+          "london.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 58,
+        "design_id": "52a2ab718cd7403b",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "evening.0.first",
+          "evening.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_am.0.first",
+          "ny_am.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_am.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 59,
+        "design_id": "d8743a2dd22a8e86",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "evening.0.first",
+          "evening.0.last",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 60,
+        "design_id": "58d6117750dbf03f",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "evening.0.first",
+          "evening.0.last",
+          "asia.0.first",
+          "asia.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space",
+          "evening.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 61,
+        "design_id": "bcd4e6dda6b12169",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "A12",
+          "S2",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 62,
+        "design_id": "515b2bae5665f307",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "london.0.first",
+          "london.0.last",
+          "ny_pm.0.first",
+          "ny_pm.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "S2": "every step outside the range or refused by the space",
+          "london.0.S1": "every step outside the range or refused by the space",
+          "ny_pm.0.S1": "every step outside the range or refused by the space"
+        }
+      },
+      {
+        "candidate": 63,
+        "design_id": "d22e68d9760f1ecc",
+        "steppable": [
+          "A6",
+          "A7",
+          "A11",
+          "S2",
+          "asia.0.first",
+          "asia.0.last",
+          "S3",
+          "S4"
+        ],
+        "unsteppable": {
+          "A12": "every step outside the range or refused by the space",
+          "asia.0.S1": "every step outside the range or refused by the space"
+        }
+      }
+    ],
+    "table_reasons": [
+      {
+        "block": 0,
+        "candidate": 0,
+        "table": "supply: a search year with no scheduled trade"
+      },
+      {
+        "block": 0,
+        "candidate": 1,
+        "table": null
+      }
+    ],
+    "task": "Q-247",
+    "timers": [
+      "extended.survey_route.build:load",
+      "extended.survey_runner.prepare:load",
+      "extended.survey_route.AccountingDraw.__call__:draw",
+      "extended.survey_runner.run_unit:walk",
+      "extended.survey_route.route_simulate:walk",
+      "extended.survey_replay.simulate:walk",
+      "extended.survey_reading.positions_of:book",
+      "extended.survey_reading.news_log:book",
+      "extended.survey_reading.realised_counts:book",
+      "extended.survey_parts.news_add:book",
+      "extended.survey_reading.unit_rows:read",
+      "extended.survey_reading.matrices:read",
+      "extended.survey_replay.draws_for_window:setup",
+      "extended.survey_replay.causal_offered:setup"
+    ],
+    "timers_missing": []
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\f13-pilot-r10",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "f13-pilot-r10"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "f13_pilot_cost_r10.csv",
+  "rows": 307,
+  "script": "scripts/f13_pilot.py",
+  "seed": 20264518,
+  "sha256": "e4245972392fa24b78b0a391ec43ceb452b8fc872fe0cd17f4ebf4280ae49d45",
+  "timestamp": "2026-12-06T19:32:23+00:00",
+  "variant_count": null
+}

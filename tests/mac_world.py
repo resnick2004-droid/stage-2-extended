@@ -68,7 +68,8 @@ if mode == "extra":
 #: vendored writer's form, its bytes `supply_body(out, eol)`; each `--needs` file must exist first; `--mode` plants a
 #: defect (lf, the default; crlf; native -- the line ending `os.linesep` holds when it writes, as pandas' `to_csv`;
 #: fail; nomanifest; wrongcommit; dirty; badsha, wrongname, wrongrun -- its manifest's sha256, file name or clean run
-#: not the file's or this run's). Q-271: each `--also` file is written by the same run after `--out`, in the same form
+#: not the file's or this run's; Q-272: wrongscript -- its manifest's script not the builder; otherclean -- its clean
+#: run's record naming this run but another checkout, so only a comparison of one run's manifests can see it). Q-271: each `--also` file is written by the same run after `--out`, in the same form
 #: (its bytes `supply_body(also, eol)`, its own manifest), its defect `--also-mode` (default: `--mode`'s)
 FAKE_BUILD = r'''"""A fake supply builder (Q-265 tests; Q-271: one run writing several files)."""
 import hashlib, json, os, subprocess, sys
@@ -98,11 +99,14 @@ def write(out, mode):
     p.write_bytes(body.encode())
     if mode == "nomanifest":
         return
-    m = {"result_file": "other.csv" if mode == "wrongname" else p.name, "script": "scripts/fake_build.py",
+    clean = {"name": "another-run" if mode == "wrongrun" else os.environ["S2X_CLEAN_RUN"], "marker": "S2X_CLEAN_RUN"}
+    if mode == "otherclean":
+        clean["checkout"] = "another-checkout"
+    m = {"result_file": "other.csv" if mode == "wrongname" else p.name,
+         "script": "scripts/other_build.py" if mode == "wrongscript" else "scripts/fake_build.py",
          "git_commit": "0" * 40 if mode == "wrongcommit" else head, "git_dirty": mode == "dirty",
          "sha256": "0" * 64 if mode == "badsha" else hashlib.sha256(p.read_bytes()).hexdigest(),
-         "provenance": {"clean_run": {"name": "another-run" if mode == "wrongrun" else os.environ["S2X_CLEAN_RUN"],
-                                      "marker": "S2X_CLEAN_RUN"}}}
+         "provenance": {"clean_run": clean}}
     Path(out + ".manifest.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
 
 
