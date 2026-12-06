@@ -15,6 +15,8 @@ the vendored tree on its path) and synthetic frames:
   own journeys (an inert neighbour inert, a moved one not, an unread one refused); planted tables refuse;
 * **the stop-column check**: the toy route's stop column against Q-171's own trailing range of the same bars, and six
   planted columns caught; a baseline's column against its declared rule, in process;
+* **what an arm keeps** (Q-264 round 9 (2)): each start's lanes reduced to the matrices' keys, so an arm's memory
+  grows by a kept row a unit (the pre-round-9 arm, every ledger kept, its positive control), values byte-identical;
 * **statically**: the reading module reaches the design's engine only through `survey_runner.run_unit` and
   `survey_route.route_simulate`, the baselines' only through `survey_replay.simulate` in `baseline_arm`, reads the real
   path only at `REAL_OUTCOMES`, and names no reader of the vendored pnl channel (a planted bypass fails the scan).
@@ -80,6 +82,29 @@ def test_the_stop_column_check_holds_on_the_toy_route_and_catches_each_plant():
     out = _child("stop-columns")
     assert out["ok"], out["problems"]
     assert out["rows"] > 0 and len(out["caught"]) == 6 and all(out["caught"].values())
+
+
+def test_an_arm_keeps_its_keys_only_and_its_values_are_unchanged():
+    """Q-264 round 9 (2): what an arm holds grows by a kept row a unit (its matrices' keys, no ledger), where every
+    lane's ledger kept to the arm's end grew it by the ledgers (the positive control, the pre-round-9 arm) -- for one
+    baseline's arm, the design's (less its positions and news report, kept by design) and the real path's (the red
+    team's m-4); the design's, the real path's and the four baselines' values byte-identical with and without the
+    release, nothing compared empty (m-5)."""
+    out = _child("retained")
+    assert out["ok"], out["problems"]
+    arms = ("baseline", "design", "real")                 # the red team's m-4: the three arms, not the baseline's alone
+    assert set(out["growth_kb_a_unit"]) == set(arms)
+    for arm in arms:
+        g = out["growth_kb_a_unit"][arm]
+        assert g["new"] <= 2.0 <= 20.0 <= g["old"], (arm, g)
+        assert {k: v for k, v in out["structure"].items() if k.startswith(f"{arm}:")} == {
+            f"{arm}:new:32": True, f"{arm}:new:64": True, f"{arm}:old:32": False, f"{arm}:old:64": False}
+    kbd = out["kept_by_design_kb"]                        # the design's positions and news report measured apart
+    assert all(kbd[f"design:{w}:{s}"] > 0 for w in ("new", "old") for s in (32, 64))
+    assert out["same"] == {"design": True, "real": True, "baselines": True}
+    c = out["counted"]                                    # m-5: every compared array non-empty, the arms counted
+    assert out["units"] > 0 and all(c[k]["arrays"] > 0 and c[k]["cells"] > 0 and c[k]["empty"] == 0 for k in c)
+    assert set(c) == {"design", "real", "baselines"}
 
 
 # ------------------------------------------------------------------------------------------------ in process

@@ -5,6 +5,7 @@ next record (a torn tail) and leaves by `os._exit`, as a crash or a killed proce
 flushed by Python, no failure record). Prints one JSON line: the outcome's paths and the parallel counts.
 
     python tests/survey_parallel_child.py --root R --decl D --out O [--ckpt C] [--workers 2] [--kill-after 7] [--resume]
+        [--mutant real-ahead-everywhere]
 """
 from __future__ import annotations
 
@@ -97,6 +98,15 @@ def kill_worker_after(SPL, n: int) -> None:
     SPL.Journal.append = append
 
 
+def _real_ahead_everywhere(SV, SPL) -> None:
+    """Q-273 (1)'s mutant: the prefetch computes the real path ahead on every role, the plateau's too (before Q-273)."""
+    SV.NO_FLOOR_ROLES = frozenset()
+
+
+#: the mutants a test may plant in the survey's process (`--mutant`)
+MUTANTS = {"real-ahead-everywhere": _real_ahead_everywhere}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -107,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--kill-after", type=int)
     ap.add_argument("--kill-worker-after", type=int)
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--mutant", choices=list(MUTANTS))
     a = ap.parse_args(argv)
     import survey_world as W
 
@@ -114,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     from extended import survey as SV
     from extended import survey_parallel as SPL
 
+    if a.mutant is not None:
+        MUTANTS[a.mutant](SV, SPL)
     if a.kill_after is not None:
         kill_after(SPL, a.kill_after)
     if a.kill_worker_after is not None:

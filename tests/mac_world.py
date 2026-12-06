@@ -68,15 +68,18 @@ if mode == "extra":
 #: vendored writer's form, its bytes `supply_body(out, eol)`; each `--needs` file must exist first; `--mode` plants a
 #: defect (lf, the default; crlf; native -- the line ending `os.linesep` holds when it writes, as pandas' `to_csv`;
 #: fail; nomanifest; wrongcommit; dirty; badsha, wrongname, wrongrun -- its manifest's sha256, file name or clean run
-#: not the file's or this run's)
-FAKE_BUILD = r'''"""A fake supply builder (Q-265 tests)."""
+#: not the file's or this run's). Q-271: each `--also` file is written by the same run after `--out`, in the same form
+#: (its bytes `supply_body(also, eol)`, its own manifest), its defect `--also-mode` (default: `--mode`'s)
+FAKE_BUILD = r'''"""A fake supply builder (Q-265 tests; Q-271: one run writing several files)."""
 import hashlib, json, os, subprocess, sys
 from pathlib import Path
 
 args = sys.argv[1:]
 out = args[args.index("--out") + 1]
 mode = args[args.index("--mode") + 1] if "--mode" in args else "lf"
+also_mode = args[args.index("--also-mode") + 1] if "--also-mode" in args else mode
 needs = [args[i + 1] for i, a in enumerate(args) if a == "--needs"]
+also = [args[i + 1] for i, a in enumerate(args) if a == "--also"]
 print("fake build", out, mode, flush=True)
 for n in needs:
     if not Path(n).is_file():
@@ -84,20 +87,28 @@ for n in needs:
         sys.exit(4)
 if mode == "fail":
     sys.exit(3)
-eol = {"crlf": "\r\n", "native": os.linesep}.get(mode, "\n")      # native: as pandas' to_csv, os.linesep at write
-body = eol.join(["session,k_lo,k_hi", "ny,1.25,3.5", "london,1.5,4.0", Path(out).name]) + eol
-p = Path(out)
-p.parent.mkdir(parents=True, exist_ok=True)
-p.write_bytes(body.encode())
 head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-if mode == "nomanifest":
-    sys.exit(0)
-m = {"result_file": "other.csv" if mode == "wrongname" else p.name, "script": "scripts/fake_build.py",
-     "git_commit": "0" * 40 if mode == "wrongcommit" else head, "git_dirty": mode == "dirty",
-     "sha256": "0" * 64 if mode == "badsha" else hashlib.sha256(p.read_bytes()).hexdigest(),
-     "provenance": {"clean_run": {"name": "another-run" if mode == "wrongrun" else os.environ["S2X_CLEAN_RUN"],
-                                  "marker": "S2X_CLEAN_RUN"}}}
-Path(out + ".manifest.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
+
+
+def write(out, mode):
+    eol = {"crlf": "\r\n", "native": os.linesep}.get(mode, "\n")      # native: as pandas' to_csv, os.linesep at write
+    body = eol.join(["session,k_lo,k_hi", "ny,1.25,3.5", "london,1.5,4.0", Path(out).name]) + eol
+    p = Path(out)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(body.encode())
+    if mode == "nomanifest":
+        return
+    m = {"result_file": "other.csv" if mode == "wrongname" else p.name, "script": "scripts/fake_build.py",
+         "git_commit": "0" * 40 if mode == "wrongcommit" else head, "git_dirty": mode == "dirty",
+         "sha256": "0" * 64 if mode == "badsha" else hashlib.sha256(p.read_bytes()).hexdigest(),
+         "provenance": {"clean_run": {"name": "another-run" if mode == "wrongrun" else os.environ["S2X_CLEAN_RUN"],
+                                      "marker": "S2X_CLEAN_RUN"}}}
+    Path(out + ".manifest.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
+
+
+write(out, mode)
+for a in also:
+    write(a, also_mode)
 '''
 
 #: Q-265: a fake check (`identity/fake_check.py`): JSON verdict lines and no file; each `--need` file must be there;
@@ -146,6 +157,9 @@ print(json.dumps({"identity": "fake", "holds": True, "verdict": "HOLDS", "lanes"
 
 #: the fake supplied files (git-ignored in the fake repository, as S1's and Q-121's are in this one)
 SUPPLIED = ("results/t_dep.csv", "results/t_s1.csv")
+#: Q-271: one fake builder run writing two supplied files (as `scripts/f13_resolution_map.py` writes F-13's resolution
+#: map and stop reference), git-ignored like the others
+MULTI = ("results/t_map.csv", "results/t_stops.csv")
 
 
 def supply_body(out: str, eol: str = "\n") -> bytes:
@@ -435,7 +449,7 @@ def make_world(tmp: Path) -> World:
     (lead / "tests" / "price_level_allowlist.csv").write_text(ALLOWLIST, encoding="utf-8")
     (lead / "config").mkdir()                                                           # Q-269
     (lead / PACKAGES_REL).write_text(PACKAGES_FILE.read_text(encoding="utf-8"), encoding="utf-8")  # as every file here
-    (lead / ".gitignore").write_text("__pycache__/\n" + "".join(f"{f}\n{f}.manifest.json\n" for f in SUPPLIED),
+    (lead / ".gitignore").write_text("__pycache__/\n" + "".join(f"{f}\n{f}.manifest.json\n" for f in SUPPLIED + MULTI),
                                      encoding="utf-8")
     git(lead, "add", "-A")
     git(lead, "commit", "-q", "-m", "code")

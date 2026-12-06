@@ -229,6 +229,14 @@ SAVINGS = True
 #: the search (a pruned design is a refused cell, never in the surrogate), not an identity-preserving saving.
 PRUNE = True
 PRUNE_ROLES = re.compile(r"survey|round-\d+")
+#: Q-273 (1), E-365's lever 1: the roles whose readings never reach the no-harm floor, so a prefetch for them computes
+#: no real path ahead (`_prefetch`, `survey_parallel.CachedRunner.prefetch(real_ahead=False)`). The plateau's: its
+#: centre and neighbours are read on the plateau's seeds by `plateau_step`, which reads the design arm's composite and
+#: limits only; `no_harm`, the one reader of the real path, is called from `passes_floors` (the promotion and the
+#: finalist order) and `choose_finalists` (the re-read) alone. Exact: the real path is a pure function of (the
+#: schedule, the protocol, the trades hash) and stays a deferral; were one forced on these roles after all, the
+#: survey's process would compute it (`CachedRunner._call`) -- a slowdown, never another value.
+NO_FLOOR_ROLES = frozenset({"plateau"})
 
 
 class SurveyRefused(RuntimeError):
@@ -2066,7 +2074,8 @@ def _prefetch(ctx: Context, designs: Sequence[Mapping[str, Any]], protocol: Any,
     """Q-247 item 4: the runner part computes ahead what these reads will ask for (`survey_parallel.CachedRunner.
     prefetch`, when the part is wrapped), gated as the reads gate them -- the gate's table refusal and, on the prune's
     roles, the prune -- so a design either refuses is not run ahead. Changes no reading: every call is still the
-    survey's, in its order."""
+    survey's, in its order. **Role-aware** (Q-273 (1)): on a role of `NO_FLOOR_ROLES` the real path is not computed
+    ahead (no reading of the role forces it)."""
     rn = getattr(ctx, "runner", None)
     if not callable(getattr(rn, "prefetch", None)):
         return
@@ -2086,7 +2095,7 @@ def _prefetch(ctx: Context, designs: Sequence[Mapping[str, Any]], protocol: Any,
     if prunes(ctx, role):
         pg = lambda rep: _skips(lambda: prune_why(ctx, rep))                                          # noqa: E731
     rn.prefetch([ctx.build_schedule(dict(d)) for d in todo], protocol, table_gate=tg, prune_gate=pg,
-                split=saves(ctx, "split"))
+                split=saves(ctx, "split"), real_ahead=str(role) not in NO_FLOOR_ROLES)
 
 
 def _checkpoint(ctx: Context, label: str) -> None:
@@ -2885,7 +2894,7 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
 
 
 __all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
-           "PRUNE", "PRUNE_ROLES", "PLATEAU_OPTIONAL", "prunes", "prune_report", "prune_why", "prune_audit",
+           "PRUNE", "PRUNE_ROLES", "NO_FLOOR_ROLES", "PLATEAU_OPTIONAL", "prunes", "prune_report", "prune_why", "prune_audit",
            "checkpoint_header", "resume_once_problems",
            "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",

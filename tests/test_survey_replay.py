@@ -125,3 +125,108 @@ def test_the_vendored_offered_cache_source_is_pinned_and_a_change_refuses(monkey
     monkeypatch.setattr(SRP, "cache_source_problems", lambda source=None: bad)
     with pytest.raises(SRP.ReplayRefused, match="source changed"):
         SRP.causal_offered(object(), (1.5,), 22.5)
+
+
+def test_the_source_pin_is_read_once_a_code_object_and_again_for_a_replaced_function(monkeypatch):
+    """Q-264 round 9 (3): `cache_source_problems` hashes each pinned function's source once for its code object --
+    the verdict the same as a fresh read of every source (`source=inspect.getsource`, never memoised) -- and hashes
+    again a function `cache_sources` hands with another code object: a replaced function whose source differs is
+    refused at once (the positive control), and the vendored one, handed back, holds again; a planted `source` is
+    never served from the memo."""
+    assert SRP.cache_source_problems() == [] == SRP.cache_source_problems(inspect.getsource)
+    assert set(SRP._SOURCE_SHA) == set(SRP.CACHE_SOURCES_SHA256)
+    real = SRP.cache_sources
+    for name, fn in real().items():
+        assert SRP._SOURCE_SHA[name][0] is fn.__code__ and SRP._SOURCE_SHA[name][1] == SRP.CACHE_SOURCES_SHA256[name]
+
+    def other(self, *a, **k):                           # a replaced out_of_room: another code object, another source
+        return False
+
+    monkeypatch.setattr(SRP, "cache_sources", lambda: {**real(), "TierSizedDraw.out_of_room": other})
+    bad = SRP.cache_source_problems()
+    assert len(bad) == 1 and bad[0].startswith("TierSizedDraw.out_of_room"), bad
+    monkeypatch.setattr(SRP, "cache_sources", real)
+    assert SRP.cache_source_problems() == []
+    calls = []
+
+    def counting(fn):
+        calls.append(fn)
+        return inspect.getsource(fn)
+
+    assert SRP.cache_source_problems(counting) == [] and len(calls) == len(SRP.CACHE_SOURCES_SHA256)
+
+
+def test_a_wraps_replacement_of_a_pinned_function_is_refused_memo_on_and_off(monkeypatch):
+    """Q-264 round 9 (m-2): a replacement decorated with `functools.wraps(original)` -- whose `inspect.getsource` is
+    the original's (the positive control: without the guard it would pass the pin) -- is refused, on the memo path
+    (after the original's hash is memoised) and on a fresh read (`source=inspect.getsource`), and leaves no memo;
+    the vendored function, handed back, holds again."""
+    import functools
+
+    real = SRP.cache_sources
+    original = real()["TierSizedDraw.out_of_room"]
+    assert SRP.cache_source_problems() == []
+    assert SRP._SOURCE_SHA["TierSizedDraw.out_of_room"][0] is original.__code__
+
+    @functools.wraps(original)
+    def wrapper(self, *a, **k):                         # another code runs; its source read is the original's
+        return False
+
+    assert inspect.getsource(wrapper) == inspect.getsource(original)       # what the guard exists for
+    monkeypatch.setattr(SRP, "cache_sources", lambda: {**real(), "TierSizedDraw.out_of_room": wrapper})
+    for source in (None, inspect.getsource):
+        bad = SRP.cache_source_problems(source)
+        assert len(bad) == 1 and bad[0].startswith("TierSizedDraw.out_of_room: it carries __wrapped__"), (source, bad)
+    assert SRP._SOURCE_SHA["TierSizedDraw.out_of_room"][0] is original.__code__   # the wrapper never memoised
+    monkeypatch.setattr(SRP, "cache_sources", real)
+    assert SRP.cache_source_problems() == [] == SRP.cache_source_problems(inspect.getsource)
+
+
+def test_the_registered_sizing_is_parsed_once_for_each_content_of_its_sources(monkeypatch, tmp_path):
+    """Q-264 round 9 (3): `survey_runner.parsed_once` serves one parse for each content of `PARSED_SOURCES` (the
+    registered sizing and a micro's tick value equal a fresh parse of the vendored files), and parses again when a
+    source's bytes change (the positive control: a planted source file rewritten between calls)."""
+    from extended import VENDOR_STAGE2, use_vendored_stage2
+    from extended import survey_runner as RN
+
+    use_vendored_stage2()
+    import score_fv3_grid as gf
+    from propedge.data.orb_kit import params
+
+    tv = RN.micro_tick_value()
+    q = params("NQ")
+    assert tv == float(q["micro_tick"]) * float(q["micro_point_value"])
+    fresh = gf.sizing_rule(gf.config(VENDOR_STAGE2 / RN.REGISTERED_CONFIG), tv)
+    assert RN.registered_sizing(tv) == fresh and RN.registered_sizing(tv) is RN.registered_sizing(tv)
+    planted = tmp_path / "planted.yaml"
+    planted.write_text("a: 1\n", encoding="utf-8")
+    monkeypatch.setattr(RN, "PARSED_SOURCES", RN.PARSED_SOURCES + (str(planted),))
+    made = []
+
+    def make():
+        made.append(1)
+        return len(made)
+
+    assert RN.parsed_once("probe", 1, make) == 1 and RN.parsed_once("probe", 1, make) == 1 and len(made) == 1
+    assert RN.parsed_once("probe", 2, make) == 2                       # another argument: its own parse
+    planted.write_text("a: 2\n", encoding="utf-8")
+    assert RN.parsed_once("probe", 1, make) == 3 and len(made) == 3    # a changed source is parsed again
+
+
+def test_a_lane_mutates_its_day_draws_so_one_object_a_start_cannot_serve_its_lanes():
+    """Q-273 (2), E-365's lever 5: the proof the brief asks first, and its answer. A lane's draws object
+    (`survey_replay.draws_for_window`, the vendored `SharedDayDraws`) is built from inputs that are not the lane's --
+    every lane of a start reads the same day blocks, by identity, and the same job arguments -- **but a lane's run
+    leaves it unlike a fresh build** (the control: two fresh builds alike): its router's per-path state (counters, the
+    accounts' last turns, the registered draws) and, under the declared threshold, the out-of-room cache the lane
+    filled (`causal_offered`, which refuses a cache not empty). So the object cannot be built once a start and shared,
+    and the share mutant -- one object handed to every lane -- is killed against the replay as built, under both
+    forms of the threshold. The lever is not built; its ceiling is the pilot's `setup` part (`scripts/f13_pilot.py`)."""
+    out = _child("draws-state")
+    assert out["ok"], out
+    for form in ("vendored_d318", "declared"):
+        v = out[form]
+        assert v["same_inputs"] and v["control_equal"] and v["logged_trades"] > 0, (form, v)
+        assert all("router" in c for c in v["changed"]), (form, v["changed"])
+        assert v["shared"]["killed"], (form, v["shared"])
+    assert all("_offered" in c for c in out["declared"]["changed"]), out["declared"]["changed"]

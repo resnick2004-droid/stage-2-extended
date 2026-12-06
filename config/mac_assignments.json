@@ -127,6 +127,30 @@
       "supply": [
         "results/s1_range.csv"
       ]
+    },
+    {
+      "name": "mac-q223-screen-identity",
+      "commit": "691903dc4580727a1343b0c51b12d82874e5868b",
+      "command": "python identity/screen_identity.py",
+      "hours": 8,
+      "mem_gb": 3,
+      "task": "Q-223",
+      "outputs": [],
+      "supply": [
+        "results/f13_resolution_map.csv"
+      ]
+    },
+    {
+      "name": "mac-q238-levers-identity-4",
+      "commit": "49d70b64743b10f69bebbb9a762f5689c9871846",
+      "command": "python identity/topstep_fast_levers_identity.py",
+      "hours": 3,
+      "mem_gb": 4,
+      "task": "Q-238",
+      "outputs": [],
+      "supply": [
+        "results/s1_range.csv"
+      ]
     }
   ],
   "failures_acknowledged": [

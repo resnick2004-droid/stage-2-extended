@@ -40,6 +40,15 @@ class ThreeArg(RuntimeError):
 
 
 UNPICKLABLE_TEXT = "a planted held-out guard in the real path"
+#: Q-273 (1): the plateau's seeds of `tests/test_survey_parallel.py`'s declaration (the first 16 re-read seeds)
+PLATEAU_SEEDS = tuple(W.SPEC["finalists"]["reread_seeds"][:16])
+#: Q-273 (1): a worker's exit code when it computes a real path on the plateau's seeds (`plateau_real_dies`)
+PLATEAU_REAL_EXIT = 71
+PLATEAU_REAL_TEXT = "a real path computed on the plateau's seeds"
+
+
+class PlateauRealForced(RuntimeError):
+    """Q-273 (1): a real path asked for on the plateau's seeds in the survey's own process (`plateau_real_dies`)."""
 
 
 class Runner(SW.Runner):
@@ -47,11 +56,15 @@ class Runner(SW.Runner):
     (Q-263, f-1) raises a `ThreeArg` from every real path -- the worker's `real_path` and the serial run's deferral
     (`design_run`'s thunk) alike, so the two runs force the same failure at the same call; `unpicklable_worker` raises
     it only in a worker process (`multiprocessing.parent_process()`), so the only failure the run can meet is one that
-    crossed back from a worker."""
+    crossed back from a worker. `plateau_real_dies` (Q-273 (1)): a real path asked for on the plateau's seeds kills the
+    worker computing it (`PLATEAU_REAL_EXIT`) and raises `PlateauRealForced` in the survey's own process -- so a run
+    that completes computed none, ahead or forced."""
 
     def __init__(self, kind: str = "plateau", defect: str | None = None, base_q: float = 0.0, prune: str = "on"):
-        super().__init__(kind=kind, defect=defect if defect not in ("lie", "unpicklable", "unpicklable_worker") else None, base_q=base_q)
+        super().__init__(kind=kind, defect=defect if defect not in ("lie", "unpicklable", "unpicklable_worker",
+                                                                     "plateau_real_dies") else None, base_q=base_q)
         self.lie = defect == "lie"
+        self.plateau_real_dies = defect == "plateau_real_dies"
         self.unpicklable = defect == "unpicklable"
         self.unpicklable_worker = defect == "unpicklable_worker"
         self.prune = prune
@@ -72,6 +85,14 @@ class Runner(SW.Runner):
     def real_path(self, schedule, protocol, trades_hash):
         from extended import survey_screen as SCR
 
+        if self.plateau_real_dies and tuple(protocol.seeds) == PLATEAU_SEEDS:
+            # Q-273 (1): none is ever computed for the plateau -- a worker that does leaves at once (a broken pool, the
+            # run crashed), the survey's own process raises
+            if multiprocessing.parent_process() is not None:
+                import os
+
+                os._exit(PLATEAU_REAL_EXIT)
+            raise PlateauRealForced(PLATEAU_REAL_TEXT)
         if self.unpicklable or (self.unpicklable_worker and multiprocessing.parent_process() is not None):
             raise ThreeArg(3, "the real path", UNPICKLABLE_TEXT)
         design = json.loads(schedule[1])

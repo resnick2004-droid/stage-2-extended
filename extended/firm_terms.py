@@ -30,6 +30,8 @@ STAGE2_FILLS = ROOT / "vendor" / "stage2" / "config" / "fills.yaml"
 LUCID_LEDGER = ROOT / "vendor" / "stage2" / "vendor" / "propfirms" / "firms" / "lucid-trading" / "rules.yaml"
 DECLARATION = "prereg/RD-01_firm_contracts.md"
 PLANS = ("TS", "LU", "DT", "FP", "QP")
+#: Q-273 part 2: the most distinct texts `_flat`'s memo keeps (the records' rule texts number a few hundred)
+FLAT_MEMO = 4096
 STRICT, LENIENT = "strict", "lenient"
 
 
@@ -85,7 +87,21 @@ def stage2_value(key: str) -> Any:
     return e["value"]
 
 
+@lru_cache(maxsize=FLAT_MEMO)
+def _flat_str(text: str) -> str:
+    """`_flat` of one `str` (Q-273 part 2, memoised): a pure function of an immutable argument -- it reads no global
+    and no record, and its value is a new `str`, immutable, so a value served from the memo is the value computed. Keyed
+    by the text itself (`lru_cache` compares keys by equality, the whole content), never by a coarser digest."""
+    return " ".join(text.split())
+
+
 def _flat(text: Any) -> str:
+    """The text with every run of whitespace one space. **Memoised for an exact `str`** (Q-273 part 2: the pre-flight
+    flattened the same few record texts millions of times, through `parse` and `modes_terms.s2_note`): `str(text)` of
+    a `str` is the text itself, so `_flat_str(text)` is this function's value; any other type (whose `str` may change,
+    a mutable object's) is flattened afresh, as before."""
+    if type(text) is str:
+        return _flat_str(text)
     return " ".join(str(text).split())
 
 

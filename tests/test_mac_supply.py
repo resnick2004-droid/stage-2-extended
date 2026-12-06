@@ -10,6 +10,12 @@ refuse; the rebuilt file never appears in any pushed tree; a check run's verdict
 no cell; a check that fails, or writes a file, is a failure on record; the schema refuses `outputs: []` for a
 `scripts/` command. Mutants: `tests/mac_agent_mutants.py`, the rows naming this file. No real bars, no engine run,
 no run lock of this machine (the lock is a temporary file).
+
+Q-271: F-13's resolution map and stop reference in the table, one item (one run of `scripts/f13_resolution_map.py`
+writes both), each pin equal to its cites (the F-13 draft, `identity/screen_identity.py`); on the synthetic world, a
+fake builder run writing two files (`MW.MULTI`): the builder runs once whichever is named, both are verified, read-only
+and recorded with their pins; a mismatch in either refuses in hashes; the second file's manifest defects and its
+presence before the rebuild refuse.
 """
 from __future__ import annotations
 
@@ -41,7 +47,11 @@ from extended import mac_supply as MS  # noqa: E402
 
 RC = MW.load_run_clean()
 DEP, S1 = MW.SUPPLIED
+TMAP, TSTOPS = MW.MULTI                     # Q-271: one fake builder run writing two files
 RW_PATH = ROOT / "scripts" / "run_with_linesep.py"
+#: Q-271: F-13's resolution map and stop reference, written by one run of scripts/f13_resolution_map.py (E-357)
+MAP, STOPS = "results/f13_resolution_map.csv", "results/f13_stop_reference.csv"
+Q121, REAL_S1 = "results/q121_vol_descriptive_a1.csv", "results/s1_range.csv"
 
 
 def sha(b: bytes) -> str:
@@ -242,11 +252,17 @@ def test_the_table_is_the_code_s_pins_and_builders():
     vsrc = (ROOT / "scripts" / "vol_descriptive.py").read_text(encoding="utf-8")
     assert q.builder == (re.search(r'^SCRIPT = "([^"]+)"$', vsrc, re.M).group(1),)
     assert [s.path for s in MS.closure([s1.path])] == [q.path, s1.path]
-    for s in MS.SUPPLY.values():
+    # each file's line convention, declared and cited: Q-121's and S1's by the lead's ruling on Q-265, F-13's map and
+    # stop reference by Q-271's byte count of the main tree's copies -- every pinned file written on the PC, CRLF
+    ruling = {q.path: MS.CRLF_RULING, s1.path: MS.CRLF_RULING, MAP: MS.CRLF_Q271}
+    assert {s.path for s in MS.items()} == set(ruling)
+    for s in MS.items():
         assert (ROOT / s.builder[0]).is_file()
-        # the lead's ruling on Q-265: both pins were written on the PC, every line CRLF -- declared, cited
-        assert s.linesep == "crlf" and s.pinned_by.endswith("its line convention: " + MS.CRLF_RULING)
-        assert "the lead's ruling on Q-265" in MS.CRLF_RULING and "byte count" in MS.CRLF_RULING
+        assert s.linesep == "crlf"
+        for pin in s.pins():
+            assert pin.pinned_by.endswith("its line convention: " + ruling[s.path]), pin.path
+    assert "the lead's ruling on Q-265" in MS.CRLF_RULING and "byte count" in MS.CRLF_RULING
+    assert "Q-271" in MS.CRLF_Q271 and "byte count" in MS.CRLF_Q271 and "CRLF" in MS.CRLF_Q271
     assert set(MS.LINESEPS) == set(RW.LINESEPS)                           # the table's conventions are the runner's
 
 
@@ -427,7 +443,8 @@ def test_an_undeclared_line_convention_is_refused(linesep, monkeypatch):
         RC.plan_build([S1])
 
 
-@pytest.mark.parametrize("rel", [p + suf for p in ("results/s1_range.csv", "results/q121_vol_descriptive_a1.csv")
+@pytest.mark.parametrize("rel", [p + suf for p in ("results/s1_range.csv", "results/q121_vol_descriptive_a1.csv",
+                                                    MAP, STOPS)
                                  for suf in ("", ".manifest.json")])
 def test_every_supplied_file_is_git_ignored_here(rel):
     assert subprocess.run(["git", "check-ignore", "-q", rel], cwd=ROOT).returncode == 0
@@ -460,6 +477,116 @@ def test_touches_supply_sees_every_shipped_form():
     assert MS.touches_supply("results/s1_range.csv") and MS.touches_supply("results/q121_vol_descriptive_a1.csv.gz")
     assert MS.touches_supply("results/s1_range.csv.gz") and MS.touches_supply("results/s1_range.csv.manifest.json")
     assert not MS.touches_supply("results/s1_range_other.csv")
+
+
+# ------------------------------------------------------- Q-271: F-13's map and stop reference, one builder run, two pins
+
+_CITE = r'"{key}": \{{"result": "{path}", "sha256": "([0-9a-f]{{64}})"\}}'
+
+
+def _cites(rel: str, key: str, path: str) -> list[str]:
+    """Every sha256 the file `rel` cites for `path` under the parameter `key` (its `{"result": ..., "sha256": ...}`)."""
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    return re.findall(_CITE.format(key=re.escape(key), path=re.escape(path)), text)
+
+
+def _const(rel: str, name: str) -> str:
+    return re.search(rf'^{name} = "([^"]+)"$', (ROOT / rel).read_text(encoding="utf-8"), re.M).group(1)
+
+
+def test_the_f13_files_are_one_builders_two_pins_as_cited():
+    """The table equals the cites: the map's pin is the F-13 draft's `space.params.resolution` and the screen
+    identity's; the stop reference's is the draft's `space.params.stops` and `runner.params.stops` and the screen
+    identity's -- each cite found, every one equal; the builder is the script that writes both (resolution_range's
+    `SCRIPT`, its `RESULT` and `STOPS_RESULT` the two paths, the script's own names), it needs S1 (the S1 path the
+    script reads), and both files are one item: the stop reference's key is the map's builder run."""
+    m = MS.SUPPLY[MAP]
+    draft, ident = "prereg/DRAFT_F-13_topstep_survey.md", "identity/screen_identity.py"
+    map_cites = _cites(draft, "resolution", MAP) + _cites(ident, "resolution", MAP)
+    stop_cites = _cites(draft, "stops", STOPS) + _cites(ident, "stops", STOPS)
+    assert len(_cites(draft, "resolution", MAP)) >= 1 and len(_cites(ident, "resolution", MAP)) == 1
+    assert len(_cites(draft, "stops", STOPS)) >= 2 and len(_cites(ident, "stops", STOPS)) == 1
+    assert set(map_cites) == {m.sha256}
+    assert [p.path for p in m.pins()] == [MAP, STOPS] and m.paths() == (MAP, STOPS)
+    assert set(stop_cites) == {m.pins()[1].sha256}
+    assert MS.SUPPLY[STOPS] is m                                           # one item, keyed by both files
+    rr = "extended/resolution_range.py"
+    assert m.builder == (_const(rr, "SCRIPT"),) == ("scripts/f13_resolution_map.py",)
+    assert _const(rr, "RESULT") == MAP and _const(rr, "STOPS_RESULT") == STOPS
+    fm = "scripts/f13_resolution_map.py"
+    assert {f"results/{_const(fm, 'NAME')}.csv", f"results/{_const(fm, 'STOPS_NAME')}.csv"} == {MAP, STOPS}
+    assert m.needs == (_const("extended/lever_space.py", "S1_RESULT"),) == (REAL_S1,)
+    assert m.verifier == "manifest" and m.linesep == "crlf"
+    for pin in m.pins():
+        assert "E-357" in pin.pinned_by and draft in pin.pinned_by and ident in pin.pinned_by
+    assert "space.params.resolution" in m.pinned_by and "runner.params.stops" in m.pins()[1].pinned_by
+
+
+def test_the_closure_of_the_map_is_q121_s1_and_the_map_each_once():
+    """Either file, or both, or with S1 named too: Q-121, S1 and the map's one builder run, dependencies first, each
+    once -- and run_clean's plan the same."""
+    for names in ([MAP], [STOPS], [MAP, STOPS], [STOPS, MAP], [REAL_S1, MAP, STOPS, Q121]):
+        got = MS.closure(names)
+        assert [s.path for s in got] == [Q121, REAL_S1, MAP], names
+        assert [s.path for s in RC.plan_build(names)] == [Q121, REAL_S1, MAP]
+    assert [p for s in MS.closure([STOPS]) for p in s.paths()] == [Q121, REAL_S1, MAP, STOPS]
+
+
+def test_a_check_run_may_be_supplied_with_either_f13_file_and_neither_is_an_output():
+    for sup in ([MAP], [STOPS], [MAP, STOPS]):
+        assert MA.parse(doc(dict(GOOD, supply=sup))).runs[0].supply == tuple(sup)
+    for out in (MAP, STOPS):
+        assert "is a supplied input" in problems(dict(GOOD, command="python scripts/x.py", outputs=[out]))
+
+
+@pytest.mark.parametrize("form", ["", ".manifest.json", ".gz", ".manifest.json.gz"])
+def test_touches_supply_sees_the_second_file_of_a_run(form):
+    assert MS.touches_supply(STOPS + form) and MS.touches_supply(MAP + form)
+    assert MS.touches_supply(TSTOPS + form) is False                      # the control: not in the real table
+
+
+def test_every_file_of_the_table_is_a_key_and_git_ignored_here():
+    keys = sorted(MS.SUPPLY)
+    assert keys == sorted(p for s in MS.items() for p in s.paths())       # every file a key, every key a file
+    for rel in keys:
+        for r in (rel, rel + ".manifest.json"):
+            assert subprocess.run(["git", "check-ignore", "-q", r], cwd=ROOT).returncode == 0, r
+
+
+def _pin(path: str, eol: str = "\n") -> MS.Pinned:
+    return MS.Pinned(path, sha(MW.supply_body(path, eol)), f"a test's pin ({path})")
+
+
+def test_the_table_refuses_a_file_written_by_two_builders():
+    a = MS.Supplied(TMAP, ("x.py",), "0" * 64, "t", also=(_pin(TSTOPS),))
+    b = MS.Supplied(TSTOPS, ("y.py",), "0" * 64, "t")
+    with pytest.raises(MS.SupplyError, match="written by two"):
+        MS.table(a, b)
+    with pytest.raises(MS.SupplyError, match="written by two"):
+        MS.table(MS.Supplied(TMAP, ("x.py",), "0" * 64, "t", also=(_pin(TMAP),)))
+    assert set(MS.table(a)) == {TMAP, TSTOPS} and MS.table(a)[TSTOPS] is a
+
+
+def test_the_closure_refuses_a_key_not_its_items_file(monkeypatch):
+    """A hand-made table whose key names a file its item does not write (the index broken) is refused, and an item
+    whose second file is not a key is refused too (`touches_supply` and the schema read the keys)."""
+    a = MS.Supplied(TMAP, ("x.py",), "0" * 64, "t", also=(_pin(TSTOPS),))
+    monkeypatch.setattr(MS, "SUPPLY", {TMAP: a, "results/t_other.csv": a, TSTOPS: a})
+    with pytest.raises(MS.SupplyError, match="is not a file its builder writes"):
+        MS.closure([TMAP])
+    monkeypatch.setattr(MS, "SUPPLY", {TMAP: a})
+    with pytest.raises(MS.SupplyError, match="is not a key of the table"):
+        MS.closure([TMAP])
+    monkeypatch.setattr(MS, "SUPPLY", {TMAP: a, TSTOPS: a})
+    assert [s.path for s in MS.closure([TSTOPS])] == [TMAP]
+
+
+def test_run_clean_refuses_a_second_file_not_a_plain_results_csv(monkeypatch):
+    bad = MS.Supplied(TMAP, ("x.py",), "0" * 64, "t", linesep="lf",
+                      also=(MS.Pinned("results/sub/t.csv", "0" * 64, "t"),))
+    monkeypatch.setattr(MS, "SUPPLY", {TMAP: bad, "results/sub/t.csv": bad})
+    with pytest.raises(SystemExit, match="is not a plain results/ CSV"):
+        RC.plan_build([TMAP])
 
 
 # ----------------------------------------------------------------------------------------------- the text guard
@@ -632,6 +759,109 @@ def test_a_supplied_file_already_in_the_checkout_is_refused_never_overwritten(wo
     text = log.read_text(encoding="utf-8")
     assert "exist in the checkout before the rebuild" in text and "fake build" not in text
     assert (wt / DEP).read_bytes() == b"left here" and not (wt / S1).exists()
+
+
+def multi_table(map_eol="\n", stops_eol="\n", mode="lf", also_mode=None, linesep="lf") -> dict:
+    """Q-271: `fake_table()`'s DEP and S1, and one builder run writing `TMAP` and `TSTOPS` (TMAP's item, needing S1,
+    as F-13's map's builder needs S1); each pin the fake builder's bytes at its `*_eol`."""
+    argv = ("scripts/fake_build.py", "--out", TMAP, "--needs", S1, "--also", TSTOPS, "--mode", mode)
+    if also_mode is not None:
+        argv += ("--also-mode", also_mode)
+    m = MS.Supplied(path=TMAP, builder=argv, sha256=sha(MW.supply_body(TMAP, map_eol)), pinned_by="a test's pin (map)",
+                    needs=(S1,), linesep=linesep,
+                    also=(MS.Pinned(TSTOPS, sha(MW.supply_body(TSTOPS, stops_eol)), "a test's pin (stops)"),))
+    return MS.table(*fake_table(linesep=linesep).values(), m)
+
+
+def _builds(log: list[str], path: str) -> int:
+    """How many times the fake builder ran for `path` (its first line, one a run)."""
+    return sum(1 for x in log if x.startswith("fake build ") and x.split()[2] == path)
+
+
+@pytest.mark.parametrize("supply", [(TMAP,), (TSTOPS,), (TMAP, TSTOPS)])
+def test_one_builder_run_writes_both_files_each_at_its_pin(world, monkeypatch, supply):
+    """Q-271: whichever of the two files the assignment names, the builder runs once, after S1 and Q-121's stand-in,
+    and both files are verified (raw sha256, manifest), read-only, recorded with their pins, never shipped."""
+    monkeypatch.setattr(MS, "SUPPLY", multi_table())
+    world.assign([check_entry(world, supply=supply, need=(TMAP, TSTOPS))])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+    log = (world.runs / "t-check.log").read_text(encoding="utf-8").splitlines()
+    assert [_builds(log, p) for p in (DEP, S1, TMAP, TSTOPS)] == [1, 1, 1, 0]   # one run writes both
+    builds = [x for x in log if x.startswith("SUPPLY BUILD")]
+    verified = [x for x in log if x.startswith("SUPPLY VERIFIED")]
+    assert [x.split()[2].rstrip(":") for x in builds] == [DEP, S1, TMAP]
+    assert [x.split()[2].rstrip(":") for x in verified] == [DEP, S1, TMAP]
+    assert TSTOPS in builds[2] and TSTOPS in verified[2] and TSTOPS not in builds[1] + verified[1]
+    assert {"supplied input present: " + TMAP, "supplied input present: " + TSTOPS} <= set(log)
+    assert log[-1] == "EXIT 0"
+    wt = world.runs / "t-check"
+    for rel in (TMAP, TSTOPS):
+        assert (wt / rel).read_bytes() == MW.supply_body(rel)
+        assert not os.access(wt / rel, os.W_OK) and not os.access(wt / (rel + ".manifest.json"), os.W_OK)
+    rec = json.loads((world.runs / "t-check.supply.json").read_text(encoding="utf-8"))
+    pins = {f["path"]: f.get("pinned_sha256") for f in rec["files"]}
+    assert set(pins) == {p + suf for p in (DEP, S1, TMAP, TSTOPS) for suf in ("", ".manifest.json")}
+    assert pins[TMAP] == MS.SUPPLY[TMAP].sha256 and pins[TSTOPS] == MS.SUPPLY[TMAP].pins()[1].sha256
+    run_json = json.loads(MW.git(world.origin, "show", "refs/heads/mac/t-check:run.json"))
+    assert run_json["supply"]["files"][TSTOPS] == {"sha256": pins[TSTOPS], "pinned_sha256": pins[TSTOPS]}
+    assert not [p for p in all_origin_paths(world) if "t_map" in p or "t_stops" in p]
+
+
+@pytest.mark.parametrize("which", ["map", "stops", "both"])
+def test_a_mismatch_in_either_file_refuses_in_hashes(world, monkeypatch, which):
+    """Q-271: one builder run, two pins: either file's raw sha256 differing (here the pin is the CRLF form, the bytes
+    LF) refuses the run before its command, said in hashes only, the file named; the other file, matching, is not
+    called a mismatch; the builder ran once; nothing is converted."""
+    eols = {"map": ("\r\n", "\n"), "stops": ("\n", "\r\n"), "both": ("\r\n", "\r\n")}[which]
+    monkeypatch.setattr(MS, "SUPPLY", multi_table(map_eol=eols[0], stops_eol=eols[1]))
+    world.assign([check_entry(world, supply=(TMAP,), need=(TMAP, TSTOPS))])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED
+    log = (world.runs / "t-check.log").read_text(encoding="utf-8").splitlines()
+    assert log[-1] == f"EXIT {RC.SUPPLY_REFUSED}" and "fake check" not in "\n".join(log)
+    assert _builds(log, TMAP) == 1 and not [x for x in log if x.startswith("SUPPLY VERIFIED " + TMAP)]
+    reason = failed(world, "t-check")["reason"]
+    assert reason.startswith("the supply refused the run before its command")
+    for rel, eol in ((TMAP, eols[0]), (TSTOPS, eols[1])):
+        got, pin = sha(MW.supply_body(rel, "\n")), sha(MW.supply_body(rel, eol))
+        if eol == "\n":
+            assert f"{rel}: its raw sha256" not in reason                  # the matching file is not refused
+        else:
+            assert f"{rel}: its raw sha256 is {got}, not the pinned {pin}" in reason and "line endings only" in reason
+    assert "london" not in reason and "1.25" not in reason and "session,k_lo" not in reason   # never a byte
+    assert world.mac_refs_on_origin() == []
+
+
+@pytest.mark.parametrize("also_mode,why", [
+    ("nomanifest", "its builder wrote no " + TSTOPS + " with its manifest"),
+    ("wrongname", "its manifest names 'other.csv'"),
+    ("wrongcommit", "its manifest's commit"),
+    ("badsha", "its manifest's sha256 is not the file's"),
+    ("wrongrun", "its manifest is not from this clean run ('another-run')"),
+])
+def test_the_second_files_manifest_not_this_checkouts_refuses(world, monkeypatch, also_mode, why):
+    monkeypatch.setattr(MS, "SUPPLY", multi_table(also_mode=also_mode))
+    world.assign([check_entry(world, supply=(TMAP,), need=(TMAP, TSTOPS))])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED
+    reason = failed(world, "t-check")["reason"]
+    assert f"{TSTOPS}: {why}" in reason and f"{TMAP}: " not in reason          # the map itself is this checkout's
+    assert "fake check" not in (world.runs / "t-check.log").read_text(encoding="utf-8")
+
+
+def test_the_second_file_already_in_the_checkout_is_refused_never_overwritten(world, monkeypatch):
+    monkeypatch.setattr(MS, "SUPPLY", multi_table())
+    wt = world.mac
+    (wt / TSTOPS).parent.mkdir(parents=True, exist_ok=True)
+    (wt / TSTOPS).write_bytes(b"left here")
+    log = world.tmp / "already2.log"
+    with open(log, "w", encoding="utf-8") as f:
+        rec, extra, rc = RC.build_supply(wt, RC.plan_build([TMAP]), dict(os.environ), log, f, None)
+    assert (rec, extra, rc) == (None, {}, RC.SUPPLY_REFUSED)
+    text = log.read_text(encoding="utf-8")
+    assert "exist in the checkout before the rebuild" in text and TSTOPS in text and "fake build" not in text
+    assert (wt / TSTOPS).read_bytes() == b"left here" and not (wt / TMAP).exists()
 
 
 @pytest.mark.parametrize("verifier", ["s1-range", "", "S1_RANGE"])

@@ -46,4 +46,20 @@ def working_set_mb(peak: bool = False) -> float:
         return float("nan")
 
 
-__all__ = ["working_set_mb"]
+def private_mb(peak: bool = False) -> float:
+    """Q-273 part 2 (the red team's B-1): the process's **private commit** (`PagefileUsage`, private bytes), or its
+    peak since the process started (`PeakPagefileUsage`), in MB -- what the process has committed whether or not
+    Windows keeps it resident: under memory pressure the working set is trimmed, the commit is not, so the commit is
+    the reading a memory bound is read on. NaN where unreadable, as `working_set_mb`."""
+    try:
+        ctypes, PMC, k32, psapi = _api()
+        c = PMC()
+        c.cb = ctypes.sizeof(PMC)
+        if not psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+            return float("nan")
+        return (c.PeakPagefileUsage if peak else c.PagefileUsage) / 2**20
+    except Exception:                                   # noqa: BLE001
+        return float("nan")
+
+
+__all__ = ["working_set_mb", "private_mb"]
