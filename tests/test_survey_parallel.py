@@ -636,6 +636,69 @@ def test_the_workers_world_loads_are_staggered_and_the_unstaggered_mutant_overla
     assert any(b[1] < a[2] for a, b in zip(iv, iv[1:])), iv             # the mutant's loads overlap: killed
 
 
+def test_the_surveys_own_world_load_waits_for_the_workers_and_the_unguarded_mutant_overlaps(tmp_path):
+    """Q-273 part 2 (the red team's B-1): once the pool exists, a call computed in the survey's own process (its inner
+    runner's lazy world, three seconds) loads under the workers' lock, so its load overlaps no worker's (two workers
+    spawned by a submit just before); the mutant that loads it outside the lock (`_own_world` a no-op, the part-1
+    code) overlaps a worker's load -- the check can fail. The values are each call's own either way."""
+    import stagger_world as SGW
+
+    from extended import search_space as SS
+
+    p = SS.Protocol("composite", (("2020-01-02", "2023-12-29"),), (1, 2), 0)
+
+    def run(guarded: bool, log: Path):
+        part = {"id": "stagger_world:make_runner", "params": {"log": str(log), "load_s": 3.0}}
+        cr = SPL.CachedRunner(SGW.make_runner(str(log), 3.0), part=part, fixture=True, workers=2)
+        if not guarded:
+            cr._own_world = lambda: None                    # the mutant: the survey's load outside the lock
+        try:
+            futs = cr._submit([[("table_keys", ({"d": i}, p))] for i in range(2)])
+            here = cr.table_keys({"d": 9}, p)               # computed in this process: its world loaded here
+            got = [f.result() for f in futs]
+        finally:
+            cr.close()
+        return here, got, SGW.intervals(log)
+
+    here, got, iv = run(True, tmp_path / "guarded")
+    assert here == os.getpid() and all(st == "ok" for b in got for st, _ in b), (here, got)
+    assert len(iv) == 3 and os.getpid() in {x[0] for x in iv}, iv
+    assert all(b[1] >= a[2] for a, b in zip(iv, iv[1:])), iv           # no two loads overlap, the survey's among them
+    here, got, iv = run(False, tmp_path / "mutant")
+    assert len(iv) == 3 and any(b[1] < a[2] for a, b in zip(iv, iv[1:])), iv   # the mutant overlaps: killed
+
+
+def test_the_surveys_own_load_never_waits_on_a_lock_no_live_worker_can_release(tmp_path, monkeypatch):
+    """Q-273 part 2: a lock held by a worker that died is never released (a multiprocessing lock is not freed with its
+    holder); `_own_world` waits for it in `GATE_POLL_S` steps only while a worker is alive (`_workers_alive`), then
+    loads -- never a hang. The positive control: with a worker reported alive, it is still waiting after a second;
+    released, it loads. Without a pool, or with the world loaded, it takes no lock at all."""
+    import threading
+
+    import stagger_world as SGW
+
+    monkeypatch.setattr(SPL, "GATE_POLL_S", 0.05)
+    cr = SPL.CachedRunner(SGW.make_runner(str(tmp_path / "dead"), 0.0), workers=1)
+    assert cr._gate is None and not cr._workers_alive()
+    cr._own_world()
+    assert SPL.lazy_world(cr.inner)                           # no pool: nothing loaded ahead of the call
+    held = threading.Lock()
+    held.acquire()                                            # the dead worker's lock, never released
+    cr._gate = held
+    cr._own_world()
+    assert not SPL.lazy_world(cr.inner) and held.locked()     # loaded without it; the lock left as it was
+    alive = SPL.CachedRunner(SGW.make_runner(str(tmp_path / "alive"), 0.0), workers=1)
+    alive._gate = held
+    monkeypatch.setattr(alive, "_workers_alive", lambda: True)
+    t = threading.Thread(target=alive._own_world, daemon=True)
+    t.start()
+    t.join(1.0)
+    assert t.is_alive() and SPL.lazy_world(alive.inner)       # a live worker's lock is waited for
+    held.release()
+    t.join(5.0)
+    assert not t.is_alive() and not SPL.lazy_world(alive.inner) and not held.locked()
+
+
 def test_a_world_load_that_raises_in_the_initializer_is_left_to_the_first_call(tmp_path):
     """Q-273 (3): a load refused in a worker's initializer neither breaks the pool nor is swallowed: the worker's first
     call loads again and its refusal is raised at the survey's call (a refusal, never `WorkerCrashed`); in-process,
@@ -671,6 +734,8 @@ def test_the_survey_runner_loads_its_world_lazily_so_the_stagger_acts_on_it():
     from extended import survey_seeds as SVS
     from extended import walker as WK
 
-    rn = SP.make_runner(coin_role=SVS.PILOT_ROLE, side_rules=dict(RN.SIDE_RULES),
+    # m-3: not the pilot's role; the runner admits only the survey's coin role and the pilot's (the tests' role is
+    # refused by `DesignRunner`), so the coin role, as the other runner unit tests take it -- nothing is drawn here
+    rn = SP.make_runner(coin_role=SVS.COIN_ROLE, side_rules=dict(RN.SIDE_RULES),
                         source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": WK.slot(14, 30)}})
     assert SPL.lazy_world(rn) and rn._world is None

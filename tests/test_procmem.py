@@ -110,3 +110,26 @@ def test_a_failure_reads_nan(monkeypatch) -> None:
         raise OSError("no psapi")
     monkeypatch.setattr(procmem, "_api", broken)
     assert math.isnan(procmem.working_set_mb()) and math.isnan(procmem.working_set_mb(peak=True))
+
+
+@pytest.mark.skipif(not WINDOWS, reason="psapi is Windows'; elsewhere the reader returns NaN")
+def test_the_private_commit_reader_reads_the_commit_and_sees_an_allocation() -> None:
+    """Q-273 part 2 (the red team's B-1): `private_mb` reads the private commit (`PagefileUsage`), positive and at most
+    its peak; an allocation of 64 MB touched page by page raises it by at least most of that (the commit, which a
+    trimmed working set would not show once paged out), and its peak never falls; a failure reads NaN."""
+    before, peak0 = procmem.private_mb(), procmem.private_mb(peak=True)
+    assert 0 < before <= peak0
+    blob = bytearray(64 * 2**20)
+    for i in range(0, len(blob), 4096):
+        blob[i] = 1
+    after = procmem.private_mb()
+    assert after - before >= 48, (before, after)
+    assert procmem.private_mb(peak=True) >= max(peak0, after)
+    del blob
+
+
+def test_a_private_commit_failure_reads_nan(monkeypatch) -> None:
+    def broken():
+        raise OSError("no psapi")
+    monkeypatch.setattr(procmem, "_api", broken)
+    assert math.isnan(procmem.private_mb()) and math.isnan(procmem.private_mb(peak=True))

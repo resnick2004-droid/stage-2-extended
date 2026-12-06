@@ -428,10 +428,12 @@ def _outside_uses(base: Path, hits: set[str]) -> set[str]:
 
 def test_the_block_nowhere_else() -> None:
     tracked = _git_hits(ROOT)
-    assert not _outside_uses(ROOT, tracked),         f"a literal of the block outside its declared uses: {sorted(_outside_uses(ROOT, tracked))}"
+    assert not _outside_uses(ROOT, tracked), \
+        f"a literal of the block outside its declared uses: {sorted(_outside_uses(ROOT, tracked))}"
     working = _working_hits(ROOT)
     assert DECLARED_USES[0] in working, "the scan must find the draft's own table (positive control)"
-    assert not _outside_uses(ROOT, working),         f"a literal of the block outside its declared uses: {sorted(_outside_uses(ROOT, working))}"
+    assert not _outside_uses(ROOT, working), \
+        f"a literal of the block outside its declared uses: {sorted(_outside_uses(ROOT, working))}"
 
 
 def test_only_the_declared_manifest_may_carry_its_roles_seed(tmp_path: Path) -> None:
