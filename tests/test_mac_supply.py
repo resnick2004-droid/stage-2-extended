@@ -16,6 +16,11 @@ writes both), each pin equal to its cites (the F-13 draft, `identity/screen_iden
 fake builder run writing two files (`MW.MULTI`): the builder runs once whichever is named, both are verified, read-only
 and recorded with their pins; a mismatch in either refuses in hashes; the second file's manifest defects and its
 presence before the rebuild refuse.
+
+Q-272 (the red team's m-1, m-2, m-4 on Q-271): each manifest's `script` must be its item's builder, and the manifests
+of one builder run must carry the same `script` and `provenance.clean_run` (`run_clean.one_run_words`) -- the binding
+read from the files alone; every real builder passes its own `SCRIPT` to `write_result`; the cite test also reads
+E-357, the pins' origin row; the closure's second index check has its own mutant (S23b).
 """
 from __future__ import annotations
 
@@ -521,6 +526,12 @@ def test_the_f13_files_are_one_builders_two_pins_as_cited():
     for pin in m.pins():
         assert "E-357" in pin.pinned_by and draft in pin.pinned_by and ident in pin.pinned_by
     assert "space.params.resolution" in m.pinned_by and "runner.params.stops" in m.pins()[1].pinned_by
+    # Q-272 (m-2): the pins' origin row, E-357, cites each file with exactly its pin, and no other hash
+    rows = [x for x in (ROOT / "DECISIONS.md").read_text(encoding="utf-8").splitlines() if x.startswith("| E-357 |")]
+    assert len(rows) == 1
+    for pin in m.pins():
+        assert re.findall(rf"`{re.escape(pin.path)}`, ([0-9a-f]{{64}})\)", rows[0]) == [pin.sha256], pin.path
+    assert set(re.findall(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", rows[0])) == {p.sha256 for p in m.pins()}
 
 
 def test_the_closure_of_the_map_is_q121_s1_and_the_map_each_once():
@@ -695,6 +706,8 @@ def test_a_mismatch_refuses_with_a_hash_only_reason(world, monkeypatch):
     (dict(s1_mode="badsha"), "its manifest's sha256 is not the file's"),
     (dict(s1_mode="wrongname"), "its manifest names 'other.csv'"),
     (dict(s1_mode="wrongrun"), "its manifest is not from this clean run ('another-run')"),
+    (dict(s1_mode="wrongscript"), "its manifest's script is 'scripts/other_build.py', not the item's builder "
+                                  "'scripts/fake_build.py'"),
     (dict(s1_verifier="s1_range"), "load_range refused it"),
 ])
 def test_a_rebuild_not_this_checkouts_refuses(world, monkeypatch, change, why):
@@ -840,6 +853,7 @@ def test_a_mismatch_in_either_file_refuses_in_hashes(world, monkeypatch, which):
     ("wrongcommit", "its manifest's commit"),
     ("badsha", "its manifest's sha256 is not the file's"),
     ("wrongrun", "its manifest is not from this clean run ('another-run')"),
+    ("wrongscript", "its manifest's script is 'scripts/other_build.py', not the item's builder 'scripts/fake_build.py'"),
 ])
 def test_the_second_files_manifest_not_this_checkouts_refuses(world, monkeypatch, also_mode, why):
     monkeypatch.setattr(MS, "SUPPLY", multi_table(also_mode=also_mode))
@@ -849,6 +863,83 @@ def test_the_second_files_manifest_not_this_checkouts_refuses(world, monkeypatch
     reason = failed(world, "t-check")["reason"]
     assert f"{TSTOPS}: {why}" in reason and f"{TMAP}: " not in reason          # the map itself is this checkout's
     assert "fake check" not in (world.runs / "t-check.log").read_text(encoding="utf-8")
+
+
+def test_one_runs_manifests_naming_two_clean_runs_refuse(world, monkeypatch):
+    """Q-272 (m-1): each manifest alone passes (its pin, its commit, this run's name, its builder), but the second's
+    `provenance.clean_run` is not the first's -- the files do not read as one invocation: refused before the command,
+    led by the item; the per-file reasons are absent."""
+    monkeypatch.setattr(MS, "SUPPLY", multi_table(also_mode="otherclean"))
+    world.assign([check_entry(world, supply=(TMAP,), need=(TMAP, TSTOPS))])
+    a, said = agent(world)
+    assert a.wake() == AG.FAILED
+    reason = failed(world, "t-check")["reason"]
+    assert f"{TMAP}: the manifests of its one builder run differ in provenance.clean_run ({TMAP}, {TSTOPS})" in reason
+    assert "differ in script" not in reason and f"{TSTOPS}: its manifest" not in reason
+    assert "fake check" not in (world.runs / "t-check.log").read_text(encoding="utf-8")
+
+
+def test_a_single_files_clean_run_record_is_not_compared(world, monkeypatch):
+    """The control for the test above: the same manifest (another checkout named in its clean-run record) on an item
+    that writes one file has nothing to be compared with, and every per-file check passes: the run goes ahead."""
+    monkeypatch.setattr(MS, "SUPPLY", fake_table(s1_mode="otherclean"))
+    world.assign([check_entry(world)])
+    a, said = agent(world)
+    assert a.wake() == AG.OK, said
+
+
+def _manifests(wt: Path, **fields) -> None:
+    """Write a manifest for `TMAP` and `TSTOPS` in `wt`, each `{script, provenance: {clean_run}}`; `fields` maps a
+    path to its replacement manifest (a dict, or a str written as raw text)."""
+    base = {"script": "scripts/fake_build.py", "provenance": {"clean_run": {"name": "r", "marker": "S2X_CLEAN_RUN"}}}
+    for rel in (TMAP, TSTOPS):
+        m = fields.get(rel, base)
+        p = wt / (rel + ".manifest.json")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(m if isinstance(m, str) else json.dumps(m), encoding="utf-8")
+
+
+def test_one_run_words_compares_script_and_clean_run_across_one_runs_manifests(tmp_path):
+    """`one_run_words` itself, on hand-made manifests: equal -> no reason; a different `script` (a check computed
+    apart from the per-file one, which would also refuse it) or `clean_run` -> named; an unreadable one -> refused; an
+    item writing one file -> nothing compared."""
+    item = MS.Supplied(TMAP, ("scripts/fake_build.py",), "0" * 64, "t", also=(_pin(TSTOPS),))
+    base = {"script": "scripts/fake_build.py", "provenance": {"clean_run": {"name": "r", "marker": "S2X_CLEAN_RUN"}}}
+    cases = [({}, []),
+             ({TSTOPS: dict(base, script="scripts/x.py")}, ["script"]),
+             ({TSTOPS: dict(base, provenance={"clean_run": {"name": "r2", "marker": "S2X_CLEAN_RUN"}})},
+              ["provenance.clean_run"]),
+             ({TSTOPS: dict(base, provenance={})}, ["provenance.clean_run"]),
+             ({TMAP: {"script": "scripts/x.py", "provenance": {}}}, ["script", "provenance.clean_run"])]
+    for i, (fields, differ) in enumerate(cases):
+        wt = tmp_path / f"c{i}"
+        _manifests(wt, **fields)
+        assert RC.one_run_words(wt, item) == [
+            f"{TMAP}: the manifests of its one builder run differ in {f} ({TMAP}, {TSTOPS})" for f in differ], fields
+    wt = tmp_path / "bad"
+    _manifests(wt, **{TSTOPS: "[not json"})
+    assert RC.one_run_words(wt, item) == [f"{TMAP}: a manifest of its builder run is not readable JSON"]
+    assert RC.one_run_words(wt, MS.Supplied(TMAP, ("scripts/fake_build.py",), "0" * 64, "t")) == []
+    assert RC.ONE_RUN_FIELDS == ("script", "provenance.clean_run")
+
+
+def test_every_real_builder_writes_its_own_script_into_its_manifest():
+    """Q-272 (m-1): run_clean requires a manifest's `script` to be its item's builder; each real builder passes a
+    `script=` to every `write_result` it calls, and that name is the module constant equal to the item's builder
+    (`SCRIPT`; F-13's map builder `RES.SCRIPT`, resolution_range's)."""
+    consts = {"SCRIPT": None, "RES.SCRIPT": _const("extended/resolution_range.py", "SCRIPT")}
+    for s in MS.items():
+        src = (ROOT / s.builder[0]).read_text(encoding="utf-8")
+        calls = re.findall(r"write_result\((?:[^()]|\([^()]*\))*?script=([A-Za-z_.]+)", src)
+        assert calls and len(calls) == len(s.pins()), (s.path, calls)    # one write a file of the item
+        for name in calls:
+            assert name in consts, (s.path, name)
+            value = consts[name]
+            if value is None:                                               # the script's own SCRIPT
+                m = re.search(r'^SCRIPT = (?:"([^"]+)"|S\.SCRIPT)$', src, re.M)
+                from extended import s1_range as S1R
+                value = m.group(1) or S1R.SCRIPT
+            assert value == s.builder[0], (s.path, name, value)
 
 
 def test_the_second_file_already_in_the_checkout_is_refused_never_overwritten(world, monkeypatch):

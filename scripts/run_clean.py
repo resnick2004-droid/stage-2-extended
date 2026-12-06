@@ -98,7 +98,10 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
    of its files is named (`mac_supply.closure` gives its item once); every file it writes must be absent before it
    runs, and after it **each** is checked against its own pin and manifest (`verify_file`) -- a difference in any one
    refuses the run, each reason led by its file and said in hashes only -- and each is made read-only and recorded
-   with its pin.
+   with its pin. **The binding from the files alone** (Q-272, the red team's m-1 on Q-271): each manifest's `script`
+   must be the item's builder (`builder[0]`), and the manifests of one builder run must carry the same `script` and
+   the same `provenance.clean_run` -- so the two files are tied to one invocation by their own manifests, not only by
+   the fresh checkout.
 """
 from __future__ import annotations
 
@@ -449,9 +452,18 @@ def _verify_s1(path: Path) -> tuple[bool, str]:
     return bool(ok), str(msg)
 
 
-def verify_file(wt: Path, item: MS.Pinned, head: str) -> list[str]:
-    """Why one rebuilt file `item` (a file and its pin) in `wt` is refused (empty: it is the pinned file, this
-    checkout's): the pin first, its words hashes only; then its manifest."""
+def _manifest(wt: Path, rel: str) -> dict | None:
+    """The manifest of the rebuilt file `rel` in `wt`, or None when it is not readable JSON."""
+    try:
+        m = json.loads((wt / (rel + MANIFEST_SUFFIX)).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return m if isinstance(m, dict) else None
+
+
+def verify_file(wt: Path, item: MS.Pinned, head: str, script: str) -> list[str]:
+    """Why one rebuilt file `item` (a file and its pin) in `wt`, written by the builder `script`, is refused (empty: it
+    is the pinned file, this checkout's, its builder's): the pin first, its words hashes only; then its manifest."""
     p, mp = wt / item.path, wt / (item.path + MANIFEST_SUFFIX)
     if not p.is_file() or not mp.is_file():
         return [f"its builder wrote no {item.path} with its manifest"]
@@ -475,14 +487,41 @@ def verify_file(wt: Path, item: MS.Pinned, head: str) -> list[str]:
     clean = (m.get("provenance") or {}).get("clean_run") or {}
     if clean.get("name") != wt.name:
         why.append(f"its manifest is not from this clean run ({clean.get('name')!r})")
+    if m.get("script") != script:                              # Q-272 (m-1): the item's own builder wrote it
+        why.append(f"its manifest's script is {str(m.get('script'))[:80]!r}, not the item's builder {script!r}")
     return why
+
+
+#: the manifest fields every file of one builder run must carry equal (Q-272, m-1): one invocation, from the files
+ONE_RUN_FIELDS = ("script", "provenance.clean_run")
+
+
+def _field(m: dict, dotted: str):
+    for k in dotted.split("."):
+        m = m.get(k) if isinstance(m, dict) else None
+    return m
+
+
+def one_run_words(wt: Path, item: MS.Supplied) -> list[str]:
+    """Why the manifests of `item`'s files do not read as one builder run (empty: one file, or every `ONE_RUN_FIELDS`
+    field equal across them)."""
+    paths = item.paths()
+    if len(paths) < 2:
+        return []
+    ms = [_manifest(wt, p) for p in paths]
+    if any(m is None for m in ms):
+        return [f"{item.path}: a manifest of its builder run is not readable JSON"]
+    return [f"{item.path}: the manifests of its one builder run differ in {f} ({', '.join(paths)})"
+            for f in ONE_RUN_FIELDS if any(_field(m, f) != _field(ms[0], f) for m in ms[1:])]
 
 
 def verify_built(wt: Path, item: MS.Supplied, head: str) -> list[str]:
     """Why the rebuilt `item` in `wt` is refused, each reason led by its file (empty: every file its builder run
     writes is its pinned file, this checkout's -- Q-271: each checked, a difference in any refuses); then, all
     passing, its verifier on its first file."""
-    why = [f"{pin.path}: {w}" for pin in item.pins() for w in verify_file(wt, pin, head)]
+    why = [f"{pin.path}: {w}" for pin in item.pins() for w in verify_file(wt, pin, head, item.builder[0])]
+    if not why:
+        why = one_run_words(wt, item)
     if not why and item.verifier == "s1_range":
         ok, msg = _verify_s1(wt / item.path)
         if not ok:
