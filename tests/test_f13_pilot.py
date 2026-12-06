@@ -10,7 +10,11 @@ heavy run). On synthetic runners and a manual clock only:
   none read past the cap (Q-263 (5)); the m-2 check after every timed call, its peak beside (f-6); the record's
   pickle naming only classes a fresh interpreter imports (f-5, a by-path and an unimportable module its positive
   controls); the record's bytes with and without positions;
-* **the pre-flight** refuses cheaply where S1 is not supplied (this tree), and holds where it is.
+* **the pre-flight** refuses cheaply where S1 is not supplied (this tree), and holds where it is -- cheaply read as
+  no world loaded and no bar authorised, and its own CPU seconds (Q-273 (6)), a mutant loading the world caught;
+* **Q-273**: the plateau's term without the real path (1) and on the counted reads a candidate (4), the plateau
+  counts hand-checked on the toy space (4), the current memory beside the peak, the steady memory and the staggered
+  worker count with its transient refusal (3).
 """
 from __future__ import annotations
 
@@ -128,7 +132,7 @@ def test_the_projection_is_c_u_over_w():
     screen = 14 * (1.5 + u_s * (0.1 + 0.2)) + u_s * 0.4
     deciding = (3 + 4) * u_d * (0.1 + 0.2) + 4 * 1.5 + u_d * 0.4
     reread = 2 * u_r * 0.3 + u_r * 0.4
-    plateau = 5 * (1.5 + u_p * 0.3) + u_p * 0.4
+    plateau = 5 * (1.5 + u_p * 0.1) + u_p * 0.4           # Q-273 (1): the design arm only, no real path
     stress = 1 * 2 * u_d * 0.1
     for w in (1, 2):
         assert v[(f"screen:w{w}", "seconds")] == pytest.approx(screen / w)
@@ -136,12 +140,40 @@ def test_the_projection_is_c_u_over_w():
         assert v[(f"reread:w{w}", "seconds")] == pytest.approx(reread / w)
         assert v[(f"plateau:w{w}", "seconds")] == pytest.approx(plateau / w)
         assert v[(f"stress:w{w}", "seconds")] == pytest.approx(stress / w)
-        tot = (screen + deciding + reread + plateau + stress) / w + 100.0
+        tot = (screen + deciding + reread + plateau + stress) / w + 100.0 * (w + 1) / 2   # Q-273 (3): staggered loads
         assert v[(f"total:w{w}", "seconds")] == pytest.approx(tot)
         assert v[(f"total:w{w}", "hours")] == pytest.approx(tot / 3600.0)
     assert v[("screen:w1", "readings")] == 14 and v[("plateau:w1", "readings")] == 5
     with pytest.raises(PI.PilotRefused):
         PI.project(rows[:-2], sz, screen_starts=3, all_starts=6, stress_arms=2, workers=[1])
+
+
+def test_the_plateau_term_charges_no_real_path_and_reads_the_counted_neighbours():
+    """Q-273 (1) and (4): the plateau's projected seconds move with the design arm's deciding cost and not at all with
+    the real path's (the plateau never computes one, `survey.NO_FLOOR_ROLES`) -- the positive control: the deciding
+    phase, which does read the real path, moves; and with `plateau_reads` the plateau's reads a candidate are that
+    count (not k_max), scaling its term linearly; a count that is not finite and non-negative refuses."""
+    sz = {"survey": 10, "rounds": 4, "batch": 2, "screen_rounds": 2, "promote": 3, "screen_seeds": 2,
+          "deciding_seeds": 2, "candidates": 2, "twins": 2, "reread_seeds": 4, "plateau_seeds": 2, "k_max": 5}
+
+    def got(real_wall, reads=None):
+        rows = _rows(design_screen=(10.0, 100), real_screen=(20.0, 100), baselines_screen=(40.0, 100),
+                     design_deciding=(30.0, 300), real_deciding=(real_wall, 300), baselines_deciding=(120.0, 300),
+                     table_design=(1.0, 0), prune_screen=(0.5, 0), world=(100.0, 0))
+        out = PI.project(rows, sz, screen_starts=3, all_starts=6, stress_arms=2, workers=[1], plateau_reads=reads)
+        return {(r["label"], r["metric"]): r["value"] for r in out}
+
+    a, b = got(60.0), got(600.0)
+    assert a[("plateau:w1", "seconds")] == b[("plateau:w1", "seconds")]
+    assert a[("deciding:w1", "seconds")] < b[("deciding:w1", "seconds")]
+    u_p = 2 * 6
+    for reads in (0.0, 3.5, 7.0):
+        c = got(60.0, reads)
+        assert c[("plateau:w1", "readings")] == pytest.approx(2 * reads)
+        assert c[("plateau:w1", "seconds")] == pytest.approx(2 * reads * (1.5 + u_p * 0.1) + u_p * 0.4)
+    for bad in (-1.0, float("nan"), float("inf")):
+        with pytest.raises(PI.PilotRefused, match="finite count"):
+            got(60.0, bad)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -301,9 +333,33 @@ def test_the_diff_is_byte_for_byte_and_a_lossy_pickle_is_caught():
     assert PI.diff(pickle.loads(pickle.dumps(lossy)), lossy)
 
 
-def test_the_preflight_refuses_cheaply_without_s1_and_holds_with_it():
+class WorldLoaded(RuntimeError):
+    """Raised by the world-load sentinels (`_world_loads`): a load is recorded and never made."""
+
+
+def _world_loads(monkeypatch) -> list[str]:
+    """Q-273 (6): every door to the bars replaced by a sentinel that records its use and raises -- the world's load
+    (`survey_reading.load_world`) and the search cut's authorisation and cut (`search_cut.authorise`, `cut`), through
+    which every bar read of this repository passes. Returns the record."""
+    from extended import search_cut as SC
+    from extended import survey_reading as RD
+
+    seen: list[str] = []
+    for owner, name in ((RD, "load_world"), (SC, "authorise"), (SC, "cut")):
+        def sentinel(*a, _n=f"{owner.__name__}.{name}", **k):
+            seen.append(_n)
+            raise WorldLoaded(_n)
+        monkeypatch.setattr(owner, name, sentinel)
+    return seen
+
+
+def test_the_preflight_refuses_cheaply_without_s1_and_holds_with_it(monkeypatch):
     """Three states: S1 absent (refused, S1 named); S1 present but the map not yet cited (refused, the map's clean run
-    named: E-352, a tree holding S1 before the map's run); S1 present and the map cited (holds)."""
+    named: E-352, a tree holding S1 before the map's run); S1 present and the map cited (holds). **Cheaply** (Q-273
+    (6)): it loads no world and authorises no bar (`_world_loads`: none of the doors used), and its own CPU seconds
+    stay under the bound -- the process's work, which a loaded machine does not stretch as it stretches the wall
+    (the wall's seconds, which failed in a hook under shared load, E-365, are reported beside and not asserted)."""
+    loads = _world_loads(monkeypatch)
     pf = PI.preflight()
     cites = PI.block()["parts"]["space"]["params"]
     uncited = any(str(cites[k]["sha256"]).startswith("<") for k in ("resolution", "stops"))
@@ -317,8 +373,34 @@ def test_the_preflight_refuses_cheaply_without_s1_and_holds_with_it():
         assert pf["candidates"] == PI.PILOT_DESIGNS_MAX
     else:
         assert not pf["holds"] and len(pf["why"]) == 1 and "S1 does not load" in pf["why"][0], pf
-    assert pf["seconds"] < 120
+    assert loads == [], loads
+    assert pf["cpu_seconds"] < 120 and pf["seconds"] >= 0
     assert PI.main(["--preflight"]) == (0 if pf["holds"] else 1)
+    assert loads == [], loads
+
+
+def test_a_preflight_that_loads_the_world_is_caught(monkeypatch):
+    """Q-273 (6)'s positive control: a pre-flight mutated to load the world at its start (before any state's refusal,
+    so in every tree) is seen by the sentinels; so is one that authorises the bars."""
+    from extended import search_cut as SC
+    from extended import survey_reading as RD
+
+    for door in ("load_world", "authorise"):
+        loads = _world_loads(monkeypatch)
+        real = PI.block
+
+        def loading(root=PI.ROOT, _door=door, _real=real):
+            if _door == "load_world":
+                RD.load_world()
+            else:
+                SC.authorise(purpose="mutant", declaration=None, what="the mutant's bars", last="2023-12-29",
+                             bars=True)
+            return _real(root)
+
+        monkeypatch.setattr(PI, "block", loading)
+        PI.preflight()
+        monkeypatch.setattr(PI, "block", real)
+        assert loads, door
 
 
 def test_the_stop_reference_identity_runs_after_the_world_and_refuses_a_difference(tmp_path):
@@ -522,3 +604,125 @@ def test_the_rows_read_at_the_measured_sizes_say_so_and_are_printed():
     assert printed == {f"with_positions:{PI.MEASURED}", f"peak:{PI.MEASURED}", f"e320_4:{PI.MEASURED}",
                        f"e320_4_less_main:{PI.MEASURED}", "cores", "available",
                        "total:w1", "total:w2", "total:w4", "total:w5"}
+
+
+# ------------------------------------------------------------------------------------------------ Q-273 (3) and (4)
+
+
+def test_each_call_reports_its_current_memory_beside_its_peak_when_asked():
+    """Q-273 (3): with `now`, every timed call carries `ws_mb` (the process's current memory after it) beside its
+    `peak_mb`, in its rows and its `pilot-call:` line; without `now`, no such row (the rows before Q-273)."""
+    lines = []
+    _, rows = PI.timed_call(PI.Timers(), lambda: None, label="world", units=0, seeds=0, starts=0,
+                            peak=lambda: 900.0, now=lambda: 250.0, emit=lines.append)
+    got = {r["metric"]: r["value"] for r in rows}
+    assert got["peak_mb"] == 900.0 and got["ws_mb"] == 250.0
+    assert json.loads(lines[0][len(PI.CALL_LINE):])["ws_mb"] == 250.0
+    _, rows = PI.timed_call(PI.Timers(), lambda: None, label="world", units=0, seeds=0, starts=0, peak=lambda: 1.0,
+                            emit=None)
+    assert "ws_mb" not in {r["metric"] for r in rows}
+
+
+def test_the_measurement_reads_the_memory_after_the_world_and_after_the_first_reading(tmp_path):
+    """Q-273 (3): `measure(now=...)` reads the current memory after every timed call; `steady_gb` is the larger of the
+    readings after the world's load and after the first reading (`STEADY_AFTER`), never a later call's."""
+    marks = iter(range(1, 1000))
+    seen = {}
+
+    def now():
+        return float(next(marks)) * 1024.0
+
+    rows, _ = PI.measure(Runner(passing={0}), lambda d: dict(d), [{"i": 0}], Gate(), PI.protocols(PI.block()),
+                         starts_of=lambda p: 7, peak=lambda: 1.0, timers=PI.Timers(), scratch=tmp_path,
+                         fresh_paths=FRESH, now=now)
+    for r in rows:
+        if r["metric"] == "ws_mb":
+            seen[r["label"]] = r["value"] / 1024.0
+    assert set(PI.STEADY_AFTER) <= set(seen) and len(seen) >= 8
+    assert PI.steady_gb(rows) == max(seen[k] for k in PI.STEADY_AFTER) < max(seen.values())
+    assert PI.steady_gb([r for r in rows if r["metric"] != "ws_mb"]) is None
+
+
+def test_the_staggered_count_reads_the_steady_memory_and_its_refusal_is_reported(capsys):
+    """Q-273 (3): the summary's steady memory and E-320 (4)'s count read on it with staggered loads
+    (`worker_count_staggered(peak, steady, available, cores)`), labelled `MEASURED`, T at that count and one less; a
+    refusal of the count (the transient bound) is printed and its rows NaN, the rest of the summary kept."""
+    import math
+
+    rows, sz = _summary_inputs()
+    rows += [dict(kind="call", label="world", metric="ws_mb", value=1536.0),
+             dict(kind="call", label="design:screen", metric="ws_mb", value=2048.0),
+             dict(kind="call", label="baselines:deciding", metric="ws_mb", value=2900.0)]
+    seen = []
+
+    def staggered(peak_gb, steady_gb, available_gb, cores):
+        seen.append((peak_gb, steady_gb, available_gb, cores))
+        return 9
+
+    got = PI.summary(rows, sz, {"cores": 12, "available_gb": 11.0}, screen_starts=3, all_starts=6, stress_arms=2,
+                     worker_count=lambda *a: 5, worker_count_staggered=staggered)
+    assert seen == [(3.0, 2.0, 11.0, 12)]
+    v = {(r["label"], r["metric"]): r["value"] for r in got}
+    assert v[(f"steady:{PI.MEASURED}", "steady_gb_a_worker")] == 2.0
+    assert v[(f"e320_4_staggered:{PI.MEASURED}", "workers")] == 9.0
+    assert v[(f"e320_4_staggered_less_main:{PI.MEASURED}", "workers")] == 8.0
+    assert {lab for lab, met in v if lab.startswith("total:") and met == "hours"} == {
+        f"total:w{w}" for w in (1, 2, 4, 5, 8, 9)}
+
+    def refusing(*a):
+        from extended import survey_parallel as SPL
+
+        raise SPL.ParallelRefused("REFUSED (the transient bound): planted")
+
+    got = PI.summary(rows, sz, {"cores": 12, "available_gb": 11.0}, screen_starts=3, all_starts=6, stress_arms=2,
+                     worker_count=lambda *a: 5, worker_count_staggered=refusing)
+    v = {(r["label"], r["metric"]): r["value"] for r in got}
+    assert math.isnan(v[(f"e320_4_staggered:{PI.MEASURED}", "workers")]) and v[(f"e320_4:{PI.MEASURED}", "workers")] == 5
+    assert "the transient bound" in capsys.readouterr().out
+
+
+def test_the_staggered_worker_count_is_the_steady_memory_plus_one_transient():
+    """Q-273 (3): min(cores - 2, floor((available - 2 - (peak - steady)) / steady)), at least one; the transient bound a
+    refusal (one peak not fitting the free memory less the margin), as is a steady reading above the peak; without a
+    steady reading, E-320 (4)'s own rule. The positive control: E-320 (4)'s rule on the peak alone gives fewer."""
+    from extended import survey_parallel as SPL
+
+    assert SPL.worker_count_staggered(3.4, 1.2, 14.0, 24) == 8            # floor((14 - 2 - (3.4 - 1.2)) / 1.2)
+    assert SPL.worker_count(3.4, 14.0, 24) == 3                           # floor(12 / 3.4)
+    assert SPL.worker_count_staggered(3.0, 1.0, 15.0, 6) == 4             # the cores bind: 6 - 2
+    assert SPL.worker_count_staggered(3.0, 3.0, 15.0, 24) == SPL.worker_count(3.0, 15.0, 24) == 4
+    assert SPL.worker_count_staggered(3.0, None, 15.0, 24) == SPL.worker_count(3.0, 15.0, 24)
+    assert SPL.worker_count_staggered(3.0, 1.0, None, 24) == 1 and SPL.worker_count_staggered(3.0, 1.0, 15.0, None) == 1
+    with pytest.raises(SPL.ParallelRefused, match="transient bound"):
+        SPL.worker_count_staggered(3.4, 1.2, 5.0, 24)                     # 5 - 2 < 3.4
+    with pytest.raises(SPL.ParallelRefused, match="mis-measurement"):
+        SPL.worker_count_staggered(1.0, 2.0, 15.0, 24)
+    for bad in ((0.0, 1.0), (3.0, 0.0), (float("nan"), 1.0), (3.0, float("inf"))):
+        with pytest.raises(SPL.ParallelRefused):
+            SPL.worker_count_staggered(*bad, 15.0, 24)
+
+
+def test_the_plateau_counts_are_the_designs_neighbourhoods_from_the_space_alone():
+    """Q-273 (4): for each design, the centre, its tested neighbours inside the bounds and its categoricals read beside
+    (hand-counted on the toy space: the centre 1 + 8 + 2, the corner, each real and the integer at their lower bound,
+    1 + 4 + 2); the most and the mean over the designs; the space's bound one plus k_max; under the `tested` mode the
+    same reads (the categoricals tested instead of beside); the twins' most the declared count and no mean."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import search_toys as TY
+
+    from extended import plateau as PL
+
+    sp = TY.toy_space()
+    steps = {"x1": 0.05, "x2": 0.05, "x3": 0.05, "n": 1, "c": PL.CELLS}
+    centre = {"x1": 0.5, "x2": 0.5, "x3": 0.5, "n": 4, "c": "b"}
+    corner = {"x1": 0.0, "x2": 0.0, "x3": 0.0, "n": 1, "c": "a"}
+    for mode, tested, beside in ((PL.BESIDE, (8, 4), (2, 2)), (PL.TESTED, (10, 6), (0, 0))):
+        rule = PL.PlateauRule(steps=steps, radius=1, tolerance_se=3.0, margin=0.0, side="worse", min_share=1.0,
+                              min_neighbours=1, min_per_lever=1, categoricals=mode)
+        got = PI.plateau_counts(sp, [centre, corner], rule, twins=4)
+        assert (got["tested_max"], got["beside_max"]) == (tested[0], beside[0]), (mode, got)
+        assert got["reads_max"] == 11 and got["reads_mean"] == 9.0 and got["designs"] == 2
+        assert got["space_bound"] == 11 and got["twins_max"] == 4 and got["twins_mean"] is None
+        assert got["rows"]["plateau_reads"]["reads_mean"] == 9.0 and got["rows"]["twins"] == {"max": 4.0}
+    with pytest.raises(PI.PilotRefused):
+        PI.plateau_counts(sp, [], rule, twins=4)

@@ -22,7 +22,16 @@ on the worker's same preparation), and the real path is handed over only if the 
 left in the survey's process alone, every real path -- two arms, about twice the design arm's cost, forced by the
 no-harm floor on most designs -- would run serially there, capping the parallel speed-up near 1.5. A real path never
 forced is dropped at the next checkpoint (memory); one forced after that is computed in the survey's process, the
-same value. A runner with `design_run` but no `real_path` takes no worker (refused).
+same value. A runner with `design_run` but no `real_path` takes no worker (refused). **Not on a role that never
+reaches the floor** (Q-273 (1), E-365's lever 1): the survey's prefetch for the plateau (`survey.NO_FLOOR_ROLES`) asks
+`real_ahead=False`, and its designs' runs are computed without their real paths -- the plateau reads the design arm's
+composite and limits only, so those real paths were computed and dropped; nothing the survey reads changes.
+
+**Staggered world loads** (Q-273 (3)): a worker's peak memory is its world load's transient (the pilot's `world`
+call), well above what it holds afterwards. Each worker loads its runner's world in its initializer under one lock
+shared by the pool (`_init`'s `gate`), so no two loads' transients overlap; a load that raises there is left to the
+worker's first call, which raises it where the serial run would (a refusal, never a crash). `worker_count_staggered`
+reads the count from the steady memory a worker plus one transient.
 
 **The worker count** (E-320 (4); `worker_count`): min(the cores less two, floor((the free memory less a 2 GB margin) /
 the measured peak a worker)), at least one; an unmeasured job at most 2. The count changes no byte (the identity); it
@@ -266,6 +275,34 @@ def worker_count(peak_gb: float | None, available_gb: float | None, cores: int |
     return max(1, min(by_cores, by_mem))
 
 
+def worker_count_staggered(peak_gb: float | None, steady_gb: float | None, available_gb: float | None,
+                           cores: int | None) -> int:
+    """Q-273 (3): E-320 (4)'s count read on the steady memory a worker, its world loads staggered (`_init`'s gate: one
+    load's transient at a time) -- every worker at its steady memory and one of them at most at its peak:
+    min(cores - 2, floor((available - MARGIN_GB - (peak - steady)) / steady)), at least one. **The transient bound
+    stays a refusal**: one load's peak that does not fit in the free memory less the margin refuses (`ParallelRefused`),
+    as does a steady reading above the peak (a mis-measurement). Without a steady reading (or a peak), E-320 (4)'s
+    own `worker_count`; unreadable memory or cores, one."""
+    if cores is None or available_gb is None or not math.isfinite(float(available_gb)):
+        return 1
+    if peak_gb is None or steady_gb is None:
+        return worker_count(peak_gb, available_gb, cores)
+    p, s = float(peak_gb), float(steady_gb)
+    if not (math.isfinite(p) and p > 0 and math.isfinite(s) and s > 0):
+        raise ParallelRefused(f"a measured peak and steady memory are positive numbers of GB, got {peak_gb!r}, "
+                              f"{steady_gb!r}")
+    if s > p:
+        raise ParallelRefused(f"REFUSED: the steady memory a worker ({s:.3f} GB) is above its peak ({p:.3f} GB): a "
+                              "mis-measurement")
+    room = float(available_gb) - MARGIN_GB
+    if room < p:
+        raise ParallelRefused(f"REFUSED (the transient bound): one world load's peak ({p:.3f} GB) does not fit in the "
+                              f"free memory less the {MARGIN_GB} GB margin ({room:.3f} GB)")
+    by_cores = max(1, int(cores) - 2)
+    by_mem = int(math.floor((room - (p - s)) / s))
+    return max(1, min(by_cores, by_mem))
+
+
 def workers_from_env(env: Mapping[str, str] | None = None) -> int:
     """The worker count the lead set for this run (`WORKERS_ENV`; default one, the serial run)."""
     env = os.environ if env is None else env
@@ -357,13 +394,37 @@ def _watch_parent() -> None:
     threading.Thread(target=run, daemon=True, name="s2x-survey-parent-watch").start()
 
 
-def _init(part: Mapping[str, Any], fixture: bool) -> None:
+def lazy_world(rn: Any) -> bool:
+    """Q-273 (3): whether the runner loads its world on first use and has not yet -- a `world` property on its class
+    (read statically: reading the attribute would load it) and no `_world` held."""
+    import inspect
+
+    return isinstance(inspect.getattr_static(type(rn), "world", None), property) and \
+        getattr(rn, "_world", None) is None
+
+
+def load_world_staggered(rn: Any, gate: Any) -> bool:
+    """Q-273 (3): the runner's world loaded now, under `gate` (one lock shared by the pool: one load's transient at a
+    time); True when a load was made here. A load that raises is left to the worker's first call, which loads again
+    and raises it at the survey's call, as without the stagger (a refusal stays a refusal, never a broken pool)."""
+    if gate is None or not lazy_world(rn):
+        return False
+    with gate:
+        try:
+            rn.world
+        except Exception:                                   # noqa: BLE001 -- raised again at the first call
+            return False
+    return True
+
+
+def _init(part: Mapping[str, Any], fixture: bool, gate: Any = None) -> None:
     for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(k, "1")
     _watch_parent()
     from extended import survey as SV
 
     _WORKER["runner"] = SV.build_part(dict(part), fixture=bool(fixture))
+    load_world_staggered(_WORKER["runner"], gate)            # Q-273 (3): one transient at a time
 
 
 def _work(calls: Sequence[tuple[str, tuple]]) -> list[tuple[str, Any]]:
@@ -587,7 +648,7 @@ class CachedRunner:
     here -- and journaled."""
 
     def __init__(self, inner: Any, *, part: Mapping[str, Any] | None = None, fixture: bool = False, workers: int = 1,
-                 journal: Journal | None = None, checkpointed: bool = False) -> None:
+                 journal: Journal | None = None, checkpointed: bool = False, stagger_loads: bool = True) -> None:
         if workers < 1:
             raise ParallelRefused(f"at least one worker, got {workers}")
         if workers > 1 and part is None:
@@ -598,6 +659,8 @@ class CachedRunner:
                                   "deferral can neither leave a worker nor be journaled; run it serially, unchecked")
         self.inner, self.part, self.fixture, self.workers, self.journal = inner, part, bool(fixture), int(workers), \
             journal
+        #: Q-273 (3): the workers' world loads under one lock (False only for the stagger's own mutant test)
+        self.stagger_loads = bool(stagger_loads)
         self._pending: dict[str, Any] = {}
         self._ahead: set[str] = set()                       # real paths computed ahead, not yet asked for
         self._consumed_keys: set[str] = set()
@@ -692,11 +755,13 @@ class CachedRunner:
 
     # -- ahead, in workers
     def prefetch(self, schedules: Sequence[Any], protocol: Any, *, table_gate: Callable[[Any], Any] | None = None,
-                 prune_gate: Callable[[Any], Any] | None = None, split: bool = True) -> None:
+                 prune_gate: Callable[[Any], Any] | None = None, split: bool = True, real_ahead: bool = True) -> None:
         """Compute ahead, in the workers, what the survey will ask for these designs on this protocol: their table
         reports and prune reports (when the runner offers them), then -- for those neither gate refuses -- their runs
         (`design_run` when `split`, else the reference call), and the protocol's baseline arms. Changes nothing the
-        survey reads (the module docstring)."""
+        survey reads (the module docstring). `real_ahead` False (Q-273 (1): a role whose readings never reach the
+        no-harm floor, `survey.NO_FLOOR_ROLES`): each `design_run` is computed alone, its real path left a deferral
+        that only the survey's own call would force (then computed here, the same value)."""
         if self.workers <= 1 or not schedules:
             return
         known = set(self._pending) | (self.journal.pending_keys() if self.journal is not None else set())
@@ -736,7 +801,7 @@ class CachedRunner:
             m = "design_run" if split else "__call__"
             if call_key(m, s, protocol) not in known:
                 run.append((m, (s, protocol)))
-        ahead = split and callable(getattr(self.inner, "real_path", None))
+        ahead = split and bool(real_ahead) and callable(getattr(self.inner, "real_path", None))
         if split and callable(getattr(self.inner, "baseline_arms", None)):
             bk = call_key("baseline_arms", protocol)
             if bk not in known and bk not in self._consumed_keys:
@@ -752,8 +817,10 @@ class CachedRunner:
 
             for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
                 os.environ.setdefault(k, "1")
-            self._pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=mp.get_context("spawn"),
-                                             initializer=_init, initargs=(dict(self.part), self.fixture))
+            ctx = mp.get_context("spawn")
+            gate = ctx.Lock() if self.stagger_loads else None   # Q-273 (3): one world load at a time
+            self._pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=ctx,
+                                             initializer=_init, initargs=(dict(self.part), self.fixture, gate))
         return self._pool
 
     def _submit(self, batches: Sequence[Sequence[tuple[str, tuple]]]) -> list[Any]:

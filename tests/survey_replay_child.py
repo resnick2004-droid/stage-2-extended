@@ -4,6 +4,7 @@ only (`tests/survey_parts_world.py`), never the bar store. Prints one JSON line 
     python tests/survey_replay_child.py identity          # every lever off: equal to the baseline mode, every field
     python tests/survey_replay_child.py identity-mutants  # each mutant of the replay: the identity fails
     python tests/survey_replay_child.py levers            # each lever on alone: its counters move, or stay zero
+    python tests/survey_replay_child.py draws-state       # Q-273 (2): a lane mutates its SharedDayDraws; sharing fails
 
 The job is `early_look`'s toy job on the route's table of one RL3 component (w = 1.5) on the synthetic bars, the
 race's coin field the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T).
@@ -214,6 +215,121 @@ def levers() -> dict:
     return out
 
 
+# ------------------------------------------------------------------------------------------------ Q-273 (2)
+
+
+def _state(x, seen=None, depth=0):
+    """Q-273 (2): a comparable picture of an object's whole state -- scalars as they are, arrays by dtype, shape and
+    bytes' sha256, a generator by its bit state, containers and objects (their `__dict__`, dataclass fields or slots)
+    recursively, functions by their qualified name; an object met again on the way marked by its type (a cycle)."""
+    import hashlib
+    import inspect
+
+    seen = set() if seen is None else seen
+    if x is None or isinstance(x, (bool, int, str)):
+        return x
+    if isinstance(x, float):
+        return "nan" if x != x else x
+    if isinstance(x, np.generic):
+        return _state(x.item(), seen, depth)
+    if isinstance(x, np.ndarray):
+        if x.dtype == object:
+            return ("objects", x.shape, [_state(v, seen, depth + 1) for v in x.ravel().tolist()])
+        return ("array", x.dtype.str, x.shape, hashlib.sha256(np.ascontiguousarray(x).tobytes()).hexdigest())
+    if isinstance(x, np.random.Generator):
+        return ("rng", json.dumps(x.bit_generator.state, sort_keys=True, default=str))
+    if inspect.isfunction(x) or inspect.ismethod(x) or inspect.isbuiltin(x):
+        return ("fn", getattr(x, "__qualname__", repr(x)))
+    if depth > 14:
+        return ("deep", type(x).__qualname__)
+    if id(x) in seen:
+        return ("seen", type(x).__qualname__)
+    seen.add(id(x))
+    if isinstance(x, dict):
+        items = sorted(x.items(), key=lambda kv: repr(kv[0]))
+        return ("dict", [(repr(k), _state(v, seen, depth + 1)) for k, v in items])
+    if isinstance(x, (list, tuple)):
+        return (type(x).__name__, [_state(v, seen, depth + 1) for v in x])
+    if isinstance(x, (set, frozenset)):
+        return ("set", sorted(repr(v) for v in x))
+    if dc.is_dataclass(x) and not isinstance(x, type):
+        return (type(x).__qualname__, [(f.name, _state(getattr(x, f.name), seen, depth + 1)) for f in dc.fields(x)])
+    d = getattr(x, "__dict__", None)
+    if isinstance(d, dict):
+        return (type(x).__qualname__, _state(d, seen, depth + 1))
+    slots = [n for c in type(x).__mro__ for n in getattr(c, "__slots__", ())]
+    if slots:
+        return (type(x).__qualname__, [(n, _state(getattr(x, n, None), seen, depth + 1)) for n in slots])
+    return ("repr", type(x).__qualname__, repr(x)[:200])
+
+
+def _attrs(sd) -> dict:
+    return {k: _state(v) for k, v in vars(sd).items()}
+
+
+#: Q-273 (2): a declared out-of-room threshold for the toy (dollars a micro, below any stop the toy issues), the
+#: survey's form of the replay (`min_rpc` a number, `causal_offered` filling the draws' cache)
+TOY_MIN_RPC = 1.0
+
+
+def draws_state() -> dict:
+    """Q-273 (2), E-365's lever 5: whether one vendored `SharedDayDraws` a start could serve every lane of that start.
+
+    For each form of the threshold (the vendored D-318 and the survey's declared one), the toy job's lanes replayed
+    through `survey_replay.simulate`, every draws object built (`draws_for_window`) captured: (a) **its inputs are not
+    the lane's** -- every lane's window is the same day blocks, by identity, and the same job arguments; (b) **a lane
+    leaves it unlike a fresh build** -- the attributes whose state differs from a fresh build on the same inputs, after
+    the lane (the control: two fresh builds alike); (c) **the share mutant** -- one object built once and handed to
+    every lane -- against the replay as built, record for record: killed by a difference or a refusal."""
+    blocks, args, facts, start, horizon, run = job()
+    lv = SRP.levers_of({"A10": "replace", "A12": 0})
+    real = SRP.draws_for_window
+    out: dict = {}
+    for label, min_rpc in (("vendored_d318", SRP.VENDORED_D318), ("declared", TOY_MIN_RPC)):
+        built: list = []
+
+        def capture(window, a):
+            sd, lifted = real(window, a)
+            built.append((list(window), a, sd))
+            return sd, lifted
+
+        SRP.draws_for_window = capture
+        try:
+            base = SRP.simulate(blocks, args, facts, start, SEEDS, horizon, levers=lv, keep_paths=True, log=True,
+                                min_rpc=min_rpc, **run)
+        finally:
+            SRP.draws_for_window = real
+        w0, a0, _ = built[0]
+        same = all(len(w) == len(w0) and all(x is y for x, y in zip(w, w0)) and a is a0 for w, a, _ in built)
+        f1, f2 = _attrs(real(w0, a0)[0]), _attrs(real(w0, a0)[0])
+        changed = [sorted(k for k in f1 if f1[k] != _attrs(sd).get(k)) for _, _, sd in built]
+        shared: dict = {}
+
+        def share(window, a):
+            if "sd" not in shared:
+                shared["sd"] = real(window, a)
+            return shared["sd"]
+
+        SRP.draws_for_window = share
+        err, diffs = None, []
+        try:
+            got = SRP.simulate(blocks, args, facts, start, SEEDS, horizon, levers=lv, keep_paths=True, log=True,
+                               min_rpc=min_rpc, **run)
+            diffs = _eq(base, got, "records")
+        except Exception as e:                                       # a refusal kills the mutant too
+            err = f"{type(e).__name__}: {e}"[:200]
+        finally:
+            SRP.draws_for_window = real
+        trades = sum(len(lg) for lg in base.logs)
+        out[label] = {"lanes": len(built), "same_inputs": same, "control_equal": f1 == f2, "changed": changed,
+                      "logged_trades": trades,
+                      "shared": {"killed": bool(diffs) or err is not None, "n_diffs": len(diffs), "diffs": diffs[:4],
+                                 "error": err}}
+    out["ok"] = all(v["lanes"] == len(SEEDS) and v["same_inputs"] and v["control_equal"] and v["logged_trades"] > 0
+                    and all(c for c in v["changed"]) and v["shared"]["killed"] for v in out.values())
+    return out
+
+
 def main(argv: list[str]) -> int:
     if argv == ["identity"]:
         out = identity()
@@ -226,6 +342,8 @@ def main(argv: list[str]) -> int:
         out["ok"] = all(v["killed"] for v in out["mutants"].values()) and ctl["n_diffs"] == 0 and ctl["error"] is None
     elif argv == ["levers"]:
         out = levers()
+    elif argv == ["draws-state"]:
+        out = draws_state()
     else:
         raise SystemExit("usage: survey_replay_child.py identity | identity-mutant | levers")
     print(json.dumps(out, sort_keys=True, default=str))

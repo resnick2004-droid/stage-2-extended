@@ -211,3 +211,22 @@ def test_the_registered_sizing_is_parsed_once_for_each_content_of_its_sources(mo
     assert RN.parsed_once("probe", 2, make) == 2                       # another argument: its own parse
     planted.write_text("a: 2\n", encoding="utf-8")
     assert RN.parsed_once("probe", 1, make) == 3 and len(made) == 3    # a changed source is parsed again
+
+
+def test_a_lane_mutates_its_day_draws_so_one_object_a_start_cannot_serve_its_lanes():
+    """Q-273 (2), E-365's lever 5: the proof the brief asks first, and its answer. A lane's draws object
+    (`survey_replay.draws_for_window`, the vendored `SharedDayDraws`) is built from inputs that are not the lane's --
+    every lane of a start reads the same day blocks, by identity, and the same job arguments -- **but a lane's run
+    leaves it unlike a fresh build** (the control: two fresh builds alike): its router's per-path state (counters, the
+    accounts' last turns, the registered draws) and, under the declared threshold, the out-of-room cache the lane
+    filled (`causal_offered`, which refuses a cache not empty). So the object cannot be built once a start and shared,
+    and the share mutant -- one object handed to every lane -- is killed against the replay as built, under both
+    forms of the threshold. The lever is not built; its ceiling is the pilot's `setup` part (`scripts/f13_pilot.py`)."""
+    out = _child("draws-state")
+    assert out["ok"], out
+    for form in ("vendored_d318", "declared"):
+        v = out[form]
+        assert v["same_inputs"] and v["control_equal"] and v["logged_trades"] > 0, (form, v)
+        assert all("router" in c for c in v["changed"]), (form, v["changed"])
+        assert v["shared"]["killed"], (form, v["shared"])
+    assert all("_offered" in c for c in out["declared"]["changed"]), out["declared"]["changed"]
