@@ -176,3 +176,20 @@ waited for the lock with memory short: it stays marked until it is measured agai
 **No scan rule was narrowed**: the time sits in modules named for a records file written into a temporary tree, which
 no rule can tell from a real read without the measurement; an exemption, voided by any edit to its digest, is the
 guarded way.
+
+**The red team's B-1 (Q-270 fix round; the lead's red-team note Q270_REDTEAM_2026-12-06).**
+The first writer checked old outcome files against the tree as it is now, so a module edited after its measurement
+could be re-exempted from the old files. Now every manifest names its run's commit (`records_measure.py apply`, and
+`stamp` for the clean run), and `--exempt --measurement <folder>` refuses four runs at different commits, any file the
+digest covers that the commit does not hold, that was changed in the tree while a run was made, or that differs from
+the commit but for the marker line, and any test collected now that the clean run did not run. The Q-240 and Q-270
+manifests predate the commit field: the folder of the 77de52b measurement carries it, added after the fact from the
+worktree's reflog (HEAD at 77de52b across the clean run and all three kinds, as the red team checked), each manifest
+saying so. The 25 lines were rewritten through the fixed writer from that folder; their digests came out unchanged.
+Master then moved (2d5243c: Q-271, Q-238b, Q-264 round 9, Q-273) and changed files the digests of seven exemptions
+cover (`test_heavy_marker_guard.py`, `test_mac_supply.py`, `test_mac_watch.py`, `test_run_clean.py`,
+`test_run_clean_supply.py`, `test_survey.py`, `test_survey_parallel.py`); the fixed writer refused to restore them
+from the 77de52b folder. They were measured again, the clean run stamped and the three kinds applied at the merge
+dadec40 (this build's own uncommitted code beside them, outside every digest, `--allow-dirty`), each run serial
+through the fast-tier lock; no outcome changed, and their lines were written from that folder. The other eighteen
+were re-certified from the 77de52b folder after the merge, byte for byte.

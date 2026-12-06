@@ -5,6 +5,13 @@ records commit's hook would see it, run the fast tier against it, read each test
     python scripts/records_measure.py restore --tree <worktree> --manifest <file.json>
     python scripts/records_measure.py outcomes <junit.xml> <out.tsv>
     python scripts/records_measure.py changed <out.tsv> [<out.tsv> ...] [--clean <out.tsv>]
+    python scripts/records_measure.py stamp   --tree <worktree> --manifest <clean.manifest.json>
+
+**One measurement, one commit** (Q-270, the red team's B-1). Every manifest names the commit its run was made at
+(`apply` writes HEAD's; `stamp`, run just before the unmutated clean run, writes the clean run's) and the tree's state
+before it. Keep the four runs of one measurement in one folder -- `<run>.tsv` and `<run>.manifest.json` for decoy, row,
+rewrite and clean -- for `python scripts/records_scan.py --exempt ... --measurement <folder>`, which refuses runs at
+different commits and any module whose digested files changed since that commit (but for the marker line).
 
 **The procedure** (Q-240, recorded in `docs/reviews/Q240_RECORDS_MARKER_MEASUREMENT_2026-12-03.md`). On a clean
 worktree at a commit, `apply --kind decoy` gives every records file (`scripts/records_scan.py`'s list: DECISIONS.md,
@@ -158,9 +165,48 @@ def apply(tree: Path, kind: str, manifest: Path, allow_dirty: bool = False) -> d
         created.append(rel)
     if changed or created:
         git(tree, "add", "--", *changed, *created)
-    m = {"kind": kind, "changed": changed, "created": created, "status_before": before}
+    m = {"kind": kind, "commit": head(tree), "changed": changed, "created": created, "status_before": before}
     manifest.write_text(json.dumps(m, indent=1), encoding="utf-8")
     return m
+
+
+def head(tree: Path) -> str:
+    """The commit the tree's HEAD names (Q-270: every run of a measurement records it)."""
+    return git(tree, "rev-parse", "HEAD").strip()
+
+
+def stamp(tree: Path, manifest: Path, allow_dirty: bool = False) -> dict:
+    """The clean run's manifest (Q-270): the commit and the state of the tree the unmutated run is made on, written
+    just before that run, so the exemption writer can tie the clean outcomes to the same commit as the three kinds.
+    The same tree rule as `apply`: clean, or with `allow_dirty` no staged change and no changed record."""
+    before = _status(tree)
+    if before.strip() and not allow_dirty:
+        raise SystemExit("the tree is not clean; refusing to stamp it")
+    recs = records(tree)
+    for ln in before.splitlines():
+        if ln[0] not in " ?" or ln[3:] in recs:
+            raise SystemExit(f"a staged change or a changed record in the tree ({ln!r}); refusing to stamp it")
+    m = {"kind": "clean", "commit": head(tree), "changed": [], "created": [], "status_before": before}
+    manifest.write_text(json.dumps(m, indent=1), encoding="utf-8")
+    return m
+
+
+def junit_id(nodeid: str) -> str:
+    """A pytest node id (`tests/test_x.py::Cls::test_a[p]`) as `outcomes` names it (`tests.test_x.Cls::test_a[p]`);
+    a `::` inside a parametrisation's brackets is kept."""
+    path, _, rest = nodeid.partition("::")
+    parts, depth, cur, i = [], 0, "", 0
+    while i < len(rest):
+        c = rest[i]
+        depth += (c == "[") - (c == "]")
+        if depth == 0 and rest.startswith("::", i):
+            parts.append(cur)
+            cur, i = "", i + 2
+            continue
+        cur, i = cur + c, i + 1
+    parts.append(cur)
+    mod = (path[:-3] if path.endswith(".py") else path).replace("/", ".").replace("\\", ".")
+    return ".".join([mod] + parts[:-1]) + "::" + parts[-1]
 
 
 def restore(tree: Path, manifest: Path) -> None:
@@ -229,6 +275,10 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--kind", choices=KINDS, required=True)
     a.add_argument("--manifest", type=Path, required=True)
     a.add_argument("--allow-dirty", action="store_true", help="measure a build's uncommitted modules in place")
+    st = sub.add_parser("stamp", help="Q-270: the clean run's manifest (its commit and tree state), before that run")
+    st.add_argument("--tree", type=Path, required=True)
+    st.add_argument("--manifest", type=Path, required=True)
+    st.add_argument("--allow-dirty", action="store_true")
     r = sub.add_parser("restore")
     r.add_argument("--tree", type=Path, required=True)
     r.add_argument("--manifest", type=Path, required=True)
@@ -242,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     if x.cmd == "apply":
         m = apply(x.tree, x.kind, x.manifest, x.allow_dirty)
         print(f"{x.kind}: {len(m['changed'])} records mutated, {len(m['created'])} notes added, staged")
+    elif x.cmd == "stamp":
+        m = stamp(x.tree, x.manifest, x.allow_dirty)
+        print(f"clean run stamped at {m['commit']}")
     elif x.cmd == "restore":
         restore(x.tree, x.manifest)
         print("restored; the tree is as it was")

@@ -2,7 +2,7 @@
 # Each was measured unchanged under all three mutations (decoy, row, rewrite) AND, read by hand, touches records only in a
 # temporary tree or through a non-record path. <module> TAB <digest of it, its tests/ helpers and the package code they use> TAB <why>.
 # An edit to the module or a helper voids its line (tests/test_records_marker.py) until re-measured.
-# Q-270: a line is written only by `python scripts/records_scan.py --exempt`, from the measurement's outcome files (the digest computed, never typed).
+# Q-270: a line is written only by `python scripts/records_scan.py --exempt`, from one measurement's outcome files and manifests, all at one commit (the digest computed, never typed).
 tests/test_family_o_persistence.py	a141131fa86c580931088b154b48114dfdeae2d8a07e4e096b814ad71fd9f061	its Markdown glob is prereg/*.md, not a record
 tests/test_family_o_states.py	d918f2f2729c625fc48511dd5260fe32dba7ed2e6bdd47a6b5f2381493d85b28	its Markdown glob is prereg/F-*.md, not a record
 tests/test_family_r_band_exit.py	83ed4968b9b8f417e853bfd917104993872d2ada68ab9a1af237095278e66eef	its Markdown glob is prereg/*.md, not a record
@@ -10,9 +10,9 @@ tests/test_family_stats.py	3b07001ffad976005fb069fb983c5ed3bc022243794d5b25f8a86
 tests/test_features.py	49adc7e123771c6f264f54b5f4bf3030097ba45e53bf9315630a36886b2c69af	its Markdown glob is prereg/*multifeature*.md, not a record
 tests/test_git_scan.py	681e16f36d99d0590b3a061a6d06bcfe9ef6281a89699461db265c8aaeead01a	its git grep runs on throwaway repositories (tmp); DECISIONS.md is an argv it classifies, never run here
 tests/test_h3a_report.py	f8c95b1ba10b4b3990928a32f222fb424c07496e059775224f164459ee8fb034	its DECISIONS.md is a temporary tree's; the docs/ path it reads is a plan's script (.py)
-tests/test_heavy_marker_guard.py	5b44b2630ba29d8ed0135fa6f7828f62c21863855c065133f6942282d95f5dcd	its DECISIONS.md is inside a planted module's text; it scans tests/*.py only
-tests/test_mac_supply.py	8be3e0c0e5ef68086c2495f2d229ac5bb6ed8472d68c2473d34361a6cc5a9804	its mac_assignments.json and git ls-tree are tests/mac_world.py's synthetic lead and origin (tmp); this tree is read only for scripts/ and config/mac_packages.txt
-tests/test_mac_watch.py	4c5f835e5d4f98d0f526e2048426b4aa04e0843bd96bc9b7c12c303f18aa676e	its mac_assignments.json and git ls-tree are tests/mac_world.py's synthetic world (tmp)
+tests/test_heavy_marker_guard.py	2d82b60ddaac1662b705526724ae580a155a3f5d96466b706f1f9b4c4e2ebfff	its DECISIONS.md is inside a planted module's text; it scans tests/*.py only
+tests/test_mac_supply.py	dc58b88344219ac4ab4808b5539852b4145841f779cbde4110fa877de674b53e	its mac_assignments.json and git ls-tree are tests/mac_world.py's synthetic lead and origin (tmp); this tree is read only for scripts/ and config/mac_packages.txt
+tests/test_mac_watch.py	a2fd897b6c6a7b7e8d85e4128fec0ecfc926404ada6b174d7ad5a39d39a8c25d	its mac_assignments.json and git ls-tree are tests/mac_world.py's synthetic world (tmp)
 tests/test_reader_q173.py	5f63f20dbcc372ab7ca5ed49ac2b6a90e4bd4b30e30c82f0c5e6ee102ea79b64	its DECISIONS.md is the synthetic held-out trees' (test_reader_heldout's tree and scripted fixtures, tmp); the real-log test of that helper is not collected here
 tests/test_reader_q194.py	9490094b0b0281b17f2c833c3b1c6c0c61e05892ff217c41908f043f5a971bb0	its DECISIONS.md is the synthetic held-out trees' (test_reader_heldout's fixtures, tmp)
 tests/test_reader_q194b.py	ccd379f9df0b83383c38ec8693a5c40d601ca1ad0f28bbb72616a306c26a9065	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
@@ -22,12 +22,12 @@ tests/test_reader_q194e.py	325f61cbe7746320ff7605c54570fdd79744ea2f473818f84a4de
 tests/test_reader_q194f.py	c99693caf548fc0dab02501efdf00d0425e2ae452c949dd757909c97ee7829cb	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
 tests/test_records_tier.py	2f3836709f97dfd70895c1fd7d88207f16ec2b831b53bf0a5d1105cba6b3f550	every record it names is written into a throwaway repository; it reads the hooks
 tests/test_results_no_price_levels.py	805e1fd3c7130494db9d576799d74416985c0226c39b411d404bb5892209a5b4	the price-level check reads tracked CSV and TSV files only; its docs/ path is docs/y.csv in a throwaway repository
-tests/test_run_clean.py	9b23d2381b28f535c4ceabcd218118581fce17430ddfe724965e834bad8de299	its git ls-tree reads a toy repository (tmp)
-tests/test_run_clean_supply.py	2e4b6be544248ff324d3bf09042a56d8b169680e9272c27c52582809c7943704	its .rglob walks a toy repository's clean checkouts (tmp)
+tests/test_run_clean.py	4e2bc279c2ca1cef7de547a1f097111e7557cb5fc5f1a93abb2083756785be0f	its git ls-tree reads a toy repository (tmp)
+tests/test_run_clean_supply.py	547e0aa72febdccc54b70fbe0be78634e63f355a34d0fe5f734405b6226c186e	its .rglob walks a toy repository's clean checkouts (tmp)
 tests/test_seed_derivation_guard.py	be6380ae1c4c4a4f57cf50720260445ee94cc58d2595f96dbf2bb0db1416398c	its .rglob reads *.py under tests/, extended/, scripts/ and identity/ only
 tests/test_studio_export.py	3d8f3a7b0f4d51ac94f89748de5722b4fc02e74a34c33f940d90ec4e7712efa9	its .rglob walks the Campaign Studio folder outside this repository and temporary folders
-tests/test_survey.py	e2107423a5ceecb9ca403e4af9551ce571081e116e5a4042881a33f7aa364395	every DECISIONS.md it writes is a synthetic root's (tests/survey_world.py, tmp); this tree is read only for code (the entry script, scripts/worktrees.py)
-tests/test_survey_parallel.py	c836aec971a0ed84f8bd5501afb2e31d4457f5a89b5d96f87c0c7261666a64a4	its DECISIONS.md is tests/survey_world.py's synthetic root (tmp), never this tree's
+tests/test_survey.py	0672c0e51455acb3bf50a88877c68400c86baeeec5e664c641fd817dd8dbca75	every DECISIONS.md it writes is a synthetic root's (tests/survey_world.py, tmp); this tree is read only for code (the entry script, scripts/worktrees.py)
+tests/test_survey_parallel.py	d20d866c7a96aa7578d0844288d3a7ea545269cd03e0327b18ff250373d6228e	its DECISIONS.md is tests/survey_world.py's synthetic root (tmp), never this tree's
 tests/test_survey_seeds.py	626a4015623285e5742e48d36d369c6c6dbbf65f06fc34eb1b02388f6da6e0fa	its .rglob reads *.py under extended/, tests/, scripts/ and identity/ only
 tests/test_vendor_extend.py	96a29d2b8ef16e5ade6985a3b95dc26df7eccb5a19eb92555652326cde2fb1d9	its .rglob walks a snapshot built in a temporary tree (V.DEST patched)
 tests/test_vendor_integrity.py	51b51580e6ec98c3fe8a897dfdfc2880ca7e7a295891b05a77c05c32a0ffa18c	its git ls-files lists vendor/stage2/data only; it reads the vendored manifests, no record
