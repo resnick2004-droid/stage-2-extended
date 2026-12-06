@@ -1,0 +1,62 @@
+host: Mac.lan (darwin)
+... 94 earlier line(s) not shipped: a check ships its log's tail only (Q-265)
+{"k": 4.393880994313978, "session": "london", "stage": "grid"}
+{"k": 5.111821086261981, "session": "london", "stage": "grid"}
+{"box": [0.06607929515418502, 2.188662727073758], "session": "ny_am", "stage": "box"}
+{"k": 0.06607929515418502, "session": "ny_am", "stage": "grid"}
+{"k": 0.07694090504788155, "session": "ny_am", "stage": "grid"}
+{"k": 0.08958786342641849, "session": "ny_am", "stage": "grid"}
+{"k": 0.10431363223913095, "session": "ny_am", "stage": "grid"}
+{"k": 0.12145991046943391, "session": "ny_am", "stage": "grid"}
+{"k": 0.1414245629701007, "session": "ny_am", "stage": "grid"}
+{"k": 0.16467085257993266, "session": "ny_am", "stage": "grid"}
+{"k": 0.19173818974526202, "session": "ny_am", "stage": "grid"}
+{"k": 0.22325464908214257, "session": "ny_am", "stage": "grid"}
+{"k": 0.2599515433154457, "session": "ny_am", "stage": "grid"}
+{"k": 0.30268039277076414, "session": "ny_am", "stage": "grid"}
+{"k": 0.3524326841818003, "session": "ny_am", "stage": "grid"}
+{"k": 0.41036287729961574, "session": "ny_am", "stage": "grid"}
+{"k": 0.4778151931526094, "session": "ny_am", "stage": "grid"}
+{"k": 0.5563548055560902, "session": "ny_am", "stage": "grid"}
+{"k": 0.647804159643986, "session": "ny_am", "stage": "grid"}
+{"k": 0.7542852601634313, "session": "ny_am", "stage": "grid"}
+{"k": 0.8782689107962683, "session": "ny_am", "stage": "grid"}
+{"k": 1.0226320470641745, "session": "ny_am", "stage": "grid"}
+{"k": 1.1907244931788925, "session": "ny_am", "stage": "grid"}
+{"k": 1.386446691873676, "session": "ny_am", "stage": "grid"}
+{"k": 1.6143402108708167, "session": "ny_am", "stage": "grid"}
+{"k": 1.8796931261111072, "session": "ny_am", "stage": "grid"}
+{"k": 2.188662727073758, "session": "ny_am", "stage": "grid"}
+{"box": [0.06607929515418502, 2.188662727073758], "session": "ny_pm", "stage": "box"}
+{"k": 0.06607929515418502, "session": "ny_pm", "stage": "grid"}
+{"k": 0.07694090504788155, "session": "ny_pm", "stage": "grid"}
+{"k": 0.08958786342641849, "session": "ny_pm", "stage": "grid"}
+{"k": 0.10431363223913095, "session": "ny_pm", "stage": "grid"}
+{"k": 0.12145991046943391, "session": "ny_pm", "stage": "grid"}
+{"k": 0.1414245629701007, "session": "ny_pm", "stage": "grid"}
+{"k": 0.16467085257993266, "session": "ny_pm", "stage": "grid"}
+{"k": 0.19173818974526202, "session": "ny_pm", "stage": "grid"}
+{"k": 0.22325464908214257, "session": "ny_pm", "stage": "grid"}
+{"k": 0.2599515433154457, "session": "ny_pm", "stage": "grid"}
+{"k": 0.30268039277076414, "session": "ny_pm", "stage": "grid"}
+{"k": 0.3524326841818003, "session": "ny_pm", "stage": "grid"}
+{"k": 0.41036287729961574, "session": "ny_pm", "stage": "grid"}
+{"k": 0.4778151931526094, "session": "ny_pm", "stage": "grid"}
+{"k": 0.5563548055560902, "session": "ny_pm", "stage": "grid"}
+{"k": 0.647804159643986, "session": "ny_pm", "stage": "grid"}
+{"k": 0.7542852601634313, "session": "ny_pm", "stage": "grid"}
+{"k": 0.8782689107962683, "session": "ny_pm", "stage": "grid"}
+{"k": 1.0226320470641745, "session": "ny_pm", "stage": "grid"}
+{"k": 1.1907244931788925, "session": "ny_pm", "stage": "grid"}
+{"k": 1.386446691873676, "session": "ny_pm", "stage": "grid"}
+{"k": 1.6143402108708167, "session": "ny_pm", "stage": "grid"}
+{"k": 1.8796931261111072, "session": "ny_pm", "stage": "grid"}
+{"k": 2.188662727073758, "session": "ny_pm", "stage": "grid"}
+{"feasible": {"asia": true, "evening": true, "london": true, "ny_am": true, "ny_pm": true}, "seconds": 483.8, "stage": "map"}
+{"path": "~/stage2-extended-runs/mac-q223-screen-identity/results/f13_stop_reference.csv", "seconds": 700.9, "sha256": "b26aeeac4bd87f12a81e34c66d9587148d5cef50807485fe2c706d316fa3838a", "stage": "written"}
+{"path": "~/stage2-extended-runs/mac-q223-screen-identity/results/f13_resolution_map.csv", "seconds": 701.0, "stage": "written"}
+SUPPLY VERIFIED results/f13_resolution_map.csv: its raw sha256 is the pin; its manifest this checkout's; results/f13_stop_reference.csv (the same run's): its raw sha256 is its pin; its manifest this checkout's
+{"designs": 18, "holds": true, "preflight": "Q-223", "seconds": 12.6, "why": []}
+{"band": "each design's own (Q-264 round 2)", "designs": [{"design": "sample_0", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 197, "unresolved_share": 0.023715415019762844}, "outside": [], "reason": "", "runner_hash": "2dc5f21eda210a4b4aba21b719f456bed042f7f98465a06150d915cd5f8b4f9e", "s_i1": true, "s_i3": null, "screen_hash": "2dc5f21eda210a4b4aba21b719f456bed042f7f98465a06150d915cd5f8b4f9e", "screen_trades": 990, "units": 0}, {"design": "sample_1", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 61, "unresolved_share": 0.03076923076923077}, "outside": [], "reason": "", "runner_hash": "592899a1d3abc496b16338fd12618c7f42272a5fb67f726772df65be1243b58f", "s_i1": true, "s_i3": null, "screen_hash": "592899a1d3abc496b16338fd12618c7f42272a5fb67f726772df65be1243b58f", "screen_trades": 282, "units": 0}, {"design": "sample_2", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 342, "unresolved_share": 0.023872679045092837}, "outside": [], "reason": "", "runner_hash": "c5af0060b6d90aea6cddfce5a0f970199e0ef451eec63ab2ac2d492f4e3476a2", "s_i1": true, "s_i3": null, "screen_hash": "c5af0060b6d90aea6cddfce5a0f970199e0ef451eec63ab2ac2d492f4e3476a2", "screen_trades": 1523, "units": 0}, {"design": "sample_3", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 145, "unresolved_share": 0.041379310344827586}, "outside": [], "reason": "", "runner_hash": "8bacafc46684e2e6bcbe1bdcb728cd5c9981a525ce51dc4e3205e6580f33e73f", "s_i1": true, "s_i3": null, "screen_hash": "8bacafc46684e2e6bcbe1bdcb728cd5c9981a525ce51dc4e3205e6580f33e73f", "screen_trades": 670, "units": 0}, {"design": "sample_4", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 224, "unresolved_share": 0.034782608695652174}, "outside": [], "reason": "", "runner_hash": "f0254bf776e03322a4badf0cffb8bfd8fafbc7c7ca9bc0573c44dccd9fb501ba", "s_i1": true, "s_i3": null, "screen_hash": "f0254bf776e03322a4badf0cffb8bfd8fafbc7c7ca9bc0573c44dccd9fb501ba", "screen_trades": 970, "units": 0}, {"design": "sample_5", "dropped": true, "empty_years": ["2022"], "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 0, "unresolved_share": 0.010309278350515464}, "outside": [], "reason": "supply: a search year with no scheduled trade", "runner_hash": "a3e4698a0ee2949d6ec857b8dc4ed7ae50f01046de06dbaf9c1fa9b8c15d36cd", "s_i1": true, "s_i3": true, "screen_hash": "a3e4698a0ee2949d6ec857b8dc4ed7ae50f01046de06dbaf9c1fa9b8c15d36cd", "screen_trades": 197, "units": 1664}, {"design": "sample_6", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 789, "unresolved_share": 0.021546261089987327}, "outside": [], "reason": "", "runner_hash": "875fb434c74ff7e55c73a4307b18484fd3bb073ce52e12d203137680e464aaa8", "s_i1": true, "s_i3": null, "screen_hash": "875fb434c74ff7e55c73a4307b18484fd3bb073ce52e12d203137680e464aaa8", "screen_trades": 3543, "units": 0}, {"design": "sample_7", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 25, "unresolved_share": 0.0}, "outside": [], "reason": "", "runner_hash": "0ae5ccfa4b36230d1b28d2f684e9671c05299f0a5e241fecbca8a47a7cf54224", "s_i1": true, "s_i3": null, "screen_hash": "0ae5ccfa4b36230d1b28d2f684e9671c05299f0a5e241fecbca8a47a7cf54224", "screen_trades": 125, "units": 0}, {"design": "sample_8", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 50, "unresolved_share": 0.04}, "outside": [], "reason": "", "runner_hash": "188cd4c91e54ad307be940876a04a5ad5982579ded2468682359fbd87b4a0c0f", "s_i1": true, "s_i3": null, "screen_hash": "188cd4c91e54ad307be940876a04a5ad5982579ded2468682359fbd87b4a0c0f", "screen_trades": 253, "units": 0}, {"design": "sample_9", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 230, "unresolved_share": 0.010714285714285714}, "outside": [], "reason": "", "runner_hash": "282166fcde46a4c6eb522ff09fb76c278f3a794c1d00a14fc43cac32b98c32e4", "s_i1": true, "s_i3": null, "screen_hash": "282166fcde46a4c6eb522ff09fb76c278f3a794c1d00a14fc43cac32b98c32e4", "screen_trades": 1119, "units": 0}, {"design": "sample_10", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 1047, "unresolved_share": 0.03247373447946514}, "outside": [], "reason": "", "runner_hash": "01c2d76d4adc5bb176140c59f7d21ac755088a71170a2af982c8f48ef8e23a8c", "s_i1": true, "s_i3": null, "screen_hash": "01c2d76d4adc5bb176140c59f7d21ac755088a71170a2af982c8f48ef8e23a8c", "screen_trades": 4839, "units": 0}, {"design": "sample_11", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 431, "unresolved_share": 0.0069605568445475635}, "outside": [], "reason": "", "runner_hash": "dcb025fba1f01c7320de301a3a5c48cf010ae36e675ce139d7a68b6fdd52cc3b", "s_i1": true, "s_i3": null, "screen_hash": "dcb025fba1f01c7320de301a3a5c48cf010ae36e675ce139d7a68b6fdd52cc3b", "screen_trades": 2610, "units": 0}, {"design": "sample_12", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 3, "unresolved_share": 0.0}, "outside": [], "reason": "", "runner_hash": "1482804de923b09c23ee521b973374c7b874c8009e3ec90b178ab1091e6d61b0", "s_i1": true, "s_i3": null, "screen_hash": "1482804de923b09c23ee521b973374c7b874c8009e3ec90b178ab1091e6d61b0", "screen_trades": 21, "units": 0}, {"design": "sample_13", "dropped": true, "empty_years": [], "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 54, "unresolved_share": 0.09090909090909091}, "outside": [], "reason": "unresolved_share above D-212's line 0.05 (overall or in a search year)", "runner_hash": "a2752a870cf99198e2228b45bbd39bd202a78e9c3bbaab2e7b99354695546d2f", "s_i1": true, "s_i3": true, "screen_hash": "a2752a870cf99198e2228b45bbd39bd202a78e9c3bbaab2e7b99354695546d2f", "screen_trades": 252, "units": 1664}, {"design": "sample_14", "dropped": false, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 14, "unresolved_share": 0.0}, "outside": [], "reason": "", "runner_hash": "51abe6128d9d529ee6eae1a87e43d7783b1430ebf40e0a81c8ed11a9ff83596e", "s_i1": true, "s_i3": null, "screen_hash": "51abe6128d9d529ee6eae1a87e43d7783b1430ebf40e0a81c8ed11a9ff83596e", "screen_trades": 76, "units": 0}, {"design": "sample_15", "dropped": true, "empty_years": [], "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 644, "unresolved_share": 0.05017921146953405}, "outside": [], "reason": "unresolved_share above D-212's line 0.05 (overall or in a search year)", "runner_hash": "37ad1b217a241fcd7a5a3f581560d7dfb0ecd8fd653b0161b87a8c273aed8a20", "s_i1": true, "s_i3": true, "screen_hash": "37ad1b217a241fcd7a5a3f581560d7dfb0ecd8fd653b0161b87a8c273aed8a20", "screen_trades": 3523, "units": 1664}, {"design": "wide_stops", "dropped": true, "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 0, "unresolved_share": 0.0}, "outside": [], "reason": "supply: a search year with no scheduled trade", "runner_refused": "REFUSED: the design's route gives no trade on this history", "s_i1": true, "s_i3": true, "screen_trades": 0, "units": 0}, {"design": "far_targets", "dropped": true, "empty_years": [], "keys": {"pair_share": 0.0, "stop_band": 0, "supply": 197, "unresolved_share": 0.14624505928853754}, "outside": [], "reason": "unresolved_share above D-212's line 0.05 (overall or in a search year)", "runner_hash": "71884070be24db87478bfd392cad2a58538665d527de3b4e2dcae9ea8cc6a50c", "s_i1": true, "s_i3": true, "screen_hash": "71884070be24db87478bfd392cad2a58538665d527de3b4e2dcae9ea8cc6a50c", "screen_trades": 990, "units": 1664}], "holds": true, "identity": "Q-223 exact-bound screen", "seconds": 401.1, "tolerance": 0, "why": []}
+supply re-checked after the command: 8 file(s) unchanged
+EXIT 0
