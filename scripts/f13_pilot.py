@@ -5,6 +5,15 @@ search years' bars and the race; the lead's, under `run.lock`, through `scripts/
     python scripts/f13_pilot.py [--deciding-stride 1] [--screen-thin 1] [--result f13_pilot_cost_<run>]
                                                             # the measurement (heavy; a clean run only)
 
+**The pilot's own time** (Q-275, the re-read's n-4): since Q-273 part 2 the deciding-size part (the design arm, its
+real path and the baselines) runs again at the **re-read size**, the finalists' re-read seeds a start against the
+deciding size's (`reread_multiplier_text`: the multiplier read from the block, in `--help`), on the same strided
+starts -- so that part costs about that multiple of the deciding part's seconds. `--deciding-stride S` divides both
+by about S (every S-th start); the memory rows read at a strided re-read say so (`MEASURED`). Before the first
+measured run the pilot prints one `pilot-plan:` line (`plan`): each size's seeds, starts and units at this run's
+stride and thinning, and `reread_over_deciding`; the result's parameters keep it. **The rows written** are a closed
+list (`ROWS_ALLOWED`, Q-275 n-6): seconds, counts, memory and the screen run's bytes, no statistic of any run.
+
 **Reported as it goes** (Q-264 round 9 (1)): every timed call prints its rows as one JSON line (`pilot-call:`,
 `call_line`) the moment it ends -- its wall, parts, units, seeds, starts, per-unit seconds and the process's peak
 memory -- in the order the calls are measured, so a pilot stopped part-way leaves every finished call's cost in its
@@ -247,10 +256,57 @@ def print_line(line: str) -> None:
     print(line, flush=True)
 
 
+#: Q-275 (the re-read's n-3): the in-call commit sampler's interval, seconds (fixed here, before any run): one reading
+#: of the process's counters (`procmem.private_mb`, microseconds) every interval, beside a call of seconds to minutes
+SAMPLE_S = 0.05
+
+
+class CommitSampler:
+    """Q-275 (n-3): the process's private commit **sampled during a call** (`read`, every `interval` seconds, on a
+    thread of its own, and once more on leaving), its largest reading kept (`peak`) and the readings counted
+    (`samples`) -- the call's in-call high-water mark, which a reading after the call misses when the call frees its
+    temporaries before it returns. A lower bound of the true in-call peak (a spike between two readings is missed);
+    `timed_call` makes it exact when the process's own high-water mark rose inside the call."""
+
+    def __init__(self, read: Callable[[], float], interval: float = SAMPLE_S) -> None:
+        import threading
+
+        if not (isinstance(interval, (int, float)) and math.isfinite(interval) and interval > 0):
+            raise PilotRefused(f"the sampler's interval is a positive number of seconds, got {interval!r}")
+        self.read, self.interval = read, float(interval)
+        self.peak, self.samples = float("-inf"), 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="f13-pilot-commit-sampler", daemon=True)
+
+    def _take(self) -> None:
+        try:                                                 # a failed reading is a missing one (NaN), never a crash
+            v = float(self.read())
+        except Exception:                                    # noqa: BLE001
+            v = float("nan")
+        if math.isfinite(v):
+            self.peak = max(self.peak, v)
+        self.samples += 1
+
+    def _run(self) -> None:
+        while True:
+            self._take()
+            if self._stop.wait(self.interval):
+                return
+
+    def __enter__(self) -> "CommitSampler":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self._stop.set()
+        self._thread.join()
+        self._take()
+
+
 def timed_call(timers: Timers, fn: Callable[[], Any], *, label: str, units: int, seeds: int, starts: int,
                peak: Callable[[], float], emit: Callable[[str], None] | None = print_line,
-               now: Callable[[], float] | None = None, now_peak: Callable[[], float] | None = None
-               ) -> tuple[Any, list[dict[str, Any]]]:
+               now: Callable[[], float] | None = None, now_peak: Callable[[], float] | None = None,
+               sample_s: float | None = SAMPLE_S) -> tuple[Any, list[dict[str, Any]]]:
     """One measured call: its wall, each part's exclusive seconds, `other` the rest, per unit where units > 0, the
     process's peak memory after it (`peak_mb`, the working set's high-water mark: E-320 (4)'s reading) and, with `now`
     (Q-273 (3); part 2, the red team's B-1), the process's **private commit** after it (`private_mb`,
@@ -259,11 +315,25 @@ def timed_call(timers: Timers, fn: Callable[[], Any], *, label: str, units: int,
     (`private_peak_mb`) -- as (value, rows), each row (kind, label, metric, value). **Reported as it goes** (Q-264
     round 9 (1)): the rows are handed to `emit` as one line (`call_line`) the moment the call ends, before `timed_call`
     returns, so a pilot stopped part-way leaves every finished call's cost in its log, in the order the calls were
-    measured; `emit=None` prints nothing."""
+    measured; `emit=None` prints nothing.
+
+    **The in-call peak** (Q-275, the re-read's n-3): with `now`, the private commit is also sampled **during** the call
+    (`CommitSampler`, every `sample_s` seconds; `sample_s=None` samples nothing) and the call's in-call peak written
+    (`call_peak_private_mb`): the largest of the samples and the reading after the call; and, when `now_peak` (the
+    process's commit high-water mark, monotone) **rose inside the call**, that mark itself -- then exactly the call's
+    own peak (`call_peak_exact` 1), else the samples' lower bound (0); `call_peak_samples` the readings taken."""
     timers.reset()
-    t0 = timers.clock()
-    value = fn()
-    wall = timers.clock() - t0
+    hw0 = float(now_peak()) if (now is not None and now_peak is not None) else float("nan")
+    sampler = CommitSampler(now, sample_s) if (now is not None and sample_s is not None) else None
+    if sampler is not None:
+        sampler.__enter__()
+    try:
+        t0 = timers.clock()
+        value = fn()
+        wall = timers.clock() - t0
+    finally:
+        if sampler is not None:
+            sampler.__exit__(None, None, None)
     parts = {p: float(timers.secs.get(p, 0.0)) for p in PARTS}
     rows = [("call", label, "wall_s", wall), ("call", label, "units", units), ("call", label, "seeds", seeds),
             ("call", label, "starts", starts)]
@@ -272,10 +342,19 @@ def timed_call(timers: Timers, fn: Callable[[], Any], *, label: str, units: int,
     if units > 0:
         rows.append(("call", label, "per_unit_s", wall / units))
     rows.append(("call", label, "peak_mb", float(peak())))
+    after = float(now()) if now is not None else float("nan")
+    hw1 = float(now_peak()) if now_peak is not None else float("nan")
     if now is not None:
-        rows.append(("call", label, "private_mb", float(now())))
+        rows.append(("call", label, "private_mb", after))
     if now_peak is not None:
-        rows.append(("call", label, "private_peak_mb", float(now_peak())))
+        rows.append(("call", label, "private_peak_mb", hw1))
+    if now is not None:                                      # Q-275 (n-3): the call's own in-call peak
+        got = [x for x in (after, sampler.peak if sampler is not None else float("nan")) if math.isfinite(x)]
+        exact = math.isfinite(hw0) and math.isfinite(hw1) and hw1 > hw0
+        in_call = max(got + ([hw1] if exact else [])) if (got or exact) else float("nan")
+        rows += [("call", label, "call_peak_private_mb", in_call),
+                 ("call", label, "call_peak_exact", 1.0 if exact else 0.0),
+                 ("call", label, "call_peak_samples", float(sampler.samples if sampler is not None else 0))]
     out = [dict(kind=k, label=lb, metric=m, value=float(v)) for k, lb, m, v in rows]
     if emit is not None:
         emit(call_line(out))
@@ -327,6 +406,40 @@ def protocols(b: Mapping[str, Any], deciding_stride: int = 1, screen_thin: int =
                                     start_stride=int(deciding_stride)),
             "reread": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in b["finalists"]["reread_seeds"]),
                                   int(p["horizon"]), start_stride=int(deciding_stride))}
+
+
+#: Q-275 (n-4): the prefix of the line stating the pilot's own units by size, printed before the first measured run
+PLAN_LINE = "pilot-plan: "
+
+
+def reread_multiplier_text(b: Mapping[str, Any] | None = None) -> str:
+    """Q-275 (the re-read's n-4): the `--deciding-stride` help's sentence on the re-read size -- the multiplier read
+    from the draft's block (the finalists' re-read seeds against the deciding size's, never typed here), or, where the
+    block does not read, the same sentence without the numbers."""
+    try:
+        sz = sizes(block() if b is None else b)
+        r, d = int(sz["reread_seeds"]), int(sz["deciding_seeds"])
+        n = f"{r} seeds a start against the deciding size's {d}: {r / d:g} times its units"
+    except Exception:                                        # noqa: BLE001 -- the help never fails on the block
+        n = "the finalists' re-read seeds a start against the deciding size's"
+    return (f"the pilot's re-read-size calls (design, real path, baselines; Q-273 part 2) read {n}, on the deciding "
+            "size's starts; this stride S reads every S-th start for both, so it divides both parts' units, and "
+            "their seconds, by about S (the pilot's own time only: the projection counts the declared sizes' units)")
+
+
+def plan(prot: Mapping[str, Any], starts_of: Callable[[Any], int]) -> dict[str, Any]:
+    """Q-275 (the re-read's n-4): the pilot's own measured units by size (`SIZES`: seeds times starts at the run's
+    stride and thinning, `starts_of` the world's) and the re-read part's multiplier over the deciding part's
+    (`reread_over_deciding`, its units over the deciding size's; both on the same strided starts, so the ratio is the
+    seeds'). Printed as one `pilot-plan:` line before the first measured run and kept in the result's parameters."""
+    by = {}
+    for size in SIZES:
+        n_st, n_se = int(starts_of(prot[size])), len(prot[size].seeds)
+        by[size] = {"starts": n_st, "seeds": n_se, "units": n_st * n_se,
+                    "start_stride": int(getattr(prot[size], "starts", (1, 0))[0])}
+    dec = by["deciding"]["units"]
+    return {"sizes": by, "units": sum(v["units"] for v in by.values()),
+            "reread_over_deciding": (by["reread"]["units"] / dec) if dec else float("nan")}
 
 
 def designs(space: Any, seed: int, n: int = PILOT_DESIGNS) -> list[dict[str, Any]]:
@@ -542,11 +655,14 @@ def project(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], *, screen_
     read at the screen (the survey and the screen rounds) with its table and prune reports; the promotion and the
     deciding rounds at the deciding size; the candidates and their twins re-read on the re-read seeds; the plateau's
     reads on the plateau's seeds, a candidate's count `plateau_reads` (Q-273 (4), part 2: `summary` passes the space's
-    bound, `plateau_counts`' `space_bound`; None, the declared bound k_max), **each its design arm and table only**
+    bound, `plateau_counts`' `space_bound`; None, the declared bound **1 + k_max**, the centre and its k_max
+    neighbours: Q-275, the re-read's n-5), **each its design arm and table only**
     (Q-273 (1): the plateau never reads the real path, `survey.NO_FLOOR_ROLES`, so none is computed for it); the
     stress arms of the candidates at the deciding size; the baselines once a protocol; the world once a worker,
-    **staggered** (Q-273 (3): one load at a time, worker k ready after k loads, so the work S ends at S / w + W (w +
-    1) / 2). Per-unit costs are the pilot's own (the design arm and its real path at the size they were measured; the
+    **staggered** (Q-273 (3): one load at a time, worker k ready after k loads) **and the survey process's own load
+    behind the same lock** (Q-275, the re-read's n-5: it can take the lock once, between two workers' loads, making
+    every later worker ready one load later), so the work S ends by S / w + W (w + 1) / 2 + W = S / w + W (w + 3) /
+    2. Per-unit costs are the pilot's own (the design arm and its real path at the size they were measured; the
     stress arm at the design arm's deciding cost a unit). An upper bound **when `plateau_reads` is a bound** (the
     space's or the declared; never a mean over sampled designs, which `summary` labels an estimate): a design the table
     gate or the prune refuses costs its table only in the survey."""
@@ -562,7 +678,7 @@ def project(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], *, screen_
     u_dec = sz["deciding_seeds"] * all_starts
     u_re = sz["reread_seeds"] * all_starts
     u_pl = sz["plateau_seeds"] * all_starts
-    per_cand = float(sz["k_max"]) if plateau_reads is None else float(plateau_reads)
+    per_cand = 1.0 + float(sz["k_max"]) if plateau_reads is None else float(plateau_reads)   # n-5: the centre too
     if not (math.isfinite(per_cand) and per_cand >= 0):
         raise PilotRefused(f"the plateau's reads a candidate are a finite count, got {plateau_reads!r}")
     n_pl = sz["candidates"] * per_cand
@@ -586,7 +702,8 @@ def project(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], *, screen_
             total += t
             out += [dict(kind="projection", label=f"{ph}:w{int(w)}", metric="seconds", value=float(t)),
                     dict(kind="projection", label=f"{ph}:w{int(w)}", metric="readings", value=float(n))]
-        total += world * (int(w) + 1) / 2.0                 # Q-273 (3): the loads staggered, worker k ready at k W
+        total += world * (int(w) + 3) / 2.0                 # Q-273 (3), Q-275 (n-5): staggered, the survey's own load
+        #                                                     behind the same lock, worker k ready by (k + 1) W
         out += [dict(kind="projection", label=f"total:w{int(w)}", metric="seconds", value=float(total)),
                 dict(kind="projection", label=f"total:w{int(w)}", metric="hours", value=float(total / 3600.0))]
     return out
@@ -630,6 +747,22 @@ def steady_gb(rows: Sequence[Mapping[str, Any]]) -> float | None:
     return max(got) / 1024.0 if got else None
 
 
+def in_call_peaks(rows: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """Q-275 (the re-read's n-3): each call size's in-call peak commit in GB -- the largest `call_peak_private_mb` of
+    the calls whose label ends in the size (`SIZES`) -- and `all`, over every call; a size with no finite reading is
+    left out (none at all: {})."""
+    by: dict[str, list[float]] = defaultdict(list)
+    for r in rows:
+        if r["kind"] != "call" or r["metric"] != "call_peak_private_mb" or not math.isfinite(float(r["value"])):
+            continue
+        v = float(r["value"]) / 1024.0
+        by["all"].append(v)
+        size = str(r["label"]).rsplit(":", 1)[-1]
+        if size in SIZES:
+            by[size].append(v)
+    return {k: max(by[k]) for k in (*SIZES, "all") if by.get(k)}
+
+
 def summary(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], m: Mapping[str, Any], *, screen_starts: int,
             all_starts: int, stress_arms: int, worker_count: Callable[..., int],
             worker_count_staggered: Callable[..., int] | None = None,
@@ -647,9 +780,14 @@ def summary(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], m: Mapping
 
     **Q-273 (4), part 2 (the red team's B-2)**: the projection's plateau term is read at **the space's bound**
     (`counts["space_bound"]`: one plus `survey_parts.k_max(space)`, the most reads any design of the space can have;
-    without `counts`, the declared k_max), so the T rows stay an upper bound; the plateau and the total at the Sobol
-    designs' mean (`reads_mean`) are written beside, labelled `ESTIMATE` (an estimate: the survey's candidates are
-    chosen by their readings, never a random sample). `counts`' figures are written as `count` rows."""
+    without `counts`, one plus the declared k_max), so the T rows stay an upper bound; the plateau and the total at the
+    Sobol designs' mean (`reads_mean`) are written beside, labelled `ESTIMATE` (an estimate: the survey's candidates are
+    chosen by their readings, never a random sample). `counts`' figures are written as `count` rows.
+
+    **Q-275 (the re-read's n-3)**: each call size's in-call peak (`in_call_peak`: the largest `call_peak_private_mb` of
+    the calls at that size -- the design arm, its real path, the baselines, and the screen's prune -- and `all`, every
+    call's, the world's and the tables' included), in GB, written beside the staggered count under `EXPLORATORY` and
+    `MEASURED` (read at the measured, possibly strided, sizes: the re-read's n-4); no count is read on them."""
     peak_gb = max(float(r["value"]) for r in rows if r["metric"] == "peak_mb") / 1024.0
     w_e = int(worker_count(peak_gb, m.get("available_gb"), m.get("cores")))
     ws = {w_e, max(1, w_e - 1)}
@@ -683,6 +821,8 @@ def summary(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], m: Mapping
                 dict(kind="machine", label=f"{EXPLORATORY}/peak", metric="gb_a_worker", value=float(peak_x)),
                 dict(kind="machine", label=f"{EXPLORATORY}/staggered", metric="workers",
                      value=float("nan") if w_x is None else float(w_x))]
+    out += [dict(kind="machine", label=f"{EXPLORATORY}/in_call_peak:{size}:{MEASURED}", metric="private_gb_a_worker",
+                 value=float(v)) for size, v in in_call_peaks(rows).items()]
     for label, metrics in (dict(counts or {}).get("rows") or {}).items():
         out += [dict(kind="count", label=str(label), metric=str(k), value=float(v)) for k, v in metrics.items()]
     return out
@@ -697,6 +837,48 @@ def summary_lines(rows: Sequence[Mapping[str, Any]]) -> list[str]:
                 ("total:", f"{ESTIMATE}/total:"))):
             groups.setdefault(str(r["label"]), []).append(r)
     return [call_line(g) for g in groups.values()]
+
+
+#: Q-275 (the re-read's n-6): **the closed list of the result's rows** -- (kind, the label's full pattern, the metrics
+#: allowed). The pilot writes seconds, counts, memory and bytes only: no statistic of any run but **the screen run's
+#: byte size** (`sizes_of_run`, the screen size's design run: `measure`); a call row is a call's cost, never its value.
+#: A row outside the list refuses the write (`main`), so a later change that wrote a run's statistic -- at the re-read
+#: size above all, whose seed indices the survey keeps fresh for its finalists and plateau -- is caught before a file
+#: exists.
+_SZ = "|".join(SIZES)
+_PH = "screen|deciding|reread|plateau|stress|total"
+CALL_METRICS = frozenset({"wall_s", "units", "seeds", "starts", *(f"{p}_s" for p in PARTS), "other_s", "per_unit_s",
+                          "peak_mb", "private_mb", "private_peak_mb", "call_peak_private_mb", "call_peak_exact",
+                          "call_peak_samples"})
+ROWS_ALLOWED: tuple[tuple[str, str, frozenset[str]], ...] = (
+    ("call", rf"world|table:\d+|table:design|prune:screen|(design|real|baselines):({_SZ})", CALL_METRICS),
+    ("check", r"wrapped_identity", frozenset({"holds", "peak_mb_before", "peak_mb_after"})),
+    ("bytes", rf"(with|without)_positions:{MEASURED}", frozenset({"pickled", "zlib"})),
+    ("projection", rf"({_PH}):w\d+|{ESTIMATE}/(plateau|total):w\d+", frozenset({"seconds", "readings", "hours"})),
+    ("machine", rf"peak:{MEASURED}", frozenset({"peak_gb_a_worker"})),
+    ("machine", rf"e320_4:{MEASURED}|e320_4_less_main:{MEASURED}", frozenset({"workers"})),
+    ("machine", r"cores", frozenset({"count"})),
+    ("machine", r"available", frozenset({"gb"})),
+    ("machine", rf"{EXPLORATORY}/steady|{EXPLORATORY}/in_call_peak:({_SZ}|all):{MEASURED}",
+     frozenset({"private_gb_a_worker"})),
+    ("machine", rf"{EXPLORATORY}/peak", frozenset({"gb_a_worker"})),
+    ("machine", rf"{EXPLORATORY}/staggered", frozenset({"workers"})),
+    ("count", r"plateau_reads", frozenset({"designs", "reads_max", "reads_mean", "tested_mean", "beside_mean",
+                                           "space_bound", "declared_bound"})),
+    ("count", r"twins", frozenset({"max"})),
+    ("run", r"pilot", frozenset({"wall_s"})),
+)
+
+
+def row_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Q-275 (n-6): every row outside `ROWS_ALLOWED` (its kind, its label matched whole, its metric), as text; [] when
+    every row is on the list."""
+    out = []
+    for r in rows:
+        k, lab, met = str(r.get("kind")), str(r.get("label")), str(r.get("metric"))
+        if not any(k == kind and re.fullmatch(pat, lab) and met in mets for kind, pat, mets in ROWS_ALLOWED):
+            out.append(f"{k} {lab!r} {met!r}")
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ m-2: the wrapped path
@@ -868,6 +1050,8 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
             stop_identity(runner.world)
         except ValueError as e:                              # resolution_range.RangeRefused
             raise PilotRefused(str(e)) from None
+    units_plan = plan(prot, starts_of)                       # Q-275 (n-4): the pilot's own units, before any run
+    print_line(PLAN_LINE + json.dumps(units_plan, sort_keys=True))
     chosen = None
     reasons: list[dict[str, Any]] = []
     for i, d in enumerate(list(cands)[:PILOT_DESIGNS_MAX]):     # Q-263 (5): in order, blocks of PILOT_DESIGNS
@@ -892,7 +1076,8 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
                            f"(the reasons, counted: {json.dumps(tally, sort_keys=True)})")
     i, d, sch = chosen
     info = {"design_index": i, "design_id": SS.design_id(dict(d)),
-            "design": json.loads(json.dumps(dict(d), sort_keys=True, default=str)), "table_reasons": reasons}
+            "design": json.loads(json.dumps(dict(d), sort_keys=True, default=str)), "table_reasons": reasons,
+            "plan": units_plan}
     out = None
     check = None
     for size in SIZES:
@@ -937,7 +1122,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--preflight", action="store_true", help="the refusals that need no bars, then exit (light)")
     ap.add_argument("--deciding-stride", type=int, default=1,
                     help="the deciding size's start stride for the measurement (1, the declared size; a larger one "
-                         "only to bound the pilot's own time, its per-unit cost then read on fewer starts)")
+                         "only to bound the pilot's own time, its per-unit cost then read on fewer starts). Q-275 "
+                         "(n-4): " + reread_multiplier_text().replace("%", "%%"))
     ap.add_argument("--result", default=RESULT,
                     help="Q-273 part 2 (m-1): this run's result name, RESULT or RESULT_<suffix> -- a rerun's own; the "
                          "pre-flight refuses one already written")
@@ -1012,6 +1198,11 @@ def main(argv: list[str] | None = None) -> int:
     for line in summary_lines(rows):                         # m-1: the measured sizes' rows and each T, in the log
         print_line(line)
     rows += [dict(kind="run", label="pilot", metric="wall_s", value=float(time.perf_counter() - t0))]
+    bad = row_problems(rows)                                 # Q-275 (n-6): the closed list, before any file exists
+    if bad:
+        print(json.dumps({"refused": "REFUSED (Q-275, n-6): rows outside the closed list", "rows": bad[:20]}),
+              flush=True)
+        return 1
     df = pd.DataFrame(rows, columns=["kind", "label", "metric", "value"])
     params = {"task": TASK, "draft": DRAFT, "design_index": info["design_index"], "design_id": info["design_id"],
               "design": info["design"], "role": SVS.PILOT_ROLE, "pilot_designs": PILOT_DESIGNS,
@@ -1019,7 +1210,7 @@ def main(argv: list[str] | None = None) -> int:
               "sizes": {**sz, "stress_arms": stress_arms},
               "screen_starts": screen_starts, "all_starts": all_starts, "timers": timers.wrapped,
               "timers_missing": timers.missing, "pilot_designs_max": PILOT_DESIGNS_MAX,
-              "table_reasons": info["table_reasons"], "steppable": pf.get("steppable"),
+              "table_reasons": info["table_reasons"], "steppable": pf.get("steppable"), "plan": info["plan"],
               "plateau_counts": {k: v for k, v in dict(pf.get("plateau_counts") or {}).items() if k != "rows"}}
     RES.write_result(df, a.result, script="scripts/f13_pilot.py", seed=int(seed), parameters=params,
                      description="F-13's runtime pilot (Q-247 item 1): seconds by part, peak memory, record bytes and "

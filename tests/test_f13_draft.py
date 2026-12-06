@@ -384,8 +384,11 @@ def _working_hits(base: Path) -> set[str]:
 #: Q-273 (5), E-365: a clean run's result manifest names its run's seed by design (`extended.results.write_result`'s
 #: `seed`), so a result of a role of the block carries that role's seed. Each manifest here is a declared use **of one
 #: role's seed, by role**: the file may carry that seed once, as its `seed` field, and no other literal of the block
-#: (`_manifest_use_problems`); any other file -- another results manifest among them -- stays refused.
-MANIFEST_USES = {"results/f13_pilot_cost.csv.manifest.json": "pilot"}
+#: (`_manifest_use_problems`); any other file -- another results manifest among them -- stays refused. Q-275 (the
+#: lead's addendum): the bounded pilot's rerun `f13-pilot-r10` (`--result f13_pilot_cost_r10`) is a second declared use
+#: of the pilot role's seed, by its exact path, under the same conditions; a later rerun is declared by its own path.
+MANIFEST_USES = {"results/f13_pilot_cost.csv.manifest.json": "pilot",
+                 "results/f13_pilot_cost_r10.csv.manifest.json": "pilot"}
 
 
 def _role_seed(role: str) -> int:
@@ -440,15 +443,23 @@ def test_only_the_declared_manifest_may_carry_its_roles_seed(tmp_path: Path) -> 
     """Q-273 (5): the pilot's result manifest carrying the pilot role's seed as its `seed` field passes; the same
     manifest under another results name, one carrying another role's seed, one carrying the pilot's seed twice (also
     in its parameters) and one with the seed elsewhere than its `seed` field are all refused -- by the tracked scan
-    and the working-tree scan alike."""
+    and the working-tree scan alike. Q-275 (the lead's addendum): the r10 rerun's manifest passes under exactly the
+    same conditions and is refused under each of the same breaches; an r11 manifest, undeclared, stays refused."""
     pilot, other = _role_seed("pilot"), F13_BLOCK[ROLES.index("SEED-2")]
     rel = next(iter(MANIFEST_USES))
+    r10, r11 = "results/f13_pilot_cost_r10.csv.manifest.json", "results/f13_pilot_cost_r11.csv.manifest.json"
+    assert MANIFEST_USES == {rel: "pilot", r10: "pilot"}                    # the two declared uses, nothing wider
     cases = {
         "declared": (rel, {"seed": pilot, "parameters": {"role": "survey_topstep_pilot"}}, True),
         "another results manifest": ("results/f13_other.csv.manifest.json", {"seed": pilot}, False),
         "another role's seed": (rel, {"seed": other}, False),
         "the seed twice": (rel, {"seed": pilot, "parameters": {"again": pilot}}, False),
         "not the seed field": (rel, {"seed": None, "parameters": {"s": pilot}}, False),
+        "r10 declared": (r10, {"seed": pilot, "parameters": {"role": "survey_topstep_pilot"}}, True),
+        "r10 another role's seed": (r10, {"seed": other}, False),
+        "r10 the seed twice": (r10, {"seed": pilot, "parameters": {"again": pilot}}, False),
+        "r10 not the seed field": (r10, {"seed": None, "parameters": {"s": pilot}}, False),
+        "r11 undeclared": (r11, {"seed": pilot, "parameters": {"role": "survey_topstep_pilot"}}, False),
     }
     for name, (path, body, allowed) in cases.items():
         repo = tmp_path / name.replace(" ", "_").replace("'", "")
