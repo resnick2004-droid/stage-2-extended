@@ -111,6 +111,10 @@ ALLOW = {
     ("extended/fasttier_report.py", "import:pytest"):
         "a pytest plugin (Q-193), loaded with -p by scripts/fasttier_xdist.py's pytest runs only; it reaches nothing of "
         "the fast path, its kernel or the audit",
+    ("extended/fasttier_parity_plugin.py", "import:pytest"):
+        "a pytest plugin (Q-266a), loaded with -p only by extended/fasttier_parity.py's run of the fast tier (a child "
+        "pytest); it imports only extended.fasttier_report's outcome rule and reaches nothing of the fast path, its "
+        "kernel or the audit (the precedent: extended/fasttier_report.py's entry above, Q-193)",
     ("scripts/run_clean.py", "string:PYTEST_CURRENT_TEST"):
         "run_clean names pytest's variable to refuse a run carrying it and to strip it from the command's environment "
         "(E-328 m2-1); it never sets it",
