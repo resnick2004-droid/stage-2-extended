@@ -300,3 +300,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-05: Q-269 merged: the Mac installs its own hash-pinned numba and llvmlite; its levers identity reassigned as `mac-q238-levers-identity-2` (E-359).
 - 2026-12-05: Q-264 round 8 merged; the pilot rerun stopped on record (slow Python replay path, memory past its declaration, silent log); round 9 and Q-270 dispatched (E-360).
 - 2026-12-05: the Mac installed its packages and ran the levers identity: equal wherever compared, but VACUOUS (some levers never acted); acknowledged; Q-238b and Q-264 round 9 dispatched (E-361).
+- 2026-12-05: the Mac given the widened levers identity (Q-238b's reviewed commit); Q-271 dispatched so it can rebuild F-13's map and stop reference (E-362).
