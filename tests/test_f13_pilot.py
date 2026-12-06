@@ -225,7 +225,7 @@ def test_the_measurement_reads_the_first_candidate_passing_the_table_gate(tmp_pa
     assert units["design:screen"] == 7 * len(prot["screen"].seeds)
     assert units["design:deciding"] == 7 * len(prot["deciding"].seeds)
     by = {(r["label"], r["metric"]): r["value"] for r in rows if r["kind"] == "bytes"}
-    assert by[("with_positions", "pickled")] > by[("without_positions", "pickled")] > 0
+    assert by[(f"with_positions:{PI.MEASURED}", "pickled")] > by[(f"without_positions:{PI.MEASURED}", "pickled")] > 0
     with pytest.raises(PI.PilotRefused, match=r'reasons, counted: \{"refused": 5\}'):
         PI.measure(Runner(passing=()), lambda d: dict(d), cands, Gate(), prot, starts_of=lambda p: 7,
                    peak=lambda: 1.0, timers=PI.Timers(), scratch=tmp_path / "b", fresh_paths=FRESH)
@@ -467,3 +467,58 @@ def test_the_thinned_screen_and_the_deciding_stride_read_every_kth_declared_star
     for argv in (["--screen-thin", "0"], ["--deciding-stride", "0"]):
         with pytest.raises(SystemExit):
             PI.main(argv)
+
+
+# ------------------------------------------------------------------------------------------------ Q-264 round 9, m-1
+
+
+def _summary_inputs():
+    rows = _rows(design_screen=(10.0, 100), real_screen=(20.0, 100), baselines_screen=(40.0, 100),
+                 design_deciding=(30.0, 300), real_deciding=(60.0, 300), baselines_deciding=(120.0, 300),
+                 table_design=(1.0, 0), prune_screen=(0.5, 0), world=(100.0, 0))
+    rows += [dict(kind="call", label="design:deciding", metric="peak_mb", value=3072.0),
+             dict(kind="call", label="design:screen", metric="peak_mb", value=1024.0),
+             dict(kind="bytes", label=f"with_positions:{PI.MEASURED}", metric="pickled", value=9.0)]
+    sz = {"survey": 10, "rounds": 4, "batch": 2, "screen_rounds": 2, "promote": 3, "screen_seeds": 2,
+          "deciding_seeds": 2, "candidates": 1, "twins": 1, "reread_seeds": 4, "plateau_seeds": 2, "k_max": 5}
+    return rows, sz
+
+
+def test_the_projection_always_reports_one_and_two_workers_beside_w_e():
+    """m-1: whatever E-320 (4)'s count -- read at the measured sizes -- the projection's T at 1 and 2 workers is
+    reported beside it and at one less; a worker count below 1 is refused."""
+    rows, sz = _summary_inputs()
+    for w_e, want in ((7, {1, 2, 6, 7}), (1, {1, 2}), (3, {1, 2, 3})):
+        got = PI.project(rows, sz, screen_starts=3, all_starts=6, stress_arms=2, workers=sorted({w_e, max(1, w_e - 1)}))
+        totals = {r["label"] for r in got if r["label"].startswith("total:") and r["metric"] == "hours"}
+        assert totals == {f"total:w{w}" for w in want}, (w_e, totals)
+    with pytest.raises(PI.PilotRefused, match="at least 1"):
+        PI.project(rows, sz, screen_starts=3, all_starts=6, stress_arms=2, workers=[0])
+
+
+def test_the_rows_read_at_the_measured_sizes_say_so_and_are_printed():
+    """m-1: the peak a worker, `w_e` and the one less, and the record bytes carry `MEASURED` in their labels; `w_e` is
+    the worker rule's on the largest call's peak; each such row and each total T is one `pilot-call:` line."""
+    rows, sz = _summary_inputs()
+    seen = []
+
+    def rule(peak_gb, available_gb, cores):
+        seen.append((peak_gb, available_gb, cores))
+        return 5
+
+    got = PI.summary(rows, sz, {"cores": 12, "available_gb": 11.0}, screen_starts=3, all_starts=6, stress_arms=2,
+                     worker_count=rule)
+    assert seen == [(3.0, 11.0, 12)]
+    v = {(r["label"], r["metric"]): r["value"] for r in got}
+    assert v[(f"peak:{PI.MEASURED}", "peak_gb_a_worker")] == 3.0
+    assert v[(f"e320_4:{PI.MEASURED}", "workers")] == 5.0 and v[(f"e320_4_less_main:{PI.MEASURED}", "workers")] == 4.0
+    assert {lab for lab, met in v if lab.startswith("total:") and met == "hours"} == {
+        "total:w1", "total:w2", "total:w4", "total:w5"}
+    assert not [lab for lab, _ in v if lab.split(":")[0] in ("peak", "e320_4", "e320_4_less_main")
+                and not lab.endswith(PI.MEASURED)]
+    lines = PI.summary_lines(rows + got)
+    printed = {json.loads(ln[len(PI.CALL_LINE):])["label"] for ln in lines}
+    assert all(ln.startswith(PI.CALL_LINE) for ln in lines)
+    assert printed == {f"with_positions:{PI.MEASURED}", f"peak:{PI.MEASURED}", f"e320_4:{PI.MEASURED}",
+                       f"e320_4_less_main:{PI.MEASURED}", "cores", "available",
+                       "total:w1", "total:w2", "total:w4", "total:w5"}

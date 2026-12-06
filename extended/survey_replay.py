@@ -160,13 +160,22 @@ def cache_source_problems(source: Any = None) -> list[str]:
     eight functions was a lane's largest fixed cost on the toy (the pilot's profile). A function's source is hashed
     again whenever `cache_sources` hands a function whose code object is not the one hashed (a replaced or patched
     function), and always under a planted `source`; a code object is immutable, so the code that runs is the code
-    whose source was hashed, and the verdict on it is the one a fresh read gives (`tests/test_survey_replay.py`)."""
+    whose source was hashed, and the verdict on it is the one a fresh read gives (`tests/test_survey_replay.py`).
+
+    **A wrapper is refused** (Q-264 round 9, the red team's m-2): `inspect.getsource` follows `__wrapped__`, so a
+    replacement made with `functools.wraps(original)` would hash to the original's source while its own code runs. A
+    pinned function carrying `__wrapped__` is therefore refused before any hash, memoised or fresh. (Behaviour carried
+    by `__defaults__`, `__kwdefaults__`, `__closure__` or `__globals__` stays outside the pin, as before.)"""
     import hashlib
     import inspect
 
     get = source or inspect.getsource
     out = []
     for name, fn in cache_sources().items():
+        if getattr(fn, "__wrapped__", None) is not None:  # m-2: getsource would read the wrapped function's source
+            out.append(f"{name}: it carries __wrapped__ (a wrapper: its source read would be the wrapped "
+                       "function's, not the code that runs)")
+            continue
         code = getattr(fn, "__code__", None)
         memo = _SOURCE_SHA.get(name) if source is None else None
         if memo is not None and code is not None and memo[0] is code:

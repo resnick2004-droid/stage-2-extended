@@ -158,7 +158,13 @@ def parsed_once(what: str, arg: Any, make: Any) -> Any:
     sha256 of every source's bytes, read at each call, so a changed file is parsed again. `run_unit` read the
     registered sizing and a micro's tick value from the YAML on every unit (the toy design arm's largest per-unit
     setup); the value each call returns is the same parse of the same bytes, so every check made with it is the
-    check made before (`check_sizing` compares the job's sizing to it on every unit as before)."""
+    check made before (`check_sizing` compares the job's sizing to it on every unit as before).
+
+    **Shared, and keyed without the parser** (Q-264 round 9, the red team's m-3): every caller with the same key gets
+    the one object first made -- immutable here (`SizingRule` and its ladder are frozen dataclasses of tuples,
+    strings and numbers; a tick value is a float), so no caller can change another's -- and the key omits `make`, so
+    a test that patches the parser (`orb_kit.params`, `score_fv3_grid.sizing_rule`) is served the earlier parse
+    unless it clears `_PARSED` or plants a changed source."""
     import hashlib
 
     from extended import VENDOR_STAGE2

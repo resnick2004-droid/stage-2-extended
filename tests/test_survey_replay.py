@@ -156,6 +156,32 @@ def test_the_source_pin_is_read_once_a_code_object_and_again_for_a_replaced_func
     assert SRP.cache_source_problems(counting) == [] and len(calls) == len(SRP.CACHE_SOURCES_SHA256)
 
 
+def test_a_wraps_replacement_of_a_pinned_function_is_refused_memo_on_and_off(monkeypatch):
+    """Q-264 round 9 (m-2): a replacement decorated with `functools.wraps(original)` -- whose `inspect.getsource` is
+    the original's (the positive control: without the guard it would pass the pin) -- is refused, on the memo path
+    (after the original's hash is memoised) and on a fresh read (`source=inspect.getsource`), and leaves no memo;
+    the vendored function, handed back, holds again."""
+    import functools
+
+    real = SRP.cache_sources
+    original = real()["TierSizedDraw.out_of_room"]
+    assert SRP.cache_source_problems() == []
+    assert SRP._SOURCE_SHA["TierSizedDraw.out_of_room"][0] is original.__code__
+
+    @functools.wraps(original)
+    def wrapper(self, *a, **k):                         # another code runs; its source read is the original's
+        return False
+
+    assert inspect.getsource(wrapper) == inspect.getsource(original)       # what the guard exists for
+    monkeypatch.setattr(SRP, "cache_sources", lambda: {**real(), "TierSizedDraw.out_of_room": wrapper})
+    for source in (None, inspect.getsource):
+        bad = SRP.cache_source_problems(source)
+        assert len(bad) == 1 and bad[0].startswith("TierSizedDraw.out_of_room: it carries __wrapped__"), (source, bad)
+    assert SRP._SOURCE_SHA["TierSizedDraw.out_of_room"][0] is original.__code__   # the wrapper never memoised
+    monkeypatch.setattr(SRP, "cache_sources", real)
+    assert SRP.cache_source_problems() == [] == SRP.cache_source_problems(inspect.getsource)
+
+
 def test_the_registered_sizing_is_parsed_once_for_each_content_of_its_sources(monkeypatch, tmp_path):
     """Q-264 round 9 (3): `survey_runner.parsed_once` serves one parse for each content of `PARSED_SOURCES` (the
     registered sizing and a micro's tick value equal a fresh parse of the vendored files), and parses again when a

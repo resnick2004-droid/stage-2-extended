@@ -7,8 +7,8 @@ search years' bars and the race; the lead's, under `run.lock`, through `scripts/
 **Reported as it goes** (Q-264 round 9 (1)): every timed call prints its rows as one JSON line (`pilot-call:`,
 `call_line`) the moment it ends -- its wall, parts, units, seeds, starts, per-unit seconds and the process's peak
 memory -- in the order the calls are measured, so a pilot stopped part-way leaves every finished call's cost in its
-log. The result file's rows are unchanged (the same rows, written at the end); its parameters record
-`screen_thin` beside `deciding_stride`.
+log. The result file's rows are the same rows, written at the end (the red team's m-1 relabelled those read at the
+measured sizes, below); its parameters record `screen_thin` beside `deciding_stride`.
 
 **Bounding the pilot's own time** (Q-264 round 9 (4); fixed here before any run, never chosen after a reading):
 `--deciding-stride S` reads the deciding size on every S-th start, and `--screen-thin K` the screen on every K-th of
@@ -16,7 +16,11 @@ the declared screen's starts (its stride times K, its offset kept); both 1 by de
 reads the same per-unit cost on fewer starts (a uniform stride over the block keeps the horizons' mix), and the
 projection (`project`) still multiplies it by **the declared sizes' units** (`protocols(b, 1, 1)`). The peak memory is
 then read at the thinned sizes: a design run's retained bytes grow with its units (its positions, `sizes_of_run`), so
-a full-size worker's peak is the thinned one plus that growth.
+a full-size worker's peak is the thinned one plus that growth. **So labelled** (Q-264 round 9, the red team's m-1):
+the rows read at the measured sizes -- the peak a worker, E-320 (4)'s worker count `w_e` and the one less, and the
+record bytes -- carry `MEASURED` in their labels, in the result file and in their `pilot-call:` lines (printed once
+the projection is made, `summary_lines`); and the projection always reports T at 1 and 2 workers beside `w_e`
+(`REPORTED_WORKERS`), the counts that hold whatever a full-size worker's peak is.
 
 **The stop reference** (Q-264 round 5): the space part cites the map's clean run's `results/f13_stop_reference.csv`
 (`stops`, beside `resolution`); the preflight reads it from that file and no bar; the measurement, right after its
@@ -105,6 +109,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 TASK = "Q-247"
+#: Q-264 round 9 (m-1): the label suffix of a row read at the measured (possibly thinned or strided) sizes
+MEASURED = "at_measured_sizes"
+#: Q-264 round 9 (m-1): the worker counts the projection always reports, beside E-320 (4)'s `w_e`
+REPORTED_WORKERS = (1, 2)
 RESULT = "f13_pilot_cost"
 DRAFT = "prereg/DRAFT_F-13_topstep_survey.md"
 #: the declared design's candidates (the module docstring): read in blocks of `PILOT_DESIGNS`, in Sobol order, at
@@ -429,8 +437,10 @@ def project(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], *, screen_
                     sz["candidates"] * sz["k_max"]),
         "stress": (sz["candidates"] * stress_arms * u_dec * d_d, sz["candidates"]),
     }
+    if any(int(w) < 1 for w in workers):
+        raise PilotRefused(f"a worker count is at least 1, got {list(workers)}")
     out = []
-    for w in workers:
+    for w in sorted({*REPORTED_WORKERS, *(int(w) for w in workers)}):   # m-1: 1 and 2 always, beside w_e
         total = 0.0
         for ph, (secs, n) in phases.items():
             t = secs / max(1, int(w))
@@ -445,7 +455,7 @@ def project(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], *, screen_
 
 def sizes_of_run(out: Any) -> list[dict[str, Any]]:
     """One design run's journal record size (`survey_parallel._strip`'s value), pickled and compressed, with and
-    without its positions."""
+    without its positions -- at the measured screen size (labelled `MEASURED`, m-1: its positions grow with units)."""
     import dataclasses
 
     from extended import survey_parallel as SPL
@@ -453,11 +463,39 @@ def sizes_of_run(out: Any) -> list[dict[str, Any]]:
     v = SPL._strip("design_run", out)
     bare = dataclasses.replace(v, positions={})
     rows = []
-    for lab, x in (("with_positions", v), ("without_positions", bare)):
+    for lab, x in ((f"with_positions:{MEASURED}", v), (f"without_positions:{MEASURED}", bare)):
         raw = pickle.dumps(x, protocol=pickle.HIGHEST_PROTOCOL)
         rows += [dict(kind="bytes", label=lab, metric="pickled", value=float(len(raw))),
                  dict(kind="bytes", label=lab, metric="zlib", value=float(len(zlib.compress(raw, 6))))]
     return rows
+
+
+def summary(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], m: Mapping[str, Any], *, screen_starts: int,
+            all_starts: int, stress_arms: int, worker_count: Callable[..., int]) -> list[dict[str, Any]]:
+    """The projection and the machine's rows (Q-264 round 9, m-1). The peak a worker is the largest call's, read at
+    the measured sizes, and so is E-320 (4)'s `w_e = worker_count(peak, available, cores)`: both labelled `MEASURED`.
+    The projection reports T at `REPORTED_WORKERS` (1 and 2), at `w_e` and at one less."""
+    peak_gb = max(float(r["value"]) for r in rows if r["metric"] == "peak_mb") / 1024.0
+    w_e = int(worker_count(peak_gb, m.get("available_gb"), m.get("cores")))
+    out = project(rows, sz, screen_starts=screen_starts, all_starts=all_starts, stress_arms=stress_arms,
+                  workers=sorted({w_e, max(1, w_e - 1)}))
+    out += [dict(kind="machine", label=f"peak:{MEASURED}", metric="peak_gb_a_worker", value=float(peak_gb)),
+            dict(kind="machine", label=f"e320_4:{MEASURED}", metric="workers", value=float(w_e)),
+            dict(kind="machine", label=f"e320_4_less_main:{MEASURED}", metric="workers",
+                 value=float(max(1, w_e - 1))),
+            dict(kind="machine", label="cores", metric="count", value=float(m.get("cores") or float("nan"))),
+            dict(kind="machine", label="available", metric="gb", value=float(m.get("available_gb") or float("nan")))]
+    return out
+
+
+def summary_lines(rows: Sequence[Mapping[str, Any]]) -> list[str]:
+    """m-1: the rows the lead reads beside the calls' -- the record bytes, the machine's rows and each worker count's
+    total T -- as `pilot-call:` lines, one a label (`call_line`), in their rows' order."""
+    groups: dict[str, list[Mapping[str, Any]]] = {}
+    for r in rows:
+        if r["kind"] in ("bytes", "machine") or (r["kind"] == "projection" and str(r["label"]).startswith("total:")):
+            groups.setdefault(str(r["label"]), []).append(r)
+    return [call_line(g) for g in groups.values()]
 
 
 # ------------------------------------------------------------------------------------------------ m-2: the wrapped path
@@ -667,8 +705,8 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
             check = (p, got, direct)                        # m-2's inputs, checked after every timed call (f-6)
         else:                                               # Q-264 round 9 (2): the deciding run is read by nothing
             got = direct = None                             # after its real path; a survey worker's baseline call
-        _, r = timed_call(                                  # holds no design run beside it
-timers, lambda: runner.baseline_arms(p), label=f"baselines:{size}", units=n_st * n_se,
+        #                                                     holds no design run beside it
+        _, r = timed_call(timers, lambda: runner.baseline_arms(p), label=f"baselines:{size}", units=n_st * n_se,
                           seeds=n_se, starts=n_st, peak=peak)
         rows += r
         if size == "screen":
@@ -756,23 +794,17 @@ def main(argv: list[str] | None = None) -> int:
     declared = protocols(b, 1, 1)                           # the projection counts the declared sizes' units
     screen_starts = len(RD.starts_of(dates, declared["screen"]))
     all_starts = len(RD.starts_of(dates, declared["deciding"]))
-    peak_gb = max(float(r["value"]) for r in rows if r["metric"] == "peak_mb") / 1024.0
-    m = machine()
-    w_e = SPL.worker_count(peak_gb, m.get("available_gb"), m.get("cores"))
     stress_arms = sum(1 for k in RN.ARMS if k != RN.POINT)
-    workers = sorted({1, 2, int(w_e), max(1, int(w_e) - 1)})
-    rows += project(rows, sz, screen_starts=screen_starts, all_starts=all_starts, stress_arms=stress_arms,
-                    workers=workers)
-    rows += [dict(kind="machine", label="peak", metric="peak_gb_a_worker", value=float(peak_gb)),
-             dict(kind="machine", label="e320_4", metric="workers", value=float(w_e)),
-             dict(kind="machine", label="e320_4_less_main", metric="workers", value=float(max(1, int(w_e) - 1))),
-             dict(kind="machine", label="cores", metric="count", value=float(m.get("cores") or float("nan"))),
-             dict(kind="machine", label="available", metric="gb", value=float(m.get("available_gb") or float("nan"))),
-             dict(kind="run", label="pilot", metric="wall_s", value=float(time.perf_counter() - t0))]
+    rows += summary(rows, sz, machine(), screen_starts=screen_starts, all_starts=all_starts, stress_arms=stress_arms,
+                    worker_count=SPL.worker_count)
+    for line in summary_lines(rows):                         # m-1: the measured sizes' rows and each T, in the log
+        print_line(line)
+    rows += [dict(kind="run", label="pilot", metric="wall_s", value=float(time.perf_counter() - t0))]
     df = pd.DataFrame(rows, columns=["kind", "label", "metric", "value"])
     params = {"task": TASK, "draft": DRAFT, "design_index": info["design_index"], "design_id": info["design_id"],
               "design": info["design"], "role": SVS.PILOT_ROLE, "pilot_designs": PILOT_DESIGNS,
-              "deciding_stride": int(a.deciding_stride), "screen_thin": int(a.screen_thin), "sizes": {**sz, "stress_arms": stress_arms},
+              "deciding_stride": int(a.deciding_stride), "screen_thin": int(a.screen_thin),
+              "sizes": {**sz, "stress_arms": stress_arms},
               "screen_starts": screen_starts, "all_starts": all_starts, "timers": timers.wrapped,
               "timers_missing": timers.missing, "pilot_designs_max": PILOT_DESIGNS_MAX,
               "table_reasons": info["table_reasons"], "steppable": pf.get("steppable")}
