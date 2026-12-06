@@ -93,6 +93,12 @@ session's file would stamp it `-dirty`. So a run gets its own tree:
    ends `EXIT 8` (`SUPPLY_REFUSED`), the command never run. Passed, the rebuilt files (and manifests) are made
    read-only and recorded in `<name>.supply.json` exactly as item 7's copies are: admitted, excluded, re-checked after
    the command, never collected. Git-ignored, they never show in `git status`, so no result branch can carry them.
+   **One builder run, several files** (Q-271; `mac_supply.Supplied.also`): a builder that writes more than one
+   supplied file (`scripts/f13_resolution_map.py`: F-13's resolution map and stop reference) runs **once**, whichever
+   of its files is named (`mac_supply.closure` gives its item once); every file it writes must be absent before it
+   runs, and after it **each** is checked against its own pin and manifest (`verify_file`) -- a difference in any one
+   refuses the run, each reason led by its file and said in hashes only -- and each is made read-only and recorded
+   with its pin.
 """
 from __future__ import annotations
 
@@ -408,8 +414,9 @@ def plan_build(names: list[str]) -> list[MS.Supplied]:
     except MS.SupplyError as exc:
         raise SystemExit(f"REFUSED (build-supply): {exc}; nothing runs") from None
     for s in items:
-        if not (s.path.startswith("results/") and SUPPLY_NAME.fullmatch(s.path[len("results/"):])):
-            raise SystemExit(f"REFUSED (build-supply): {s.path!r} is not a plain results/ CSV; nothing runs")
+        for rel in s.paths():                         # Q-271: every file the builder run writes
+            if not (rel.startswith("results/") and SUPPLY_NAME.fullmatch(rel[len("results/"):])):
+                raise SystemExit(f"REFUSED (build-supply): {rel!r} is not a plain results/ CSV; nothing runs")
         if s.verifier not in MS.VERIFIERS:
             raise SystemExit(f"REFUSED (build-supply): {s.path}'s verifier {s.verifier!r} is not one of "
                              f"{MS.VERIFIERS}; nothing runs")
@@ -442,9 +449,9 @@ def _verify_s1(path: Path) -> tuple[bool, str]:
     return bool(ok), str(msg)
 
 
-def verify_built(wt: Path, item: MS.Supplied, head: str) -> list[str]:
-    """Why the rebuilt `item` in `wt` is refused (empty: it is the pinned file, this checkout's): the pin first, its
-    words hashes only; then its manifest; then its verifier."""
+def verify_file(wt: Path, item: MS.Pinned, head: str) -> list[str]:
+    """Why one rebuilt file `item` (a file and its pin) in `wt` is refused (empty: it is the pinned file, this
+    checkout's): the pin first, its words hashes only; then its manifest."""
     p, mp = wt / item.path, wt / (item.path + MANIFEST_SUFFIX)
     if not p.is_file() or not mp.is_file():
         return [f"its builder wrote no {item.path} with its manifest"]
@@ -468,11 +475,19 @@ def verify_built(wt: Path, item: MS.Supplied, head: str) -> list[str]:
     clean = (m.get("provenance") or {}).get("clean_run") or {}
     if clean.get("name") != wt.name:
         why.append(f"its manifest is not from this clean run ({clean.get('name')!r})")
+    return why
+
+
+def verify_built(wt: Path, item: MS.Supplied, head: str) -> list[str]:
+    """Why the rebuilt `item` in `wt` is refused, each reason led by its file (empty: every file its builder run
+    writes is its pinned file, this checkout's -- Q-271: each checked, a difference in any refuses); then, all
+    passing, its verifier on its first file."""
+    why = [f"{pin.path}: {w}" for pin in item.pins() for w in verify_file(wt, pin, head)]
     if not why and item.verifier == "s1_range":
-        ok, msg = _verify_s1(p)
+        ok, msg = _verify_s1(wt / item.path)
         if not ok:
             from extended.mac_checks import mask_text      # numpy, through price_levels: only here
-            why.append(f"extended.s1_range.load_range refused it ({mask_text(msg[:600])[0]})")
+            why.append(f"{item.path}: extended.s1_range.load_range refused it ({mask_text(msg[:600])[0]})")
     return why
 
 
@@ -493,13 +508,14 @@ def build_supply(wt: Path, items: list[MS.Supplied], env: dict[str, str], log: P
         return None, {}, SUPPLY_REFUSED
 
     head = _git("rev-parse", "HEAD", cwd=wt).strip()
-    there = [rel for s in items for rel in (s.path, s.path + MANIFEST_SUFFIX) if os.path.lexists(wt / rel)]
+    there = [rel for s in items for fp in s.paths() for rel in (fp, fp + MANIFEST_SUFFIX) if os.path.lexists(wt / rel)]
     if there:
         return refuse([f"{there[:4]} exist in the checkout before the rebuild; a file is never overwritten"])
     files = []
     for s in items:
         say(f"SUPPLY BUILD {s.path}: python {' '.join(s.builder)} under its declared line convention {s.linesep} "
-            f"(Q-265; its pin {s.sha256}, {s.pinned_by})")
+            f"(Q-265; its pin {s.sha256}, {s.pinned_by})"
+            + "".join(f"; the same run writes {a.path} (Q-271; its pin {a.sha256})" for a in s.also))
         p = subprocess.Popen(build_argv(s), cwd=wt, env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         if lock_job is not None:
@@ -515,17 +531,20 @@ def build_supply(wt: Path, items: list[MS.Supplied], env: dict[str, str], log: P
             return refuse([f"{s.path}: its builder {s.builder[0]} exited {rc}"])
         why = verify_built(wt, s, head)
         if why:
-            return refuse([f"{s.path}: {w}" for w in why])
-        for rel in (s.path, s.path + MANIFEST_SUFFIX):
+            return refuse(why)
+        pins = {pin.path: pin for pin in s.pins()}
+        for rel in (r for fp in s.paths() for r in (fp, fp + MANIFEST_SUFFIX)):
             sha = _sha256(wt / rel)
             os.chmod(wt / rel, stat.S_IREAD)
             e = {"path": rel, "source": f"rebuilt in this checkout by python {' '.join(s.builder)} under its "
                            f"declared line convention {s.linesep} (Q-265)",
                  "sha256": sha, "declared_commit": head}
-            if rel == s.path:
-                e["pinned_sha256"], e["pinned_by"] = s.sha256, s.pinned_by
+            if rel in pins:
+                e["pinned_sha256"], e["pinned_by"] = pins[rel].sha256, pins[rel].pinned_by
             files.append(e)
         say(f"SUPPLY VERIFIED {s.path}: its raw sha256 is the pin; its manifest this checkout's"
+            + "".join(f"; {a.path} (the same run's): its raw sha256 is its pin; its manifest this checkout's"
+                      for a in s.also)
             + ("; extended.s1_range.load_range passes" if s.verifier == "s1_range" else ""))
     record = {"supply": 1, "built": 1, "run": wt.name, "checkout_commit": head,
               "made": datetime.now(timezone.utc).isoformat(timespec="seconds"), "files": files}
