@@ -1,0 +1,361 @@
+{
+  "agent_head": "2d5243cbe43c437bcab5cfaa4797dca0b3634117",
+  "assignment": {
+    "command": "python identity/topstep_fast_levers_identity.py",
+    "commit": "49d70b64743b10f69bebbb9a762f5689c9871846",
+    "hours": 3.0,
+    "mem_gb": 4.0,
+    "name": "mac-q238-levers-identity-4",
+    "outputs": [],
+    "supply": [
+      "results/s1_range.csv"
+    ],
+    "task": "Q-238"
+  },
+  "check": {
+    "form": "run.log: the host line and the log's tail; every number in the NQ level band on the tick grid masked (extended.mac_checks)",
+    "log_lines": 33,
+    "masked_levels": 12,
+    "summary": {
+      "exit": 0,
+      "holds": true,
+      "identity": "Q-238 widened fast path",
+      "verdict": "HOLDS",
+      "verdict_lines": 14
+    },
+    "tail_lines": 32,
+    "verdicts": [
+      {
+        "holds": true,
+        "preflight": "Q-238",
+        "sample": {
+          "lane_sessions": 1726912,
+          "sessions": 1034,
+          "units": 54
+        },
+        "seconds": 2.0,
+        "variants": 8,
+        "why": []
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.792,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>"
+        },
+        "peak_mb": 1039.0,
+        "seconds": 132.7,
+        "taken_checked": 449697,
+        "tb_s": 114.264,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "off"
+      },
+      {
+        "arm": "worse_1",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 15.976,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>"
+        },
+        "peak_mb": 1049.1,
+        "seconds": 131.5,
+        "taken_checked": 444396,
+        "tb_s": 113.911,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "off"
+      },
+      {
+        "arm": "missed_0.1",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 19.508,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>"
+        },
+        "peak_mb": 1055.7,
+        "seconds": 137.1,
+        "taken_checked": 464650,
+        "tb_s": 115.951,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "off"
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.528,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "house money triggered": 10,
+          "house money withholds a purchase day": 2929,
+          "house money withholds a rebill": 27,
+          "house money withholds an activation": 0
+        },
+        "peak_mb": 1056.4,
+        "seconds": 132.9,
+        "taken_checked": 449508,
+        "tb_s": 114.756,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A10_stop"
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.47,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "house money triggered": 10,
+          "house money withholds a purchase day": 2290,
+          "house money withholds a rebill": 36,
+          "house money withholds an activation": 0
+        },
+        "peak_mb": 1056.7,
+        "seconds": 133.0,
+        "taken_checked": 449666,
+        "tb_s": 114.89,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A10_zero"
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.288,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "reactivation": 33,
+          "reactivation: an eligible loss": 297
+        },
+        "peak_mb": 1056.7,
+        "seconds": 132.7,
+        "taken_checked": 450866,
+        "tb_s": 114.73,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A12_1"
+      },
+      {
+        "arm": "worse_1",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.157,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "reactivation": 27,
+          "reactivation: an eligible loss": 254
+        },
+        "peak_mb": 1056.7,
+        "seconds": 132.4,
+        "taken_checked": 445323,
+        "tb_s": 114.69,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A12_1"
+      },
+      {
+        "arm": "missed_0.1",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 19.668,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "reactivation": 14,
+          "reactivation: an eligible loss": 263
+        },
+        "peak_mb": 1060.2,
+        "seconds": 138.7,
+        "taken_checked": 464967,
+        "tb_s": 117.334,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A12_1"
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.323,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "reactivation": 33,
+          "reactivation: an eligible loss": 297
+        },
+        "peak_mb": 1060.2,
+        "seconds": 134.0,
+        "taken_checked": 450866,
+        "tb_s": 116.065,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A12_2"
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.225,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine consistency allowance used (no trade)": 0,
+          "combine consistency allowance used (stop)": 543,
+          "combine room capped": "<level>"
+        },
+        "peak_mb": 1066.8,
+        "seconds": 133.4,
+        "taken_checked": 450731,
+        "tb_s": 115.587,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A3_cap"
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 15.85,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "purchase while a pass waits": 188
+        },
+        "peak_mb": 1066.8,
+        "scope": "A8 on at A6's least",
+        "seconds": 131.3,
+        "taken_checked": 449175,
+        "tb_s": 113.855,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A8_on"
+      },
+      {
+        "arm": "off",
+        "compared_lanes": 3456,
+        "differing_lanes": 0,
+        "fast_s": 16.637,
+        "holds": true,
+        "lane_sessions": 1726912,
+        "lanes": 3456,
+        "lanes_a_unit": 64,
+        "lever_counts": {
+          "combine room capped": "<level>",
+          "funded payout": 380
+        },
+        "peak_mb": 1070.8,
+        "seconds": 133.4,
+        "taken_checked": 463007,
+        "tb_s": 115.082,
+        "tolerance": 0,
+        "units": 54,
+        "vacuous": [],
+        "variant": "A5_consistency"
+      },
+      {
+        "compared_lanes": 41472,
+        "holds": true,
+        "identity": "Q-238 widened fast path",
+        "jobs": 12,
+        "peak_mb": 1070.8,
+        "scopes": {
+          "A8_on": "A8 on at A6's least"
+        },
+        "seconds": 1626.1,
+        "vacuous": [],
+        "verdict": "HOLDS"
+      }
+    ]
+  },
+  "compressed": {},
+  "exit": 0,
+  "files": {},
+  "finished": "2026-12-06T16:47:28+00:00",
+  "host": "Mac.lan",
+  "log": "run.log",
+  "log_sha256": "7e90f142216de5a70aab85c2347f986c08e1ce4d62bcf4366b87c15316e378c9",
+  "origin_master": "2d5243cbe43c437bcab5cfaa4797dca0b3634117",
+  "platform": "darwin",
+  "python": "3.12.14",
+  "run": "mac-q238-levers-identity-4",
+  "supply": {
+    "built": true,
+    "files": {
+      "results/q121_vol_descriptive_a1.csv": {
+        "pinned_sha256": "f1cbb7b88f412fa98c5c8e5fb983e6d70242a9a65b90a9cf6d296064d7a34e26",
+        "sha256": "f1cbb7b88f412fa98c5c8e5fb983e6d70242a9a65b90a9cf6d296064d7a34e26"
+      },
+      "results/q121_vol_descriptive_a1.csv.manifest.json": {
+        "pinned_sha256": null,
+        "sha256": "3c4e12b1cca592543a875f469c0f5b79d223ad061c6ebf225bf182a90bf136fd"
+      },
+      "results/s1_range.csv": {
+        "pinned_sha256": "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6",
+        "sha256": "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6"
+      },
+      "results/s1_range.csv.manifest.json": {
+        "pinned_sha256": null,
+        "sha256": "2cf1964370ddc102f218da2194d2efc92e9eef54300440a0a837e8da7fbf09df"
+      }
+    },
+    "record": "mac-q238-levers-identity-4.supply.json"
+  }
+}
