@@ -1,11 +1,13 @@
 """Q-238b: the real-bar levers identity's sample rule (`identity/topstep_fast_levers_identity.py`), light -- the heavy
 script is never run here.
 
-- **The sample**: a unit every `journey_measures.MONTH` sessions from the first, each window to the history's end,
-  `IDENTITY_SEEDS` (64, contiguous) a unit; its lane-sessions under the declared budget on the search years' sessions
+- **The sample**: the year units (each search year's first session, min(YEAR, sessions left): the survey's shape,
+  ending inside the history; the red team's m-1), then a unit every `journey_measures.MONTH` sessions from the first,
+  each window to the history's end, `IDENTITY_SEEDS` (64, contiguous) a unit; its lane-sessions under the declared budget on the search years' sessions
   (the verified calendar's), refused above it; the indices outside every range the survey reads, a planted one refused.
 - **The levers must act**: `REQUIRED` against an independent table of each variant's lever branches, every name one the
-  fast path counts; `acted`, `job_holds` and `verdict` on hand-made counts; A8 `on`'s reach setting read from the space.
+  fast path counts; `acted`, `job_holds` and `verdict` on hand-made counts; A8 `on`'s reach setting read from the space,
+  its scope named (`SCOPES`, m-2); the peak memory read (`peak_mb`, m-3).
 - **The mutants** (the source rewritten, the module run): a dropped required group, an idle lever counted as acted, a
   check of the first group only, a job that holds while idle, a vacuous verdict reported as holding, the first rule's
   yearly starts and one-year windows, seed indices inside the screen's range -- each killed by the checks above.
@@ -104,29 +106,39 @@ def checks(m) -> None:
     except SystemExit as e:
         raise AssertionError(f"check_seeds refused the declared indices: {e}") from None
 
-    # the sample rule: starts every MONTH sessions from the first, windows to the history's end, MIN_WINDOW kept
-    k = int(JM.MONTH)
-    assert m.stride() == k
-    for n in (0, 1, 2, 3, k - 1, k, k + 1, k + 2, 250, 1034):
-        units = m.sample_units(n)
-        want = [s for s in range(n) if s % k == 0 and n - s >= 2]
-        assert [u[0] for u in units] == want, (n, [u[0] for u in units])
-        assert all(s + h == n and h >= 2 for s, _, h in units), n
+    # the sample rule (m-1): the year units first -- each year's first session, min(YEAR, left) -- then a unit every
+    # MONTH sessions from the first to the history's end; a window under two sessions dropped
+    k, y = int(JM.MONTH), int(JM.YEAR)
+    assert m.stride() == k and m.year_window() == y
+    cal = m.search_days()
+    assert cal[0] == "2020-01-02" and cal[-1] == m.LAST and len(set(c[:4] for c in cal)) == 4
+    toy = [f"2021-12-{d:02d}" for d in range(1, 31)] + [f"2022-01-{d:02d}" for d in range(3, 7)]   # a year turn
+    for days in [cal[:n] for n in (0, 1, 2, 3, k - 1, k, k + 1, k + 2, 250, 260, 400, len(cal))] + [toy, toy[:31]]:
+        n = len(days)
+        units = m.sample_units(days)
+        firsts = [i for i in range(n) if i == 0 or days[i][:4] != days[i - 1][:4]]
+        years = [(s, min(y, n - s)) for s in firsts if n - s >= 2]
+        months = [(s, n - s) for s in range(n) if s % k == 0 and n - s >= 2]
+        assert [(s, h) for s, _, h in units] == years + months, (n, [(s, h) for s, _, h in units])
         assert all(tuple(sd) == seeds for _, sd, _ in units), n
-        assert m.lane_sessions(units) == 64 * sum(n - s for s in want), n
-    n = m.search_sessions()
-    units = m.sample_units(n)
-    assert len(units) == -(-n // k) - (1 if (n - 1) % k == 0 else 0), (n, len(units))
-    ls = m.check_budget(n)
+        assert m.lane_sessions(units) == 64 * sum(h for _, h in years + months), n
+    units = m.sample_units(cal)
+    n = len(cal)
+    yu = units[:4]
+    assert [s for s, _, _ in yu] == [min(i for i, c in enumerate(cal) if c[:4] == str(yr)) for yr in range(2020, 2024)]
+    # the survey's shape is compared: year windows that end inside the history, beside the monthly ones to its end
+    assert sum(1 for s, _, h in yu if s + h < n) >= 3 and all(h == y for _, _, h in yu[:3]), yu
+    assert all(s + h == n for s, _, h in units[4:]) and len(units) == 4 + len(range(0, n - 1, k)), len(units)
+    ls = m.check_budget(cal)
     assert ls == m.lane_sessions(units) <= m.MAX_LANE_SESSIONS, (ls, m.MAX_LANE_SESSIONS)
     # the widening: at least a hundredfold the first rule's lane-sessions (four year-first units of 16 indices, a year)
-    assert ls >= 100 * (4 * 16 * JM.YEAR), ls
+    assert ls >= 100 * (4 * 16 * y), ls
     keep = m.MAX_LANE_SESSIONS
     try:                                             # the budget refuses a sample one lane-session over it
         m.MAX_LANE_SESSIONS = ls - 1
-        assert refuses(lambda: m.check_budget(n), SystemExit), "the budget let a sample over it through"
+        assert refuses(lambda: m.check_budget(cal), SystemExit), "the budget let a sample over it through"
         m.MAX_LANE_SESSIONS = ls
-        assert m.check_budget(n) == ls
+        assert m.check_budget(cal) == ls
     finally:
         m.MAX_LANE_SESSIONS = keep
 
@@ -142,6 +154,10 @@ def checks(m) -> None:
     assert m.resolve(FakeSpace(), {"S2": m.LEAST}) == {"S2": 1.0}
     assert refuses(lambda: m.resolve(FakeSpace(), {"A8": m.LEAST}), ValueError)
     assert set(m.STRESS) <= set(m.VARIANTS)
+    # m-2: the A8 variant's scope named; m-3: the peak reads a number on this platform
+    assert m.SCOPES == {"A8_on": "A8 on at A6's least"}, m.SCOPES
+    pk = m.peak_mb()
+    assert isinstance(pk, float) and (pk > 0 or sys.platform not in ("win32", "darwin", "linux")), pk
     assert SS.INT  # the space's kinds load
 
     # acted: every group idle on no counts; each group cleared only by a count above zero
@@ -210,6 +226,10 @@ MUTANTS = (
      "IDENTITY_SEEDS = tuple(range(900, 916))"),
     ("A8's reach setting dropped", '"A8_on": {"A8": "on", "A6": LEAST}', '"A8_on": {"A8": "on"}'),
     ("the budget never refuses", "if ls > MAX_LANE_SESSIONS:", "if ls > 10 * MAX_LANE_SESSIONS:"),
+    ("the year units dropped (m-1)", "return years + months", "return months"),
+    ("the year units' windows to the end (m-1)", "min(y, n - s)) for s in firsts", "n - s) for s in firsts"),
+    ("the A8 scope dropped (m-2)", "SCOPES: dict[str, str] = {\"A8_on\": \"A8 on at A6's least\"}",
+     "SCOPES: dict[str, str] = {}"),
 )
 
 
@@ -258,3 +278,8 @@ def test_every_required_group_counts_on_a_synthetic_world_under_the_sample_rule(
             assert any(j["lever_counts"][b] > 0 for b in g), (j["variant"], j["arm"], g)
     assert out["verdict"] == "HOLDS" and out["holds"] is True and out["vacuous"] == []
     assert out["a8_seats"] == out["least_seats"]
+    # m-2: the A8 variant's line names its scope, and only its; m-3: every job prints its seconds and peak memory
+    for j in jobs:
+        assert j.get("scope") == m.SCOPES.get(j["variant"]), j
+        assert j["seconds"] > 0 and j["peak_mb"] > 0, j
+    assert out["scopes"] == {"A8_on": "A8 on at A6's least"}, out["scopes"]

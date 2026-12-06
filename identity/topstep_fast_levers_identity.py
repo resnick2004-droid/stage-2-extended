@@ -24,9 +24,15 @@ compared field for field, trade for trade** (`topstep_audit.compare_lanes`): an 
 `off` for every variant, and H4's stress arms `worse_1` and `missed_0.1` (`survey_runner.ARMS`) on `off` and `A12_1`.
 
 **The units (Q-238b, declared before any run of this rule; E-361: the first rule's sample, each search year's first
-session to a year, was VACUOUS)**: `sample_units` -- a unit starts every `stride()` sessions of the search years
-(`journey_measures.MONTH`: the first session, then one a month), its window to **the history's end** (every unit's
-window ends on the search years' last session; a window of fewer than `MIN_WINDOW` sessions is dropped), each with
+session to a year, was VACUOUS)**: `sample_units` -- two kinds of unit, both declared here. **The year units** (the
+first rule's, kept; the red team's m-1): each search year's first session, its window `journey_measures.YEAR`
+sessions or the history's end, whichever is first -- the survey's own window shape, min(YEAR, sessions left), which
+ends inside the history. **The monthly units**: a unit every `stride()` sessions of the search years
+(`journey_measures.MONTH`: the first session, then one a month), its window to **the history's end**. A window of
+fewer than `MIN_WINDOW` sessions is dropped. **What a pass covers**: both window shapes -- windows ending inside the
+block (the year units) and windows ending at the block's last session (the monthly ones, which alone reach the levers'
+chains below and the funded horizon); neither evaluator reads a bar or a date past its window's end (both slice the
+same `start:start + horizon`), so where a window ends selects no other code path. Each unit carries
 `IDENTITY_SEEDS` seed indices at history 0 of **the real-bar identities' own role** (`survey_seeds.identity_coin()`:
 `survey_topstep_identity`, part SV-I, never a survey reading; the red team's m-4) -- and the indices outside every
 range the survey reads besides (`survey_seeds.INDEX_RANGES`, and the screen's `screen_range` at its widest count),
@@ -46,7 +52,10 @@ the Consistency path. A variant whose lever never acted is reported VACUOUS and 
 `verdict`). **A variant's reach setting** (Q-238b, `LEAST`): A8 `on` runs with A6 (funded seats) at its least in the
 space, read from the space -- under it a funded account holds every seat, so a pass made while it lives waits in the
 hold queue, and the evening's purchase step that refills the passed evaluation's place buys while it waits (at A6's
-base value a pass waits only when every seat is full or its activation fee is unaffordable).
+base value a pass waits only when every seat is full or its activation fee is unaffordable). **Its scope** (the red
+team's m-2, `SCOPES`): the variant moves two levers, so a HOLDS proves **A8 `on` at A6's least** only -- A8 `on` with
+more than one funded seat is compared nowhere here (every other variant runs A8 `off` at A6 = 5), and a DIFFERS on it
+would not tell A8 from A6's least; the variant's line and the verdict line name the scope.
 
 **Reads nothing**: no journey measure, no rate figure for a document; it prints, per variant and arm, the lanes
 compared and the lanes differing (counts only, no value: the audit's message names where), then one verdict line:
@@ -55,9 +64,13 @@ Writes no file. Draws no randomness of its own (the coin field's draws are the r
 
 **Needs**: the search years' bars inside `extended.search_cut` after `search_cut.authorise` (as
 `identity/survey_route_identity.py` reads them), and S1 (`results/s1_range.csv`, git-ignored, E-245; `run_clean.py`
-supplies it in place) -- a checkout without it refuses by name. Expected: peak near 3 GB (the bars' walker arrays and
-one design's tables at a time, and one job's kept fast lanes), under three hours on one worker at the rate the first
-rule's run measured (TB is the cost: every lane runs twice; the jobs' lane-sessions bounded by `MAX_LANE_SESSIONS`).
+supplies it in place) -- a checkout without it refuses by name. **Memory and time are unmeasured for this sample**
+(the red team's m-3) until the Mac's run: the first rule's run peaked well under its declared 3 GB, but `Audit.run`
+keeps every unit's fast lanes, trade logs included, until the job's audit closes, so a job now holds its whole
+sample's lanes at once. Each job's line prints its seconds and the process's peak memory so far (`peak_mb`:
+`procmem`'s peak working set on Windows, `resource`'s peak resident size elsewhere), the measurement the declared
+value is restated from. The time is bounded by arithmetic only: the jobs' lane-sessions under `MAX_LANE_SESSIONS`, at
+the first rule's measured rate a lane-session, under three hours if the rate holds for longer-lived lanes.
 """
 from __future__ import annotations
 
@@ -69,7 +82,7 @@ import sys
 import time
 from datetime import date
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 if __name__ == "__main__":
     for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -191,11 +204,24 @@ def stride() -> int:
     return int(JM.MONTH)
 
 
-def sample_units(n_dates: int) -> list[tuple[int, tuple, int]]:
-    """Q-238b's declared sample on a history of `n_dates` sessions: a unit (start, `IDENTITY_SEEDS`, horizon) at every
-    `stride()`-th session from the first, its window to the history's end, a window under `MIN_WINDOW` dropped."""
-    n, k = int(n_dates), stride()
-    return [(s, tuple(IDENTITY_SEEDS), n - s) for s in range(0, n, k) if n - s >= MIN_WINDOW]
+def year_window() -> int:
+    """The year units' window: `journey_measures.YEAR` sessions (read, never typed)."""
+    from extended import journey_measures as JM
+
+    return int(JM.YEAR)
+
+
+def sample_units(dates: Sequence[str]) -> list[tuple[int, tuple, int]]:
+    """Q-238b's declared sample on a history of ISO session `dates`, each unit (start, `IDENTITY_SEEDS`, horizon):
+    first the year units (each year's first session, its window min(`year_window()`, sessions left): the survey's
+    shape, ending inside the history; the red team's m-1), then the monthly units (every `stride()`-th session from the
+    first, its window to the history's end); a window under `MIN_WINDOW` dropped."""
+    ds = [str(x) for x in dates]
+    n, k, y = len(ds), stride(), year_window()
+    firsts = [i for i, x in enumerate(ds) if i == 0 or x[:4] != ds[i - 1][:4]]
+    years = [(s, tuple(IDENTITY_SEEDS), min(y, n - s)) for s in firsts if n - s >= MIN_WINDOW]
+    months = [(s, tuple(IDENTITY_SEEDS), n - s) for s in range(0, n, k) if n - s >= MIN_WINDOW]
+    return years + months
 
 
 def lane_sessions(units: list[tuple[int, tuple, int]]) -> int:
@@ -203,28 +229,54 @@ def lane_sessions(units: list[tuple[int, tuple, int]]) -> int:
     return sum(len(seeds) * int(h) for _, seeds, h in units)
 
 
-def search_sessions() -> int:
+def search_days() -> list[str]:
     """The search years' sessions on the verified calendar (`search_space.is_session`: weekdays that are not a full
-    closure of `config/calendar_early_closes.csv`), from the development window's first day to `LAST` -- no bar read."""
+    closure of `config/calendar_early_closes.csv`), from the development window's first day to `LAST`, as ISO dates --
+    no bar read."""
     from datetime import timedelta
 
     from extended import search_cut as SC
     from extended import search_space as SS
 
-    d, last, n = SC.FIRST_DAY, date.fromisoformat(LAST), 0
+    d, last, out = SC.FIRST_DAY, date.fromisoformat(LAST), []
     while d <= last:
-        n += int(SS.is_session(d))
+        if SS.is_session(d):
+            out.append(d.isoformat())
         d += timedelta(days=1)
-    return n
+    return out
 
 
-def check_budget(n_dates: int) -> int:
-    """The sample's lane-sessions a job on `n_dates` sessions; refused above `MAX_LANE_SESSIONS`."""
-    ls = lane_sessions(sample_units(n_dates))
+def check_budget(dates: Sequence[str]) -> int:
+    """The sample's lane-sessions a job on the session `dates`; refused above `MAX_LANE_SESSIONS`."""
+    ls = lane_sessions(sample_units(dates))
     if ls > MAX_LANE_SESSIONS:
-        raise SystemExit(f"REFUSED: the sample on {n_dates} sessions is {ls} lane-sessions a job, above the declared "
-                         f"budget {MAX_LANE_SESSIONS}")
+        raise SystemExit(f"REFUSED: the sample on {len(dates)} sessions is {ls} lane-sessions a job, above the "
+                         f"declared budget {MAX_LANE_SESSIONS}")
     return ls
+
+
+#: Q-238b (the red team's m-2): what a variant's HOLDS proves, where it is narrower than its lever, printed on its
+#: line and on the verdict line
+SCOPES: dict[str, str] = {"A8_on": "A8 on at A6's least"}
+
+
+def peak_mb() -> float:
+    """The process's peak memory so far, in MB (the red team's m-3): `procmem`'s peak working set on Windows (as the
+    pilot reads it), else `resource`'s peak resident size (bytes on macOS, kilobytes on Linux); NaN if neither reads."""
+    import math
+
+    from extended import procmem
+
+    v = procmem.working_set_mb(peak=True)
+    if not math.isnan(v):
+        return round(float(v), 1)
+    try:
+        import resource
+
+        r = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        return round(r / 2**20 if sys.platform == "darwin" else r / 2**10, 1)
+    except Exception:                                        # noqa: BLE001
+        return float("nan")
 
 
 def resolve(sp: Any, over: Mapping[str, Any]) -> dict[str, Any]:
@@ -301,12 +353,14 @@ def run_variant(name: str, d: Mapping[str, Any], rsp: Any, hist: Any, kinds: Map
                       market_entry_ticks=entry_ticks)
     dates = list(prep.dates)
     calendar = frozenset(date.fromisoformat(x) for x in dates)
-    check_budget(len(dates))
-    units = sample_units(len(dates))
+    check_budget(dates)
+    units = sample_units(dates)
     for arm in (RN.ARMS if name in STRESS else (RN.POINT,)):
         t0 = time.perf_counter()
         rec: dict[str, Any] = {"variant": name, "arm": arm, "units": len(units), "lanes_a_unit": len(IDENTITY_SEEDS),
                                "lane_sessions": lane_sessions(units), "tolerance": 0}
+        if name in SCOPES:                                   # m-2: what this variant's HOLDS proves
+            rec["scope"] = SCOPES[name]
         try:
             fu = SF.run_units(prep, units, evaluator="fast", audit_spec=audit_spec, kernel=kernel, arm=arm,
                               seed=int(seed), part=int(part), history=0, calendar=calendar)
@@ -323,6 +377,7 @@ def run_variant(name: str, d: Mapping[str, Any], rsp: Any, hist: Any, kinds: Map
         except Exception as e:                                   # noqa: BLE001 -- a refusal is recorded, never a pass
             rec.update(holds=False, refused=f"{type(e).__name__}: {e}"[:300])
         rec["seconds"] = round(time.perf_counter() - t0, 1)
+        rec["peak_mb"] = peak_mb()                           # m-3: the process's peak so far, after this job
         print(json.dumps(rec, sort_keys=True, default=str), flush=True)
         out.append(rec)
     return out
@@ -378,8 +433,8 @@ def preflight(root: Path = ROOT) -> dict[str, Any]:
     if missing:
         out["why"].append(f"REFUSED: inputs missing in this checkout: {missing}")
     try:                                                     # Q-238b: the sample's budget on the verified calendar
-        n = search_sessions()
-        out["sample"] = {"sessions": n, "units": len(sample_units(n)), "lane_sessions": check_budget(n)}
+        days = search_days()
+        out["sample"] = {"sessions": len(days), "units": len(sample_units(days)), "lane_sessions": check_budget(days)}
     except (SystemExit, Exception) as e:                     # noqa: BLE001
         out["why"].append(f"REFUSED: the sample: {type(e).__name__}: {e}"[:400])
     out["variants"] = len(VARIANTS)
@@ -439,7 +494,7 @@ def main(argv: list[str] | None = None) -> int:
     hist = DT.history_from_arrays(days, arrays)
     del arrays
     try:                                                     # Q-238b: the sample's budget on the bars' own days
-        check_budget(len(hist.days))
+        check_budget([str(x) for x in hist.days])
     except SystemExit as e:
         print(json.dumps({"identity": TASK, "holds": False, "why": str(e)}), flush=True)
         return 1
@@ -465,6 +520,8 @@ def main(argv: list[str] | None = None) -> int:
         results.extend(run_variant(name, d, rsp, hist, kinds, cal, fee, tv, float(cfg["slip_ticks"])))
     holds, said, vac = verdict(results)
     print(json.dumps({"identity": "Q-238 widened fast path", "holds": holds, "verdict": said, "vacuous": vac,
+                      "scopes": {k: v for k, v in SCOPES.items() if any(r.get("variant") == k for r in results)},
+                      "peak_mb": peak_mb(),
                       "jobs": len(results), "compared_lanes": sum(int(r.get("compared_lanes", 0)) for r in results),
                       "seconds": round(time.perf_counter() - t0, 1)}, sort_keys=True), flush=True)
     return 0 if holds else 1

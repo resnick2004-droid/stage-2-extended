@@ -70,9 +70,9 @@ def reach(kernel: str) -> dict:
     hist = T.History.from_bars(b)
     cal = RW.fake_sources(b)
     kinds = RW.day_kinds(hist)
-    n = len(hist.days)
-    units = m.sample_units(n)
-    out: dict = {"kernel": kernel, "sessions": n, "units": len(units), "lanes_a_unit": len(m.IDENTITY_SEEDS),
+    days = [str(x) for x in hist.days]
+    units = m.sample_units(days)
+    out: dict = {"kernel": kernel, "sessions": len(days), "units": len(units), "lanes_a_unit": len(m.IDENTITY_SEEDS),
                  "lane_sessions": m.lane_sessions(units), "jobs": []}
     # the route's stop band stood in by the caps (`survey_route_world.band_at_caps`, as the runner child's engine checks
     # do): the toy bars' stops lie below the band of the identity's midpoint risks, which would stand every day aside;
@@ -91,6 +91,7 @@ def reach(kernel: str) -> dict:
             results.extend(recs)
     holds, said, vac = m.verdict(results)
     out.update(jobs=results, holds=holds, verdict=said, vacuous=vac,
+               scopes={k: v for k, v in m.SCOPES.items() if any(r["variant"] == k for r in results)},
                a8_seats=next(r["reach"]["A6"] for r in results if r["variant"] == "A8_on"),
                least_seats=int(sp.dim("A6").lo))
     return out
