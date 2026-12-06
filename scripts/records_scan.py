@@ -34,7 +34,11 @@ carry the marker. Two sources name them, and the marker must cover both (tests/t
 showed unchanged under both mutations may be exempted, one line `<module>\t<digest>\t<reason>`. The digest is the
 sha256 of the module, every tests/ helper it imports (`closure`) and the package modules each uses directly
 (`code_imports`, m-3); an edit to any of them voids the exemption and the guard names the module again until it is
-marked or re-measured. A measured module can never be exempted.
+marked or re-measured. A measured module can never be exempted. **A line is written only by the script** (Q-270):
+`python scripts/records_scan.py --exempt <module TAB why lines> --decoy d.tsv --row r.tsv --rewrite w.tsv --clean c.tsv`
+(`records_measure.py outcomes` of each run) checks each module on the measurement (`exemption_problem`: named by the
+scan, not measured, run by the clean run and by every kind, no test failed, errored or changed outcome) and writes its
+digest itself; one refusal writes nothing.
 
 **What neither can see** (said, not hidden): a test module added after the measurement that reads a record only through
 package code. Its failure on a records commit shows at the next full fast tier -- every code commit runs it, and a
@@ -347,6 +351,93 @@ def exempt_problems(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_
     return out
 
 
+#: the three mutation kinds an exemption must have been measured under (scripts/records_measure.py's KINDS)
+EXEMPT_KINDS = ("decoy", "row", "rewrite")
+EXEMPT_HEADER = (
+    "# Q-240: test modules the static scan names that are exempt from the records marker (scripts/records_scan.py).\n"
+    "# Each was measured unchanged under all three mutations (decoy, row, rewrite) AND, read by hand, touches records "
+    "only in a\n"
+    "# temporary tree or through a non-record path. <module> TAB <digest of it, its tests/ helpers and the package code "
+    "they use> TAB <why>.\n"
+    "# An edit to the module or a helper voids its line (tests/test_records_marker.py) until re-measured.\n"
+    "# Q-270: a line is written only by `python scripts/records_scan.py --exempt`, from the measurement's outcome files "
+    "(the digest computed, never typed).\n")
+
+
+def _rm():
+    """scripts/records_measure.py (the measurement's own outcome rule), imported from this file's folder."""
+    if "records_measure" not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("records_measure", Path(__file__).resolve().parent /
+                                                      "records_measure.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["records_measure"] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules["records_measure"]
+
+
+def _outcomes_of(run: dict[str, str], rel: str) -> dict[str, str]:
+    """The outcomes, in one run (`records_measure.outcomes`' ids), of the tests of one module."""
+    RM = _rm()
+    return {t: k for t, k in run.items() if RM.module_of(t) == rel}
+
+
+def exemption_problem(rel: str, runs: dict[str, dict[str, str]], clean: dict[str, str],
+                      measured_path: Path | None = None) -> str | None:
+    """Why `rel` may not be exempted on this measurement (None when it may; Q-270). A measured module never; a module
+    the scan does not name needs no line; the clean run and each of the three kinds must have run it (its tests present
+    in each run's outcomes); and no test of it may have failed or errored under a kind, nor have an outcome that differs
+    between the kinds or from the clean run (`records_measure.changed`, the measurement's own rule)."""
+    RM = _rm()
+    if rel in set(measured(MEASURED if measured_path is None else measured_path)):
+        return "measured: never exempt"
+    p = ROOT / rel
+    if not p.is_file():
+        return "no such module"
+    if not reasons(p):
+        return "the scan does not name it: it needs no exemption"
+    if tuple(sorted(runs)) != tuple(sorted(EXEMPT_KINDS)):
+        return f"the measurement must hold the three kinds {EXEMPT_KINDS}, not {tuple(sorted(runs))}"
+    base = _outcomes_of(clean, rel)
+    if not base:
+        return "the clean run did not run it"
+    mine = {k: _outcomes_of(runs[k], rel) for k in EXEMPT_KINDS}
+    for k in EXEMPT_KINDS:
+        if not mine[k]:
+            return f"the {k} run did not run it"
+    ch = RM.changed([mine[k] for k in EXEMPT_KINDS], base)
+    if ch:
+        return "changed under the measurement: " + ", ".join(sorted(t for v in ch.values() for t in v))
+    return None
+
+
+def write_exemptions(entries: dict[str, str], runs: dict[str, dict[str, str]], clean: dict[str, str],
+                     exempt_path: Path | None = None, measured_path: Path | None = None) -> list[str]:
+    """Add (or replace) one exemption line a module -- `<module> TAB <its digest now> TAB <why>` -- for each of
+    `entries` ({module: why}), each checked on the measurement first (`exemption_problem`). Refuses them all
+    (ValueError naming every problem) when any one fails or has no reason: nothing is written then. The digest is
+    computed here, never typed, after the module's marker is taken off (`remove_marker`: the marker selects, it changes
+    no outcome). Existing lines are kept as they are. Returns the lines written."""
+    path = EXEMPT if exempt_path is None else exempt_path
+    probs = []
+    for rel, why in sorted(entries.items()):
+        if not " ".join(why.split()):
+            probs.append(f"{rel}: no reason given")
+            continue
+        pr = exemption_problem(rel, runs, clean, measured_path)
+        if pr:
+            probs.append(f"{rel}: {pr}")
+    if probs or not entries:
+        raise ValueError("no exemption written: " + ("; ".join(probs) or "no module named"))
+    lines = exempt(path)
+    for rel, why in entries.items():
+        remove_marker(ROOT / rel)               # an exempt module runs in no records tier: the marker comes off first
+        lines[rel] = (digest(ROOT / rel), " ".join(why.split()))
+    path.write_text(EXEMPT_HEADER + "".join(f"{r}\t{d}\t{w}\n" for r, (d, w) in sorted(lines.items())),
+                    encoding="utf-8", newline="\n")
+    return [f"{r}\t{lines[r][0]}\t{lines[r][1]}" for r in sorted(entries)]
+
+
 def missing(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_path: Path = EXEMPT) -> list[str]:
     """Test modules that must carry the marker and do not (a measured module that no longer exists is named too)."""
     out = []
@@ -406,11 +497,71 @@ def add_marker(path: Path) -> bool:
     return True
 
 
+def remove_marker(path: Path) -> bool:
+    """Take the marker off a test module (False when it has none; Q-270, the exemption's other half): a module-level
+    `pytestmark = pytest.mark.records` statement is deleted, a list or tuple loses its `pytest.mark.records` element.
+    Nothing else of the module changes."""
+    if not has_marker(path):
+        return False
+    raw = path.read_bytes()
+    nl = "\r\n" if b"\r\n" in raw else "\n"
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    lines = text.split("\n")
+    tree = ast.parse(text)
+
+    def is_mark(v: ast.AST) -> bool:
+        return isinstance(v, ast.Attribute) and v.attr == MARKER and isinstance(v.value, ast.Attribute) \
+            and v.value.attr == "mark"
+
+    for node in tree.body:
+        if not (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark"
+                                                     for t in node.targets)):
+            continue
+        v = node.value
+        start, end = node.lineno - 1, node.end_lineno - 1
+        if is_mark(v):
+            del lines[start:end + 1]
+        elif isinstance(v, (ast.List, ast.Tuple)) and any(is_mark(e) for e in v.elts):
+            keep = [ast.get_source_segment(text, e) for e in v.elts if not is_mark(e)]
+            new = "[" + ", ".join(keep) + "]"
+            lines[start:end + 1] = [lines[start][:v.col_offset] + new + lines[end][v.end_col_offset:]]
+        else:
+            continue
+        path.write_text(nl.join(lines), encoding="utf-8", newline="")
+        _parse.cache_clear()
+        return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--why", type=Path, default=None, help="print why one test module must carry the marker")
     ap.add_argument("--fix", action="store_true", help="add the marker to every module that lacks it")
+    ap.add_argument("--exempt", type=Path, default=None,
+                    help="Q-270: a file of `<module> TAB <why>` lines to exempt, each checked on the measurement "
+                         "(--decoy, --row, --rewrite, --clean: records_measure.py outcome TSVs) and its digest computed")
+    for k in EXEMPT_KINDS + ("clean",):
+        ap.add_argument(f"--{k}", type=Path, default=None, help=f"the {k} run's outcomes (records_measure.py outcomes)")
     a = ap.parse_args(argv)
+    if a.exempt is not None:
+        RM = _rm()
+        files = {k: getattr(a, k) for k in EXEMPT_KINDS + ("clean",)}
+        if any(v is None for v in files.values()):
+            ap.error("--exempt needs --decoy, --row, --rewrite and --clean")
+        entries = {}
+        for ln in a.exempt.read_text(encoding="utf-8").splitlines():
+            if ln.strip() and not ln.startswith("#"):
+                rel, _, why = ln.partition("\t")
+                entries[rel.strip()] = why.strip()
+        try:
+            done = write_exemptions(entries, {k: RM.read_tsv(files[k]) for k in EXEMPT_KINDS},
+                                    RM.read_tsv(files["clean"]))
+        except ValueError as e:
+            print(f"REFUSED: {e}")
+            return 1
+        for ln in done:
+            print(f"exempt {ln.split(chr(9))[0]}")
+        return 0
     if a.fix:
         for rel in missing():
             if (ROOT / rel).is_file() and add_marker(ROOT / rel):

@@ -342,3 +342,133 @@ def test_the_measurement_mutations_are_well_formed():
         json.loads(RM.mutate_mac(b"{}", "decoy"))
     assert RM.is_record("docs/a/b.md") and RM.is_record("DECISIONS.md") and RM.is_record("config/mac_assignments.json")
     assert not RM.is_record("docs/a.py") and not RM.is_record("prereg/F-1.md") and not RM.is_record("x/docs/a.md")
+
+
+# ------------------------------------------------------------------------------- Q-270: the exemption writer
+
+EX_BODY = ('"""A planted module the scan names (a DECISIONS.md in a temporary tree)."""\nimport pytest\n\n'
+           'pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)\n\n\n'
+           'def test_a(tmp_path):\n    (tmp_path / "DECISIONS.md").write_text("x")\n\n\n'
+           'def test_b():\n    assert 1\n')
+
+
+def _ex_world(tmp_path, monkeypatch):
+    monkeypatch.setattr(RS, "ROOT", tmp_path)
+    monkeypatch.setattr(RS, "TESTS", tmp_path / "tests")
+    p = _module(tmp_path, "test_ex.py", EX_BODY)
+    _module(tmp_path, "test_other.py", "def test_c():\n    pass\n")
+    RS._parse.cache_clear()
+    measured, ex = tmp_path / "measured.txt", tmp_path / "exempt.txt"
+    measured.write_text("# none\n", encoding="utf-8")
+    ex.write_text("# an old header\ntests/test_kept.py\tabc\tkept as it was\n", encoding="utf-8")
+    run = {"tests.test_ex::test_a": "passed", "tests.test_ex::test_b": "passed", "tests.test_other::test_c": "passed"}
+    return p, measured, ex, run
+
+
+def test_the_writer_exempts_only_on_an_unchanged_three_kind_measurement_and_computes_the_digest(tmp_path, monkeypatch):
+    p, measured, ex, run = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    done = RS.write_exemptions({"tests/test_ex.py": "its DECISIONS.md is a tmp tree's"}, runs, dict(run), ex, measured)
+    RS._parse.cache_clear()
+    assert not RS.has_marker(p)                                            # the marker is taken off ...
+    assert done == [f"tests/test_ex.py\t{RS.digest(p)}\tits DECISIONS.md is a tmp tree's"]   # ... then the digest
+    assert RS.exempt(ex) == {"tests/test_ex.py": (RS.digest(p), "its DECISIONS.md is a tmp tree's"),
+                             "tests/test_kept.py": ("abc", "kept as it was")}
+    assert RS.missing(tmp_path / "tests", measured, ex) == []                # the exemption holds in the guard
+    compile(p.read_text(encoding="utf-8"), str(p), "exec")
+
+
+@pytest.mark.parametrize("case,why", [
+    ("measured", "measured: never exempt"),
+    ("changed_rewrite", "changed under the measurement: tests.test_ex::test_b"),
+    ("failed_in_all", "changed under the measurement: tests.test_ex::test_a"),
+    ("skipped_in_row", "changed under the measurement: tests.test_ex::test_a"),
+    ("absent_from_row", "the row run did not run it"),
+    ("absent_from_clean", "the clean run did not run it"),
+    ("two_kinds", "the measurement must hold the three kinds"),
+    ("not_named", "the scan does not name it"),
+    ("no_reason", "no reason given"),
+])
+def test_the_writer_refuses_and_writes_nothing(tmp_path, monkeypatch, case, why):
+    p, measured, ex, run = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    clean, rel, reason = dict(run), "tests/test_ex.py", "a reason"
+    if case == "measured":
+        measured.write_text("tests/test_ex.py\n", encoding="utf-8")
+    elif case == "changed_rewrite":
+        runs["rewrite"]["tests.test_ex::test_b"] = "failed"
+    elif case == "failed_in_all":
+        for k in runs:
+            runs[k]["tests.test_ex::test_a"] = "failed"
+        clean["tests.test_ex::test_a"] = "failed"                          # failing alike in every run still refuses
+    elif case == "skipped_in_row":
+        runs["row"]["tests.test_ex::test_a"] = "skipped"
+    elif case == "absent_from_row":
+        runs["row"] = {t: k for t, k in run.items() if not t.startswith("tests.test_ex::")}
+    elif case == "absent_from_clean":
+        clean = {t: k for t, k in run.items() if not t.startswith("tests.test_ex::")}
+    elif case == "two_kinds":
+        del runs["rewrite"]
+    elif case == "not_named":
+        rel = "tests/test_other.py"
+    elif case == "no_reason":
+        reason = "  "
+    before, src = ex.read_bytes(), p.read_bytes()
+    with pytest.raises(ValueError, match="no exemption written") as e:
+        RS.write_exemptions({rel: reason}, runs, clean, ex, measured)
+    assert why in str(e.value), str(e.value)
+    assert ex.read_bytes() == before and p.read_bytes() == src             # nothing written, the marker kept
+
+
+def test_one_refusal_writes_no_line_for_the_others(tmp_path, monkeypatch):
+    p, measured, ex, run = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    before = ex.read_bytes()
+    with pytest.raises(ValueError):
+        RS.write_exemptions({"tests/test_ex.py": "ok", "tests/test_gone.py": "no such"}, runs, dict(run), ex, measured)
+    assert ex.read_bytes() == before and RS.has_marker(p)
+
+
+@pytest.mark.parametrize("before,after", [
+    ("import pytest\n\npytestmark = pytest.mark.records  # Q-240\n\nX = 1\n", "import pytest\n\n\nX = 1\n"),
+    ("import pytest\npytestmark = [pytest.mark.slow, pytest.mark.records]\n", "import pytest\npytestmark = [pytest.mark.slow]\n"),
+    ("import pytest\npytestmark = (pytest.mark.records, pytest.mark.heavy)\n",
+     "import pytest\npytestmark = [pytest.mark.heavy]\n"),
+])
+def test_remove_marker_takes_off_only_the_records_mark(tmp_path, before, after):
+    for nl in ("\n", "\r\n"):
+        p = tmp_path / "test_r.py"
+        p.write_bytes(before.replace("\n", nl).encode())                     # bytes: the line ending as given
+        RS._parse.cache_clear()
+        assert RS.remove_marker(p)
+        assert p.read_bytes() == after.replace("\n", nl).encode()
+        RS._parse.cache_clear()
+        assert not RS.has_marker(p) and not RS.remove_marker(p)            # once only
+
+
+def test_the_cli_writes_through_the_checks(tmp_path, monkeypatch, capsys):
+    p, measured, ex, run = _ex_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(RS, "EXEMPT", ex)
+    monkeypatch.setattr(RS, "MEASURED", measured)
+    tsv = {}
+    for k in RS.EXEMPT_KINDS + ("clean",):
+        tsv[k] = tmp_path / f"{k}.tsv"
+        tsv[k].write_text("".join(f"{t}\t{o}\n" for t, o in run.items()), encoding="utf-8")
+    entries = tmp_path / "entries.tsv"
+    entries.write_text("# module TAB why\ntests/test_ex.py\tits DECISIONS.md is a tmp tree's\n", encoding="utf-8")
+    args = ["--exempt", str(entries)] + [x for k in tsv for x in (f"--{k}", str(tsv[k]))]
+    assert RS.main(args) == 0 and "exempt tests/test_ex.py" in capsys.readouterr().out
+    assert RS.exempt(ex)["tests/test_ex.py"][0] == RS.digest(p)
+    tsv["rewrite"].write_text("tests.test_ex::test_a\terror\ntests.test_ex::test_b\tpassed\n", encoding="utf-8")
+    entries.write_text("tests/test_ex.py\tagain\n", encoding="utf-8")
+    before = ex.read_bytes()
+    assert RS.main(args) == 1 and "REFUSED" in capsys.readouterr().out
+    assert ex.read_bytes() == before
+
+
+def test_q270s_measured_module_stays_marked_and_no_exemption_names_a_measured_module():
+    """Q-270's re-measure: test_mac_packages.py reads docs/OPERATOR_SETUP.md (it failed under the decoy and the
+    rewrite), so it is measured; and no exemption line names a measured module."""
+    assert "tests/test_mac_packages.py" in RS.measured()
+    assert RS.has_marker(ROOT / "tests" / "test_mac_packages.py")
+    assert not set(RS.exempt()) & set(RS.measured())

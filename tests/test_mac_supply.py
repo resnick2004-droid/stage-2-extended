@@ -38,7 +38,6 @@ from extended import mac_assignments as MA  # noqa: E402
 from extended import mac_checks as MC  # noqa: E402
 from extended import mac_supply as MS  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 RC = MW.load_run_clean()
 DEP, S1 = MW.SUPPLIED

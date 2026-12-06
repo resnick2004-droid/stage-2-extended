@@ -139,3 +139,40 @@ re-run this procedure when such a test is added (`scripts/records_measure.py`; l
 The three kinds insert, append and rewrite; a dependence on a record's content that none of them disturbs (a test that
 reads one particular row's wording, through package code) is the residue. The scan marks every module whose own code
 names a record, scans the whole tree or drives a known records reader, which is where such a dependence is written.
+
+## The fourth pass: Q-270's re-measure and the exemptions it allowed (wt/wt-verify, 2026-12-05 and 2026-12-06)
+
+The brief (`docs/briefs/Q-270_2026-12-05.md`): measure what the records tier costs, then narrow it only by the guarded
+route. **The timing** came from one serial junit run of the whole fast tier on the clean worktree at 77de52b (the
+per-module seconds summed from it); the figures are in the hand-back and its decision row, not here. **The
+re-measure**: the three kinds (decoy, row, rewrite), each applied by `scripts/records_measure.py`, staged, run serially
+through the fast-tier lock and restored, over every module the scan names and the measured list does not hold (the
+four standing exemptions among them), on the same clean tree; each compared with the clean run's own outcomes.
+
+**What it named.** One module changed: `test_mac_packages.py` (it reads `docs/OPERATOR_SETUP.md`; the decoy and the
+rewrite failed it). It is now in the measured list. Every other module the scan names was unchanged under all three
+kinds.
+
+**Exempted** (unchanged under all three kinds, and read by hand to touch records only in a temporary tree or through a
+non-record path; the reason is each line of `tests/records_marker_exempt.txt`): the survey modules on
+`tests/survey_world.py`'s synthetic roots, the Mac supply and watch modules on `tests/mac_world.py`'s synthetic world,
+the clean-run modules on toy repositories, the held-out reader's Q-173 and Q-194 modules on `test_reader_heldout`'s
+synthetic trees, the heavy-marker and git-scan guards, the prereg-glob modules, the price-level guard (CSV and TSV
+only), the vendor and seed guards that read code or the snapshot only, the studio export and the H3a report. Each line
+was written by `python scripts/records_scan.py --exempt` (Q-270), which refuses a measured module, a module some kind
+or the clean run did not run, and any changed outcome, takes the marker off and computes the digest itself.
+
+**Kept marked though unchanged**, because by hand each reads this tree's records or is named by the brief: the records
+readers of the package (`test_report.py`, `test_journey_page.py`); the whole-tree seed scans (`test_early_look.py`,
+`test_breakeven_fidelity_2.py`, `test_rd05_draft.py`, `test_topstep_seeds.py`, `test_p14_validation.py`,
+`test_p14_validation_b.py` -- these read `config/mac_assignments.json` or `docs/`); the drafts' scratch-folder scans
+(`test_pp_draft.py`, `test_rd03_draft.py`, `test_rd04_draft.py`, `test_rd_firms_draft.py`); `test_hooks.py` (the
+decision-log hook counts the real log's rows); `test_git_env.py` (it runs measured modules' tests in this tree);
+`test_identity_cover.py` (the identity tokens); and this guard's own `test_records_marker.py`.
+`test_topstep_audit_scan.py` was unchanged at 77de52b, but code its digest covers changed on master before the commit
+(`extended/topstep_audit.py`, `extended/survey_replay.py`), and its re-measure at the new master was stopped while it
+waited for the lock with memory short: it stays marked until it is measured again.
+
+**No scan rule was narrowed**: the time sits in modules named for a records file written into a temporary tree, which
+no rule can tell from a real read without the measurement; an exemption, voided by any edit to its digest, is the
+guarded way.
