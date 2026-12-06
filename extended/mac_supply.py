@@ -14,7 +14,9 @@ writes (`also`, each a `Pinned` with its own pin). `table` indexes every file of
 (a file written by two items is refused), so either file may be named -- by an assignment's `supply`, by
 `--build-supply` -- and `closure` gives the item once, its builder run once; `run_clean.py --build-supply` then
 verifies **every** file of the item against its own pin (raw sha256, manifest) and refuses the run if any differs,
-said in hashes only. `touches_supply` reads every file of every item.
+said in hashes only. `touches_supply` reads every file of every item. Each manifest's `script` must be the
+item's builder and one run's manifests must carry the same `script` and `provenance.clean_run` (Q-272), so the
+files themselves tie them to one invocation.
 
 **Why.** `results/s1_range.csv` (S1's range, Q-171) and the file it is built from, Q-121's
 `results/q121_vol_descriptive_a1.csv`, are licensed-price derivatives (E-179, E-245): git-ignored, never committed.

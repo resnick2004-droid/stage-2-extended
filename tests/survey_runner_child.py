@@ -1447,10 +1447,17 @@ def window_check() -> dict:
 
     from extended import survey_replay as SRP
 
+    import tempfile
+
+    import extended
+
     spec = importlib.util.spec_from_file_location("f13_pilot_window_check", ROOT / "scripts" / "f13_pilot.py")
     PI = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = PI
     spec.loader.exec_module(PI)
+    # Q-275 (the Q-273 re-read's n-1): the pre-flight's results folder an empty one of this child's own, so a pilot
+    # result committed in place (its refusal of an existing result comes first) never stands in for this check's state
+    extended.RESULTS_DIR = Path(tempfile.mkdtemp(prefix="s2x_window_check_results_"))
     problems: list[str] = []
     out: dict = {}
     b = base()

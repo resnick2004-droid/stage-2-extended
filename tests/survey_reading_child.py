@@ -34,6 +34,7 @@ import json
 import math
 import sys
 import tempfile
+import tracemalloc
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -657,34 +658,52 @@ LEDGER_KB_A_UNIT = 20.0
 RETAINED_ARMS = ("baseline", "design", "real")
 
 
+#: Q-275 (the isolation defect of E-366's merge): the reading leaves out the allocator residue of numpy's own Python
+#: helpers -- blocks of the Python allocator's domain (0) whose innermost frame is a file of numpy's package. Found by
+#: the failure protocol (Q-275's hand-back): after a full collection, a few hundred such blocks (numpy's dimension-cache
+#: blocks, a few a size, and small blocks under the coin keys' `np.broadcast_arrays`) are still traced with no Python
+#: owner, and how many varies from process to process and from call to call, by as much as a kept row's bound over
+#: the units between the two sizes -- so the arm's growth a unit, on one code, read either side of the bound. Every
+#: array's data (numpy's own trace domain), and everything this repository's and the engine's code allocates, are
+#: still read.
+RESIDUE = (tracemalloc.Filter(False, "*/numpy/*", domain=0),)
+
+
+def _traced() -> int:
+    """The bytes traced now, less the allocator residue (`RESIDUE`)."""
+    snap = tracemalloc.take_snapshot().filter_traces(RESIDUE)
+    return int(sum(t.size for t in snap.traces))
+
+
 def _held(fn, strip=None) -> tuple:
     """(the traced bytes an arm holds by reference when its first matrices are built, its value, the rows it keeps to
     that moment, the bytes `strip` releases from its value). `strip(value)` drops what the arm returns by design
     beside its matrices (the design's positions and major-news report, m-4): measured once the arm returns, as the
-    traced bytes before and after, both after the collector."""
+    traced bytes before and after, both after the collector. Every reading is `_traced`'s: numpy's allocator residue
+    left out (`RESIDUE`, Q-275)."""
     import gc
-    import tracemalloc
 
     real, at = RD.matrices, {}
 
     def seeing(per, keys):
-        gc.collect()                                      # what is held by reference, not cycles awaiting the collector
-        at.setdefault("held", tracemalloc.get_traced_memory()[0] - at["base"])
-        at.setdefault("per", [list(lanes) for lanes in per])
+        if "held" not in at:
+            gc.collect()                                  # what is held by reference, not cycles awaiting the collector
+            at["held"] = _traced() - at["base"]
+            at["per"] = [list(lanes) for lanes in per]
         return real(per, keys)
 
     RD.matrices = seeing
     tracemalloc.start(1)
     try:
-        at["base"] = tracemalloc.get_traced_memory()[0]
+        at["base"] = _traced()
         v = fn()
         at["stripped"] = 0
         if strip is not None:
             gc.collect()
-            before = tracemalloc.get_traced_memory()[0]
+            before = _traced()
             v = strip(v)
             gc.collect()
-            at["stripped"] = before - tracemalloc.get_traced_memory()[0]
+            at["stripped"] = before - _traced()
     finally:
         tracemalloc.stop()
         RD.matrices = real

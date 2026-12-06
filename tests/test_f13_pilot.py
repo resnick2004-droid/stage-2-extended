@@ -14,12 +14,20 @@ heavy run). On synthetic runners and a manual clock only:
   no world loaded and no bar authorised, and its own CPU seconds (Q-273 (6)), a mutant loading the world caught;
 * **Q-273**: the plateau's term without the real path (1) and on the counted reads a candidate (4), the plateau
   counts hand-checked on the toy space (4), the current memory beside the peak, the steady memory and the staggered
-  worker count with its transient refusal (3).
+  worker count with its transient refusal (3);
+* **Q-275** (the Q-273 re-read's minors): n-1 every pre-flight test reads its own empty results folder
+  (`_results_elsewhere`), and a pilot result committed in place breaks none of them (the redirect dropped: killed);
+  n-2 one route-space build a slot set on the holding pre-flight (the cache dropped: killed); n-3 each call's in-call
+  peak commit sampled during the call (no sampler: the spike missed); n-4 the plan line and the help's re-read
+  multiplier; n-5 the survey's own world load in T's world term and 1 + k_max on the no-count path; n-6 the closed
+  list of the result's rows and the screen run's bytes only.
 """
 from __future__ import annotations
 
+import ast
 import dataclasses
 import importlib.util
+import inspect
 import json
 import sys
 import types
@@ -137,7 +145,7 @@ def test_the_projection_is_c_u_over_w():
     screen = 14 * (1.5 + u_s * (0.1 + 0.2)) + u_s * 0.4
     deciding = (3 + 4) * u_d * (0.1 + 0.2) + 4 * 1.5 + u_d * 0.4
     reread = 2 * u_r * 0.3 + u_r * 0.4
-    plateau = 5 * (1.5 + u_p * 0.1) + u_p * 0.4           # Q-273 (1): the design arm only, no real path
+    plateau = (1 + 5) * (1.5 + u_p * 0.1) + u_p * 0.4     # Q-273 (1): the design arm only; Q-275 (n-5): 1 + k_max
     stress = 1 * 2 * u_d * 0.1
     for w in (1, 2):
         assert v[(f"screen:w{w}", "seconds")] == pytest.approx(screen / w)
@@ -145,10 +153,10 @@ def test_the_projection_is_c_u_over_w():
         assert v[(f"reread:w{w}", "seconds")] == pytest.approx(reread / w)
         assert v[(f"plateau:w{w}", "seconds")] == pytest.approx(plateau / w)
         assert v[(f"stress:w{w}", "seconds")] == pytest.approx(stress / w)
-        tot = (screen + deciding + reread + plateau + stress) / w + 100.0 * (w + 1) / 2   # Q-273 (3): staggered loads
+        tot = (screen + deciding + reread + plateau + stress) / w + 100.0 * (w + 3) / 2   # Q-273 (3), Q-275 (n-5)
         assert v[(f"total:w{w}", "seconds")] == pytest.approx(tot)
         assert v[(f"total:w{w}", "hours")] == pytest.approx(tot / 3600.0)
-    assert v[("screen:w1", "readings")] == 14 and v[("plateau:w1", "readings")] == 5
+    assert v[("screen:w1", "readings")] == 14 and v[("plateau:w1", "readings")] == 1 + 5
     with pytest.raises(PI.PilotRefused):
         PI.project(rows[:-2], sz, screen_starts=3, all_starts=6, stress_arms=2, workers=[1])
 
@@ -401,8 +409,22 @@ def _cheap(pf, loads) -> None:
     assert pf["cpu_seconds"] < PREFLIGHT_CPU_S and pf["seconds"] >= 0, pf
 
 
+def _results_elsewhere(monkeypatch, tmp_path) -> None:
+    """Q-275 (the re-read's n-1): the pre-flight's results folder (`extended.RESULTS_DIR`, read at call time by
+    `f13_pilot.result_paths`) pointed at an empty folder of this test's own, so a pilot result committed in place (the
+    purpose of the pilot's run, E-365 (2)) never meets the pre-flight's refusal of an existing result in a test that
+    checks another state. Every test calling the pre-flight calls it first (held by
+    `test_a_committed_pilot_result_breaks_no_preflight_test`)."""
+    import extended
+
+    folder = Path(tmp_path) / "results_elsewhere"
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(extended, "RESULTS_DIR", folder)
+
+
 def test_the_preflight_refuses_cheaply_without_s1(monkeypatch, tmp_path):
     """State one (Q-273 part 2, m-5; any tree): S1 absent -- refused, S1 named, cheaply."""
+    _results_elsewhere(monkeypatch, tmp_path)
     loads = _world_loads(monkeypatch)
     _s1_absent(monkeypatch, tmp_path)
     pf = PI.preflight()
@@ -411,11 +433,12 @@ def test_the_preflight_refuses_cheaply_without_s1(monkeypatch, tmp_path):
     assert PI.main(["--preflight"]) == 1 and loads == []
 
 
-def test_the_preflight_refuses_cheaply_with_s1_before_the_map_is_cited(monkeypatch):
+def test_the_preflight_refuses_cheaply_with_s1_before_the_map_is_cited(monkeypatch, tmp_path):
     """State two (E-352; any tree): S1 held (`survey_route_world.s1_loaded`'s synthetic reading) and the map not yet
     cited -- refused, the map's clean run named, cheaply."""
     import survey_route_world as RW
 
+    _results_elsewhere(monkeypatch, tmp_path)
     loads = _world_loads(monkeypatch)
     _block_with_map(monkeypatch, "uncited")
     with RW.s1_loaded():
@@ -424,19 +447,44 @@ def test_the_preflight_refuses_cheaply_with_s1_before_the_map_is_cited(monkeypat
     _cheap(pf, loads)
 
 
-def test_the_preflight_holds_cheaply_on_the_work_it_does_in_every_tree(monkeypatch):
+def _route_space_builds(monkeypatch) -> list:
+    """Q-275 (the re-read's n-2): every call of `survey_parts.route_space` (the build `f13_pilot.route_spaces` makes)
+    recorded by its slot set's key (`slots_key`); the build served from a memo of the test's own on a repeated key, so a
+    mutant that asks a build a design costs no more CPU than the code under test (the count, not the seconds, is
+    read)."""
+    import extended.survey_parts as SP
+
+    real, memo, seen = SP.route_space, {}, []
+
+    def counting(slots):
+        key = PI.slots_key(slots)
+        seen.append(key)
+        if key not in memo:
+            memo[key] = real(slots)
+        return memo[key]
+
+    monkeypatch.setattr(SP, "route_space", counting)
+    return seen
+
+
+def test_the_preflight_holds_cheaply_on_the_work_it_does_in_every_tree(monkeypatch, tmp_path):
     """State three (any tree): S1 held (synthetic) and no map cited (the unresolved space) -- the pre-flight does all
     its work (the space, the 64 candidates' route spaces and jobs, the steppable levers, the plateau's counts on the
-    declared space: m-2) and holds; the cheapness asserted on this path (m-5), no world loaded."""
+    declared space: m-2) and holds; the cheapness asserted on this path (m-5), no world loaded; and (Q-275, n-2) the
+    route space built **once a slot set** -- the speed fix's count, which a CPU bound with headroom cannot see undone
+    (`test_the_preflight_with_its_route_cache_dropped_is_caught`)."""
     import survey_route_world as RW
 
     from extended import survey_seeds as SVS
 
+    _results_elsewhere(monkeypatch, tmp_path)
     loads = _world_loads(monkeypatch)
     _block_with_map(monkeypatch, "removed")
+    builds = _route_space_builds(monkeypatch)
     with RW.s1_loaded():
         pf = PI.preflight()
     assert pf["holds"], pf["why"]
+    assert builds and len(builds) == len(set(builds)), (len(builds), len(set(builds)))   # n-2: one a slot set
     assert pf["role"] == SVS.PILOT_ROLE and pf["seed"] == int(SVS.pilot_coin()[0])
     assert pf["candidates"] == PI.PILOT_DESIGNS_MAX and len(pf["steppable"]) == PI.PILOT_DESIGNS_MAX
     pc = pf["plateau_counts"]
@@ -445,7 +493,7 @@ def test_the_preflight_holds_cheaply_on_the_work_it_does_in_every_tree(monkeypat
     _cheap(pf, loads)
 
 
-def test_the_preflight_holds_cheaply_on_the_real_s1_and_the_cited_map(monkeypatch):
+def test_the_preflight_holds_cheaply_on_the_real_s1_and_the_cited_map(monkeypatch, tmp_path):
     """State three on the real inputs: where this tree holds S1's reading and the cited map (git-ignored licensed
     derivatives: the main tree, a clean run's checkout), the unchanged pre-flight holds, cheaply, and `main
     --preflight` exits 0. Skipped, by name, in a tree without them (the state is then the test above's)."""
@@ -457,6 +505,7 @@ def test_the_preflight_holds_cheaply_on_the_real_s1_and_the_cited_map(monkeypatc
     missing = [str(x) for x in need if not x.is_file()]
     if missing:
         pytest.skip(f"the real S1 reading and cited map are absent from this tree: {missing}")
+    _results_elsewhere(monkeypatch, tmp_path)
     loads = _world_loads(monkeypatch)
     pf = PI.preflight()
     assert pf["holds"], pf["why"]
@@ -487,11 +536,12 @@ def test_the_plateau_counts_run_on_the_declared_space():
     assert 1 <= got["reads_mean"] <= got["reads_max"] and got["twins_mean"] is None
 
 
-def test_a_plateau_count_refusal_has_its_own_label(monkeypatch):
+def test_a_plateau_count_refusal_has_its_own_label(monkeypatch, tmp_path):
     """m-2: a refusal inside `plateau_counts` is the pre-flight's own line ("the plateau's counts"), the steppable
     report kept -- never filed under the steppable levers' label."""
     import survey_route_world as RW
 
+    _results_elsewhere(monkeypatch, tmp_path)
     def broken(*a, **k):
         raise ValueError("planted")
 
@@ -537,7 +587,7 @@ def test_the_route_spaces_are_built_once_a_slot_set_and_each_is_the_designs_own(
     assert PI.route_spaces(designs, build) == own
 
 
-def test_the_preflight_refuses_a_result_already_written_in_seconds(monkeypatch, tmp_path):
+def test_the_preflight_refuses_a_result_already_written_in_seconds(monkeypatch, tmp_path, capsys):
     """Q-273 part 2 (the red team's m-1): a run's result (`<results>/<name>.csv`) or its manifest already written
     refuses the pre-flight at once, before the block is read (never a heavy run ending in `write_result`'s refusal);
     the name is `RESULT` or `RESULT_<suffix>`, any other refused; the paths are the result's and its manifest's."""
@@ -560,16 +610,27 @@ def test_the_preflight_refuses_a_result_already_written_in_seconds(monkeypatch, 
         written.unlink()
     pf = PI.preflight(result="f13_pilot_cost_R10")
     assert not pf["holds"] and "is named" in pf["why"][0] and read == []
+    for written in PI.result_paths("f13_pilot_cost_r10"):     # Q-275 addendum: the r10 run's own name, refused
+        written.write_text("x", encoding="utf-8")              # once written, by the pre-flight and by `main`
+        pf = PI.preflight(result="f13_pilot_cost_r10")
+        assert not pf["holds"] and len(pf["why"]) == 1 and "exists" in pf["why"][0] and read == [], pf
+        capsys.readouterr()
+        assert PI.main(["--preflight", "--result", "f13_pilot_cost_r10"]) == 1   # (its help reads the block's sizes)
+        printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert not printed["holds"] and len(printed["why"]) == 1 and "exists" in printed["why"][0], printed
+        read.clear()                                           # the help's read of the block, not the pre-flight's
+        written.unlink()
     pf = PI.preflight(result="f13_pilot_cost_r10")             # not written: the pre-flight goes on, to the block
     assert read == [PI.ROOT] and not pf["holds"]
 
 
-def test_a_preflight_that_loads_the_world_is_caught(monkeypatch):
+def test_a_preflight_that_loads_the_world_is_caught(monkeypatch, tmp_path):
     """Q-273 (6)'s positive control: a pre-flight mutated to load the world at its start (before any state's refusal,
     so in every tree) is seen by the sentinels; so is one that authorises the bars."""
     from extended import search_cut as SC
     from extended import survey_reading as RD
 
+    _results_elsewhere(monkeypatch, tmp_path)
     for door in ("load_world", "authorise"):
         loads = _world_loads(monkeypatch)
         real = PI.block
@@ -710,9 +771,10 @@ def test_a_pilot_holding_its_lines_to_the_end_fails_the_line_check(tmp_path, cap
     assert len(held) == len(TIMED)
 
 
-def test_the_thinned_screen_and_the_deciding_stride_read_every_kth_declared_start():
+def test_the_thinned_screen_and_the_deciding_stride_read_every_kth_declared_start(monkeypatch, tmp_path):
     """Q-264 round 9 (4): `--screen-thin K` reads every K-th of the declared screen's starts (its stride times K, its
     offset kept), `--deciding-stride S` every S-th start; each below 1 refuses; the declared sizes are (1, 1)."""
+    _results_elsewhere(monkeypatch, tmp_path)                 # Q-275 (n-1): `main` is called below
     b = PI.block()
     d = PI.protocols(b)
     t = PI.protocols(b, 32, 4)
@@ -895,7 +957,8 @@ def test_the_exploratory_peak_is_the_larger_of_the_working_set_and_the_commit():
 def test_the_projection_reads_the_plateau_at_the_spaces_bound_and_labels_the_mean_an_estimate():
     """Q-273 part 2 (the red team's B-2): with the counts, T's plateau term is read at `space_bound` (an upper bound on
     any design's reads), so the T rows stay a bound; the plateau and total at the Sobol mean are written beside under
-    `ESTIMATE`, never in a T row, each no larger than the bound's; without the counts, the declared k_max."""
+    `ESTIMATE`, never in a T row, each no larger than the bound's; without the counts, one plus the declared k_max
+    (Q-275, n-5)."""
     rows, sz = _summary_inputs()
     counts = {"space_bound": 11, "reads_mean": 6.5, "rows": {"plateau_reads": {"space_bound": 11.0, "reads_mean": 6.5}}}
     got = PI.summary(rows, sz, {"cores": 12, "available_gb": 11.0}, screen_starts=3, all_starts=6, stress_arms=2,
@@ -920,7 +983,7 @@ def test_the_projection_reads_the_plateau_at_the_spaces_bound_and_labels_the_mea
     plain = PI.summary(rows, sz, {"cores": 12, "available_gb": 11.0}, screen_starts=3, all_starts=6, stress_arms=2,
                        worker_count=lambda *a: 2)
     pv = {(r["label"], r["metric"]): r["value"] for r in plain}
-    assert pv[("plateau:w1", "readings")] == sz["candidates"] * sz["k_max"]
+    assert pv[("plateau:w1", "readings")] == sz["candidates"] * (1 + sz["k_max"])          # Q-275 (n-5): the centre
     assert not [lab for lab, _ in pv if lab.startswith(PI.ESTIMATE)]
 
 
@@ -971,3 +1034,316 @@ def test_the_plateau_counts_are_the_designs_neighbourhoods_from_the_space_alone(
         assert got["rows"]["plateau_reads"]["reads_mean"] == 9.0 and got["rows"]["twins"] == {"max": 4.0}
     with pytest.raises(PI.PilotRefused):
         PI.plateau_counts(sp, [], rule, twins=4)
+
+
+# ------------------------------------------------------------------------------------------------ Q-275
+
+
+def _reaches_preflight(call: ast.Call) -> bool:
+    """A call of `PI.preflight`, or of `PI.main` with any argument but a literal list asking `--help` (argparse exits
+    before the pre-flight)."""
+    f = call.func
+    if not (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "PI"):
+        return False
+    if f.attr == "preflight":
+        return True
+    if f.attr != "main":
+        return False
+    a = call.args[0] if call.args else None
+    return not (isinstance(a, ast.List) and any(isinstance(x, ast.Constant) and x.value == "--help" for x in a.elts))
+
+
+def _redirects(call: ast.Call) -> bool:
+    """`_results_elsewhere(...)`, or `monkeypatch.setattr(extended, "RESULTS_DIR", ...)` (the m-1 test's own)."""
+    f = call.func
+    if isinstance(f, ast.Name) and f.id == "_results_elsewhere":
+        return True
+    return (isinstance(f, ast.Attribute) and f.attr == "setattr" and len(call.args) >= 2
+            and isinstance(call.args[1], ast.Constant) and call.args[1].value == "RESULTS_DIR")
+
+
+def _preflight_callers() -> dict[str, tuple[int | None, int]]:
+    """The tests of this file that can reach the pre-flight (`_reaches_preflight`), by name, in their order -- read
+    from the file's own syntax tree, so a new caller is found without a list kept by hand -- each with the line of its
+    first redirect of the results folder (`_redirects`; None without one) and of its first call reaching the
+    pre-flight."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    out = {}
+    for fn in tree.body:
+        if not (isinstance(fn, ast.FunctionDef) and fn.name.startswith("test_")):
+            continue
+        calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+        reach = [n.lineno for n in calls if _reaches_preflight(n)]
+        if reach:
+            red = [n.lineno for n in calls if _redirects(n)]
+            out[fn.name] = (min(red) if red else None, min(reach))
+    return out
+
+
+#: the four pre-flight state tests the re-read's n-1 named
+STATE_TESTS = ("test_the_preflight_refuses_cheaply_without_s1",
+               "test_the_preflight_refuses_cheaply_with_s1_before_the_map_is_cited",
+               "test_the_preflight_holds_cheaply_on_the_work_it_does_in_every_tree",
+               "test_the_preflight_holds_cheaply_on_the_real_s1_and_the_cited_map")
+
+
+def _call_test(name: str, tmp_path: Path) -> str:
+    """Run this file's test `name` with a monkeypatch of its own (undone after it) and a fresh folder: 'passed',
+    'skipped', or the failure's text."""
+    fn = globals()[name]
+    folder = Path(tmp_path) / name
+    folder.mkdir(parents=True, exist_ok=True)
+    with pytest.MonkeyPatch.context() as mp:
+        kw = {"monkeypatch": mp, "tmp_path": folder}
+        try:
+            fn(**{k: v for k, v in kw.items() if k in inspect.signature(fn).parameters})
+        except pytest.skip.Exception:
+            return "skipped"
+        except AssertionError as e:
+            return f"failed: {str(e)[:200]}"
+    return "passed"
+
+
+def test_a_committed_pilot_result_breaks_no_preflight_test(monkeypatch, tmp_path):
+    """Q-275 (the re-read's n-1): a pilot result committed in place -- here a temporary tree's `results/` holding the
+    default run's csv and manifest, made the package's results folder -- arms the pre-flight's refusal of an existing
+    result (the trap: the default name refuses there); the four state tests still pass (or skip by their own reason,
+    the real-input one in a tree without S1), and every test of this file that can reach the pre-flight (found by
+    `_preflight_callers`, the four among them) redirects its results folder before its first call. The mutant
+    dropping the redirect (`_results_elsewhere` a no-op) fails each state test that ran: killed."""
+    import extended
+
+    tree = tmp_path / "tree" / "results"
+    tree.mkdir(parents=True)
+    for x in PI.result_paths(PI.RESULT, tree):
+        x.write_text("a pilot result committed in place (a stand-in)", encoding="utf-8")
+    monkeypatch.setattr(extended, "RESULTS_DIR", tree)
+    trapped = PI.preflight()                                                      # the trap is armed
+    assert not trapped["holds"] and "exists" in trapped["why"][0], trapped
+    callers = _preflight_callers()
+    assert set(STATE_TESTS) <= set(callers), sorted(callers)
+    late = {n: v for n, v in callers.items() if n != "test_a_committed_pilot_result_breaks_no_preflight_test"
+            and (v[0] is None or v[0] > v[1])}
+    assert late == {}, late                                  # every caller redirects before its first call
+    got = {n: _call_test(n, tmp_path / "fixed") for n in STATE_TESTS}
+    assert all(v in ("passed", "skipped") for v in got.values()), got
+    assert all(got[n] == "passed" for n in STATE_TESTS[:3]), got
+    monkeypatch.setitem(globals(), "_results_elsewhere", lambda mp, tmp: None)    # the mutant: no redirect
+    dropped = {n: _call_test(n, tmp_path / "mutant") for n in STATE_TESTS if got[n] == "passed"}
+    assert all(v.startswith("failed") for v in dropped.values()), dropped
+
+
+def test_the_preflight_with_its_route_cache_dropped_is_caught(monkeypatch, tmp_path):
+    """Q-275 (the re-read's n-2): the mutant undoing the speed fix's route-space cache (`route_spaces` building once a
+    design, as before Q-273 part 2) asks the build again for a slot set already built on the holding pre-flight:
+    the state-three test's count (`len(builds) == len(set(builds))`) refuses it -- killed, at no extra CPU (the
+    counter's memo serves the repeats)."""
+    import survey_route_world as RW
+
+    import extended.survey_parts as SP
+
+    _results_elsewhere(monkeypatch, tmp_path)
+    _block_with_map(monkeypatch, "removed")
+    builds = _route_space_builds(monkeypatch)
+    monkeypatch.setattr(PI, "route_spaces", lambda designs, build=None: [SP.route_space(SP.slots_of(d))
+                                                                       for d in designs])
+    with RW.s1_loaded():
+        pf = PI.preflight()
+    assert pf["holds"], pf["why"]                          # the mutant's outputs are the same: only the count sees it
+    assert len(builds) == PI.PILOT_DESIGNS_MAX and len(set(builds)) < len(builds), (len(builds), len(set(builds)))
+
+
+def test_the_in_call_peak_is_sampled_during_the_call_and_exact_when_the_mark_rises():
+    """Q-275 (the re-read's n-3): a call whose commit spikes and falls before it returns -- the reading after it sees
+    the fall only -- has its spike in `call_peak_private_mb`, sampled during the call (`CommitSampler`); the mutant
+    without the sampler (`sample_s=None`) misses it: killed. When the process's high-water mark rises inside the call,
+    the in-call peak is that mark, exactly (`call_peak_exact` 1); the sampler's thread is gone after the call; a bad
+    interval refuses."""
+    import threading
+
+    def spiking(wait_s):
+        level = {"v": 100.0}
+        high = threading.Event()
+
+        def now():
+            v = level["v"]
+            if v >= 900.0:
+                high.set()
+            return v
+
+        def fn():
+            level["v"] = 900.0
+            high.wait(wait_s)
+            level["v"] = 150.0
+        return now, fn
+
+    threads = threading.active_count()
+    now, fn = spiking(10.0)
+    _, rows = PI.timed_call(PI.Timers(), fn, label="design:reread", units=1, seeds=1, starts=1, peak=lambda: 1.0,
+                            now=now, now_peak=lambda: 1000.0, emit=None, sample_s=0.001)
+    got = {r["metric"]: r["value"] for r in rows}
+    assert got["private_mb"] == 150.0 and got["call_peak_private_mb"] == 900.0, got
+    assert got["call_peak_exact"] == 0.0 and got["call_peak_samples"] >= 2
+    assert threading.active_count() == threads
+    now, fn = spiking(0.05)                                 # the mutant: no sampler, the spike is missed
+    _, rows = PI.timed_call(PI.Timers(), fn, label="design:reread", units=1, seeds=1, starts=1, peak=lambda: 1.0,
+                            now=now, now_peak=lambda: 1000.0, emit=None, sample_s=None)
+    got = {r["metric"]: r["value"] for r in rows}
+    assert got["call_peak_private_mb"] == 150.0 < 900.0 and got["call_peak_samples"] == 0
+    marks = iter((500.0, 950.0))                             # the high-water mark rose inside the call: exact
+    _, rows = PI.timed_call(PI.Timers(), lambda: None, label="world", units=0, seeds=0, starts=0, peak=lambda: 1.0,
+                            now=lambda: 150.0, now_peak=lambda: next(marks), emit=None, sample_s=None)
+    got = {r["metric"]: r["value"] for r in rows}
+    assert got["call_peak_private_mb"] == 950.0 and got["call_peak_exact"] == 1.0
+    for bad in (0.0, -1.0, float("nan")):
+        with pytest.raises(PI.PilotRefused, match="interval"):
+            PI.CommitSampler(lambda: 1.0, bad)
+
+
+def test_the_in_call_peaks_are_written_by_size_exploratory_and_at_the_measured_sizes(tmp_path):
+    """Q-275 (n-3, n-4): `measure(now=...)` writes every timed call's in-call peak; `summary` writes each size's
+    largest (and `all`, the world's and the tables' included) in GB under `EXPLORATORY` and `MEASURED`, and reads no
+    count on them (the count of record and the staggered count unchanged by them)."""
+    marks = iter(range(1, 1000))
+    rows, _ = PI.measure(Runner(passing={0}), lambda d: dict(d), [{"i": 0}], Gate(), PI.protocols(PI.block()),
+                         starts_of=lambda p: 7, peak=lambda: 1.0, timers=PI.Timers(), scratch=tmp_path,
+                         fresh_paths=FRESH, now=lambda: float(next(marks)) * 1024.0, now_peak=lambda: 1.0)
+    calls = {r["label"] for r in rows if r["kind"] == "call"}
+    peaks = {r["label"] for r in rows if r["metric"] == "call_peak_private_mb"}
+    assert peaks == calls
+    want = PI.in_call_peaks(rows)
+    assert set(want) == {*PI.SIZES, "all"} and want["all"] == max(want.values())
+    by = {}
+    for r in rows:
+        if r["metric"] == "call_peak_private_mb":
+            by.setdefault(r["label"].rsplit(":", 1)[-1], []).append(r["value"] / 1024.0)
+    assert all(want[s] == max(by[s]) for s in PI.SIZES)
+    rows2, sz = _memory_rows()
+    rows2 += [dict(kind="call", label="design:reread", metric="call_peak_private_mb", value=5120.0),
+              dict(kind="call", label="world", metric="call_peak_private_mb", value=6144.0)]
+    seen = []
+    got = PI.summary(rows2, sz, {"cores": 12, "available_gb": 11.0}, screen_starts=3, all_starts=6, stress_arms=2,
+                     worker_count=lambda *a: seen.append(a) or 3, worker_count_staggered=lambda *a: seen.append(a) or 2)
+    v = {(r["label"], r["metric"]): r["value"] for r in got}
+    assert v[(f"{PI.EXPLORATORY}/in_call_peak:reread:{PI.MEASURED}", "private_gb_a_worker")] == 5.0
+    assert v[(f"{PI.EXPLORATORY}/in_call_peak:all:{PI.MEASURED}", "private_gb_a_worker")] == 6.0
+    assert seen == [(3.0, 11.0, 12), (3.0, 2900.0 / 1024.0, 11.0, 12)]          # no count read on the in-call peaks
+
+
+def test_the_plan_states_each_sizes_units_and_the_reread_multiplier(tmp_path, capsys, monkeypatch):
+    """Q-275 (the re-read's n-4): `plan` gives each size's seeds, starts and units at the run's stride, and the
+    re-read part's multiplier over the deciding part's -- the block's re-read seeds over its deciding seeds, whatever
+    the stride; `measure` prints it as one `pilot-plan:` line before the first table is read; the help states the
+    multiplier read from the block (a block that does not read: the same sentence without numbers)."""
+    b = PI.block()
+    sz = PI.sizes(b)
+    for stride in (1, 64):
+        prot = PI.protocols(b, stride, 8)
+        pl = PI.plan(prot, starts_of=lambda p: 1000 // p.starts[0] + 1)
+        for size in PI.SIZES:
+            s = pl["sizes"][size]
+            assert s["units"] == s["seeds"] * s["starts"] and s["seeds"] == len(prot[size].seeds)
+        assert pl["reread_over_deciding"] == sz["reread_seeds"] / sz["deciding_seeds"]
+        assert pl["sizes"]["reread"]["starts"] == pl["sizes"]["deciding"]["starts"] == 1000 // stride + 1
+        assert pl["units"] == sum(s["units"] for s in pl["sizes"].values())
+    rn = Runner(passing={0})
+    lines = []
+
+    def printing(line):                                    # the plan's printer, its line noted among the runner's calls
+        lines.append(line)
+        rn.calls.append(("printed", line[:len(PI.PLAN_LINE)]))
+    monkeypatch.setattr(PI, "print_line", printing)
+    PI.measure(rn, lambda d: dict(d), [{"i": 0}], Gate(), PI.protocols(b), starts_of=lambda p: 7, peak=lambda: 1.0,
+               timers=PI.Timers(), scratch=tmp_path, fresh_paths=FRESH)
+    monkeypatch.undo()
+    plans = [ln for ln in lines if ln.startswith(PI.PLAN_LINE)]
+    assert len(plans) == 1
+    assert rn.calls.index(("printed", PI.PLAN_LINE)) < rn.calls.index(("table_keys", 0)), rn.calls[:4]
+    got = json.loads(plans[0][len(PI.PLAN_LINE):])
+    assert got["sizes"]["reread"]["units"] == 7 * sz["reread_seeds"]
+    text = " ".join(PI.reread_multiplier_text(b).split())
+    assert f"{sz['reread_seeds']} seeds a start against the deciding size's {sz['deciding_seeds']}" in text
+    assert "divides both" in text
+    with pytest.raises(SystemExit):
+        PI.main(["--help"])
+    assert "against the deciding size's" in " ".join(capsys.readouterr().out.split())
+    assert "seeds a start against" in " ".join(PI.reread_multiplier_text({"broken": True}).split())
+
+
+def test_the_result_rows_are_a_closed_list_and_the_only_run_statistic_is_the_screen_runs_bytes(tmp_path):
+    """Q-275 (the re-read's n-6): every row the pilot writes -- `measure`'s, `summary`'s and the run's wall, here on
+    the synthetic runner with every reading on -- is on `ROWS_ALLOWED` (kind, label, metric), and `main` checks the
+    list before `write_result`; a planted statistic is caught, whether a new kind, a call row's value, a projection
+    of an outcome or a run's bytes at the re-read size. The bytes rows are the **screen** run's (`sizes_of_run` of the
+    design run at the screen size; a runner whose run grows with its seeds tells the sizes apart)."""
+
+    class Growing(Runner):
+        def design_run(self, sch, p):
+            from extended import survey_screen as SCR
+
+            self.calls.append(("design_run", sch["i"], len(p.seeds)))
+            return Out("h", {f"d|{i}": list(range(50)) for i in range(len(p.seeds))}, SCR.Deferred(self._real))
+
+    prot = PI.protocols(PI.block())
+    rn = Growing(passing={0})
+    rows, _ = PI.measure(rn, lambda d: dict(d), [{"i": 0}], Gate(), prot, starts_of=lambda p: 7,
+                         peak=lambda: 1024.0, timers=PI.Timers(), scratch=tmp_path, fresh_paths=FRESH,
+                         now=lambda: 900.0, now_peak=lambda: 950.0)
+    counts = {"space_bound": 11, "reads_mean": 6.5,
+              "rows": {"plateau_reads": {"designs": 8.0, "reads_max": 9.0, "reads_mean": 6.5, "tested_mean": 4.0,
+                                         "beside_mean": 1.5, "space_bound": 11.0, "declared_bound": 76.0},
+                       "twins": {"max": 4.0}}}
+    from extended import survey_parallel as SPL
+
+    sz = PI.sizes(PI.block())
+    rows += PI.summary(rows, sz, {"cores": 12, "available_gb": 11.0}, screen_starts=3, all_starts=6, stress_arms=2,
+                       worker_count=SPL.worker_count, worker_count_staggered=SPL.worker_count_staggered,
+                       counts=counts)
+    rows += [dict(kind="run", label="pilot", metric="wall_s", value=1.0)]
+    assert PI.row_problems(rows) == []
+    assert {r["kind"] for r in rows} == {"call", "check", "bytes", "projection", "machine", "count", "run"}
+    for plant in (dict(kind="outcome", label="design:reread", metric="composite", value=1.0),
+                  dict(kind="call", label="design:reread", metric="pass_rate", value=0.5),
+                  dict(kind="projection", label="lift:w1", metric="seconds", value=1.0),
+                  dict(kind="bytes", label="with_positions:reread", metric="pickled", value=1.0),
+                  dict(kind="machine", label="design:reread", metric="workers", value=1.0)):
+        assert PI.row_problems(rows + [plant]) == [f"{plant['kind']} {plant['label']!r} {plant['metric']!r}"]
+    screen = PI.sizes_of_run(rn.design_run({"i": 0}, prot["screen"]))
+    reread = PI.sizes_of_run(rn.design_run({"i": 0}, prot["reread"]))
+    wrote = {(r["label"], r["metric"]): r["value"] for r in rows if r["kind"] == "bytes"}
+    assert wrote == {(r["label"], r["metric"]): r["value"] for r in screen}
+    assert wrote != {(r["label"], r["metric"]): r["value"] for r in reread}         # the sizes told apart
+
+
+def test_main_refuses_a_row_off_the_closed_list_before_any_file_is_written(monkeypatch, tmp_path, capsys):
+    """Q-275 (n-6), `main` itself: on stubs standing in for every heavy step (the pre-flight held, the space, the
+    runner, the measurement, the summary and `write_result`), a measurement whose rows carry one statistic off the
+    closed list makes `main` exit 1, the refusal naming the row, and `write_result` is never called; the same rows
+    without it are written once. The mutant that skips the check writes the planted row: killed by the first half."""
+    import extended.results as XR
+    import extended.survey_parts as SP
+    import extended.survey_reading as RD
+
+    _results_elsewhere(monkeypatch, tmp_path)
+    good = [dict(kind="call", label="world", metric="wall_s", value=1.0)]
+    plant = dict(kind="call", label="design:reread", metric="pass_rate", value=0.5)
+    world = types.SimpleNamespace(dates=["2020-01-02"])
+    info = {"design_index": 0, "design_id": "x", "design": {}, "table_reasons": [], "plan": {}}
+    monkeypatch.setattr(PI, "preflight", lambda result=PI.RESULT: {"holds": True})
+    monkeypatch.setattr(PI, "designs", lambda space, seed, n: [{}])
+    monkeypatch.setattr(PI, "summary", lambda *a, **k: [])
+    monkeypatch.setattr(PI, "machine", lambda: {"cores": 1, "available_gb": 1.0})
+    for name in ("make_space", "make_gate", "load_stops"):
+        monkeypatch.setattr(SP, name, lambda *a, **k: object())
+    monkeypatch.setattr(SP, "make_schedule", lambda *a, **k: (lambda d: dict(d)))
+    monkeypatch.setattr(SP, "make_runner", lambda *a, **k: types.SimpleNamespace(world=world))
+    monkeypatch.setattr(RD, "starts_of", lambda dates, p: [0])
+    written = []
+    monkeypatch.setattr(XR, "write_result", lambda df, name, **k: written.append((name, df.copy())))
+    for rows, code in ((good + [plant], 1), (good, 0)):
+        monkeypatch.setattr(PI, "measure", lambda *a, _rows=rows, **k: (list(_rows), dict(info)))
+        assert PI.main(["--result", "f13_pilot_cost_stub"]) == code
+    out = capsys.readouterr().out
+    assert "outside the closed list" in out and "pass_rate" in out
+    assert len(written) == 1 and written[0][0] == "f13_pilot_cost_stub"
+    assert set(written[0][1]["metric"]) == {"wall_s"}
