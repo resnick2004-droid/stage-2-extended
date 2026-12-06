@@ -587,7 +587,7 @@ def test_the_route_spaces_are_built_once_a_slot_set_and_each_is_the_designs_own(
     assert PI.route_spaces(designs, build) == own
 
 
-def test_the_preflight_refuses_a_result_already_written_in_seconds(monkeypatch, tmp_path):
+def test_the_preflight_refuses_a_result_already_written_in_seconds(monkeypatch, tmp_path, capsys):
     """Q-273 part 2 (the red team's m-1): a run's result (`<results>/<name>.csv`) or its manifest already written
     refuses the pre-flight at once, before the block is read (never a heavy run ending in `write_result`'s refusal);
     the name is `RESULT` or `RESULT_<suffix>`, any other refused; the paths are the result's and its manifest's."""
@@ -610,6 +610,16 @@ def test_the_preflight_refuses_a_result_already_written_in_seconds(monkeypatch, 
         written.unlink()
     pf = PI.preflight(result="f13_pilot_cost_R10")
     assert not pf["holds"] and "is named" in pf["why"][0] and read == []
+    for written in PI.result_paths("f13_pilot_cost_r10"):     # Q-275 addendum: the r10 run's own name, refused
+        written.write_text("x", encoding="utf-8")              # once written, by the pre-flight and by `main`
+        pf = PI.preflight(result="f13_pilot_cost_r10")
+        assert not pf["holds"] and len(pf["why"]) == 1 and "exists" in pf["why"][0] and read == [], pf
+        capsys.readouterr()
+        assert PI.main(["--preflight", "--result", "f13_pilot_cost_r10"]) == 1   # (its help reads the block's sizes)
+        printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert not printed["holds"] and len(printed["why"]) == 1 and "exists" in printed["why"][0], printed
+        read.clear()                                           # the help's read of the block, not the pre-flight's
+        written.unlink()
     pf = PI.preflight(result="f13_pilot_cost_r10")             # not written: the pre-flight goes on, to the block
     assert read == [PI.ROOT] and not pf["holds"]
 
