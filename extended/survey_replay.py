@@ -149,15 +149,32 @@ def check_shared(draws: Sequence[Any], cache: Any) -> None:
                                 "out-of-room cache: it would read its own log's smallest stop")
 
 
+#: Q-264 round 9 (3): each pinned function's source hash, kept with the code object it was read for
+_SOURCE_SHA: dict[str, tuple[Any, str]] = {}
+
+
 def cache_source_problems(source: Any = None) -> list[str]:
-    """Each pinned function's source against its pin; `source(fn)` overrides `inspect.getsource` (a planted change)."""
+    """Each pinned function's source against its pin; `source(fn)` overrides `inspect.getsource` (a planted change).
+
+    **Read once a code object** (Q-264 round 9 (3)): every replay window calls this, and `inspect.getsource` of the
+    eight functions was a lane's largest fixed cost on the toy (the pilot's profile). A function's source is hashed
+    again whenever `cache_sources` hands a function whose code object is not the one hashed (a replaced or patched
+    function), and always under a planted `source`; a code object is immutable, so the code that runs is the code
+    whose source was hashed, and the verdict on it is the one a fresh read gives (`tests/test_survey_replay.py`)."""
     import hashlib
     import inspect
 
     get = source or inspect.getsource
     out = []
     for name, fn in cache_sources().items():
-        got = hashlib.sha256(get(fn).replace("\r\n", "\n").encode("utf-8")).hexdigest()
+        code = getattr(fn, "__code__", None)
+        memo = _SOURCE_SHA.get(name) if source is None else None
+        if memo is not None and code is not None and memo[0] is code:
+            got = memo[1]
+        else:
+            got = hashlib.sha256(get(fn).replace("\r\n", "\n").encode("utf-8")).hexdigest()
+            if source is None and code is not None:
+                _SOURCE_SHA[name] = (code, got)
         if got != CACHE_SOURCES_SHA256[name]:
             out.append(f"{name}: its source hashes to {got}, not the pinned {CACHE_SOURCES_SHA256[name]}")
     return out

@@ -346,3 +346,124 @@ def test_the_stop_reference_identity_runs_after_the_world_and_refuses_a_differen
                             timers=PI.Timers(), scratch=tmp_path / "b", fresh_paths=FRESH,
                             stop_identity=held.append)
     assert held == [rn.world] and info["design_index"] == 0
+
+
+# ------------------------------------------------------------------------------------------------ Q-264 round 9 (1)
+
+
+class Seeing(Runner):
+    """The stub runner, noting at each call's start the `pilot-call:` lines printed so far (read from the captured
+    output as it is written)."""
+
+    def __init__(self, passing, capsys):
+        super().__init__(passing)
+        self.capsys, self.printed, self.seen = capsys, [], []
+
+    def _note(self, what):
+        out = self.capsys.readouterr().out
+        self.printed += [json.loads(ln[len(PI.CALL_LINE):]) for ln in out.splitlines() if ln.startswith(PI.CALL_LINE)]
+        self.seen.append((what, [d["label"] for d in self.printed]))
+
+    @property
+    def world(self):
+        self._note("world")
+        return "w"
+
+    def table_keys(self, sch, p):
+        self._note(f"table:{sch['i']}")
+        return super().table_keys(sch, p)
+
+    def prune_report(self, sch, p):
+        self._note("prune")
+        return super().prune_report(sch, p)
+
+    def design_run(self, sch, p):
+        self._note("design")
+        return super().design_run(sch, p)
+
+    def real_path(self, sch, p, h):
+        self._note("real")
+        return super().real_path(sch, p, h)
+
+    def baseline_arms(self, p):
+        self._note("baselines")
+        return super().baseline_arms(p)
+
+
+#: the timed calls of a measurement whose second candidate passes, in their order
+TIMED = ["world", "table:0", "table:1", "prune:screen", "design:screen", "real:screen", "baselines:screen",
+         "design:deciding", "real:deciding", "baselines:deciding"]
+
+
+def _seen_at_each_timed_call(tmp_path, capsys):
+    rn = Seeing(passing={1}, capsys=capsys)
+    rows, _ = PI.measure(rn, lambda d: dict(d), [{"i": i} for i in range(3)], Gate(), PI.protocols(PI.block()),
+                         starts_of=lambda p: 7, peak=lambda: 321.0, timers=PI.Timers(), scratch=tmp_path,
+                         fresh_paths=FRESH)
+    rn._note("end")
+    return rn, rows
+
+
+def test_each_timed_call_prints_its_rows_before_the_next_call_starts(tmp_path, capsys):
+    """Q-264 round 9 (1): every timed call's rows are printed as one `pilot-call:` line the moment it ends, in the
+    order measured -- at the start of the k-th timed call exactly the k earlier calls' lines are in the log -- each
+    line the call's own rows (every metric and value the result file gets, its peak memory among them); the
+    positive control: lines held back to the end of the measurement fail the check."""
+    rn, rows = _seen_at_each_timed_call(tmp_path / "a", capsys)
+    starts = [labels for what, labels in rn.seen]
+    timed_starts = starts[:len(TIMED)]                      # the timed calls come first, the m-2 check's after them
+    assert timed_starts == [TIMED[:k] for k in range(len(TIMED))], rn.seen
+    assert rn.seen[-1] == ("end", TIMED)                    # nothing printed twice, nothing after
+    by_label = {}
+    for r in rows:
+        if r["kind"] == "call" and r["label"] != "table:design":
+            by_label.setdefault(r["label"], {})[r["metric"]] = r["value"]
+    printed = {d["label"]: {k: v for k, v in d.items() if k != "label"} for d in rn.printed}
+    assert printed == by_label and all(v["peak_mb"] == 321.0 for v in printed.values())
+    assert PI.call_line([r for r in rows if r["label"] == "world"]) == PI.CALL_LINE + json.dumps(
+        {"label": "world", **by_label["world"]}, sort_keys=True)
+    with pytest.raises(PI.PilotRefused, match="one call's rows"):
+        PI.call_line(rows)
+
+
+def test_a_pilot_holding_its_lines_to_the_end_fails_the_line_check(tmp_path, capsys, monkeypatch):
+    """The positive control of the line check: `timed_call` emitting into a buffer printed only after the
+    measurement -- the pre-round-9 behaviour, every row at the end -- leaves no line in the log when the next call
+    starts."""
+    held = []
+    real = PI.timed_call
+
+    def holding(*a, **k):
+        return real(*a, **{**k, "emit": held.append})
+
+    monkeypatch.setattr(PI, "timed_call", holding)
+    rn, _ = _seen_at_each_timed_call(tmp_path / "b", capsys)
+    starts = [labels for what, labels in rn.seen][:len(TIMED)]
+    assert starts != [TIMED[:k] for k in range(len(TIMED))] and all(s == [] for s in starts)
+    assert len(held) == len(TIMED)
+
+
+def test_the_thinned_screen_and_the_deciding_stride_read_every_kth_declared_start():
+    """Q-264 round 9 (4): `--screen-thin K` reads every K-th of the declared screen's starts (its stride times K, its
+    offset kept), `--deciding-stride S` every S-th start; each below 1 refuses; the declared sizes are (1, 1)."""
+    b = PI.block()
+    d = PI.protocols(b)
+    t = PI.protocols(b, 32, 4)
+    assert t["screen"].starts == (d["screen"].starts[0] * 4, d["screen"].starts[1])
+    assert t["deciding"].starts == (32, 0) and d["deciding"].starts == (1, 0)
+    assert t["screen"].seeds == d["screen"].seeds and t["deciding"].seeds == d["deciding"].seeds
+    days = [f"2021-01-{i:02d}" for i in range(1, 32)] + [f"2021-02-{i:02d}" for i in range(1, 29)]
+    from extended import search_space as SS
+
+    def starts(p):
+        q = SS.Protocol(p.measure, (("2021-01-01", "2021-02-28"),), p.seeds, p.horizon, start_stride=p.starts[0],
+                        start_offset=p.starts[1])
+        return [s.date for s in __import__("extended.survey_reading", fromlist=["x"]).starts_of(days, q)]
+
+    assert starts(t["screen"]) == starts(d["screen"])[::4]
+    for bad in ((0, 1), (1, 0)):
+        with pytest.raises(PI.PilotRefused):
+            PI.protocols(b, *bad)
+    for argv in (["--screen-thin", "0"], ["--deciding-stride", "0"]):
+        with pytest.raises(SystemExit):
+            PI.main(argv)

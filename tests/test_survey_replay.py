@@ -125,3 +125,63 @@ def test_the_vendored_offered_cache_source_is_pinned_and_a_change_refuses(monkey
     monkeypatch.setattr(SRP, "cache_source_problems", lambda source=None: bad)
     with pytest.raises(SRP.ReplayRefused, match="source changed"):
         SRP.causal_offered(object(), (1.5,), 22.5)
+
+
+def test_the_source_pin_is_read_once_a_code_object_and_again_for_a_replaced_function(monkeypatch):
+    """Q-264 round 9 (3): `cache_source_problems` hashes each pinned function's source once for its code object --
+    the verdict the same as a fresh read of every source (`source=inspect.getsource`, never memoised) -- and hashes
+    again a function `cache_sources` hands with another code object: a replaced function whose source differs is
+    refused at once (the positive control), and the vendored one, handed back, holds again; a planted `source` is
+    never served from the memo."""
+    assert SRP.cache_source_problems() == [] == SRP.cache_source_problems(inspect.getsource)
+    assert set(SRP._SOURCE_SHA) == set(SRP.CACHE_SOURCES_SHA256)
+    real = SRP.cache_sources
+    for name, fn in real().items():
+        assert SRP._SOURCE_SHA[name][0] is fn.__code__ and SRP._SOURCE_SHA[name][1] == SRP.CACHE_SOURCES_SHA256[name]
+
+    def other(self, *a, **k):                           # a replaced out_of_room: another code object, another source
+        return False
+
+    monkeypatch.setattr(SRP, "cache_sources", lambda: {**real(), "TierSizedDraw.out_of_room": other})
+    bad = SRP.cache_source_problems()
+    assert len(bad) == 1 and bad[0].startswith("TierSizedDraw.out_of_room"), bad
+    monkeypatch.setattr(SRP, "cache_sources", real)
+    assert SRP.cache_source_problems() == []
+    calls = []
+
+    def counting(fn):
+        calls.append(fn)
+        return inspect.getsource(fn)
+
+    assert SRP.cache_source_problems(counting) == [] and len(calls) == len(SRP.CACHE_SOURCES_SHA256)
+
+
+def test_the_registered_sizing_is_parsed_once_for_each_content_of_its_sources(monkeypatch, tmp_path):
+    """Q-264 round 9 (3): `survey_runner.parsed_once` serves one parse for each content of `PARSED_SOURCES` (the
+    registered sizing and a micro's tick value equal a fresh parse of the vendored files), and parses again when a
+    source's bytes change (the positive control: a planted source file rewritten between calls)."""
+    from extended import VENDOR_STAGE2, use_vendored_stage2
+    from extended import survey_runner as RN
+
+    use_vendored_stage2()
+    import score_fv3_grid as gf
+    from propedge.data.orb_kit import params
+
+    tv = RN.micro_tick_value()
+    q = params("NQ")
+    assert tv == float(q["micro_tick"]) * float(q["micro_point_value"])
+    fresh = gf.sizing_rule(gf.config(VENDOR_STAGE2 / RN.REGISTERED_CONFIG), tv)
+    assert RN.registered_sizing(tv) == fresh and RN.registered_sizing(tv) is RN.registered_sizing(tv)
+    planted = tmp_path / "planted.yaml"
+    planted.write_text("a: 1\n", encoding="utf-8")
+    monkeypatch.setattr(RN, "PARSED_SOURCES", RN.PARSED_SOURCES + (str(planted),))
+    made = []
+
+    def make():
+        made.append(1)
+        return len(made)
+
+    assert RN.parsed_once("probe", 1, make) == 1 and RN.parsed_once("probe", 1, make) == 1 and len(made) == 1
+    assert RN.parsed_once("probe", 2, make) == 2                       # another argument: its own parse
+    planted.write_text("a: 2\n", encoding="utf-8")
+    assert RN.parsed_once("probe", 1, make) == 3 and len(made) == 3    # a changed source is parsed again

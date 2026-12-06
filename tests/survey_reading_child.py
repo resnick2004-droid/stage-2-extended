@@ -7,6 +7,7 @@ toy world), the vendored tree on its path, never the bar store. Prints one JSON 
     python tests/survey_reading_child.py reading        # the reading call's units, keys, book and its controls
     python tests/survey_reading_child.py e2e            # survey.read_all (the screen), promote, the inert check
     python tests/survey_reading_child.py stop-columns   # the stop-column check on the toy route and its plants
+    python tests/survey_reading_child.py retained       # Q-264 round 9 (2): an arm keeps its keys only, values same
 
 **The synthetic world** (`world`): the toy bars, calendar and day kinds of `survey_runner_child`, a stop band wide
 enough for every toy stop (the route's own stood in at the caps, Q-264: `survey_route_world.band_at_caps`), no news
@@ -642,7 +643,113 @@ def stop_columns() -> dict:
     return {"ok": not problems, "problems": problems, "rows": int(len(tab.trades)), "caught": caught}
 
 
-SECTIONS = {"stops": stops, "reading": reading, "e2e": e2e, "stop-columns": stop_columns}
+# ------------------------------------------------------------------------------------------------ Q-264 round 9 (2)
+
+#: the retained check's sizes (declared here, before any run): two unit counts of one baseline's arm, the second the
+#: first's double (every `RETAINED_STRIDES[1]`-th start against every `RETAINED_STRIDES[0]`-th), on two seeds; a kept
+#: row's bound of growth a unit (KB) and the least growth a unit the old arm (every lane's ledger kept) shows
+RETAINED_STRIDES = (64, 32)
+RETAINED_SEEDS = (0, 1)
+RETAINED_KB_A_UNIT = 2.0
+LEDGER_KB_A_UNIT = 20.0
+
+
+def _held(fn) -> tuple:
+    """(the traced bytes an arm holds by reference when its matrices are built, its value, the rows it keeps to that
+    moment)."""
+    import tracemalloc
+
+    real, at = RD.matrices, {}
+
+    def seeing(per, keys):
+        import gc
+
+        gc.collect()                                      # what is held by reference, not cycles awaiting the collector
+        at.setdefault("held", tracemalloc.get_traced_memory()[0] - at["base"])
+        at.setdefault("per", [list(lanes) for lanes in per])
+        return real(per, keys)
+
+    RD.matrices = seeing
+    tracemalloc.start(1)
+    try:
+        at["base"] = tracemalloc.get_traced_memory()[0]
+        v = fn()
+    finally:
+        tracemalloc.stop()
+        RD.matrices = real
+    return float(at["held"]), v, at["per"]
+
+
+def _same(a, b) -> bool:
+    """Every arm's matrices equal byte for byte (dtype, shape, bytes), at every level of the mapping."""
+    if isinstance(a, dict) or isinstance(b, dict):
+        return isinstance(a, dict) and isinstance(b, dict) and set(a) == set(b) and all(_same(a[k], b[k]) for k in a)
+    a2, b2 = np.asarray(a), np.asarray(b)
+    return a2.dtype == b2.dtype and a2.shape == b2.shape and a2.tobytes() == b2.tobytes()
+
+
+def retained() -> dict:
+    """Q-264 round 9 (2): an arm keeps of each start's lanes only the keys its matrices read -- every row handed to
+    `matrices` holds exactly `required_keys()`, no ledger -- so the memory it holds grows by a kept row a unit, flat
+    in the units' trades: one baseline's arm at twice the units holds at most `RETAINED_KB_A_UNIT` more a unit, where
+    the old arm (`kept` the identity: every lane's ledger and intervals kept to the arm's end, the pilot's
+    `f13-pilot-r8`) holds at least `LEDGER_KB_A_UNIT` more a unit (the positive control); and every arm's values --
+    the design's, the real path's and the four baselines' -- are byte-identical with and without the release."""
+    w = world()
+    sp = _W["sp"]
+    rn = runner(w)
+    sched = SP.make_schedule()(designs(sp)["PASS_A"])
+    problems: list[str] = []
+    keys = set(RD.required_keys())
+    job = w.baselines["p14"]
+    growth, structure = {}, {}
+    for which in ("new", "old"):
+        if which == "old":
+            RD.kept = lambda lanes, keys: list(lanes)                     # the mutant: every lane's row kept whole
+        try:
+            first = RD.starts_of(w.dates, protocol(w, RETAINED_SEEDS, RETAINED_STRIDES[0]))[:1]
+            RD.baseline_arm(job, first, RETAINED_SEEDS, world=w)           # every one-time cache filled, untraced
+            held = []
+            for stride in RETAINED_STRIDES:
+                pr = protocol(w, RETAINED_SEEDS, stride)
+                starts = RD.starts_of(w.dates, pr)
+                h, _, per = _held(lambda: RD.baseline_arm(job, starts, RETAINED_SEEDS, world=w))
+                held.append((h, len(starts) * len(RETAINED_SEEDS)))
+                structure[(which, stride)] = all(set(u) == keys and all(isinstance(v, (int, float, str, np.number))
+                                                                        for v in u.values())
+                                                 for lanes in per for u in lanes)
+            (h1, n1), (h2, n2) = held
+            growth[which] = (h2 - h1) / 1024.0 / (n2 - n1)
+        finally:
+            RD.kept = KEPT
+    if not (growth["new"] <= RETAINED_KB_A_UNIT and all(structure[("new", s)] for s in RETAINED_STRIDES)):
+        problems.append(f"the arm keeps more than its keys a unit: {growth['new']:.2f} KB a unit, rows of the keys "
+                        f"only {structure}")
+    if not (growth["old"] >= LEDGER_KB_A_UNIT and not any(structure[("old", s)] for s in RETAINED_STRIDES)):
+        problems.append(f"the positive control (every ledger kept) is not caught: {growth['old']:.2f} KB a unit")
+    # the values: every arm byte-identical with and without the release (one protocol, a fresh runner each)
+    pr = protocol(w, RETAINED_SEEDS, RETAINED_STRIDES[0])
+    got = {}
+    for which in ("new", "old"):
+        if which == "old":
+            RD.kept = lambda lanes, keys: list(lanes)
+        try:
+            r = runner(w)
+            out = r.design_run(sched, pr)
+            got[which] = {"design": out.arms[SV.DESIGN_ARM], "real": dict(r.real_path(sched, pr, out.trades_hash)),
+                          "baselines": dict(r.baseline_arms(pr)[1]), "positions": len(out.positions)}
+        finally:
+            RD.kept = KEPT
+    same = {k: _same(got["new"][k], got["old"][k]) for k in ("design", "real", "baselines")}
+    if not all(same.values()) or got["new"]["positions"] != got["old"]["positions"]:
+        problems.append(f"the values differ with the release: {same}")
+    return {"ok": not problems, "problems": problems, "growth_kb_a_unit": growth, "same": same,
+            "structure": {f"{a}:{b}": v for (a, b), v in structure.items()}}
+
+
+KEPT = RD.kept
+
+SECTIONS = {"stops": stops, "reading": reading, "e2e": e2e, "stop-columns": stop_columns, "retained": retained}
 
 
 def main(argv: list[str]) -> int:

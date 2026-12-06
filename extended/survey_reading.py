@@ -459,6 +459,15 @@ def matrices(per_start: Sequence[Sequence[Mapping[str, Any]]], keys: Sequence[st
     return {k: np.array([[float(u[k]) for u in lanes] for lanes in per_start], dtype=float) for k in keys}
 
 
+def kept(lanes: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> list[dict[str, Any]]:
+    """Q-264 round 9 (2): what an arm keeps of one start's lanes until its matrices are built -- each lane's `keys`
+    only, the values themselves (`matrices` reads nothing else). The lanes' `_trades` (every booked trade's ledger
+    row of the path) and `_rows` (its intervals) are read where the start is read (the positions and the major-news
+    floor) and released there: kept to the arm's end, they made its memory grow with its units (the pilot's
+    `f13-pilot-r8`)."""
+    return [{k: u[k] for k in keys} for u in lanes]
+
+
 # ------------------------------------------------------------------------------------------------ the arms
 
 
@@ -479,13 +488,13 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     sides = table_sides(prep.table, prep.dates)
     table = SCR.route_table_keys(prep.table, years=SCR.search_years(protocol.blocks),
                                  band=table_band(prep.table, prep.job.route))
+    keys = required_keys()
     per, pos, real, nbook = [], {}, [], []
     for st in starts:
         run = RN.run_unit(prep, st.index, list(seeds), st.horizon, arm=RN.POINT, seed=seed, part=part, history=0,
                           calendar=cal)
         lanes = unit_rows(run.records, st, seeds, name="design", arm=RN.POINT, blocks=prep.blocks,
                           facts=prep.facts, latency=lat, lag=lag)
-        per.append(lanes)
         counts = [realised_counts(u["_trades"]) for u in lanes]       # Q-246 (B-1): per unit, pooled by the gate
         real.append([1.0 if n == 0 else ok / n for ok, n in counts])
         nbook.append([float(n) for _, n in counts])
@@ -496,7 +505,9 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
                     SP.news_add(news, news_log(u, st, prep.dates, sizing), world.news, f"{st.date}|{int(c)}")
                 except SP.NewsRefused as e:         # an uncovered day or a malformed row: a defect, never a pass
                     raise ReadingRefused(f"REFUSED (the major-news floor): {e}") from e
-    arm = matrices(per, required_keys())
+        per.append(kept(lanes, keys))               # Q-264 round 9 (2): the ledgers released with the start
+        del run, lanes
+    arm = matrices(per, keys)
     shape = (len(starts), len(seeds))
     for k in SCR.TABLE_KEYS:
         arm[k] = np.full(shape, float(table[k]))
@@ -568,6 +579,7 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
     RN.check_sizing(prep.args["draws"]["sizing"], world.tick_value)
     lag = int(prep.args["path"]["payout_lag_days"])
     lat = design_latency(prep)
+    keys = required_keys()
     out = {}
     for reading, outcome in REAL_OUTCOMES.items():
         per = []
@@ -577,9 +589,10 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
                                        part=part, history=0, block_sessions=len(prep.dates), calendar=cal,
                                        arm=RN.ARMS[RN.POINT], keep_paths=True, min_rpc=float(prep.job.min_rpc),
                                        outcome=outcome)
-            per.append(unit_rows(rec, st, seeds, name="design", arm=reading, blocks=prep.blocks, facts=prep.facts,
-                                 latency=lat, lag=lag))
-        out[reading] = matrices(per, required_keys())
+            per.append(kept(unit_rows(rec, st, seeds, name="design", arm=reading, blocks=prep.blocks,
+                                      facts=prep.facts, latency=lat, lag=lag), keys))      # Q-264 round 9 (2)
+            del rec
+        out[reading] = matrices(per, keys)
     return out
 
 
@@ -597,14 +610,16 @@ def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int]
     min_rpc = RN.arm_min_rpc(job.name, world.tick_value)
     lag = int(job.args["path"]["payout_lag_days"])
     lv = SRP.levers_of({})
+    keys = required_keys()
     per = []
     for st in starts:
         rec = SRP.simulate(job.blocks, job.args, job.facts, st.index, list(seeds), st.horizon, levers=lv,
                            dates=list(job.dates), min_rpc=min_rpc, seed=seed, part=part, history=0,
                            block_sessions=len(job.dates), calendar=cal, keep_paths=True, log=True)
-        per.append(unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
-                             latency=BASELINE_LATENCY[job.name], lag=lag))
-    return matrices(per, required_keys())
+        per.append(kept(unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
+                                  latency=BASELINE_LATENCY[job.name], lag=lag), keys))      # Q-264 round 9 (2)
+        del rec
+    return matrices(per, keys)
 
 
 # ------------------------------------------------------------------------------------------------ the reading call
@@ -901,7 +916,7 @@ __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
            "max_size_micros", "news_log", "Start", "starts_of", "calendar_set",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
-           "unit_rows", "table_band", "matrices", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
+           "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
            "real_output", "check_evaluator", "prune_report", "H4_RUNNER_MODULE", "load_script", "h4_runner",
            "raw_sha", "load_world"]

@@ -2,7 +2,21 @@
 search years' bars and the race; the lead's, under `run.lock`, through `scripts/pc_chain.py`, from a clean checkout).
 
     python scripts/f13_pilot.py --preflight                 # the refusals that need no bars, then exit (light)
-    python scripts/f13_pilot.py [--deciding-stride 1]       # the measurement (heavy; a clean run only)
+    python scripts/f13_pilot.py [--deciding-stride 1] [--screen-thin 1]   # the measurement (heavy; a clean run only)
+
+**Reported as it goes** (Q-264 round 9 (1)): every timed call prints its rows as one JSON line (`pilot-call:`,
+`call_line`) the moment it ends -- its wall, parts, units, seeds, starts, per-unit seconds and the process's peak
+memory -- in the order the calls are measured, so a pilot stopped part-way leaves every finished call's cost in its
+log. The result file's rows are unchanged (the same rows, written at the end); its parameters record
+`screen_thin` beside `deciding_stride`.
+
+**Bounding the pilot's own time** (Q-264 round 9 (4); fixed here before any run, never chosen after a reading):
+`--deciding-stride S` reads the deciding size on every S-th start, and `--screen-thin K` the screen on every K-th of
+the declared screen's starts (its stride times K, its offset kept); both 1 by default, the declared sizes. Each
+reads the same per-unit cost on fewer starts (a uniform stride over the block keeps the horizons' mix), and the
+projection (`project`) still multiplies it by **the declared sizes' units** (`protocols(b, 1, 1)`). The peak memory is
+then read at the thinned sizes: a design run's retained bytes grow with its units (its positions, `sizes_of_run`), so
+a full-size worker's peak is the thinned one plus that growth.
 
 **The stop reference** (Q-264 round 5): the space part cites the map's clean run's `results/f13_stop_reference.csv`
 (`stops`, beside `resolution`); the preflight reads it from that file and no bar; the measurement, right after its
@@ -183,10 +197,34 @@ class Timers:
             setattr(owner, attr, orig)
 
 
+#: Q-264 round 9 (1): the prefix of the line each timed call prints the moment it ends (`call_line`)
+CALL_LINE = "pilot-call: "
+
+
+def call_line(rows: Sequence[Mapping[str, Any]]) -> str:
+    """Q-264 round 9 (1): one timed call's rows as one log line -- `CALL_LINE` and a JSON object of the call's label
+    and every metric of its rows (its wall, parts, units, seeds, starts, per-unit seconds and the process's peak
+    memory), the very values its rows carry into the result file."""
+    labels = {str(r["label"]) for r in rows}
+    if len(labels) != 1:
+        raise PilotRefused(f"a call line reads one call's rows, got the labels {sorted(labels)}")
+    body = {"label": labels.pop(), **{str(r["metric"]): float(r["value"]) for r in rows}}
+    return CALL_LINE + json.dumps(body, sort_keys=True)
+
+
+def print_line(line: str) -> None:
+    """The log's writer: one line, flushed at once (a pilot stopped part-way keeps every line printed before)."""
+    print(line, flush=True)
+
+
 def timed_call(timers: Timers, fn: Callable[[], Any], *, label: str, units: int, seeds: int, starts: int,
-               peak: Callable[[], float]) -> tuple[Any, list[dict[str, Any]]]:
+               peak: Callable[[], float], emit: Callable[[str], None] | None = print_line
+               ) -> tuple[Any, list[dict[str, Any]]]:
     """One measured call: its wall, each part's exclusive seconds, `other` the rest, per unit where units > 0, and the
-    process's peak memory after it -- as (value, rows), each row (kind, label, metric, value)."""
+    process's peak memory after it -- as (value, rows), each row (kind, label, metric, value). **Reported as it goes**
+    (Q-264 round 9 (1)): the rows are handed to `emit` as one line (`call_line`) the moment the call ends, before
+    `timed_call` returns, so a pilot stopped part-way leaves every finished call's cost in its log, in the order the
+    calls were measured; `emit=None` prints nothing."""
     timers.reset()
     t0 = timers.clock()
     value = fn()
@@ -199,7 +237,10 @@ def timed_call(timers: Timers, fn: Callable[[], Any], *, label: str, units: int,
     if units > 0:
         rows.append(("call", label, "per_unit_s", wall / units))
     rows.append(("call", label, "peak_mb", float(peak())))
-    return value, [dict(kind=k, label=lb, metric=m, value=float(v)) for k, lb, m, v in rows]
+    out = [dict(kind=k, label=lb, metric=m, value=float(v)) for k, lb, m, v in rows]
+    if emit is not None:
+        emit(call_line(out))
+    return value, out
 
 
 # ------------------------------------------------------------------------------------------------ the declaration
@@ -226,15 +267,22 @@ def sizes(b: Mapping[str, Any]) -> dict[str, Any]:
             "plateau_seeds": len(b["plateau"]["seeds"]), "k_max": int(SP.K_MAX_DECLARED)}
 
 
-def protocols(b: Mapping[str, Any], deciding_stride: int = 1) -> dict[str, Any]:
-    """The screen's and the deciding size's protocols of the block (the measure and blocks the block's)."""
+def protocols(b: Mapping[str, Any], deciding_stride: int = 1, screen_thin: int = 1) -> dict[str, Any]:
+    """The screen's and the deciding size's protocols of the block (the measure and blocks the block's). `screen_thin`
+    K (Q-264 round 9 (4)) reads every K-th of the declared screen's starts (its stride times K, its offset), and
+    `deciding_stride` the deciding size's stride -- each only to bound the pilot's own time (the module docstring);
+    1 and 1 are the declared sizes."""
     from extended import search_space as SS
 
+    if int(deciding_stride) < 1 or int(screen_thin) < 1:
+        raise PilotRefused(f"the deciding stride and the screen thinning are at least 1, got {deciding_stride}, "
+                           f"{screen_thin}")
     p = b["protocol"]
     blocks = tuple(tuple(str(x) for x in bl) for bl in p["blocks"])
     scr = b["screen"]
     return {"screen": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in scr["seeds"]), int(p["horizon"]),
-                                  start_stride=int(scr["start_stride"]), start_offset=int(scr["start_offset"])),
+                                  start_stride=int(scr["start_stride"]) * int(screen_thin),
+                                  start_offset=int(scr["start_offset"])),
             "deciding": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in p["seeds"]), int(p["horizon"]),
                                     start_stride=int(deciding_stride))}
 
@@ -617,7 +665,10 @@ def measure(runner: Any, build: Callable[[Mapping[str, Any]], Any], cands: Seque
         rows += r
         if size == "screen":
             check = (p, got, direct)                        # m-2's inputs, checked after every timed call (f-6)
-        _, r = timed_call(timers, lambda: runner.baseline_arms(p), label=f"baselines:{size}", units=n_st * n_se,
+        else:                                               # Q-264 round 9 (2): the deciding run is read by nothing
+            got = direct = None                             # after its real path; a survey worker's baseline call
+        _, r = timed_call(                                  # holds no design run beside it
+timers, lambda: runner.baseline_arms(p), label=f"baselines:{size}", units=n_st * n_se,
                           seeds=n_se, starts=n_st, peak=peak)
         rows += r
         if size == "screen":
@@ -642,9 +693,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--deciding-stride", type=int, default=1,
                     help="the deciding size's start stride for the measurement (1, the declared size; a larger one "
                          "only to bound the pilot's own time, its per-unit cost then read on fewer starts)")
+    ap.add_argument("--screen-thin", type=int, default=1,
+                    help="Q-264 round 9 (4): read every K-th of the declared screen's starts (1, the declared screen; "
+                         "a larger one only to bound the pilot's own time, its per-unit cost then read on fewer "
+                         "starts; the projection still counts the declared screen's units)")
     a = ap.parse_args(argv)
     if a.deciding_stride < 1:
         ap.error("--deciding-stride is at least 1")
+    if a.screen_thin < 1:
+        ap.error("--screen-thin is at least 1")
     pf = preflight()                                         # Q-245 (d): before the bars, every run
     print(json.dumps(pf, sort_keys=True, default=str), flush=True)
     if a.preflight or not pf["holds"]:
@@ -663,7 +720,7 @@ def main(argv: list[str] | None = None) -> int:
 
     b = block()
     sz = sizes(b)
-    prot = protocols(b, a.deciding_stride)
+    prot = protocols(b, a.deciding_stride, a.screen_thin)
     parts = b["parts"]
     space = SP.make_space(**parts["space"]["params"])
     gate = SP.make_gate(pair_cap=float(parts["gate"]["params"]["pair_cap"]))
@@ -696,8 +753,9 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         timers.undo()
     dates = runner.world.dates
-    screen_starts = len(RD.starts_of(dates, prot["screen"]))
-    all_starts = len(RD.starts_of(dates, protocols(b, 1)["deciding"]))
+    declared = protocols(b, 1, 1)                           # the projection counts the declared sizes' units
+    screen_starts = len(RD.starts_of(dates, declared["screen"]))
+    all_starts = len(RD.starts_of(dates, declared["deciding"]))
     peak_gb = max(float(r["value"]) for r in rows if r["metric"] == "peak_mb") / 1024.0
     m = machine()
     w_e = SPL.worker_count(peak_gb, m.get("available_gb"), m.get("cores"))
@@ -714,7 +772,7 @@ def main(argv: list[str] | None = None) -> int:
     df = pd.DataFrame(rows, columns=["kind", "label", "metric", "value"])
     params = {"task": TASK, "draft": DRAFT, "design_index": info["design_index"], "design_id": info["design_id"],
               "design": info["design"], "role": SVS.PILOT_ROLE, "pilot_designs": PILOT_DESIGNS,
-              "deciding_stride": int(a.deciding_stride), "sizes": {**sz, "stress_arms": stress_arms},
+              "deciding_stride": int(a.deciding_stride), "screen_thin": int(a.screen_thin), "sizes": {**sz, "stress_arms": stress_arms},
               "screen_starts": screen_starts, "all_starts": all_starts, "timers": timers.wrapped,
               "timers_missing": timers.missing, "pilot_designs_max": PILOT_DESIGNS_MAX,
               "table_reasons": info["table_reasons"], "steppable": pf.get("steppable")}
