@@ -10,7 +10,10 @@
 # Fields of each entry (keyed by `key`, unique across firms -- prefix another firm's keys with its slug):
 #   key           the rule's key; for a Stage 2 rule, the same key as in vendor/stage2/config/rules.yaml
 #   firm          the firm (topstep, or another firm's slug)
-#   value         the canonical value the code would load (a number, a string, a list), never null when verified
+#   value         the canonical value the code would load (a number, a string, a list), never null when verified; or
+#                 (Q-284) a mapping of named fields for a rule code reads field by field, each field what the quote
+#                 states or the literal "unstated", its loader checking every field against the quote
+#                 (`tier1_news_window_bounds`, read by `extended.tier1_window.load`)
 #   units         usd / contracts / days / share / text ...
 #   status        verified   -- read on the firm's official page on `date_read`; equals `stage2_value` where there is one
 #                 changed    -- read on the official page on `date_read` and DIFFERS from `stage2_value`: the vendored
@@ -2255,10 +2258,53 @@ rules:
   # `quote` holds text returned verbatim in two fetches unless marked "(once)". One web search (site:help.topstep.com)
   # was used only to find pages; its summary is not evidence (it gave an LFA "for any amount*, up to 100%" snippet that
   # no fetch of 8284233 returned today). 8284234 and 8284237 returned HTTP 404 on help.topstep.com.
+  # Q-284 (2026-12-07; the red team's m-1 on Q-279): the value is STRUCTURED so that code reads it without parsing prose
+  # (`extended.tier1_window.load`, which checks every field against `quote` and the note, fail-loud). Only what the
+  # quote (or, for `applies_to`, the verifier's note on the page's two tables) states; anything it does not state is the
+  # literal "unstated", never inferred. `text` is the free-text value as the verifier wrote it on 2026-12-06, unchanged.
+  # No field was re-read on the page: this is a re-shaping of the 2026-12-06 reading, not a new reading.
   - key: tier1_news_window_bounds
     firm: topstep
-    value: "a 10-minute window from 5 minutes before the release to 5 minutes after (CT: 7:25 to 7:35 AM for the 7:30 AM CPI, NFP/Unemployment Rate and PPI; 12:55 to 1:05 PM for the 1:00 PM FOMC rate decision; 1:25 to 1:35 PM for the 1:30 PM FOMC press conference); events 'for example, CPI, FOMC, NFP, PPI', five rows in the table; in SIM it applies to the Trading Combine and the Express Funded Account (a table for each); Live traders below a 3,000 USD balance are limited to 1 contract during Tier 1 News Events; whether 7:35:00 itself is inside the window is unstated"
-    units: text
+    value:
+      before_min: 5                      # "(5 minutes before, 5 minutes after)."
+      after_min: 5
+      start_inclusive: unstated          # whether the window's first minute (7:25:00) is inside: not stated
+      end_inclusive: unstated            # whether its last minute (7:35:00) is inside: not stated (asked in two fetches)
+      events:                            # the schedule table, Event | Announcement (CT) | Window (CT), the page's order
+        - name: Consumer Price Index (CPI)
+          announcement_ct: "07:30"       # 24-hour CT clock of `announcement_as_stated`
+          announcement_as_stated: "7:30 AM"
+          window_as_stated: "7:25 to 7:35 AM"
+        - name: FOMC rate decision
+          announcement_ct: "13:00"
+          announcement_as_stated: "1:00 PM"
+          window_as_stated: "12:55 to 1:05 PM"
+        - name: FOMC press conference
+          announcement_ct: "13:30"
+          announcement_as_stated: "1:30 PM"
+          window_as_stated: "1:25 to 1:35 PM"
+        - name: Non Farm Payroll (NFP/Unemployment Rate)
+          announcement_ct: "07:30"
+          announcement_as_stated: "7:30 AM"
+          window_as_stated: "7:25 to 7:35 AM"
+        - name: Producer Price Index (PPI)
+          announcement_ct: "07:30"
+          announcement_as_stated: "7:30 AM"
+          window_as_stated: "7:25 to 7:35 AM"
+      events_complete: unstated          # "for example, CPI, FOMC, NFP, PPI": whether the table is the whole list
+      products: [ES, RTY, YM, NQ, NKD, GC, SI, HG, PL]   # "Minis (...)": no new opening transaction in the window
+      applies_in: SIM                    # "... new opening positions on equity index products and metals in SIM"
+      applies_to: [Trading Combine, Express Funded Account]   # the page's "Trading Combines" and "Express Funded Accounts" tables (note)
+      live:                              # "Live traders with a balance below $3,000 will be limited to 1 contract during Tier 1 News Events"
+        window: unstated                 # whether the 10-minute no-new-opening window itself applies to a Live account
+        balance_below_usd: 3000
+        max_contracts: 1
+      positions_may_be_held: true        # "... holding existing positions ... prior to 5 minutes before the news event" / "may keep them open and manage them through ..."
+      held_if_open_before_min: 5
+      pending_orders_fill: false         # "They will not fill during the 10-minute window"
+      new_pending_orders_placeable: false   # "new pending orders intended to execute during this timeframe" / "cannot be placed."
+      text: "a 10-minute window from 5 minutes before the release to 5 minutes after (CT: 7:25 to 7:35 AM for the 7:30 AM CPI, NFP/Unemployment Rate and PPI; 12:55 to 1:05 PM for the 1:00 PM FOMC rate decision; 1:25 to 1:35 PM for the 1:30 PM FOMC press conference); events 'for example, CPI, FOMC, NFP, PPI', five rows in the table; in SIM it applies to the Trading Combine and the Express Funded Account (a table for each); Live traders below a 3,000 USD balance are limited to 1 contract during Tier 1 News Events; whether 7:35:00 itself is inside the window is unstated"
+    units: structured (minutes; CT clock HH:MM, 24-hour; USD; contracts)
     status: changed
     article_id: "13613539; 18515544"
     url: https://help.topstep.com/en/articles/13613539-risk-adjustments-high-risk-high-volatility
