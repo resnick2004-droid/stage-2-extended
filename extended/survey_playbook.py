@@ -213,6 +213,10 @@ def size_rule(job: Any) -> SizeRule:
     headroom, stand-aside and room cap, and the design's causal threshold (each read from the job, never typed)."""
     rule = job.args["draws"]["sizing"]
     proto = job.args["draws"]["protocol"]
+    if job.args.get("state_sizing") is not None:     # Q-203b: the page's size rule states no A17 rule yet
+        raise PlaybookRefused("REFUSED (Q-203b): the playbook's size rule states the mode's risk only; a design with "
+                              f"A17 {job.args['state_sizing'].rule!r} sizes by its state, which the page does not "
+                              "state yet")
     if rule.stand_aside is None or rule.room_cap is None:
         raise PlaybookRefused("REFUSED: the job's sizing sets no stand-aside or no room cap (E-315 (3))")
     if rule.mode != "current_tier":
@@ -237,6 +241,7 @@ def _num(x: Any) -> str:
 
 def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
     """Every lever of the design as (lever, value, what the user does), each value read from the job."""
+    from extended import survey_replay as SRP
     from extended import survey_runner as RN
 
     a, lv, d = job.args, job.levers, job.design
@@ -267,6 +272,8 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
     if pr.payout_path == "consistency":
         a18_text += " (on the Consistency path the first-request rule is inactive: one cell, E-321 (3))"
     a8 = "off" if path["stop_buying_when_queued"] else "on"
+    a15 = RN.routing_level(a["draws"].get("routing_rule"))
+    a17 = SRP.state_level(SRP.check_state_sizing(a.get("state_sizing")))
     rows = [
         ("S2", _num(pr.combine_rr), f"the target is {_num(pr.combine_rr)} x the stop, both modes"),
         ("S3", _num(pr.combine_risk), f"risk {_num(pr.combine_risk)} dollars at the stop in an evaluation"),
@@ -288,10 +295,9 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
         ("A18", a18, a18_text),
         ("A9", RN.DECLARED_READINGS["A9"], "a pass waits for a funded seat with no expiry"),
         ("A19", RN.DECLARED_READINGS["A19"], "request the maximum the payout rules allow"),
-        ("A15", RN.HELD_CELLS["A15"], "each trade goes to the longest-waiting account that can take it; an account that "
-                                      "cannot passes it to the next"),
+        ("A15", a15, RN.ROUTING_TEXT[a15]),                     # Q-203b: the job's level (its routing rule)
         ("A16", RN.HELD_CELLS["A16"], "accounts are dealt to the components by the router"),
-        ("A17", RN.HELD_CELLS["A17"], "no sizing by distance to the floor or the target beyond the rules above"),
+        ("A17", a17, SRP.STATE_TEXT[a17]),                      # Q-203b: the job's state rule
         ("A20", RN.HELD_CELLS["A20"], "request a payout at every eligible close"),
         ("A21", RN.HELD_CELLS["A21"], "payouts by Aeropay"),
         ("A1", RN.HELD_CELLS["A1"], "steady risk in an evaluation (no flip)"),

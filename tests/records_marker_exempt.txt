@@ -26,7 +26,6 @@ tests/test_run_clean_supply.py	89477e64eed32a8e9d40bfc2385f0c1a5ab49741d2c027d65
 tests/test_seed_derivation_guard.py	9b839156af448e327096045629f1ac7dbbacbd12d392593367967923d526329b	its .rglob reads *.py under tests/, extended/, scripts/ and identity/ only
 tests/test_studio_export.py	20098c7c8a152dc1065c945f085c59afcc558535b64802754f1d49320eb442f7	its .rglob walks the Campaign Studio folder outside this repository and temporary folders
 tests/test_survey.py	81edf62dbabde530578b206dee5fc9b1ba10bc48cdd8f1ad9ba687b2f132d4c0	every DECISIONS.md it writes is a synthetic root's (tests/survey_world.py, tmp); this tree is read only for code (the entry script, scripts/worktrees.py)
-tests/test_survey_parallel.py	8b9a1a5f56701e722445bd09232ca9e2d9b47cba861f7cc76f75558ac456a756	its DECISIONS.md is tests/survey_world.py's synthetic root (tmp), never this tree's
 tests/test_survey_seeds.py	626a4015623285e5742e48d36d369c6c6dbbf65f06fc34eb1b02388f6da6e0fa	its .rglob reads *.py under extended/, tests/, scripts/ and identity/ only
 tests/test_vendor_extend.py	96a29d2b8ef16e5ade6985a3b95dc26df7eccb5a19eb92555652326cde2fb1d9	its .rglob walks a snapshot built in a temporary tree (V.DEST patched)
 tests/test_vendor_integrity.py	51b51580e6ec98c3fe8a897dfdfc2880ca7e7a295891b05a77c05c32a0ffa18c	its git ls-files lists vendor/stage2/data only; it reads the vendored manifests, no record

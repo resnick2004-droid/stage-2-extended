@@ -63,6 +63,34 @@ exit under the one-at-a-time rule (`BaseJob.draws`; D-351, D-429), which read ev
 builds a window with no trade at all without the vendored refusal it met there (`survey_replay.window_draws`).
 `window_check` is the pilot's preflight's synthetic check of that construction, no bar read.
 
+**A15 and A17, wired (Q-203b; the lead's ruling, 2026-12-07).** The space still holds both at their bases
+(`lever_space.HELD_UNTIL_WIRED`); a design carrying another declared level runs it (`WIRED`): A15 here, A17 through
+`survey_replay.state_sizing` (installed by `survey_replay.replay`; refused under the Responsible Trading Program). The
+bases add nothing to the job -- no `routing_rule` keyword, no `state_sizing` key -- so every base path is the one it
+was. The fast evaluator refuses both off their bases.
+
+**A15, routing (the lead's ruling, 2026-12-07, amending E-261's declared rotations).** Each level is one of Stage 2's
+opt-in routing rules (D-568, vendored `shared_days.ROUTING_RULES`), handed to the vendored `SharedDayDraws` as its
+`routing_rule` keyword (`ROUTING`). A rule changes only the **order** in which the vendored router offers a trade to
+the live accounts; every check after it is unchanged -- the session's cap, flat at the entry, D-318's `able`
+(`can_take`), the strict one-position-at-a-time rule (D-429) and the opposite-side rule (D-339) -- and the
+longest-waiting order (D-216) breaks every tie. The base, `longest_waiting`, adds **no** keyword: the router is built
+exactly as before, so every path is the one it was.
+
+| level | vendored rule | which account is offered the trade first |
+|---|---|---|
+| `longest_waiting` | none (the base) | the one whose last routed trade is oldest (D-216; with `able`, D-318) |
+| `round_robin` | `fixed_order` | the day's accounts in the lockstep loop's order, cycling from the one after the last routed |
+| `closest_to_target` | `closest_to_goal` | the highest progress: a Combine's balance over its profit target, a funded account's winning days over the Standard path's required days (written by the path each day) |
+| `most_room` | `most_room` | the largest cushion above the loss floor **at the session's start** (the day hook's states; the router routes the whole day before any account trades, so it cannot read the cushion at the trade) |
+| `funded_first` | `funded_first` | funded accounts before evaluations |
+| `evaluation_first` | `combine_first` | evaluations before funded accounts |
+
+E-261's `by_component` is dropped (the vendored router knows day trade indices, not components); `value_map` is out
+(Stage 2's `results/u_value_map.csv` is EXPLORATORY, D-668, and reads the whole window); D-568's `random` is not
+offered. **`closest_to_target` with A5 `consistency` is refused by name**: its funded progress counts the Standard
+path's winning days, which are not the Consistency path's eligibility.
+
 **The stage-1 screen's evaluator (Q-238; E-326 (3), E-330).** `DesignRunner` carries the evaluator the declaration
 names (`EVALUATORS`; `survey_parts.make_runner`'s `evaluator` and `audit_spec`): `replay` -- `run_unit`, the route's
 replay above, **the default** -- or `fast`, which runs in `extended/survey_fast.py` (`run_units`: Q-237's vectorised
@@ -115,6 +143,12 @@ RUNNER_MAP: dict[str, str] = {
 #: the held and fixed levers the runner reads, at their declared cells (the survey space's `fixed`)
 HELD_CELLS: dict[str, Any] = {"T7": "off", "A1": "steady", "A2": "steady", "S5": "mixed", "A15": "longest_waiting",
                               "A16": "dealt", "A17": "none", "A20": "every_eligible_close", "A21": "aeropay"}
+#: Q-203b (the lead's ruling, 2026-12-07): the held levers the runner **wires** -- the space still holds them at their
+#: bases (`lever_space.HELD_UNTIL_WIRED`, unchanged until the full-scope family re-declares them), but a design carrying
+#: another declared level runs it: A15 as the vendored D-568 routing rule (`account_policy.routing_rule`, the draws'
+#: `routing_rule`, absent for the base), A17 as the state rule on every account's draw (`account_policy.state_sizing`,
+#: the job's `state_sizing`, absent for the base)
+WIRED = ("A15", "A17")
 #: what runs for the held levers whose cell names more than the engine's switch (the red team's B-1: A15)
 HELD_TEXT: dict[str, str] = {
     "A15": ("held at 'longest_waiting' as the order; the routing that runs is D-318's `able` (the registered "
@@ -140,6 +174,72 @@ A18_RULES = ("elig", "lock")
 
 class RunnerRefused(ValueError):
     """A design, a job or an input the runner cannot stand behind: a defect, never a refused cell (F-13 section 6)."""
+
+
+# ------------------------------------------------------------------------------------------------ A15 (Q-203b)
+
+
+A15_RULING = "the lead's ruling, 2026-12-07"
+ROUTING_BASE = "longest_waiting"
+#: A15's levels and the vendored D-568 rule each maps to (None: the base, no keyword)
+ROUTING: dict[str, str | None] = {
+    "longest_waiting": None,
+    "round_robin": "fixed_order",
+    "closest_to_target": "closest_to_goal",
+    "most_room": "most_room",
+    "funded_first": "funded_first",
+    "evaluation_first": "combine_first",
+}
+#: what the user does under each level (the playbook's line and the job's provenance)
+ROUTING_TEXT: dict[str, str] = {
+    "longest_waiting": ("each trade goes to the longest-waiting account that can take it; an account that cannot "
+                        "passes it to the next"),                 # the playbook's line before Q-203b, unchanged
+    "round_robin": ("each trade is offered to the accounts in a fixed cycle, starting after the account that took the "
+                    "last one (D-568 `fixed_order`); one that cannot take it (D-318's `able`) passes it to the next"),
+    "closest_to_target": ("each trade is offered first to the account closest to its goal -- an evaluation nearest its "
+                          "profit target, a funded account nearest its payout's winning days (D-568 `closest_to_goal`); "
+                          "one that cannot take it (D-318's `able`) passes it on, ties to the longest-waiting"),
+    "most_room": ("each trade is offered first to the account with the most room above its loss floor at the "
+                  "session's start (D-568 `most_room`); one that cannot take it (D-318's `able`) passes it on, ties "
+                  "to the longest-waiting"),
+    "funded_first": ("each trade is offered to the funded accounts first, then the evaluations (D-568 "
+                     "`funded_first`); one that cannot take it (D-318's `able`) passes it on, ties to the "
+                     "longest-waiting"),
+    "evaluation_first": ("each trade is offered to the evaluations first, then the funded accounts (D-568 "
+                         "`combine_first`); one that cannot take it (D-318's `able`) passes it on, ties to the "
+                         "longest-waiting"),
+}
+#: the level refused on the Consistency path, and why
+CONSISTENCY_REFUSED = {"closest_to_target": ("its funded progress counts the Standard path's winning days "
+                                             "(`rules.std_winning_days`), not the Consistency path's eligibility")}
+
+
+def routing_rule(a15: Any, *, a5: str) -> str | None:
+    """A15's vendored routing rule (`ROUTING`; None for the base), refused for an undeclared level and for
+    `closest_to_target` on the Consistency path (`CONSISTENCY_REFUSED`)."""
+    a15 = SRP.one_cell(a15)
+    if a15 not in ROUTING:
+        raise RunnerRefused(f"REFUSED: A15 is one of {tuple(ROUTING)} ({A15_RULING}), got {a15!r}")
+    if a5 == "consistency" and a15 in CONSISTENCY_REFUSED:
+        raise RunnerRefused(f"REFUSED: A15 {a15!r} with A5 'consistency': {CONSISTENCY_REFUSED[a15]}")
+    return ROUTING[a15]
+
+
+def routing_level(rule: str | None) -> str:
+    """The A15 level a vendored rule (or None) stands for: `ROUTING` inverted."""
+    for level, r in ROUTING.items():
+        if r == rule:
+            return level
+    raise RunnerRefused(f"REFUSED: the routing rule {rule!r} is no A15 level's")
+
+
+def check_engine_rules() -> None:
+    """Every mapped rule is one of the vendored `shared_days.ROUTING_RULES` (the vendored tree on the path)."""
+    from propedge.campaign.shared_days import ROUTING_RULES
+
+    bad = sorted(r for r in ROUTING.values() if r is not None and r not in ROUTING_RULES)
+    if bad:
+        raise RunnerRefused(f"REFUSED: the A15 rules {bad} are not the engine's D-568 rules {ROUTING_RULES}")
 
 
 # ------------------------------------------------------------------------------------------------ the base job
@@ -338,6 +438,8 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
             raise RunnerRefused(f"REFUSED: {lever} is read at its declared {cell!r}; the design carries {got!r}, which "
                                 "no path maps")
     for lever, cell in HELD_CELLS.items():
+        if lever in WIRED:                                       # Q-203b: read below, every declared level
+            continue
         got = design.get(lever, cell)
         got = got[0] if isinstance(got, (tuple, list)) and len(got) == 1 else got   # a fixed lever's one cell
         if got != cell:
@@ -359,6 +461,17 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
         raise RunnerRefused("REFUSED (E-321 (3)): A18 is inactive on the Consistency path (one cell, the vendored "
                             f"account); the design carries {design['A18']!r}")
     cls = funded_class(str(_lever(design, "A18")))
+    a15, a17 = (SRP.one_cell(design.get(k, HELD_CELLS[k])) for k in WIRED)
+    try:                                                         # Q-203b: A15 and A17 wired
+        routing = routing_rule(a15, a5=a5)
+        check_engine_rules()
+        state = SRP.state_sizing(a17, a4=str(_lever(design, "A4")), a5=a5, tick_value=base.tick_value,
+                                rules=base.rules)
+    except SRP.ReplayRefused as e:
+        raise RunnerRefused(str(e)) from e
+    if state is not None and bool(getattr(base.conduct, "rtp", False)):
+        raise RunnerRefused("REFUSED (Q-203b): A17's room is the cushion at the trade; under the Responsible Trading "
+                            "Program a daily loss limit would bind the draw's barrier instead")
     tpd = _whole(trades_per_day, "trades_per_day", 1)
     params = dict(PROTOCOL_PARAMS)
     params["consistency_cap_exits"] = a3 == "cap"
@@ -377,6 +490,8 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
     if cls is not None:
         path["funded_account_cls"] = cls
     draws = {"protocol": proto, **dict(base.draws), "sizing": base.sizing}
+    if routing is not None:                                      # Q-203b: the base adds no keyword
+        draws["routing_rule"] = routing
     check_sizing(draws["sizing"], base.tick_value)
     try:
         lv = SRP.levers_of(design, a9=DECLARED_READINGS["A9"])
@@ -386,7 +501,14 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
     prov.update({k: HELD_TEXT.get(k, f"held at {v!r}") for k, v in HELD_CELLS.items()})
     prov["joint_cap"] = JOINT_CAP
     prov.update({k: f"declared reading {v!r}" for k, v in DECLARED_READINGS.items()})
-    return {"seed": int(base.seed), "draws": draws, "path": path}, lv, prov
+    if a15 != HELD_CELLS["A15"]:
+        prov["A15"] = f"wired (Q-203b): {a15!r} -- {ROUTING_TEXT[a15]}"
+    if a17 != HELD_CELLS["A17"]:
+        prov["A17"] = f"wired (Q-203b): {a17!r} -- {SRP.STATE_TEXT[a17]}"
+    out = {"seed": int(base.seed), "draws": draws, "path": path}
+    if state is not None:                                        # Q-203b: the base adds no key
+        out["state_sizing"] = state
+    return out, lv, prov
 
 
 def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, side_rules: Mapping[str, Any],
@@ -890,7 +1012,8 @@ class DesignRunner:
         return RD.full_output(self, schedule, protocol)
 
 
-__all__ = ["TASK", "REGISTERED_CONFIG", "ARMS", "POINT", "RUNNER_MAP", "HELD_CELLS", "DECLARED_READINGS",
+__all__ = ["TASK", "REGISTERED_CONFIG", "ARMS", "POINT", "RUNNER_MAP", "HELD_CELLS", "WIRED", "A15_RULING", "ROUTING_BASE", "ROUTING", "ROUTING_TEXT",
+           "CONSISTENCY_REFUSED", "routing_rule", "routing_level", "check_engine_rules", "DECLARED_READINGS",
            "RunnerRefused", "registered_sizing", "micro_tick_value", "BaseJob", "base_job", "check_sizing", "prices",
            "month_sessions", "funded_class", "policy_for", "DesignJob", "job_args", "design_job", "refuse_flip",
            "ARM_STOP_RULES", "arm_stops", "arm_min_rpc", "Prepared", "prepare", "UnitRun", "TAKEN_KEYS", "taken_log", "run_unit", "SIDE_RULES", "RL3_KIND",
