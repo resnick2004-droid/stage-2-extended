@@ -1,5 +1,7 @@
 # The Mac run agent's own pinned packages (Q-269): the compiled walk kernel's numba and llvmlite (E-320 (2);
-# extended/topstep_kernel.py refuses without them, no fallback; pyproject.toml's `fast` extra pins the same versions).
+# extended/topstep_kernel.py refuses without them, no fallback; pyproject.toml's `fast` extra pins the same versions),
+# and (Q-278) the fast-tier parity check's pytest and pytest-xdist with their runtime dependencies (the agent installs
+# with --no-deps, so every dependency is a pin of its own), at the versions installed on the PC on 2026-12-06.
 # The agent (scripts/mac_agent.py, (r)) installs these pins by itself at a wake whose run lock is free, after its
 # self-update and before any run, read from origin/master, with its own interpreter, under its own take of the lock:
 #   <python> -I -m pip install --no-deps --only-binary=:all: --require-hashes ... -r <the judged pins, re-made>
@@ -26,3 +28,24 @@ numba==0.68.1 \
     --hash=sha256:7de5e5d00e6c8967fc861be2a015eb8ad701ab3cf65d7f4a2c4d950990cf65d3
 llvmlite==0.50.0 \
     --hash=sha256:55f50a6b7c0b8de88b05d6bc407d70a60486ce024013997dc97e202bd187c75b
+#
+# Q-278: the parity check's packages (identity/fasttier_parity.py needs pytest, and pytest-xdist when --workers > 1).
+# Each is a pure-Python wheel (`py3-none-any`, universal: it installs on any macOS, arm64 included), the version the PC
+# has installed, its digest PyPI's own for that wheel, read with curl from the JSON API on 2026-12-06:
+#   https://pypi.org/pypi/pytest/9.1.1/json            pytest-9.1.1-py3-none-any.whl
+#   https://pypi.org/pypi/pluggy/1.6.0/json            pluggy-1.6.0-py3-none-any.whl
+#   https://pypi.org/pypi/iniconfig/2.3.0/json         iniconfig-2.3.0-py3-none-any.whl
+#   https://pypi.org/pypi/packaging/26.3/json          packaging-26.3-py3-none-any.whl
+#   https://pypi.org/pypi/pygments/2.21.0/json         pygments-2.21.0-py3-none-any.whl
+#   https://pypi.org/pypi/pytest-xdist/3.6.1/json      pytest_xdist-3.6.1-py3-none-any.whl
+#   https://pypi.org/pypi/execnet/2.1.2/json           execnet-2.1.2-py3-none-any.whl
+# pytest 9.1.1 requires pluggy, iniconfig, packaging, pygments (colorama only on win32; exceptiongroup and tomli only
+# below Python 3.11: neither is needed for the Mac's Python 3.12); pytest-xdist 3.6.1 requires execnet and pytest;
+# execnet, pluggy, iniconfig and packaging require nothing at run time; pygments' colorama is an extra.
+pytest==9.1.1     --hash=sha256:37a86b45efb9a47a61a36449063e8e18d0cab3161329fc099eb21783169c4f0c
+pluggy==1.6.0     --hash=sha256:e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746
+iniconfig==2.3.0     --hash=sha256:f631c04d2c48c52b84d0d0549c99ff3859c98df65b3101406327ecc7d53fbf12
+packaging==26.3     --hash=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
+pygments==2.21.0     --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
+pytest-xdist==3.6.1     --hash=sha256:9ed4adfb68a016610848639bb7e02c9352d5d9f03d04809919e2dafc3be4cca7
+execnet==2.1.2     --hash=sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec
