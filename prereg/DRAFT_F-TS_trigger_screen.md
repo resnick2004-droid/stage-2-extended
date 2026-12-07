@@ -1,7 +1,8 @@
 # F-XX: the trigger screen on NQ's search years (family TS, Q-280) -- draft
 
-**Status: a draft, second text (Q-280, 2026-12-07: the red team's cycle 1 answered,
-`docs/reviews/Q280_REDTEAM_2026-12-07.md` when the lead files it). Nothing of it is built, run or read.** No bar has
+**Status: a draft, third text (Q-280, 2026-12-07: the red team's read and its re-read answered,
+`docs/reviews/Q280_REDTEAM_2026-12-07.md` and `docs/reviews/Q280_REREAD_REDTEAM_2026-12-07.md` when the lead files
+them). Nothing of it is built, run or read.** No bar has
 been read for it, no offer counted, no level computed and no outcome of any trade computed. It is pinned, if ever, by
 the sha256 of its LF text in a decision row; nothing declared is edited after that, and a change is a new family under
 a new row. The id `F-XX` is the gatekeeper's to replace at the pin. **It spends no k**: it never reads a session from
@@ -27,6 +28,10 @@ day carrying the operator's rulings, then the lead's rulings on the red team's r
    (section 8); cross-fitting is described, not adopted (section 18); more years stay an option, quantified (section
    18); the opening-range breakout is out (section 2); the brackets' k values are computed on 2020-2021 only (section
    5); the news calendars named (section 5).
+6. **The lead's rulings on the red team's re-read** -- the exposure rule applied consistently, the safe side taken on
+   every doubt (section 2); r0 charges every exit only the least cost it can have, with no volatility input (section
+   9); the calibration's mutations, worlds and mean check as the re-read specifies (section 17); the freeze row pins
+   run 1's manifest, every frozen field is recomputed, and the once rule binds each category (section 16).
 
 **Why the family template and not the design-search template.** This text follows the section order of
 `prereg/TEMPLATE_family.md` (supply gates before any outcome, a choice block then a block read once, its kill rules
@@ -53,22 +58,23 @@ settings, 372 variants in all. All trade on the real price path with the news wi
 most one trade a day on each of five accounts.
 
 **What it already knows.** Some of these triggers were studied before on these same years (Stage 2's breakout and
-level atlases, its gap rules, its opening-range filters). For those variants -- 204 of the 372 -- 2022 and 2023 are not
-fresh, so a good reading there cannot count as proof. They are still read and reported, labelled "exposed: not a
-confirmation", and can never pass. Five categories have variants that are fresh.
+level atlases, its momentum and gap rules, its opening-range filters). For those variants -- 312 of the 372 -- 2022
+and 2023 are not fresh, so a good reading there cannot count as proof. They are still read and reported, labelled
+"exposed: not a confirmation", and can never pass. Three categories have variants that are fresh: the fades and
+reversions that the earlier work, if anything, made look worse.
 
 **How it chooses.** On 2020 and 2021 only, each category's best fresh (setting, entry, bracket) is picked by a fixed
 rule. Those picks are written into a file whose fingerprint is recorded in the log before anything of 2022 or 2023 is
 read; the runner refuses to read those years until then, reads them once, and a crash spends the reading. Each pick
 **holds** if its average gain per trade over what a fair coin would give at the same bracket stays above zero after a
-margin that pays for the picks tested together (at most five). Up to four holding categories go forward. A category
+margin that pays for the picks tested together (at most three). Every holding category goes forward. A category
 that does not hold is removed, never sent back to tuning. Nothing from 2024 on is read.
 
 **What it can and cannot see (section 10).** Telling a 47 % trigger from a 45 % trigger at one to one takes about
-4,900 independent trades for one variant tested alone, and about 7,300 at the margin for five picks tested together.
+4,900 independent trades for one variant tested alone, and about 6,500 at the margin for three picks tested together.
 Two years hold about 490 trading sessions; at five trades a day at most, a variant has at most about 2,440 trades
 there, and trades on one day are not independent. **So this screen cannot confirm a two-point edge**; it can confirm
-an edge of roughly three to eight points of win rate, depending on the category's supply. A small true edge will most
+an edge of roughly three to seven points of win rate, depending on the category's supply. A small true edge will most
 likely read "not held". More years of data are the only change that helps (section 18).
 
 **What a fail means.** A category whose pick does not hold is removed from this screen, its variants counted; nothing
@@ -96,45 +102,65 @@ untested.
 ## 2. Prior exposure, the confirmable set and the held-out read ledger
 
 **The rule.** The screen's two halves lie inside the search years, so "fresh" here means unread for direction before
-this file. **A variant is exposed** when, before this file is pinned, a reading of directional outcomes on data
-covering 2022-01-03 to 2023-12-29 exists for its own trigger -- the same event or the same state at the same level or
-on the same feature, on either side (a two-sided reading of one side is a reading of the other: A4's convention, the
-fade's lift minus the follow's, Stage 2 D-553) -- or this repository's lineage already counts it spent. **An exposed
-variant is read and reported, labelled "exposed: not a confirmation"; it can never hold, never takes a forward slot
-and has no creditable bound** (sections 9 and 13). The exposed set is fixed at the pin, variant by variant (section
-6.9's column); the rest is the **confirmable set**. A reading on data its exposure did not cover could confirm an
-exposed variant; this screen has none.
+this file. **A variant is exposed** when, before this file is pinned, one of three grounds holds for it (each taken
+on its safe side wherever its reach is in doubt, the lead's ruling on the re-read's RB-1):
+
+1. **The same side, read** -- a reading of directional outcomes on data covering 2022-01-03 to 2023-12-29 exists for a
+   side equal or very close to the variant's own side, at any moment and whatever filter the variant adds (the `gap`
+   precedent: S3 read the gap's sign as a side at P-16's marks, with no threshold and not at this screen's 09:00
+   entry, and that exposes `gap`). A two-sided reading of one side is a reading of the other (A4's convention, the
+   fade's lift minus the follow's, Stage 2 D-553), so both sides of a feature so read are exposed -- unless ground
+   3's exception applies.
+2. **The follow effect** -- a follow-direction side (`break`, `follow`, `continue`, `with`) whose event is a move
+   beyond a reference (a level, a range's extreme, a band): Stage 2 read the follow-the-breakout effect three times
+   on this window and closed it to re-testing (D-555, D-580, D-588, D-592: "re-testing it on that window would reuse
+   hypotheses already seen"; the RL3 lineage's ground for dropping `break` at `on` and `pdc`, E-022).
+3. **The mirror's exception, stated:** the opposite side of a ground-2 variant (a `fade` or a `revert` at the same
+   event) **stays confirmable** where nothing else exposes it, and so does a side whose only prior reading found the
+   effect running against it. A seen effect in the other direction biases that side's 2022-2023 reading **down**, so
+   it cannot make a false pass more likely; it can only cost power ("the known follow effect works against a fade
+   pass", the RL3 draft section 9). Exposure guards against a reading that could have made a side look good on the
+   years that confirm it; a reading that made it look bad cannot.
+
+And a variant the lineage already counts spent is exposed. **An exposed variant is read and reported, labelled
+"exposed: not a confirmation"; it can never hold, never takes a forward slot and has no creditable bound** (sections 9
+and 13). The exposed set is fixed at the pin, variant by variant (section 6.9's column); the rest is the **confirmable
+set**. A reading on data its exposure did not cover could confirm an exposed variant; this screen has none.
 
 **The ledger, by category** (searched 2026-12-07: Stage 2's vendored `DECISIONS.md`, its configs, the RL3 draft's
-section 2 and this repository's decision log and result manifests; no result body read).
+sections 2 and 9 and this repository's decision log and result manifests; no result body read).
 
-| category | prior reading, its window and its row | what it read | exposed variants |
+| category | prior reading, its window and its row | ground | exposed variants |
 |---|---|---|---|
-| `p14` | Stage 2's P-14, chosen and registered on Stage 2's whole development window through mid-2026 (F-13's section 0); A4's `brk` at k = 30 (Stage 2 D-550, read D-555: NQ's development span 2020 to mid-2026); this repository's readings of P-14 (H4, the described readings) are under zero edge and read no direction | the 30-minute breakout's direction, both sides | all 48 |
-| `pdhl` | A1's prior day's high and low break, five bars late (Stage 2 D-460, screened and rescreened D-469 on the development days) and A4's `pdhl` at entry delays 0 and 5, follow and fade one test (D-550, D-553, read D-555, NQ 2020 to mid-2026) | the cross of the prior session's high or low, both sides | all 24 |
-| `sweep` | the same A1 and A4 readings of the `pd` level; the overnight high and low were never read as a level by Stage 2 (F-02 section 2, searched 2026-11-15; the RL3 draft section 2) | the `pd` level's cross; the sweep's failure condition not read | the 24 at level `pd`; the 24 at level `on` are confirmable |
-| `vwap` | ORB6's VWAP filter: the side of the Globex session's VWAP from 17:00 CT at the opening range's close, on ORB trades (Stage 2 D-276, D-278, `config/orb6_grid.yaml` `state: vwap_with`; scored D-280, read D-281, NQ to June 2025); the open-reversion model (D-124, D-125) and IM2's VWAP (D-193, D-202) read NQ 2009-06 to 2019 only, a prior and no exposure of these years | price against the day-anchored VWAP, for direction | the 72 at anchor `day`; the 72 at anchor `session` are confirmable |
-| `gap` | program S's batch S3: the overnight gap and the regular-hours gap as a side all day, follow and fade one test (D-586, read D-588, NQ 2020 to mid-2026); ORB6's `gap_with` filter (D-278 to D-281); the opening-gap reversal (D-105 to D-112) read ES 2009-06 to 2014-05 only, a prior | the gap's sign, for direction | all 24 |
-| `rl3` | the RL3 lineage (E-022; the RL3 draft section 2, item 2): `break` at `on`, `pd` and `pdc` spent by Stage 2's reads (D-555's and D-592's follow effect; F-02's G1 at `pdc`); `pd` is `pdhl`'s here; Q-213's early look at `rl3_pd_fade` (E-291) ran under zero edge and read no direction | the long-window breakout's follow effect | the 12 at `break` x {`on`, `pdc`}; the 24 at `rn100` and at `pdc`'s and `on`'s `fade` are confirmable |
-| `ext` | none of its event; **related, not exposed:** program S's batch S1 read momentum over 1 to 120 minutes and the position in the last 15 and 60 bars' range as sides at P-16's offer marks (D-578, read D-580, NQ 2020 to mid-2026) -- signs at another design's moments, never the extension's threshold | -- | none |
-| `vsurge` | none of its event; **related, not exposed:** S1's five-minute momentum (above) and S3's range-expansion bar's body sign (D-586, D-588) as sides at P-16's marks; no reading of a volume state | -- | none |
+| `p14` | Stage 2's P-14, chosen and registered on Stage 2's whole development window through mid-2026 (F-13's section 0); A4's `brk` at k = 30 (Stage 2 D-550, read D-555: NQ 2020-01-01 to mid-2026); in this repository, `results/f13_resolution_map.csv` (trigger-side flatten counts by year) and Q-263's walk logs (real-path stop and target counts, 2020-2023) read direction weakly | 1, 2 | all 48 |
+| `pdhl` | A1's prior day's high and low break, five bars late (Stage 2 D-460, screened and rescreened D-469 on the development days) and A4's `pdhl` at entry delays 0 and 5, follow and fade one test (D-550, D-553, read D-555, NQ 2020 to mid-2026) | 1 | all 24 |
+| `sweep` | the same A1 and A4 readings of the `pd` level (both sides, ground 1); at `on`, the overnight high and low were never read as a level by Stage 2 (F-02 section 2, searched 2026-11-15; the RL3 draft section 2), but a `follow` after the sweep trades the break's direction at that extreme (ground 2); its `fade` is ground 3's mirror | 1 at `pd`; 2 at `on`'s `follow` | the 36 at level `pd` and at `on`'s `follow`; the 12 at `on`'s `fade` are confirmable |
+| `vwap` | ORB6's VWAP filter: the side of the Globex session's VWAP from 17:00 CT at the opening range's close, on ORB trades (Stage 2 D-276, D-278, `config/orb6_grid.yaml` `state: vwap_with`; scored D-280, read D-281, NQ to June 2025) -- the `day` anchor's side (ground 1); at the `session` anchor, a `continue` past a band is a follow beyond a reference (ground 2), and FV2's continuation entries at the open (D-283, D-286, NQ through June 2025) read that side; FV2's reversions toward fair value did worse than the unconditional entries (D-286): the `session` anchor's `revert` is ground 3's mirror. The open-reversion model (D-124, D-125, `config/open_reversion_nq.yaml`: NQ 2009-06-01 to 2014-05-27) and IM2's VWAP (D-193, D-202, NQ 2009-06 to 2019) are priors, no exposure of these years | 1 at `day`; 2 at `session`'s `continue` | the 108 at anchor `day` and at `session`'s `continue`; the 36 at `session`'s `revert` are confirmable |
+| `gap` | program S's batch S3: the overnight gap and the regular-hours gap as a side all day, follow and fade one test (D-586, read D-588, NQ 2020 to mid-2026); ORB6's `gap_with` and `overnight_with` states (`config/orb6_grid.yaml`, D-278 to D-281); the opening-gap reversal (D-105 to D-112) read ES 2009-06 to 2014-05 only, a prior | 1 | all 24 |
+| `rl3` | the RL3 lineage (E-022; the RL3 draft section 2, item 2): `break` at `on`, `pd` and `pdc` spent by Stage 2's reads (D-555's and D-592's follow effect; F-02's G1 at `pdc`), `pd` being `pdhl`'s here; `break` at `rn100` is a breakout follow (ground 2; the lineage keeps it only behind its C1' line, which this screen has not); **`pdc`'s `fade`** takes its side from sign(P_ref - pdc), P_ref the close of the bar stamped 08:29 (`triggers.RL3Tickets`) -- the gap's sign S3 read (ground 1; the RL3 draft's G1: "the fade at `pdc` carries no level claim"); `fade` at `on` and at `rn100` is ground 3's mirror; Q-213's early look at `rl3_pd_fade` (E-291) ran under zero edge, at `pd` | 1 at `pdc`; 2 at every `break` | the 24 at `break` x {`on`, `pdc`, `rn100`} and at `pdc`'s `fade`; the 12 at `fade` x {`on`, `rn100`} are confirmable |
+| `ext` | program S's batch S1 read momentum over 1 to 120 minutes and the position in the last 15 and 60 bars' range as sides at P-16's offer marks, follow and fade one test (D-578 (3), read D-580, NQ 2020-01-01 to mid-2026); `ext`'s side, sign(c - MA60), is very close to the 60-minute momentum and range-position sides, and no reading found either running against one side | 1 (the safe reading) | all 24 |
+| `vsurge` | S1's five-minute momentum (above): `vsurge`'s side is `ret_5`'s sign, filtered by volume (the `gap` precedent: a filter does not excuse a side); the volume states read: ORB3's and ORB5's relative-volume filter (`relative_volume_min`, `config/orb3_search.yaml`, `config/orb5_grid.yaml`, NQ to June 2025) and D-128's volume surge (2009-2014, a prior); S3's range-expansion bar's body sign (D-586, D-588) beside | 1 | all 24 |
 
-**Totals:** 204 exposed variants, 168 confirmable, in five categories with a confirmable variant (`vwap`, `sweep`,
-`rl3`, `ext`, `vsurge`); `p14`, `pdhl` and `gap` are wholly exposed and read beside only. Whether S1's and S3's side
-rules expose `ext` or `vsurge` is the lead's ruling at the pin (section 18): if so, they join the exposed set then,
-never after.
+**Totals:** 312 exposed variants, 60 confirmable, in three categories with a confirmable variant (`vwap`, `sweep`,
+`rl3`); `p14`, `pdhl`, `gap`, `ext` and `vsurge` are wholly exposed and read beside only. The confirmable set is the
+mirror sides of ground 3: `vwap`'s session-anchored `revert`, `sweep`'s `fade` at `on`, and `rl3`'s `fade` at `on` and
+at `rn100`.
 
 **Other reads, none an exposure.** F-01 (E-003; withdrawn under E-007 (a), k = 10 spent) and F-02 (E-094 (3) (b))
 read nothing. F-03 (k = 12 spent; E-192) read 2021-2023 for the opening's timing at P-16's coin side, by volatility
 states: no trigger of this screen. Family B (`prereg/DRAFT_F-B_multifeature.md`, parked, E-208) was never pinned or
-run. The brackets' k range and resolution map (`results/s1_range.csv`, `results/f13_resolution_map.csv`) read the
-search years without direction; this screen recomputes both on 2020-2021 (section 5).
+run. FV1 to FV3 (D-283, D-286, D-298; NQ through June 2025: continuation against reversion at session opens toward a
+fair value, breaks of structure and displacement candles) are related reads, counted above where they touch a side.
+The brackets' k range and resolution map (`results/s1_range.csv`, `results/f13_resolution_map.csv`) are not read by
+this screen: it recomputes both on 2020-2021 (section 5).
 
 **The pin-order condition.** This file is pinned **before** any real-path, per-year or per-side reading of a
-2022-2023 outcome of any of its triggers is produced or read -- of `p14` and `rl3` in particular, Q-279's practice
-round included. The pinning row states that none exists (the lead's check of `results/`, the read ledger and the
-worktrees' outputs). If one exists, every variant whose trigger it read is added to the exposed set at the pin (for a
-reading of `rl3`, its `pdc` and `rn100` kinds and the `on` fade), never after.
+2022-2023 outcome of any of its triggers is produced or read, Q-279's practice round included. The pinning row states
+that none exists beyond those listed here (the lead's check of `results/`, the read ledger and the worktrees'
+outputs). **A reading of a kind exposes that kind**, at the pin and never after: a reading of `rl3` at one level kind
+exposes that kind's variants, not the others. Q-279's pooled 2020-2023 resolution shares and its in-memory
+trigger-side walks of `p14` and of `rl3` at `pd` are readings of `p14` and of the `pd` kind (`pdhl` here), both
+already exposed; they expose nothing else.
 
 **The opening-range breakout is out.** Stage 2 D-281 closed the 08:30 NQ opening-range-breakout branch under the
 operator's own stopping rule (D-277), and E-007 (b) keeps `or30` out of any level family; it re-enters only by a new
@@ -143,9 +169,10 @@ range" (E-036 M3-2's definition): `vwap`'s session anchor holds the opening's ba
 such a rule, and is disclosed here as E-036 asks.
 
 **The held-out read ledger** (CHARTER 3.6 (b)), each "written after this reading; no figure cited": Stage 2's P-14 read
-NQ through mid-2026 (`p14`); Stage 2's A1, A4 and program S read NQ through mid-2026 (`pdhl`, `sweep` at `pd`, `gap`,
-`rl3`'s spent breaks); ORB6 read NQ to June 2025 (`vwap` at `day`, `gap`). While a variant so read is carried, the
-held-out test prints its level nominal for it (E-203 S-2's form). This screen adds nothing to the ledger.
+NQ through mid-2026 (`p14`); Stage 2's A1, A4 and program S read NQ through mid-2026 (`pdhl`, `sweep`, `gap`, `rl3`'s
+breaks and `pdc` fade, `ext`, `vsurge`); ORB3 to ORB6 and FV1 to FV3 read NQ to June 2025 (`vwap`, `gap`, `vsurge`).
+While a variant so read is carried, the held-out test prints its level nominal for it (E-203 S-2's form). This screen
+adds nothing to the ledger.
 
 ## 3. Contract fit and conduct (CHARTER section 4, item by item)
 
@@ -222,8 +249,9 @@ Every variant is traded the same way; only its offers, its entry and its bracket
   `s1_range`'s own rule (`k_bounds` and `k_range` at its `SHARE`, the caps `lever_space.stop_caps()`), never read from
   `results/s1_range.csv` (whose span includes 2022-2023); each **capped at k\*(w)**, the resolution ceiling computed at
   stage A by `resolution_range`'s rule (`unresolved_share` over the years 2020 and 2021 only, `k_ceiling` at K2's
-  line) on the reference design's walks of the choice years -- direction-free, never read from
-  `results/f13_resolution_map.csv`. The values are written in the freeze file (section 16), never typed here. **The
+  line) on the walks of **the reference design** of the choice years -- pinned now as `resolution_range.reference_design`
+  (its `MAP_SOURCE` `p14`, `MAP_ENTRY` `market`, `MAP_LATENCY` 5) at the base `scripts/f13_resolution_map.py` builds,
+  both as at this text's base commit -- a resolution share, never read from `results/f13_resolution_map.csv`. The values are written in the freeze file (section 16), never typed here. **The
   target w in {1, 1.5, 2}**: floor(w x stop) whole ticks. **6 brackets** = 2 x 3. No breakeven move, no time stop, no
   partial exit.
 - **The windows** (`triggers.Window`, kind `news`, by `triggers.release_window`): no entry and no fill on the bars
@@ -264,8 +292,8 @@ Every variant is traded the same way; only its offers, its entry and its bracket
   the worst of the bars ending 15:08-15:10 less two ticks): ties on a bar read stop first; a resting entry's fill bar
   counts a stop touch and not a target touch (feature-rules section 3, the fill-realism rule for one trade's own
   outcome); a stop entry gapped through fills at the bar's open plus slippage.
-- **The costs:** Stage 2's per-contract costs at the stop (`atlas_a3.fee_by_stop`; `vendor/stage2/config/fills.yaml`,
-  the profile the survey's route uses, named by key at the build), the stop exit at `stop_slippage_ticks`, a limit
+- **The costs:** Stage 2's per-contract costs at the stop (`atlas_a3.fee_by_stop`; `vendor/stage2/config/fills.yaml`'s
+  profile `assumed`, its `active_profile`, pinned now), the stop exit at `stop_slippage_ticks`, a limit
   target at `target_slippage_ticks`, through the walker's `Costs` and `net_r`. **Dollars** at one MNQ contract and at
   one NQ contract, each at its tick value (`modes_terms.tick_values()`) and its own costs.
 
@@ -313,8 +341,8 @@ many alerts, the session's first minutes, a roll and a DST change -- written bef
 - **The side:** `revert` -- toward VWAP_t; `continue` -- away from it.
 - **Axes:** anchor in {`session`: the regular session from the bar stamped 08:30; `day`: the trading day from 17:00};
   b in {1, 2, 3}; event in {`beyond`, `reject`}; side in {`revert`, `continue`}. **2 x 3 x 2 x 2 = 24 settings; x 6
-  brackets = 144 variants.** Alerts 09:00 to 13:00 CT. **Anchor `day` exposed; anchor `session` confirmable**
-  (section 2). A target "back to VWAP" is not a bracket here: the six brackets are the screen's, and the survey
+  brackets = 144 variants.** Alerts 09:00 to 13:00 CT. **Anchor `day`, and `continue` at anchor
+  `session`, exposed; `revert` at anchor `session` confirmable** (section 2). A target "back to VWAP" is not a bracket here: the six brackets are the screen's, and the survey
   searches the trade's shape (section 7).
 - **Bars read:** the anchor's bars stamped to alert - 1 (volume included).
 
@@ -327,7 +355,8 @@ many alerts, the session's first minutes, a roll and a DST change -- written bef
   once a session. The event is known only at the close back inside, so **the entry is `market`, L = 5**.
 - **The side:** `fade` -- back inside (a sell after a failed high sweep); `follow` -- with the sweep.
 - **Axes:** level in {`pd`, `on`}; W in {5, 15} minutes; side in {`fade`, `follow`}. **2 x 2 x 2 = 8 settings; x 6
-  brackets = 48 variants.** Alerts 09:00 to 13:00 CT. **Level `pd` exposed; level `on` confirmable** (section 2).
+  brackets = 48 variants.** Alerts 09:00 to 13:00 CT. **Level `pd`, and `follow` at `on`, exposed; `fade`
+  at `on` confirmable** (section 2).
 - **Bars read:** the levels' windows; the day's bars stamped to alert - 1.
 
 ### 6.4 `p14` -- P-14's breakout timing, its own side
@@ -352,8 +381,8 @@ many alerts, the session's first minutes, a roll and a DST change -- written bef
   CT at which the variant passes K2 -- per variant and bracket, **on the choice years only**, before any outcome of
   direction is read.
 - **Axes:** kind in {`on`, `pdc`, `rn100`} (`pd` is `pdhl`'s `ticket`, section 6.1); rule in {`fade`, `break`}.
-  **3 x 2 = 6 settings; x 6 brackets = 36 variants.** **`break` at `on` and `pdc` exposed; the rest confirmable**
-  (section 2).
+  **3 x 2 = 6 settings; x 6 brackets = 36 variants.** **Every `break`, and `fade` at `pdc`, exposed; `fade` at
+  `on` and at `rn100` confirmable** (section 2).
 - **Bars read:** the bars stamped at or before 08:29 of the day; the prior day's regular session (`pdc`).
 
 ### 6.6 `gap` -- the opening gap, from the feature library
@@ -376,7 +405,7 @@ many alerts, the session's first minutes, a roll and a DST change -- written bef
   |ext_ma60| falls below x_q. **Entry `market`, L = 5.**
 - **The side:** `revert` -- against the extension; `continue` -- with it.
 - **Axes:** q in {0.90, 0.97}; side in {`revert`, `continue`}. **2 x 2 = 4 settings; x 6 brackets = 24 variants.**
-  Confirmable (section 2).
+  **All exposed** (section 2).
 - **Bars read:** the day's bars stamped t - 60 .. t - 1; atr14's 14 prior days.
 
 ### 6.8 `vsurge` -- the volume surge, from the feature library
@@ -387,7 +416,7 @@ many alerts, the session's first minutes, a roll and a DST change -- written bef
   below v_q. **Entry `market`, L = 5.**
 - **The side:** `with` -- the move's direction; `against` -- its opposite.
 - **Axes:** q in {0.95, 0.99}; side in {`with`, `against`}. **2 x 2 = 4 settings; x 6 brackets = 24 variants.**
-  Confirmable (section 2).
+  **All exposed** (section 2).
 - **Bars read:** the day's bars stamped t - 5 .. t - 1; the same slots of the 20 prior days; atr14's 14 prior days.
 
 ### 6.9 The table
@@ -395,16 +424,16 @@ many alerts, the session's first minutes, a roll and a DST change -- written bef
 | category | axes and their levels | product | settings | variants | exposed | entry types (latency) | at most trades a session | builds on |
 |---|---|---|---|---|---|---|---|---|
 | `pdhl` | entry {market, ticket}; side {break, fade} | 2 x 2 | 4 | 24 | 24 | market (L = 5); ticket (latency-free) | 2 | `rl3_levels`, `RL3Tickets` |
-| `vwap` | anchor {session, day}; b {1, 2, 3}; event {beyond, reject}; side {revert, continue} | 2 x 3 x 2 x 2 | 24 | 144 | 72 | market (L = 5) | 5 | new source |
-| `sweep` | level {pd, on}; W {5, 15}; side {fade, follow} | 2 x 2 x 2 | 8 | 48 | 24 | market (L = 5) | 2 | `rl3_levels` |
+| `vwap` | anchor {session, day}; b {1, 2, 3}; event {beyond, reject}; side {revert, continue} | 2 x 3 x 2 x 2 | 24 | 144 | 108 | market (L = 5) | 5 | new source |
+| `sweep` | level {pd, on}; W {5, 15}; side {fade, follow} | 2 x 2 x 2 | 8 | 48 | 36 | market (L = 5) | 2 | `rl3_levels` |
 | `p14` | side {with, against}; entry {market, limit}; span {day, registered} | 2 x 2 x 2 | 8 | 48 | 48 | market, limit (L = 5) | 5 | `P14Breakout` |
-| `rl3` | kind {on, pdc, rn100}; rule {fade, break} | 3 x 2 | 6 | 36 | 12 | ticket (latency-free) | 1 | `RL3Tickets` |
+| `rl3` | kind {on, pdc, rn100}; rule {fade, break} | 3 x 2 | 6 | 36 | 24 | ticket (latency-free) | 1 | `RL3Tickets` |
 | `gap` | g {0.25, 0.5}; side {fill, extend} | 2 x 2 | 4 | 24 | 24 | scheduled (latency-free) | 1 | `features` |
-| `ext` | q {0.90, 0.97}; side {revert, continue} | 2 x 2 | 4 | 24 | 0 | market (L = 5) | 5 | `features` |
-| `vsurge` | q {0.95, 0.99}; side {with, against} | 2 x 2 | 4 | 24 | 0 | market (L = 5) | 5 | `features` |
+| `ext` | q {0.90, 0.97}; side {revert, continue} | 2 x 2 | 4 | 24 | 24 | market (L = 5) | 5 | `features` |
+| `vsurge` | q {0.95, 0.99}; side {with, against} | 2 x 2 | 4 | 24 | 24 | market (L = 5) | 5 | `features` |
 
 Every setting is crossed with the same **6 brackets** (k {k_1, k_2} x w {1, 1.5, 2}, section 5). **The totals: 62
-settings and 372 variants in eight categories; 204 exposed and 168 confirmable, in five categories with a confirmable
+settings and 372 variants in eight categories; 312 exposed and 60 confirmable, in three categories with a confirmable
 variant.** The trade ceilings are read from each rule and the book alone; how many trades each variant really has is
 found without reading an outcome, at stage A, by counting each setting's admitted offers on the choice years (section
 11).
@@ -424,12 +453,15 @@ found without reading an outcome, at stage A, by counting each setting's admitte
 | L = 3 and 2, the account policy | the survey's levers | dropped here | -- | the full survey's declaration |
 | the accounts | the book's counting device | fixed | 5 in total | the operator's ruling, 2026-12-07 |
 | the news windows | no entry or fill | fixed | 5 minutes either side of every release of section 5's calendars; the closed window; a flatten at a window's start | `tier1_news_window_bounds`; the lead's default; E-223 M-4 (ours) |
-| the exposed set | the variants that can never hold | fixed at the pin | section 2, section 6.9's column | B-1 of the red team's read |
+| the exposed set | the variants that can never hold | fixed at the pin | section 2, section 6.9's column | B-1 of the red team's read; RB-1 of its re-read |
 | the size that matters | the edge the screen is asked to see | fixed | two points of win rate at every w: 0.02 x (1 + w) R per trade, 0.04 R at w = 1 (the 47 % against 45 % at one to one) | the operator, 2026-12-07 |
 | the power target and the one-sided level | the confirmation's | fixed | 80 %; 0.025 / m_conf, read at Student's t (section 9) | the brief; the lead's ruling |
 | supply line K1 | trades a year a variant needs | fixed | 100 in each choice year | declared (section 11) |
-| N_fwd | the most categories going forward | fixed | 4 | the brief ("the top few") |
-| the calibration's worlds and R | the check of the deciding statistic | fixed | section 17's W1 to W3, R = 2,000 replicates each | B-2 of the red team's read |
+| N_fwd | the most categories going forward | fixed | 4 (at most 3 can hold) | the brief ("the top few") |
+| the calibration's worlds and R | the check of the deciding statistic | fixed | section 17's W1 to W3, their brackets, R = 2,000 replicates each | B-2 of the red team's read; r-1 to r-3 of its re-read |
+| r0 | the zero-edge value an excess is measured from | fixed | the least cost (section 9); no volatility | RB-2 of the re-read; the lead's ruling |
+| sigma's lookback (the beside reading only) | the volatility window of `walk_net` beside | fixed | 60 bars (`h4_coin_source.SIGMA_LOOKBACK_BARS`) | H4's convention |
+| the cost profile | the fees and slippage | fixed | `fills.yaml`'s `assumed` | Stage 2's active profile |
 
 No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
 
@@ -439,7 +471,7 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
   brackets. Every variant is counted whether killed at stage A, not chosen at stage B, exposed, or read at stage C;
   every variant run is recorded in `results/variants.jsonl` (CHARTER 3.3 (f)), search years only, with its exposure.
 - **The multiple-comparison count at the confirmation is m_conf, the number of confirmable picks the freeze file
-  holds -- at most 5** (one a category with a confirmable variant; each pick one variant, its side part of it, so one
+  holds -- at most 3** (one a category with a confirmable variant; each pick one variant, its side part of it, so one
   one-sided hypothesis). The confirmation reads each at one-sided 0.025 / m_conf. This is valid because the picks are
   a function of 2020-2021 alone and the confirmation reads each fixed pick once (Bonferroni over the tests actually
   run, the split-sample argument), on three conditions this file makes rules: an exposed variant never holds (section
@@ -457,16 +489,26 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
 ## 9. The statistic, day clustering, the choice rule and the confirmation rule
 
 - **The trade's excess** e_i = r_i - r0_i: r_i its realised net R on the real path (the walker's `net_r`, its own
-  side); r0_i **its zero-edge value**, the expected net R of the same bracket, fill and costs under the driftless
-  first-exit odds, read without a seed (an expectation, not a draw): `extended.three_way_redraw.walk_net` (R-10's
-  stopped walk, the survey's redraw oracle), with these inputs pinned:
-  - **the loss barrier** L = l: the screen has no account, so the room c is unbounded and min(l, c - x_stop) is l;
-  - **sigma and T** from bars closed before the fill (R-10's clock): sigma the trade's session's one-minute standard
-    deviation over its trailing window, T the minutes from the fill to the bar ending 15:08 CT;
-  - **the same conventions as the real path:** the flatten charged as the real path charges it (`x_flat`: the
-    expected worst price of the flatten minutes under the driftless walk at sigma, less two ticks), a window flatten
-    likewise at the window's start, the same entry, stop and target slippage and the same fees;
-  - r0's mean is checked by the calibration (section 17), so an unstated offset fails the build, not the reader.
+  side); r0_i **its zero-edge value, charged at the least cost the trade can have** (the lead's ruling on the re-read's
+  RB-2): gross zero, less the costs every exit of the trade pays whatever it is -- its entry ticks (one on a market
+  fill, none on a resting fill, `walker.Costs`), the fee at its stop (`atlas_a3.fee_by_stop`, the profile of section
+  5) and the least of its exits' exit ticks (`walker.EXIT_TICKS`: the target's, none) -- over its stop in R. **No
+  volatility, no time to the flatten and no walk enter r0**, so nothing in it can be estimated wrong.
+  - **Why it is conservative.** Under a driftless price the real path's gross expectation is at most zero: every one of
+    its conventions runs against the trade (a tie reads the stop first; a resting fill's bar counts a stop and not a
+    target; a stop gapped through fills at the bar's open; a limit fills only on a trade through; the 15:10 flatten is
+    at the worst of the bars ending 15:08-15:10 less two ticks, never better than the price at 15:08 less two ticks;
+    a window flatten is at the window's first bar's adverse extreme, `triggers.window_flatten_trade`). And every real
+    exit costs at least the least exit cost. So **E[e] <= 0 under the null, whatever the volatility**: r0 never
+    overcharges, and a bias can only lower e (it costs power, never validity).
+  - **What it costs.** The excess is understated by the expected exit costs above the least one (a stop's tick, a
+    flatten's ticks and the adverse excursions, weighted by their shares) over the stop in ticks: a few thousandths of
+    an R at the brackets' stops, a share of the size; the calibration reports it (section 17).
+  - **Beside, deciding nothing:** the walk's zero-edge value `extended.three_way_redraw.walk_net` (R-10's stopped
+    walk), with L = l (no account), x_flat the flatten's least cost (`walker.EXIT_TICKS` at a flatten), T the minutes
+    from the fill to the bar ending 15:08 CT, and sigma pinned as `three_way_baseline.alert_sigma` over the
+    `h4_coin_source.SIGMA_LOOKBACK_BARS` bars (60) whose end lies at or before the alert -- reported per pick so the
+    understatement is visible.
 
   At w, an excess of Delta R is a win rate Delta / (1 + w) above the bracket's fair odds 1 / (1 + w); the operator's
   two points are 0.02 x (1 + w) R.
@@ -485,8 +527,9 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
   zero is not frozen: the category carries nothing to the confirmation and closes there. The choice-year figures are
   in-sample within the choice block (section 12).
 - **The freeze (section 16).** The picks -- each variant's id, exposure, rule, entry, k and w values per session,
-  thresholds and cutoff -- are written by run 1 to one freeze file, its sha256 written in run 1's result manifest,
-  committed, and pinned in the lead's freeze row **before any 2022-2023 outcome is read**. **m_conf is the number of
+  thresholds, terciles and cutoff -- are written by run 1 to one freeze file, its sha256 written in run 1's result
+  manifest, committed, and pinned in the lead's freeze row with run 1's result file and its manifest **before any
+  2022-2023 outcome is read**. **m_conf is the number of
   confirmable picks in it.** Nothing in it is changed after.
 - **The confirmation rule (stage C, confirmation years only, read once).** A frozen confirmable pick **holds** when, on
   2022-2023: K1 to K3 hold in each year; and **LB = e_bar - t\* x SE > 0**, t\* the 1 - 0.025 / m_conf quantile of
@@ -508,12 +551,12 @@ t quantile at the clusters' degrees of freedom raises slightly): **n_req(m, w) =
 | m (hypotheses counted) | z_{1 - 0.025/m} | n_req at w = 1 | n_req at w = 1.5 | n_req at w = 2 | source |
 |---|---|---|---|---|---|
 | 1 | 1.960 | 4,906 | 4,710 | 4,361 | the known answer of `test_ts_draft` |
-| 5 (the confirmable picks at most: the declared count) | 2.576 | 7,300 | 7,008 | 6,489 | the known answer of `test_ts_draft` |
+| 3 (the confirmable picks at most: the declared count) | 2.394 | 6,544 | 6,282 | 5,817 | the known answer of `test_ts_draft` |
 | 372 (every variant, had the grid been counted) | 3.818 | 13,572 | 13,029 | 12,064 | the known answer of `test_ts_draft` |
 
 **How it scales:** n_req grows with (z_{1 - 0.025/m} + z_{0.80})^2, roughly with the logarithm of m: from 1 to 372
 hypotheses the trades needed rise by less than three times, and counting the picks rather than the grid makes the
-margin about a quarter smaller. **The count is not what binds; the supply is.** A wider target makes the two points
+margin about 30 % smaller. **The count is not what binds; the supply is.** A wider target makes the two points
 slightly easier to see (fewer trades at w = 2), not enough to matter.
 
 **The supply on 2022-2023, without a read.** About 250 trading sessions a year less the FOMC statement days gives
@@ -522,17 +565,18 @@ at one trade a session has at most about 490 trades; at five a session (the book
 fewer independent ones. **At w = 1, the minimum detectable excess at 80 % power, MDE = (z_{1 - 0.025/m} + z_{0.80}) /
 sqrt(n_eff), in R (half of it in win-rate points), and the power at the size, Phi(0.04 sqrt(n_eff) - z_{1 - 0.025/m}):**
 
-| n_eff | MDE at m = 1 | MDE at m = 5 | MDE at m = 372 | power at the size, m = 5 | source |
+| n_eff | MDE at m = 1 | MDE at m = 3 | MDE at m = 372 | power at the size, m = 3 | source |
 |---|---|---|---|---|---|
-| 488 (one a session) | 0.1268 R | 0.1547 R | 0.2109 R | 0.0453 | the known answer of `test_ts_draft` |
-| 976 (two a session, independent) | 0.0897 R | 0.1094 R | 0.1492 R | 0.0924 | the known answer of `test_ts_draft` |
-| 2,440 (five a session, independent) | 0.0567 R | 0.0692 R | 0.0943 R | 0.2743 | the known answer of `test_ts_draft` |
-| 4,880 (ten a session: beyond the book) | 0.0401 R | 0.0489 R | 0.0667 R | 0.5865 | the known answer of `test_ts_draft` |
+| 488 (one a session) | 0.1268 R | 0.1465 R | 0.2109 R | 0.0655 | the known answer of `test_ts_draft` |
+| 976 (two a session, independent) | 0.0897 R | 0.1036 R | 0.1492 R | 0.1262 | the known answer of `test_ts_draft` |
+| 2,440 (five a session, independent) | 0.0567 R | 0.0655 R | 0.0943 R | 0.3379 | the known answer of `test_ts_draft` |
+| 4,880 (ten a session: beyond the book) | 0.0401 R | 0.0463 R | 0.0667 R | 0.6555 | the known answer of `test_ts_draft` |
 
 **So no valid design on 2020-2023 alone makes the operator's two points detectable at m above 1:** even one variant
 tested alone would need about ten independent trades a session on the confirmation years. At the declared count the
-screen confirms an excess of about 0.069 R (about three and a half points of win rate) for a five-a-session category
-whose trades were independent, and about 0.155 R (about eight points) for a one-a-session category. This is a
+screen confirms an excess of about 0.066 R (about three points of win rate) for a five-a-session category whose trades
+were independent, and about 0.146 R (about seven points) for a one-a-session category -- and the confirmable picks'
+categories supply one (`rl3`), two (`sweep`) and five (`vwap`) trades a session at most. This is a
 statement about the data's size, not about any trigger. Section 18 gives the options that change it.
 
 ## 11. The stages and the kill rules
@@ -544,7 +588,7 @@ statement about the data's size, not about any trigger. Section 18 gives the opt
   refusals); the brackets' k_1, k_2 and k\*(w), the terciles, each variant's thresholds and cutoff computed (sections
   4, 5, 6.5, 6.7, 6.8); **each setting's admitted offers counted per session and year** -- the supply, from the bars
   and the calendar alone -- and from them each setting's expected trade ceiling on 2022-2023 (the choice years' offers
-  a session times the confirmation years' calendar sessions, capped at five a session), written beside n_req(5, w);
+  a session times the confirmation years' calendar sessions, capped at five a session), written beside n_req(3, w);
   **K1** at least 100 trades in each choice year; **K2** the share of trades reaching the 15:10 flatten or a news
   flatten at most 5 % overall and in each choice year (D-212 (2) as D-308 (3) raised it); **K3** realised risk within
   10 % of intended on at least 90 % of trades (D-308); the positive control (section 17) on record.
@@ -566,7 +610,8 @@ stand-aside days by reason; the share of resting fills whose fill bar touched th
 table by entry type and by bracket** on the choice years, so a trigger paired with a poor bracket is visible beside its
 best pairing. **For each pick: its excess per side (long, short) and per year** -- NQ fell through 2022 and rose
 through 2023, so a pick whose trades lean to one direction can earn from the market's net drift rather than the
-trigger; the one-sided p-value at its LB's level; and its exposure label. **The choice-year figures are in-sample
+trigger; the one-sided p-value at its LB's level; its exposure label; and the walk's zero-edge value beside r0 (section
+9), so r0's understatement of its excess is visible. **The choice-year figures are in-sample
 within the choice block:** the thresholds x_q and v_q, the terciles, RL3's cutoff and the brackets' k values are
 computed over all of 2020-2021 and applied to 2020-2021's own trades, so a choice-year excess is no causal reading;
 only the confirmation years' reading of a frozen pick is out of sample. Nothing here decides; variants not frozen
@@ -591,18 +636,20 @@ have no confirmation-year column.
 
 The screen's readings draw nothing: the real path, no redraw, no bootstrap (its standard errors are closed-form).
 **Two roles**, one block: **the build's synthetic tests** (the positive control's driftless and drifted bars, the
-shift-invariance test's random walk) and **the calibration** (section 17's worlds W1 to W3 and their replicates). The
-integer is a fresh block the gatekeeper writes at the pin, found nowhere else (the house search over every tree, ref
-and the vendored snapshot, written beside); every stream is a child `default_rng([seed, stream, i])` (E-171), all of
-one length, the stream naming the role and world and i the replicate or test case, the stream numbers fixed in the
-build's code before any run; no role uses `[seed, stream]` alone. No seed value is written in this draft.
+shift-invariance test's random walk) and **the calibration** (section 17's worlds W1 to W3, W1's pilot and their
+replicates). The integer is a fresh block the gatekeeper writes at the pin, found nowhere else (the house search over
+every tree, ref and the vendored snapshot, written beside); every stream is a child `default_rng([seed, stream, i])`
+(E-171), all of one length, i the replicate or test case. **The streams, fixed now:** stream 1 the build's synthetic
+tests; stream 2 W1's pilot (which sets W1's drift spread, apart from every replicate); streams 3, 4 and 5 the
+replicates of W1, W2 and W3; no other stream is drawn, and no role uses `[seed, stream]` alone. A failed calibration
+stays on record; no stream is changed to pass it. No seed value is written in this draft.
 
 ## 15. The cost and the machine (E-333's gate, before any plan)
 
 **The multiplier arithmetic.** Run 1: 62 settings x about 500 choice-year sessions, each setting-session one day's
 offers (vectorised over at most 1,440 slots) and, per k (two), one book of at most five walks -- the three w of one k
 read from one walk where the book takes the same trades (`walker.trade` takes several R at once), else one walk per
-bracket, so at most 6 books a setting-session. Run 2: at most 11 frozen picks (five confirmable, six exposed) x about
+bracket, so at most 6 books a setting-session. Run 2: at most 11 frozen picks (three confirmable, eight exposed) x about
 490 sessions. The calibration: three synthetic worlds x R = 2,000 replicates, each a few hundred synthetic sessions
 through the same book, walk and r0, the declared statistic and its mutations read off the same replicates. **The
 guide:** `results/f13_pilot_cost_r10.csv`'s `real:*` rows give per-unit seconds for a journey unit (a design over
@@ -631,19 +678,26 @@ The calibration's R is never reduced for time.
    confirmation-year trade even by mistake. Stage A and stage B; it writes its result file (every variant's choice-year
    statistics the choice rule reads, with its exposure) and **the freeze file** (the picks, section 9), and writes the
    freeze file's sha256 in its result's manifest.
-3. **The freeze row** (the lead's): run 1's result file and the freeze file each by its sha256, committed.
+3. **The freeze row** (the lead's): run 1's result file, its manifest and the freeze file, each by its sha256,
+   committed.
 4. **Run 2** (from a clean checkout of the freeze row's commit), under the reader's purpose `ts_confirm`, **confined to
    2022-01-03 to 2023-12-29 for trades** (look-back bars from 2021-11-01 for the normalisers only, section 4). Before
    it reads a bar the runner refuses unless:
    - (a) a row of `DECISIONS.md` carries the freeze file's path and sha256, (b) the freeze file at HEAD hashes to that
      sha256 and is unchanged in the working tree, and (c) the row's commit is an ancestor of HEAD (the reader's
      `go_row_present` form);
-   - (d) **the freeze file's sha256 equals the one in run 1's result manifest**, and run 1's result file hashes to the
-     freeze row's sha256 for it;
-   - (e) **the picks recomputed from run 1's result file by section 9's choice rule equal the freeze file's**, id for
-     id, exposure for exposure, and m_conf equals the count of confirmable picks;
-   - (f) **the once rule:** the reader's ledger holds no `ts_confirm` read of this declaration. Its ledger line is
-     written before any bar is read, so **a crash spends the confirmation**; no `repeat=` row is honoured for it.
+   - (d) **the freeze file's sha256 equals the one in run 1's result manifest**, and run 1's result file and its
+     manifest each hash to the freeze row's sha256 for them;
+   - (e) **every field of the freeze file is recomputed and equal:** the picks recomputed from run 1's result file by
+     section 9's choice rule equal the freeze file's, id for id, exposure for exposure, with m_conf the count of
+     confirmable picks; and every bar-derived field -- the brackets' k_1, k_2 and k\*(w), the thresholds x_q and v_q,
+     the terciles and RL3's cutoffs -- recomputed by stage A's own code from the choice years' bars (under `ts_choose`,
+     direction-free, before the confirmation read) equals the freeze file's and run 1's result file's;
+   - (f) **the once rule, by declaration and by category:** the reader's ledger holds no `ts_confirm` read of this
+     declaration, and no `ts_confirm` read of any category this run would confirm, under any declaration. Its ledger
+     line names the declaration and each category, and is written before any bar is read, so **a crash spends the
+     confirmation**; no `repeat=` row is honoured for it. A later declaration of the same mechanism is refused its own
+     confirmation on these years.
 
    And it refuses any variant not named in the freeze file. Stage C, once.
 5. **The screen's row:** run 2's file by its sha256; the holding categories, the removed ones, the exposed readings
@@ -675,23 +729,39 @@ never rerun until it passes.
 - **The calibration of the deciding statistic** (replacing a single-draw size check; a check that can fail). Synthetic
   driftless worlds, each walked through the screen's own book, walk, costs, r0 and statistic, R = 2,000 replicates a
   world, seeds by role (section 14):
+  - **The bracket every world trades:** a stop of 20 ticks, its target at w = 1 and, separately, at w = 2 (W3 at
+    w = 1 only), with Stage 2's MNQ costs at that stop (section 5's profile), so a tick of cost is a material share of
+    an R and a cost mutation is visible.
   - **W1, sessions and the book:** 500 sessions; each session's minute volatility from a two-state regime (a calm and
     a stressed state, the stressed sigma twice the calm one, a state lasting a geometric number of sessions with mean
-    10); a session drift with mean zero whose spread the build sets on a synthetic pilot so that the within-session
-    correlation of excesses at the five-a-session book is about 0.3; a synthetic trigger offering up to eight alerts a
-    session, its side one fair coin a session (so a session's trades share its drift and the null holds on average).
+    10); a session drift with mean zero whose spread the build sets on a synthetic pilot (its own stream, section 14)
+    so that the within-session correlation of excesses at the five-a-session book is about 0.3; a synthetic trigger
+    offering up to eight alerts a session, its side one fair coin a session (so a session's trades share its drift and
+    the null holds on average).
   - **W2, weeks:** 104 weeks of five sessions, one trade a session, a week drift with mean zero carrying about half the
     excess variance, the session drift small.
-  - **W3, few clusters:** 10 weeks of five sessions, otherwise W2.
+  - **W3, few clusters, a mutation-detection world:** 10 weeks of five sessions, otherwise W2, at w = 1.
 
-  **The pass line, for the declared statistic in every world:** the one-sided rejection rate of LB > 0 at levels 0.05
-  and 0.01 at most the upper edge of its binomial 99 % band, p + 2.576 sqrt(p (1 - p) / R); the replicates' mean
-  e_bar within 2.576 times its replicate standard deviation over sqrt(R) of zero (r0's mean); the rate at 0.025 / 5
-  and the lower tail reported beside. A rate below the band's lower edge is reported as conservative (it costs power,
-  not validity). **Named mutations must each fail it in their world:** an unclustered SE (each trade its own cluster)
-  in W1; the week key shifted by one day in W2; the normal z in place of Student's t in W3; an r0 that drops the costs,
-  by the mean check, in W1. A mutation that passes means the calibration has no teeth and the build is not accepted.
-  **If the declared statistic fails, the screen does not run**; the failure protocol diagnoses it. The calibration is
+  **The pass line, for the declared statistic in W1 and W2, at w = 1 and at w = 2:** the one-sided rejection rate of
+  LB > 0 at levels 0.05 and 0.01 at most the upper edge of its binomial 99 % band, p + 2.576 sqrt(p (1 - p) / R); and
+  **the mean check, one-sided:** the replicates' mean e_bar at most 2.576 times its replicate standard deviation over
+  sqrt(R) above zero (r0 never undercharging); a mean below zero is reported as conservative (the real path's adverse
+  conventions and r0's least-cost charge put it there by design), with its size beside. The rate at 0.025 / 3, the
+  lower tail and the declared statistic's rates in W3 are reported beside; a rate below the band's lower edge is
+  reported as conservative (it costs power, not validity). **Named mutations must each fail it, each in its declared
+  world and bracket:**
+  - **the unclustered SE** -- the whole deciding SE replaced by the trade-level SE (each trade its own cluster, in
+    place of max(SE_s, SE_w), not SE_s alone) -- in W1, the rate check;
+  - **the week key shifted by -1 day** -- each session keyed one calendar day earlier, so a Monday falls in the
+    previous ISO week (the error of keying a session by its 17:00 calendar date; +1 day would keep every session in its
+    week and could not fail) -- in W2 at w = 1, the rate check;
+  - **the normal z in place of Student's t** -- in W3 at w = 1, the rate check (at w = 2 positive skew thins the
+    studentised upper tail, so the mutation is not read there);
+  - **r0 charging the costs twice** -- the anti-conservative direction, which lifts every excess -- in W1, the rate
+    check and the one-sided mean check.
+
+  A mutation that passes means the calibration has no teeth and the build is not accepted. **If the declared statistic
+  fails its pass line in W1 or W2, the screen does not run**; the failure protocol diagnoses it. The calibration is
   run from a clean checkout of the build's commit and recorded with its manifest (synthetic: no bar).
 - **The positive control's power half** (kept): with a planted drift in the trigger's direction on synthetic bars, a
   variant's LB is positive.
@@ -699,8 +769,11 @@ never rerun until it passes.
   section 6.9's exposure; a variant not in it refuses the run.
 - **The freeze guards, each a synthetic-tree test with a planted defect:** run 2 refuses with no freeze row; with a
   freeze file edited after run 1 (a pick swapped for the second best: its sha256 differs from run 1's manifest); with
-  a freeze file and row forged consistently but whose picks differ from those recomputed from run 1's result file; with
-  a second run 2 after a first one's ledger line (a completed run and a crashed one); with a variant not in the freeze
+  a freeze file and row forged consistently but whose picks differ from those recomputed from run 1's result file;
+  with the freeze file and run 1's manifest edited together (the same ids, a different `rl3` cutoff: the manifest's
+  sha256 differs from the freeze row's, and the recomputed cutoff differs); with a second run 2 after a first one's
+  ledger line (a completed run and a crashed one); with a later declaration's `ts_confirm` of a category already
+  confirmed; with a variant not in the freeze
   file; with a trade session outside 2022-01-03 to 2023-12-29. Run 1 refuses any session after 2021-12-31. A new
   source called on a 2022 session under an exploratory purpose, and with no purpose, refuses; `p14` and `rl3` under
   this file's id likewise.
@@ -708,10 +781,9 @@ never rerun until it passes.
 ## 18. The pin's conditions and the open questions (the lead's)
 
 1. **The power of the operator's size (section 10).** The operator's two points cannot be confirmed on 2022-2023 under
-   any valid design with more than one hypothesis. The rule as declared confirms about three and a half to eight
-   points. **The alternatives, each the lead's to rule or to put to the operator:**
+   any valid design with more than one hypothesis. The rule as declared confirms about three to seven points. **The alternatives, each the lead's to rule or to put to the operator:**
    - (a) **count every variant** (m = 372): valid and conservative; not adopted (the lead's ruling).
-   - (b) **count the confirmable picks** (m_conf at most 5): **adopted** (section 8), on B-1's, B-2's and B-3's rules.
+   - (b) **count the confirmable picks** (m_conf at most 3): **adopted** (section 8), on B-1's, B-2's and B-3's rules.
    - (c) **cross-fit** -- choose on 2020-2021 and confirm on 2022-2023, then the reverse, and test each category's
      choice procedure on both out-of-sample halves together: **not adopted** (it departs from E-372 (8)'s "chosen on
      2020-2021, confirmed once on 2022-2023"); described only. It would test the procedure, not a variant (the variant
@@ -720,26 +792,26 @@ never rerun until it passes.
    - (d) **more years**, the only change that moves the supply; it stays an option and nothing here depends on it:
      `docs/OPERATOR_SETUP.md` items 7 (QuantConnect's NQ history, free) and 8 (Databento's 2010-2019, a purchase,
      never authorised here). Choosing on earlier history and confirming on all of 2020-2023 (about 976 sessions) at
-     m = 5 detects about 2.4 points of win rate for a five-a-session category with independent trades and about 5.5
-     for a one-a-session category; about 2,928 sessions (twelve years) about 1.4 and 3.2. Earlier NQ is not unread:
+     m = 3 detects about 2.3 points of win rate for a five-a-session category with independent trades and about 5.2
+     for a one-a-session category; about 2,928 sessions (twelve years) about 1.3 and 3.0. Earlier NQ is not unread:
      Stage 2 read the opening-range breakout on NQ from 2009, IM2 on NQ 2009-2019 (its VWAP stop), the open reversion
-     on NQ 2009-06 to 2014-05 and the gap reversal on ES 2009-06 to 2014-05; a confirmation there goes through
+     on NQ 2009-06-01 to 2014-05-27, FV1 to FV3 from 2009 and the gap reversal on ES 2009-06 to 2014-05; a confirmation there goes through
      section 2's ledger.
    - (e) **a category-level pooled test** (E-372 (3)'s "pools variants and years by a declared rule"): one one-sided
      test per (category, side), its settings averaged at the declared brackets, trades de-duplicated by (session,
      alert) and clustered by session, on all of 2020-2023 with no choice; higher power, it dilutes a narrow edge, and it
      is a different protocol from E-372 (8): the operator's ruling.
-2. **The exposure of `ext` and `vsurge`** (section 2): whether S1's momentum and range-position rules and S3's
-   range-expansion rule, read as sides at P-16's marks, expose them; if the lead rules so, they join the exposed set at
-   the pin and m_conf is at most 3.
+2. **The exposure** (section 2): ruled by the lead on the re-read (RB-1), the safe side taken on every doubt; `vwap`'s
+   session-anchored `revert`, `sweep`'s `fade` at `on` and `rl3`'s `fade` at `on` and `rn100` stay confirmable by
+   ground 3's stated exception. Any further exposure is ruled at the pin, never after.
 3. **The pin-order condition** (section 2): no 2022-2023 real-path, per-year or per-side reading of any trigger here
-   before the pin, Q-279's practice round included; the pinning row states the check.
+   before the pin, Q-279's practice round included; a reading of a kind exposes that kind; the pinning row states the
+   check.
 4. **The edge's credit.** Under CHARTER 3.2 the survey redraws every outcome at driftless odds, so a trigger's edge
    earns nothing there; the screen's LB matters only if the full survey's declaration credits it (the operator-intent
    audit, item 2, option (i)). That is the survey's declaration, under the operator's choice.
-5. **`tier1_news_window_bounds`** is cited from wt/wt-firms 8e979fe; it is not in `config/rules_extended.yaml` at this
-   text's base commit, where `tier1_news_events_restriction` reads `changed`. It is loaded only once merged into the
-   record under its row. MNQ's line is unread (section 5).
+5. **`tier1_news_window_bounds`** is in `config/rules_extended.yaml` on master since E-373 (from wt/wt-firms
+   8e979fe), loaded by its key; MNQ's line is unread (section 5).
 6. **The news data item** (section 5): the non-BLS 10:00 ET releases and EIA's weekly release times, from official
    calendars under a decision row, before any bar is read.
 7. **The membership event.** The full survey that takes these triggers must be Topstep's one member search of the NQ

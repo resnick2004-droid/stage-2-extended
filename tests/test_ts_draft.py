@@ -38,7 +38,9 @@ DRAFT = ROOT / "prereg" / "DRAFT_F-TS_trigger_screen.md"
 LEVEL, POWER, DELTA, SIGMA = 0.025, 0.80, 0.04, 1.0
 CATEGORIES = ("pdhl", "vwap", "sweep", "p14", "rl3", "gap", "ext", "vsurge")
 #: the declared bound on the confirmation's count (section 8): one pick a category with a confirmable variant
-M_CONF = 5
+M_CONF = 3
+#: the same count in words, as the text writes it
+M_CONF_WORD = "three"
 
 
 def _text() -> str:
@@ -189,9 +191,9 @@ def exposure_problems(text: str) -> list[str]:
     tc = sum(v - e for v, e in exposed.values())
     confirmable = [c for c, (v, e) in exposed.items() if v > e]
     flat = _flat(text)
-    if f"{te} exposed and {tc} confirmable, in five categories with a confirmable variant" not in flat:
-        out.append(f"section 6.9 does not state {te} exposed and {tc} confirmable in five categories")
-    if f"**Totals:** {te} exposed variants, {tc} confirmable, in five categories" not in flat:
+    if f"{te} exposed and {tc} confirmable, in {M_CONF_WORD} categories with a confirmable variant" not in flat:
+        out.append(f"section 6.9 does not state {te} exposed and {tc} confirmable in {M_CONF_WORD} categories")
+    if f"**Totals:** {te} exposed variants, {tc} confirmable, in {M_CONF_WORD} categories" not in flat:
         out.append("section 2 does not state the totals")
     if len(confirmable) != M_CONF or f"m_conf, the number of confirmable picks the freeze file holds -- at most {M_CONF}**" \
             not in _flat(_section(text, "## 8.")):
@@ -207,11 +209,14 @@ def test_the_exposure_holds():
 
 def test_the_exposure_check_finds_a_planted_disagreement():
     t = _text()
-    assert exposure_problems(t.replace("| 3 x 2 | 6 | 36 | 12 |", "| 3 x 2 | 6 | 36 | 18 |"))
-    assert exposure_problems(t.replace("| 2 x 2 | 4 | 24 | 0 | market (L = 5) | 5 | `features` |\n| `vsurge`",
-                                       "| 2 x 2 | 4 | 24 | 3 | market (L = 5) | 5 | `features` |\n| `vsurge`"))
+    assert exposure_problems(t.replace("| 3 x 2 | 6 | 36 | 24 |", "| 3 x 2 | 6 | 36 | 30 |"))
+    assert exposure_problems(t.replace("| 2 x 2 | 4 | 24 | 24 | market (L = 5) | 5 | `features` |\n| `vsurge`",
+                                       "| 2 x 2 | 4 | 24 | 21 | market (L = 5) | 5 | `features` |\n| `vsurge`"))
     assert exposure_problems(t.replace("| all 24 |\n| `rl3`", "| none |\n| `rl3`"))
-    assert exposure_problems(t.replace("at most 5** (one a category", "at most 6** (one a category"))
+    assert exposure_problems(t.replace("at most 3** (one a category", "at most 4** (one a category"))
+    # a category made wholly confirmable again (ext, as the second text had it) breaks the bound and the totals
+    assert exposure_problems(t.replace("| 2 x 2 | 4 | 24 | 24 | market (L = 5) | 5 | `features` |\n| `vsurge`",
+                                       "| 2 x 2 | 4 | 24 | 0 | market (L = 5) | 5 | `features` |\n| `vsurge`"))
 
 
 def test_the_red_teams_rules_are_written():
@@ -227,9 +232,25 @@ def test_the_red_teams_rules_are_written():
     # B-2: Student's t at the clusters' degrees of freedom, the replicated calibration and its named mutations
     assert "Student's t with G - 1 degrees of freedom" in s9
     assert "R = 2,000 replicates" in s17
-    for mutation in ("an unclustered SE", "the week key shifted by one day", "the normal z in place of Student's t",
-                     "an r0 that drops the costs"):
+    for mutation in ("**the unclustered SE** -- the whole deciding SE replaced", "**the week key shifted by -1 day**",
+                     "**the normal z in place of Student's t** -- in W3 at w = 1", "**r0 charging the costs twice**"):
         assert mutation in s17, mutation
+    assert "W3, few clusters, a mutation-detection world" in s17 and "in W1 and W2, at w = 1 and at w = 2" in s17
+    assert "**the mean check, one-sided:**" in s17
+    # RB-2: r0 takes no volatility input; sigma's lookback is pinned where sigma is still used (beside)
+    assert "No volatility, no time to the flatten and no walk enter r0" in s9
+    assert "`h4_coin_source.SIGMA_LOOKBACK_BARS` bars (60)" in s9
+    assert "E[e] <= 0 under the null, whatever the volatility" in s9
+    # r-4, r-5: the manifest pinned, every field recomputed, the once rule by category
+    assert "run 1's result file, its manifest and the freeze file, each by its sha256" in s16
+    assert "every field of the freeze file is recomputed and equal" in s16
+    assert "the once rule, by declaration and by category" in s16
+    # r-6: a reading of a kind exposes that kind
+    assert "A reading of a kind exposes that kind" in s2
+    # r-8, r-9: the reference design, the cost profile and the streams pinned
+    s5, s14 = _flat(_section(t, "## 5.")), _flat(_section(t, "## 14."))
+    assert "pinned now as `resolution_range.reference_design`" in s5 and "profile `assumed`" in s5
+    assert "stream 2 W1's pilot" in s14 and "streams 3, 4 and 5 the replicates of W1, W2 and W3" in s14
     # B-3: the once rule, a crash spends it, the run-1 manifest and the recomputed picks, the sources' refusal
     assert "a crash spends the confirmation" in s16 and "no `repeat=` row is honoured" in s16
     assert "the freeze file's sha256 equals the one in run 1's result manifest" in s16
@@ -288,7 +309,7 @@ def power_problems(text: str) -> list[str]:
         if f"{power(M_CONF, nn):.4f}" != p:
             out.append(f"power({M_CONF}, {nn}) = {p}, not {power(M_CONF, nn):.4f}")
     flat = _flat(s10)
-    for n, r in ((2440, "about 0.069 R"), (488, "about 0.155 R")):
+    for n, r in ((2440, "about 0.066 R"), (488, "about 0.146 R")):
         if f"{mde(M_CONF, n):.3f}" not in r:
             out.append(f"the closing sentence's {r} is not MDE({M_CONF}, {n})")
         if r not in flat:
@@ -306,44 +327,44 @@ def test_the_power_arithmetic_holds():
     # the plain-words figures are the same arithmetic, rounded
     s0 = _flat(_section(_text(), "## 0."))
     assert "about 4,900 independent trades" in s0 and round(n_req(1), -2) == 4900
-    assert "about 7,300 at the margin for five picks" in s0 and round(n_req(M_CONF), -2) == 7300
-    # "roughly three to eight points": half the MDE in R at m_conf, five a session and one a session
-    assert "roughly three to eight points" in s0
-    assert math.floor(mde(M_CONF, 2440) / 2 * 100) == 3 and round(mde(M_CONF, 488) / 2 * 100) == 8
+    assert "about 6,500 at the margin for three picks" in s0 and round(n_req(M_CONF), -2) == 6500
+    # "roughly three to seven points": half the MDE in R at m_conf, five a session and one a session
+    assert "roughly three to seven points" in s0
+    assert round(mde(M_CONF, 2440) / 2 * 100) == 3 and round(mde(M_CONF, 488) / 2 * 100) == 7
     s10 = _flat(_section(_text(), "## 10."))
-    assert "about three and a half points" in s10 and round(mde(M_CONF, 2440) / 2 * 100 * 2) / 2 == 3.5
-    assert "(about eight points)" in s10
+    assert "(about three points of win rate)" in s10 and "(about seven points)" in s10
+    assert "at most three" in s0 and "312 of the 372" in s0 and "Three categories have variants that are fresh" in s0
 
 
 def test_the_more_years_figures_are_the_arithmetic():
-    """Section 18 (d): at m = 5, half the MDE in points, five and one independent trades a session, over about 976
+    """Section 18 (d): at m = m_conf, half the MDE in points, five and one independent trades a session, over about 976
     and about 2,928 sessions."""
     s18 = _flat(_section(_text(), "## 18."))
     pts = lambda n: round(mde(M_CONF, n) / 2 * 100, 1)  # noqa: E731
-    assert (pts(5 * 976), pts(976), pts(5 * 2928), pts(2928)) == (2.4, 5.5, 1.4, 3.2)
-    assert "detects about 2.4 points of win rate for a five-a-session category" in s18
-    assert "about 5.5 for a one-a-session category; about 2,928 sessions (twelve years) about 1.4 and 3.2" in s18
+    assert (pts(5 * 976), pts(976), pts(5 * 2928), pts(2928)) == (2.3, 5.2, 1.3, 3.0)
+    assert f"m = {M_CONF} detects about 2.3 points of win rate for a five-a-session category" in s18
+    assert "about 5.2 for a one-a-session category; about 2,928 sessions (twelve years) about 1.3 and 3.0" in s18
 
 
 def test_the_power_check_finds_a_planted_figure():
     t = _text()
-    assert power_problems(t.replace("| 7,300 |", "| 7,000 |"))
-    assert power_problems(t.replace("0.1547 R", "0.1500 R"))
+    assert power_problems(t.replace("| 6,544 |", "| 6,500 |"))
+    assert power_problems(t.replace("0.1465 R", "0.1500 R"))
     assert power_problems(t.replace("| 3.818 |", "| 3.800 |"))
     assert power_problems(t.replace("| 4,361 |", "| 4,906 |"))
-    assert power_problems(t.replace("| 0.2743 |", "| 0.0306 |"))
-    assert power_problems(t.replace("about 0.155 R", "about 0.212 R"))
+    assert power_problems(t.replace("| 0.3379 |", "| 0.2743 |"))
+    assert power_problems(t.replace("about 0.146 R", "about 0.155 R"))
 
 
 def test_no_grid_makes_the_operators_size_detectable_on_the_supply():
     """Section 10's claims, as arithmetic: at the book's ceiling (five trades a session, all independent) over about 490
     sessions, even one variant alone is below 80 % power at the size; from 1 to 372 hypotheses the trades needed rise by
-    less than three times; counting the picks rather than the grid makes the margin about a quarter smaller."""
+    less than three times; counting the picks rather than the grid makes the margin about 30 % smaller."""
     assert power(1, 5 * 488) < POWER
     assert n_req(1) > 5 * 488
     assert n_req(372) / n_req(1) < 3
     ratio = mde(M_CONF, 1000) / mde(372, 1000)
-    assert 0.7 < ratio < 0.8
+    assert 0.65 < ratio < 0.75  # "about 30 % smaller"
 
 
 # ------------------------------------------------------------------------------------------------ the never lines
