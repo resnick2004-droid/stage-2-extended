@@ -3,15 +3,20 @@ records commit's hook would see it, run the fast tier against it, read each test
 
     python scripts/records_measure.py apply   --tree <worktree> --kind decoy|row|rewrite --manifest <file.json>
     python scripts/records_measure.py restore --tree <worktree> --manifest <file.json>
-    python scripts/records_measure.py outcomes <junit.xml> <out.tsv>
+    python scripts/records_measure.py outcomes <junit.xml> <out.tsv> [--manifest <run>.manifest.json]
     python scripts/records_measure.py changed <out.tsv> [<out.tsv> ...] [--clean <out.tsv>]
     python scripts/records_measure.py stamp   --tree <worktree> --manifest <clean.manifest.json>
 
-**One measurement, one commit** (Q-270, the red team's B-1). Every manifest names the commit its run was made at
-(`apply` writes HEAD's; `stamp`, run just before the unmutated clean run, writes the clean run's) and the tree's state
-before it. Keep the four runs of one measurement in one folder -- `<run>.tsv` and `<run>.manifest.json` for decoy, row,
-rewrite and clean -- for `python scripts/records_scan.py --exempt ... --measurement <folder>`, which refuses runs at
-different commits and any module whose digested files changed since that commit (but for the marker line).
+**One measurement, one commit, one folder** (Q-270, the red team's B-1 and m2-1). Every manifest names the commit its
+run was made at and when the run started (`apply` writes HEAD's; `stamp`, run just before the unmutated clean run,
+writes the clean run's) and the tree's state before it. Keep the four runs of one measurement in one fresh folder --
+`<run>.manifest.json`, `<run>.xml`, `<run>.tsv` for decoy, row, rewrite and clean: `stamp` and `apply` refuse a folder
+that already holds that run's manifest, report or outcome file (`single_use`), and `outcomes --manifest` binds the
+outcome file to its manifest (its sha256 and the junit report's start, refused when the report started before the
+run: an old report). **A manifest is never edited after its run** -- bound once by `outcomes --manifest`; the one
+recorded exception is Q-270's 77de52b measurement, whose commit field was added from the reflog (`commit_source`).
+`python scripts/records_scan.py --exempt ... --measurement <folder>` refuses unbound outcome files, runs at different
+commits and any module whose digested files changed since that commit (but for the marker line).
 
 **The procedure** (Q-240, recorded in `docs/reviews/Q240_RECORDS_MARKER_MEASUREMENT_2026-12-03.md`). On a clean
 worktree at a commit, `apply --kind decoy` gives every records file (`scripts/records_scan.py`'s list: DECISIONS.md,
@@ -37,6 +42,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
@@ -143,6 +149,7 @@ def apply(tree: Path, kind: str, manifest: Path, allow_dirty: bool = False) -> d
     """Mutate and stage every tracked record. The tree must be clean -- or, with `allow_dirty` (a build's own
     uncommitted modules measured in place), hold no staged change and no change to a tracked record; `restore` then
     checks the tree is back to that state exactly."""
+    single_use(manifest)
     before = _status(tree)
     if before.strip() and not allow_dirty:
         raise SystemExit("the tree is not clean; refusing to mutate it")
@@ -165,7 +172,43 @@ def apply(tree: Path, kind: str, manifest: Path, allow_dirty: bool = False) -> d
         created.append(rel)
     if changed or created:
         git(tree, "add", "--", *changed, *created)
-    m = {"kind": kind, "commit": head(tree), "changed": changed, "created": created, "status_before": before}
+    m = {"kind": kind, "commit": head(tree), "started": time.time(), "changed": changed, "created": created,
+         "status_before": before}
+    manifest.write_text(json.dumps(m, indent=1), encoding="utf-8")
+    return m
+
+
+def single_use(manifest: Path) -> None:
+    """A measurement folder serves one measurement (Q-270, the red team's m2-1): refuse to start a run whose manifest,
+    junit report or outcome file is already there (`<run>.manifest.json`, `<run>.xml`, `<run>.tsv`), so a killed
+    re-measure can never leave an old report beside a fresh manifest."""
+    stem = manifest.name[:-len(".manifest.json")] if manifest.name.endswith(".manifest.json") else manifest.stem
+    there = [p.name for p in (manifest, manifest.with_name(f"{stem}.xml"), manifest.with_name(f"{stem}.tsv"))
+             if p.exists()]
+    if there:
+        raise SystemExit(f"the measurement folder already holds {there}: one folder serves one measurement")
+
+
+def bind(manifest: Path, junit: Path, tsv: Path) -> dict:
+    """Tie a run's outcome file to its manifest (m2-1): the manifest gains the outcome file's sha256 and the junit
+    report's own start (its `testsuite` timestamp, in epoch seconds); refused when the report started before the
+    manifest's run did (an old report beside a fresh manifest) or when the manifest is already bound. Written once,
+    by `outcomes --manifest`, right after the run; a manifest is never edited after that."""
+    import hashlib
+    from datetime import datetime
+    m = json.loads(manifest.read_text(encoding="utf-8"))
+    if "outcomes_sha256" in m:
+        raise SystemExit(f"{manifest.name} is already bound to an outcome file")
+    if "started" not in m:
+        raise SystemExit(f"{manifest.name} records no start: it was not made by this tool's apply or stamp")
+    stamps = [ts.get("timestamp") for ts in ET.parse(junit).getroot().iter("testsuite")]
+    if not stamps or not all(stamps):
+        raise SystemExit(f"{junit.name} carries no testsuite timestamp")
+    junit_start = min(datetime.fromisoformat(s).timestamp() for s in stamps)
+    if junit_start < m["started"]:
+        raise SystemExit(f"{junit.name} started before its manifest's run: an old report, refused")
+    m["junit_start"] = junit_start
+    m["outcomes_sha256"] = hashlib.sha256(tsv.read_bytes()).hexdigest()
     manifest.write_text(json.dumps(m, indent=1), encoding="utf-8")
     return m
 
@@ -179,6 +222,7 @@ def stamp(tree: Path, manifest: Path, allow_dirty: bool = False) -> dict:
     """The clean run's manifest (Q-270): the commit and the state of the tree the unmutated run is made on, written
     just before that run, so the exemption writer can tie the clean outcomes to the same commit as the three kinds.
     The same tree rule as `apply`: clean, or with `allow_dirty` no staged change and no changed record."""
+    single_use(manifest)
     before = _status(tree)
     if before.strip() and not allow_dirty:
         raise SystemExit("the tree is not clean; refusing to stamp it")
@@ -186,7 +230,8 @@ def stamp(tree: Path, manifest: Path, allow_dirty: bool = False) -> dict:
     for ln in before.splitlines():
         if ln[0] not in " ?" or ln[3:] in recs:
             raise SystemExit(f"a staged change or a changed record in the tree ({ln!r}); refusing to stamp it")
-    m = {"kind": "clean", "commit": head(tree), "changed": [], "created": [], "status_before": before}
+    m = {"kind": "clean", "commit": head(tree), "started": time.time(), "changed": [], "created": [],
+         "status_before": before}
     manifest.write_text(json.dumps(m, indent=1), encoding="utf-8")
     return m
 
@@ -285,6 +330,8 @@ def main(argv: list[str] | None = None) -> int:
     o = sub.add_parser("outcomes")
     o.add_argument("junit", type=Path)
     o.add_argument("out", type=Path)
+    o.add_argument("--manifest", type=Path, default=None,
+                   help="m2-1: bind the outcome file to its run's manifest (its sha256 and the report's start)")
     c = sub.add_parser("changed")
     c.add_argument("tsv", type=Path, nargs="+")
     c.add_argument("--clean", type=Path, default=None)
@@ -300,7 +347,12 @@ def main(argv: list[str] | None = None) -> int:
         print("restored; the tree is as it was")
     elif x.cmd == "outcomes":
         res = outcomes(x.junit)
+        if x.manifest is not None and x.out.exists():
+            raise SystemExit(f"{x.out} exists: one folder serves one measurement")
         x.out.write_text("".join(f"{k}\t{v}\n" for k, v in sorted(res.items())), encoding="utf-8")
+        if x.manifest is not None:
+            bind(x.manifest, x.junit, x.out)
+            print(f"{x.out.name} bound to {x.manifest.name}")
     else:
         res = changed([read_tsv(p) for p in x.tsv], read_tsv(x.clean) if x.clean else None)
         for mod, tests in sorted(res.items()):

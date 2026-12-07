@@ -32,19 +32,28 @@ carry the marker. Two sources name them, and the marker must cover both (tests/t
 
 **Exemptions** (`EXEMPT`, the file `tests/records_marker_exempt.txt`): a module the scan names but the measurement
 showed unchanged under all three kinds (decoy, row, rewrite) may be exempted, one line `<module>\t<digest>\t<reason>`.
-The digest is the sha256 of the module, every tests/ helper it imports (`closure`) and the package modules each uses
-directly (`code_imports`, m-3); an edit to any of them voids the exemption and the guard names the module again until
-it is marked or re-measured. A measured module can never be exempted. **A line is written only by the script**
-(Q-270): `python scripts/records_scan.py --exempt <module TAB why lines> --measurement <dir>`, the folder holding the
-four runs of one measurement -- `<run>.tsv` (`records_measure.py outcomes`) and `<run>.manifest.json`
-(`records_measure.py apply`, or `stamp` for the clean run) for decoy, row, rewrite and clean -- checks each module on
-it (`exemption_problem`: named by the scan, not measured; the four runs at one commit; every file the digest covers
-that commit's, but for the marker line; every test collected now in the clean run; run by every kind with no failed,
-errored or changed outcome; no records reader reached), takes every marker off, then computes every digest itself;
-one refusal writes nothing. The digest covers direct imports only (m-3, kept by Q-270's m-5): digesting the whole
-package reach of a survey or Mac test (a hundred files) would void its line at nearly every code commit; the writer
-instead refuses a module whose whole reach (`reach`) holds a records reader, and every code commit's full fast tier
-runs the exempt modules all the same.
+**The digest** (`digest_files`) is the sha256 of the module, every tests/ helper it imports (`closure`), the package
+modules each uses directly (`code_imports`, m-3) and -- Q-270's m2-2 -- every file of its whole transitive reach
+(`reach`) whose own code names or opens a record by the scan's own rules (`direct_reasons`). An edit to any of them,
+or a record read added anywhere in the reach, voids the exemption and the guard names the module again until it is
+marked or re-measured. Files of the reach that name no record stay outside the digest: digesting all of a survey or
+Mac test's reach (a hundred files) would void its line at nearly every code commit, and a file that starts reading a
+record joins the digest by that very edit. **The guard** (`required`, `exempt_problems`) also refuses a line whose
+module reaches one of the four named records readers of the package (`RECORD_READER_FILES`), at every run, not only
+at writing. A measured module can never be exempted. What no static rule follows stays outside: a path built from
+data, a child process's computed command, a child pytest over a computed module list (Q-240's residue).
+
+**A line is written only by the script** (Q-270): `python scripts/records_scan.py --exempt <module TAB why lines>
+--measurement <dir>`, the folder of one measurement -- `<run>.tsv` and `<run>.manifest.json` for decoy, row, rewrite
+and clean, made by `records_measure.py` (`stamp` for the clean run, `apply` for each kind, then `outcomes --manifest`,
+which binds each outcome file to its manifest by its sha256 and its report's start, m2-1; a folder serves one
+measurement). `load_measurement` refuses an outcome file not bound to its manifest, and the writer
+(`exemption_problem`) refuses a module unless: it is named by the scan and not measured; the four runs are at one
+commit; every file its digest covers is that commit's, but for the marker line, and was not dirty during a run; every
+test collected now is in the clean run; every kind ran it with no failed, errored or changed outcome; and it reaches
+none of the four named readers. Then it takes every marker off, computes every digest itself, and prints the folder
+and commit it certified from; one refusal writes nothing. **A manifest is never edited after its run** (m2-3); the one
+recorded exception is the 77de52b measurement's, whose commit field was added from the reflog (its `commit_source`).
 
 **What neither can see** (said, not hidden): a test module added after the measurement that reads a record only through
 package code. Its failure on a records commit shows at the next full fast tier -- every code commit runs it, and a
@@ -60,6 +69,7 @@ import argparse
 import ast
 import hashlib
 import sys
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -84,6 +94,32 @@ NOT_RECORD_SUFFIXES = (".py", ".csv", ".json", ".txt", ".yaml", ".yml", ".parque
 RECORD_READERS = ("extended.trace", "extended.report", "trace_check", "build_report")
 #: the package folders whose modules a test may import (the exemption digest covers them, m-3)
 CODE_DIRS = ("extended", "identity", "scripts")
+
+
+_MEMO: dict | None = None
+
+
+@contextmanager
+def _memo():
+    """Within one guard call (`required`, `exempt_problems`, `missing`), each file's imports, reasons and reach are
+    worked out once (the reach of the exempt modules is shared); outside one, nothing is cached beyond `_parse`."""
+    global _MEMO
+    outer = _MEMO
+    if outer is None:
+        _MEMO = {}
+    try:
+        yield
+    finally:
+        if outer is None:
+            _MEMO = None
+
+
+def _m(key: tuple, fn):
+    if _MEMO is None:
+        return fn()
+    if key not in _MEMO:
+        _MEMO[key] = fn()
+    return _MEMO[key]
 
 
 def _docstrings(tree: ast.AST) -> set[int]:
@@ -147,6 +183,10 @@ def _parse(path: Path) -> ast.AST | None:
 
 
 def direct_reasons(path: Path) -> set[str]:
+    return _m(("direct_reasons", str(path), str(ROOT)), lambda: _direct_reasons(path))
+
+
+def _direct_reasons(path: Path) -> set[str]:
     """Why a module's own code reads the records (empty when it does not). An unparsable module is named (refused to
     pass silently)."""
     tree = _parse(path)
@@ -180,6 +220,10 @@ def direct_reasons(path: Path) -> set[str]:
 
 
 def helper_imports(path: Path) -> list[Path]:
+    return _m(("helper_imports", str(path), str(ROOT)), lambda: _helper_imports(path))
+
+
+def _helper_imports(path: Path) -> list[Path]:
     """The helper modules of tests/ (not `test_*`) a module imports by name."""
     tree = _parse(path)
     if tree is None:
@@ -259,6 +303,10 @@ def closure(path: Path) -> list[Path]:
 
 
 def code_imports(path: Path) -> list[Path]:
+    return _m(("code_imports", str(path), str(ROOT)), lambda: _code_imports(path))
+
+
+def _code_imports(path: Path) -> list[Path]:
     """The package modules (extended/, identity/, scripts/) a module uses directly: those it imports (`extended.x`,
     `from extended import x`, a bare `x` found as scripts/x.py or identity/x.py) and those it names by file
     (`"run_clean.py"`, `"scripts/run_clean.py"`, as a script run in a child process). Direct only: the code they import
@@ -291,19 +339,12 @@ def code_imports(path: Path) -> list[Path]:
 
 
 def digest(path: Path) -> str:
-    """sha256 over the module, its tests/ helpers and the package modules each of them uses directly (`code_imports`;
-    each file's path and bytes, CRLF read as LF): an exemption holds only while none of them has changed since it was
-    measured."""
-    files = {p.resolve(): p for p in closure(path)}
-    for p in list(files.values()):
-        for c in code_imports(p):
-            files.setdefault(c.resolve(), c)
+    """sha256 over `digest_files(path)` (each file's path and bytes, CRLF read as LF): an exemption holds only while
+    none of them has changed since it was measured."""
     h = hashlib.sha256()
-    for key in sorted(files, key=lambda q: str(q).lower()):
-        p = files[key]
-        name = p.resolve().relative_to(ROOT.resolve()).as_posix() if p.resolve().is_relative_to(ROOT.resolve()) \
-            else p.name
-        h.update(name.encode("utf-8") + b"\0" + p.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    for rel in digest_files(path):
+        q = ROOT / rel
+        h.update(rel.encode("utf-8") + b"\0" + q.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return h.hexdigest()
 
 
@@ -323,38 +364,43 @@ def required(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_path: P
     """{test module: why it must carry the marker} -- the scan's and the measurement's, together. A module the scan
     names is let off only by a live exemption: listed in the exemption file with the digest it has now (measured
     unchanged under the three kinds, its code and helpers untouched since), and not measured."""
-    out: dict[str, list[str]] = {}
-    ex = exempt(exempt_path)
-    meas = set(measured(measured_path))
-    for p in test_modules(tests):
-        r = reasons(p)
-        if not r:
-            continue
-        rel = p.relative_to(ROOT).as_posix()
-        if rel in ex and rel not in meas and ex[rel][0] == digest(p):
-            continue
-        out[rel] = sorted(f"{k}: {', '.join(sorted(v))}" for k, v in r.items())
-    for rel in sorted(meas):
-        out.setdefault(rel, []).append("measured: its outcome changed under a records mutation")
-    return out
+    with _memo():
+        out: dict[str, list[str]] = {}
+        ex = exempt(exempt_path)
+        meas = set(measured(measured_path))
+        for p in test_modules(tests):
+            r = reasons(p)
+            if not r:
+                continue
+            rel = p.relative_to(ROOT).as_posix()
+            if rel in ex and rel not in meas and ex[rel][0] == digest(p) and not reached_readers(p):
+                continue
+            out[rel] = sorted(f"{k}: {', '.join(sorted(v))}" for k, v in r.items())
+        for rel in sorted(meas):
+            out.setdefault(rel, []).append("measured: its outcome changed under a records mutation")
+        return out
 
 
 def exempt_problems(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_path: Path = EXEMPT) -> list[str]:
     """Exemptions that no longer hold: the module is gone, its digest moved (it or a helper changed: re-measure it or
     mark it), it is in the measured list, or the scan no longer names it (a stale line)."""
-    out = []
-    meas = set(measured(measured_path))
-    for rel, (dg, _) in sorted(exempt(exempt_path).items()):
-        p = ROOT / rel
-        if not p.is_file():
-            out.append(f"{rel}: no such module")
-        elif rel in meas:
-            out.append(f"{rel}: measured, never exempt")
-        elif dg != digest(p):
-            out.append(f"{rel}: changed since it was measured (re-measure it, or mark it and drop the line)")
-        elif not reasons(p):
-            out.append(f"{rel}: the scan no longer names it (drop the line)")
-    return out
+    with _memo():
+        out = []
+        meas = set(measured(measured_path))
+        for rel, (dg, _) in sorted(exempt(exempt_path).items()):
+            p = ROOT / rel
+            if not p.is_file():
+                out.append(f"{rel}: no such module")
+            elif rel in meas:
+                out.append(f"{rel}: measured, never exempt")
+            elif dg != digest(p):
+                out.append(f"{rel}: changed since it was measured (re-measure it, or mark it and drop the line)")
+            elif not reasons(p):
+                out.append(f"{rel}: the scan no longer names it (drop the line)")
+            elif reached_readers(p):
+                out.append(f"{rel}: it reaches a records reader of the package ({', '.join(reached_readers(p))}): "
+                           "mark it and drop the line")
+        return out
 
 
 #: the three mutation kinds an exemption must have been measured under (scripts/records_measure.py's KINDS), and the
@@ -367,11 +413,11 @@ EXEMPT_HEADER = (
     "# Q-240: test modules the static scan names that are exempt from the records marker (scripts/records_scan.py).\n"
     "# Each was measured unchanged under all three mutations (decoy, row, rewrite) AND, read by hand, touches records "
     "only in a\n"
-    "# temporary tree or through a non-record path. <module> TAB <digest of it, its tests/ helpers and the package code "
-    "they use> TAB <why>.\n"
-    "# An edit to the module or a helper voids its line (tests/test_records_marker.py) until re-measured.\n"
-    "# Q-270: a line is written only by `python scripts/records_scan.py --exempt`, from one measurement's outcome files "
-    "and manifests, all at one commit (the digest computed, never typed).\n")
+    "# temporary tree or through a non-record path. <module> TAB <digest of it, its tests/ helpers, the package code "
+    "they use and every record-naming file of its reach> TAB <why>.\n"
+    "# An edit to any of those voids its line (tests/test_records_marker.py) until re-measured.\n"
+    "# Q-270: a line is written only by `python scripts/records_scan.py --exempt`, from one measurement's bound outcome "
+    "files and manifests, all at one commit (the digest computed, never typed).\n")
 
 
 def _rm():
@@ -398,19 +444,33 @@ def _rel(p: Path) -> str:
 
 
 def digest_files(path: Path) -> list[str]:
+    return _m(("digest_files", str(path), str(ROOT)), lambda: _digest_files(path))
+
+
+def _digest_files(path: Path) -> list[str]:
     """The files `digest` covers (relative paths, sorted): the module, its tests/ helpers and the package modules each
-    of them uses directly."""
+    of them uses directly (Q-240 m-3) -- and, Q-270's m2-2, **every file of its whole reach (`reach`) whose own code
+    names or opens a record** by the scan's own rules (`direct_reasons` not empty: a records file's name, a docs/
+    path, a Markdown glob, a whole-tree listing or walk, a records reader of the package). A record read added
+    anywhere the module reaches, or an edit to a file that already reads one, so moves the digest and voids the line."""
     files = {p.resolve(): p for p in closure(path)}
     for p in list(files.values()):
         for c in code_imports(p):
             files.setdefault(c.resolve(), c)
-    return sorted(_rel(p) for p in files.values())
+    out = {_rel(p) for p in files.values()}
+    out |= {rel for rel in reach(path) if rel not in out and direct_reasons(ROOT / rel)}
+    return sorted(out)
 
 
 def reach(path: Path) -> list[str]:
+    return _m(("reach", str(path), str(ROOT)), lambda: _reach(path))
+
+
+def _reach(path: Path) -> list[str]:
     """Every file of this repository a module reaches through its tests/ helpers and package imports, followed
-    transitively (`closure`, `code_imports`): wider than the digest, used only to refuse an exemption that reaches a
-    records reader (m-5)."""
+    transitively (`closure`, `code_imports`): wider than the digest. Its files that name or open a record join the
+    digest (`digest_files`, m2-2), and an exemption whose module reaches one of the four named readers
+    (`RECORD_READER_FILES`) is refused, at writing (m-5) and in the guard at every run (m2-2)."""
     seen: dict[Path, Path] = {}
     stack = [Path(path)]
     while stack:
@@ -421,6 +481,12 @@ def reach(path: Path) -> list[str]:
         stack.extend(helper_imports(p))
         stack.extend(code_imports(p))
     return sorted(_rel(p) for p in seen.values())
+
+
+def reached_readers(path: Path) -> list[str]:
+    """The records readers of the package (`RECORD_READER_FILES`) a module reaches (`reach`): an exemption never
+    stands beside one, at writing (`exemption_problem`) or after (`required`, `exempt_problems`; m2-2)."""
+    return sorted(set(reach(path)) & set(RECORD_READER_FILES))
 
 
 def _git_env() -> dict[str, str]:
@@ -482,8 +548,8 @@ def exemption_problem(rel: str, runs: dict[str, dict[str, str]], clean: dict[str
     - every fast-tier test of the module collected now (`collected`) is in the clean run's outcomes;
     - the clean run and each of the three kinds ran it, and no test of it failed or errored under a kind, nor has an
       outcome that differs between the kinds or from the clean run (`records_measure.changed`);
-    - its marker can be taken off (`remove_marker`'s forms), and it reaches no records reader of the package
-      (`reach`, m-5)."""
+    - its marker can be taken off (`remove_marker`'s forms), and it reaches none of the four named records readers
+      of the package (`RECORD_READER_FILES` in `reach`, m-5; the guard repeats this at every run, m2-2)."""
     RM = _rm()
     if rel in set(measured(MEASURED if measured_path is None else measured_path)):
         return "measured: never exempt"
@@ -527,10 +593,42 @@ def exemption_problem(rel: str, runs: dict[str, dict[str, str]], clean: dict[str
         return "changed under the measurement: " + ", ".join(sorted(t for v in ch.values() for t in v))
     if has_marker(p) and _unmarked(p.read_bytes()) is None:
         return "its marker is in a form `remove_marker` cannot take off"
-    readers = sorted(set(reach(p)) & set(RECORD_READER_FILES))
+    readers = reached_readers(p)
     if readers:
         return "it reaches a records reader of the package: " + ", ".join(readers)
     return None
+
+
+def load_measurement(folder: Path) -> tuple[dict[str, dict[str, str]], dict[str, str], dict[str, dict]]:
+    """One measurement's folder read for the writer -- (the three kinds' outcomes, the clean run's, the four
+    manifests) -- each outcome file **bound to its manifest** (the red team's m2-1): the manifest names the file's
+    sha256 and the junit report's start (`records_measure.py outcomes --manifest`, written once, right after the
+    run), the file's bytes have that sha256, and the report started no earlier than the manifest's run did. So an
+    old outcome file beside fresh manifests (a folder reused, a re-measure killed before its report was written) is
+    refused. ValueError names every problem."""
+    import hashlib
+    import json
+    RM = _rm()
+    probs, runs, manifests = [], {}, {}
+    for k in MEASUREMENT_RUNS:
+        tsv, man = folder / f"{k}.tsv", folder / f"{k}.manifest.json"
+        if not tsv.is_file() or not man.is_file():
+            probs.append(f"the measurement lacks {tsv.name if not tsv.is_file() else man.name}")
+            continue
+        m = json.loads(man.read_text(encoding="utf-8"))
+        manifests[k] = m
+        if not m.get("outcomes_sha256"):
+            probs.append(f"{man.name} is bound to no outcome file (records_measure.py outcomes --manifest)")
+        elif m["outcomes_sha256"] != hashlib.sha256(tsv.read_bytes()).hexdigest():
+            probs.append(f"{tsv.name} is not the outcome file {man.name} was bound to")
+        elif not isinstance(m.get("started"), (int, float)) or not isinstance(m.get("junit_start"), (int, float)) \
+                or m["junit_start"] < m["started"]:
+            probs.append(f"{man.name}: its report did not start after its run did")
+        runs[k] = RM.read_tsv(tsv)
+    if probs:
+        raise ValueError("no exemption written: " + "; ".join(probs))
+    clean = runs.pop("clean")
+    return runs, clean, manifests
 
 
 def collect_ids(rels: list[str]) -> dict[str, list[str]]:
@@ -591,12 +689,13 @@ def write_exemptions(entries: dict[str, str], runs: dict[str, dict[str, str]], c
 
 def missing(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_path: Path = EXEMPT) -> list[str]:
     """Test modules that must carry the marker and do not (a measured module that no longer exists is named too)."""
-    out = []
-    for rel, _ in sorted(required(tests, measured_path, exempt_path).items()):
-        p = ROOT / rel
-        if not p.is_file() or not has_marker(p):
-            out.append(rel)
-    return out
+    with _memo():
+        out = []
+        for rel, _ in sorted(required(tests, measured_path, exempt_path).items()):
+            p = ROOT / rel
+            if not p.is_file() or not has_marker(p):
+                out.append(rel)
+        return out
 
 
 MARK_LINE = "pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)"
@@ -704,29 +803,20 @@ def main(argv: list[str] | None = None) -> int:
                          "clean")
     a = ap.parse_args(argv)
     if a.exempt is not None:
-        import json
-        RM = _rm()
         if a.measurement is None:
             ap.error("--exempt needs --measurement")
-        need = [a.measurement / f"{k}{x}" for k in MEASUREMENT_RUNS for x in (".tsv", ".manifest.json")]
-        lost = [str(q) for q in need if not q.is_file()]
-        if lost:
-            print(f"REFUSED: the measurement lacks {lost}")
-            return 1
         entries = {}
         for ln in a.exempt.read_text(encoding="utf-8").splitlines():
             if ln.strip() and not ln.startswith("#"):
                 rel, _, why = ln.partition(chr(9))
                 entries[rel.strip()] = why.strip()
         try:
-            done = write_exemptions(
-                entries, {k: RM.read_tsv(a.measurement / f"{k}.tsv") for k in EXEMPT_KINDS},
-                RM.read_tsv(a.measurement / "clean.tsv"),
-                manifests={k: json.loads((a.measurement / f"{k}.manifest.json").read_text(encoding="utf-8"))
-                           for k in MEASUREMENT_RUNS})
+            runs, clean, manifests = load_measurement(a.measurement)
+            done = write_exemptions(entries, runs, clean, manifests=manifests)
         except ValueError as e:
             print(f"REFUSED: {e}")
             return 1
+        print(f"certified from the measurement {a.measurement.resolve()} at commit {manifests['clean']['commit']}")
         for ln in done:
             print(f"exempt {ln.split(chr(9))[0]}")
         return 0
