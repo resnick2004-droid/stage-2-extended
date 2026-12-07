@@ -85,7 +85,6 @@ from extended import features as F
 from extended import lift_bound as LB
 from extended import reader
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 DRAFT = ROOT / "prereg" / "DRAFT_F-R_resolution.md"

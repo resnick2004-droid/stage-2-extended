@@ -342,3 +342,455 @@ def test_the_measurement_mutations_are_well_formed():
         json.loads(RM.mutate_mac(b"{}", "decoy"))
     assert RM.is_record("docs/a/b.md") and RM.is_record("DECISIONS.md") and RM.is_record("config/mac_assignments.json")
     assert not RM.is_record("docs/a.py") and not RM.is_record("prereg/F-1.md") and not RM.is_record("x/docs/a.md")
+
+
+# ------------------------------------------------------------------------------- Q-270: the exemption writer
+
+EX_BODY = ('"""A planted module the scan names (a DECISIONS.md in a temporary tree)."""\nimport pytest\n\n'
+           'pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)\n\n\n'
+           'def test_a(tmp_path):\n    (tmp_path / "DECISIONS.md").write_text("x")\n\n\n'
+           'def test_b():\n    assert 1\n')
+EX_IDS = {"tests/test_ex.py": ["tests.test_ex::test_a", "tests.test_ex::test_b"]}
+
+
+def _g(root: Path, *args: str) -> str:
+    env = {k: v for k, v in __import__("os").environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True, env=env).stdout
+
+
+def _ex_world(tmp_path, monkeypatch):
+    """A throwaway repository (ROOT) holding the planted module at one commit, its four-run measurement at that commit
+    all passing, and an exemption file with one old line."""
+    monkeypatch.setattr(RS, "ROOT", tmp_path)
+    monkeypatch.setattr(RS, "TESTS", tmp_path / "tests")
+    p = _module(tmp_path, "test_ex.py", EX_BODY)
+    _module(tmp_path, "test_other.py", "def test_c():\n    pass\n")
+    _g(tmp_path, "init", "-q", "-b", "main")
+    _g(tmp_path, "config", "user.email", "t@example.invalid")
+    _g(tmp_path, "config", "user.name", "t")
+    _g(tmp_path, "add", "tests")
+    _g(tmp_path, "commit", "-q", "--no-verify", "-m", "measured")
+    commit = _g(tmp_path, "rev-parse", "HEAD").strip()
+    RS._parse.cache_clear()
+    RS._at_commit.cache_clear()
+    measured, ex = tmp_path / "measured.txt", tmp_path / "exempt.txt"
+    measured.write_text("# none\n", encoding="utf-8")
+    ex.write_text("# an old header\ntests/test_kept.py\tabc\tkept as it was\n", encoding="utf-8")
+    run = {"tests.test_ex::test_a": "passed", "tests.test_ex::test_b": "passed", "tests.test_other::test_c": "passed"}
+    man = {k: {"kind": k, "commit": commit, "status_before": ""} for k in RS.MEASUREMENT_RUNS}
+    return p, measured, ex, run, man
+
+
+def _write(entries, runs, clean, ex, measured, man, collected=None):
+    return RS.write_exemptions(entries, runs, clean, ex, measured, manifests=man,
+                               collected={k: list(v) for k, v in EX_IDS.items()} if collected is None else collected)
+
+
+def test_the_writer_exempts_only_on_an_unchanged_three_kind_measurement_and_computes_the_digest(tmp_path, monkeypatch):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    done = _write({"tests/test_ex.py": "its DECISIONS.md is a tmp tree's"}, runs, dict(run), ex, measured, man)
+    RS._parse.cache_clear()
+    assert not RS.has_marker(p)                                            # the marker is taken off ...
+    assert done == [f"tests/test_ex.py\t{RS.digest(p)}\tits DECISIONS.md is a tmp tree's"]   # ... then the digest
+    assert RS.exempt(ex) == {"tests/test_ex.py": (RS.digest(p), "its DECISIONS.md is a tmp tree's"),
+                             "tests/test_kept.py": ("abc", "kept as it was")}
+    assert RS.missing(tmp_path / "tests", measured, ex) == []                # the exemption holds in the guard
+    compile(p.read_text(encoding="utf-8"), str(p), "exec")
+    # rewritten from the same measurement with the marker already off: the marker line is the one edit allowed
+    RS._at_commit.cache_clear()
+    assert _write({"tests/test_ex.py": "again"}, runs, dict(run), ex, measured, man)
+
+
+def test_b1_a_module_edited_after_its_measurement_is_refused_from_the_old_outcome_files(tmp_path, monkeypatch):
+    """The red team's B-1: the guard voids an exemption when the module changes; rerunning the writer on the old
+    outcome files must not restore it. The edit (a read of this tree's log) is refused, committed or not; so is a new
+    helper the module imports that the measured commit did not hold, and a measurement whose runs are at two
+    commits."""
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    _write({"tests/test_ex.py": "measured unchanged"}, runs, dict(run), ex, measured, man)
+    assert RS.missing(tmp_path / "tests", measured, ex) == []
+    p.write_text(p.read_text(encoding="utf-8") + '\n\ndef test_c():\n    assert open("DECISIONS.md").read()\n',
+                 encoding="utf-8")
+    RS._parse.cache_clear()
+    assert RS.missing(tmp_path / "tests", measured, ex) == ["tests/test_ex.py"]   # the guard sees the edit
+    before = ex.read_bytes()
+    with pytest.raises(ValueError, match="tests/test_ex.py changed since the measured commit"):
+        _write({"tests/test_ex.py": "rerun on the old files"}, runs, dict(run), ex, measured, man)
+    _g(tmp_path, "add", "tests")
+    _g(tmp_path, "commit", "-q", "--no-verify", "-m", "edited")                 # committed: still not what was measured
+    RS._at_commit.cache_clear()
+    with pytest.raises(ValueError, match="changed since the measured commit"):
+        _write({"tests/test_ex.py": "rerun on the old files"}, runs, dict(run), ex, measured, man)
+    assert ex.read_bytes() == before
+    assert RS.missing(tmp_path / "tests", measured, ex) == ["tests/test_ex.py"]   # the guard still names it
+
+
+def test_b1_a_helper_added_after_the_measurement_and_runs_at_two_commits_are_refused(tmp_path, monkeypatch):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    _module(tmp_path, "ex_helper.py", "X = 1\n")                              # untracked, imported only now
+    p.write_text("import ex_helper\n" + p.read_text(encoding="utf-8"), encoding="utf-8")
+    RS._parse.cache_clear()
+    with pytest.raises(ValueError, match="tests/ex_helper.py is not in the measured commit"):
+        _write({"tests/test_ex.py": "x"}, runs, dict(run), ex, measured, man)
+    p.write_text(EX_BODY, encoding="utf-8")
+    RS._parse.cache_clear()
+    two = {**man, "rewrite": {**man["rewrite"], "commit": "0" * 40}}
+    with pytest.raises(ValueError, match="the four runs' commits differ"):
+        _write({"tests/test_ex.py": "x"}, runs, dict(run), ex, measured, two)
+    dirty = {**man, "row": {**man["row"], "status_before": " M tests/test_ex.py\n"}}
+    with pytest.raises(ValueError, match="was changed in the tree when the measurement ran"):
+        _write({"tests/test_ex.py": "x"}, runs, dict(run), ex, measured, dirty)
+
+
+@pytest.mark.parametrize("case,why", [
+    ("measured", "measured: never exempt"),
+    ("changed_rewrite", "changed under the measurement: tests.test_ex::test_b"),
+    ("failed_in_all", "changed under the measurement: tests.test_ex::test_a"),
+    ("skipped_in_row", "changed under the measurement: tests.test_ex::test_a"),
+    ("skipped_in_all_kinds", "changed under the measurement: tests.test_ex::test_a"),        # m-1: the clean compare
+    ("absent_from_row", "the row run did not run it"),
+    ("absent_from_clean", "collected now but not in the clean run: tests.test_ex::test_a, tests.test_ex::test_b"),
+    ("collected_new_test", "collected now but not in the clean run: tests.test_ex::test_new"),
+    ("not_collected", "its tests were not collected now"),
+    ("two_kinds", "the measurement must hold the three kinds"),
+    ("no_manifests", "no manifests: the runs are tied to no commit"),
+    ("manifest_kind", "the row run's manifest is of kind 'decoy'"),
+    ("manifest_no_commit", "the clean run's manifest names no commit"),
+    ("three_manifests", "the measurement must hold the four runs"),
+    ("not_named", "the scan does not name it"),
+    ("no_reason", "no reason given"),
+])
+def test_the_writer_refuses_and_writes_nothing(tmp_path, monkeypatch, case, why):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    clean, rel, reason = dict(run), "tests/test_ex.py", "a reason"
+    collected = {k: list(v) for k, v in EX_IDS.items()}
+    if case == "measured":
+        measured.write_text("tests/test_ex.py\n", encoding="utf-8")
+    elif case == "changed_rewrite":
+        runs["rewrite"]["tests.test_ex::test_b"] = "failed"
+    elif case == "failed_in_all":
+        for k in runs:
+            runs[k]["tests.test_ex::test_a"] = "failed"
+        clean["tests.test_ex::test_a"] = "failed"                          # failing alike in every run still refuses
+    elif case == "skipped_in_row":
+        runs["row"]["tests.test_ex::test_a"] = "skipped"
+    elif case == "skipped_in_all_kinds":
+        for k in runs:                                                     # the kinds agree; only the clean run differs
+            runs[k]["tests.test_ex::test_a"] = "skipped"
+    elif case == "absent_from_row":
+        runs["row"] = {t: k for t, k in run.items() if not t.startswith("tests.test_ex::")}
+    elif case == "absent_from_clean":
+        clean = {t: k for t, k in run.items() if not t.startswith("tests.test_ex::")}
+    elif case == "collected_new_test":
+        collected["tests/test_ex.py"].append("tests.test_ex::test_new")
+    elif case == "not_collected":
+        collected = {}
+    elif case == "two_kinds":
+        del runs["rewrite"]
+    elif case == "no_manifests":
+        man = None
+    elif case == "manifest_kind":
+        man["row"] = {**man["row"], "kind": "decoy"}
+    elif case == "manifest_no_commit":
+        man["clean"] = {**man["clean"], "commit": ""}
+    elif case == "three_manifests":
+        del man["clean"]
+    elif case == "not_named":
+        rel = "tests/test_other.py"
+    elif case == "no_reason":
+        reason = "  "
+    before, src = ex.read_bytes(), p.read_bytes()
+    with pytest.raises(ValueError, match="no exemption written") as e:
+        RS.write_exemptions({rel: reason}, runs, clean, ex, measured, manifests=man, collected=collected)
+    assert why in str(e.value), str(e.value)
+    assert ex.read_bytes() == before and p.read_bytes() == src             # nothing written, the marker kept
+
+
+def test_one_refusal_writes_no_line_for_the_others(tmp_path, monkeypatch):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.EXEMPT_KINDS}
+    before = ex.read_bytes()
+    with pytest.raises(ValueError):
+        _write({"tests/test_ex.py": "ok", "tests/test_gone.py": "no such"}, runs, dict(run), ex, measured, man)
+    assert ex.read_bytes() == before and RS.has_marker(p)
+
+
+def test_m2_every_marker_comes_off_before_any_digest_when_one_entry_is_anothers_helper(tmp_path, monkeypatch):
+    """m-2: `test_ex` (written first) imports `test_ex2`; both lines must hold once written, so the helper's marker
+    must be off before the importer's digest is taken."""
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    q = _module(tmp_path, "test_ex2.py", EX_BODY)
+    p.write_text("import test_ex2\n" + EX_BODY, encoding="utf-8")
+    _g(tmp_path, "add", "tests")
+    _g(tmp_path, "commit", "-q", "--no-verify", "-m", "two")
+    c = _g(tmp_path, "rev-parse", "HEAD").strip()
+    man = {k: {**v, "commit": c} for k, v in man.items()}
+    RS._parse.cache_clear()
+    RS._at_commit.cache_clear()
+    run2 = {**run, "tests.test_ex2::test_a": "passed", "tests.test_ex2::test_b": "passed"}
+    runs = {k: dict(run2) for k in RS.EXEMPT_KINDS}
+    ids = {**EX_IDS, "tests/test_ex2.py": ["tests.test_ex2::test_a", "tests.test_ex2::test_b"]}
+    RS.write_exemptions({"tests/test_ex.py": "a", "tests/test_ex2.py": "b"}, runs, dict(run2), ex, measured,
+                        manifests=man, collected=ids)
+    RS._parse.cache_clear()
+    probs = [x for x in RS.exempt_problems(tmp_path / "tests", measured, ex) if not x.startswith("tests/test_kept")]
+    assert probs == [] and not RS.has_marker(q) and not RS.has_marker(p)
+    assert RS.missing(tmp_path / "tests", measured, ex) == []
+
+
+def test_a_records_reader_in_the_reach_refuses(tmp_path, monkeypatch):
+    """m-5: an exempt module may not reach a records reader of the package, even past the digest's direct imports."""
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    (tmp_path / "extended").mkdir()
+    (tmp_path / "extended" / "mid.py").write_text("from extended import report\n", encoding="utf-8")
+    (tmp_path / "extended" / "report.py").write_text("X = 1\n", encoding="utf-8")
+    p.write_text("from extended import mid\n" + EX_BODY, encoding="utf-8")
+    _g(tmp_path, "add", "tests", "extended")
+    _g(tmp_path, "commit", "-q", "--no-verify", "-m", "reach")
+    c = _g(tmp_path, "rev-parse", "HEAD").strip()
+    man = {k: {**v, "commit": c} for k, v in man.items()}
+    RS._parse.cache_clear()
+    assert "extended/report.py" not in RS.digest_files(p) and "extended/report.py" in RS.reach(p)
+    with pytest.raises(ValueError, match="reaches a records reader of the package: extended/report.py"):
+        _write({"tests/test_ex.py": "x"}, {k: dict(run) for k in RS.EXEMPT_KINDS}, dict(run), ex, measured, man)
+
+
+@pytest.mark.parametrize("before,after", [
+    ("import pytest\n\npytestmark = pytest.mark.records  # Q-240\n\nX = 1\n", "import pytest\n\n\nX = 1\n"),
+    ("import pytest\npytestmark = [pytest.mark.slow, pytest.mark.records]\n", "import pytest\npytestmark = [pytest.mark.slow]\n"),
+    ("import pytest\npytestmark = (pytest.mark.records, pytest.mark.heavy)\n",
+     "import pytest\npytestmark = [pytest.mark.heavy]\n"),
+    ("import pytest\npytestmark: list = [pytest.mark.records, pytest.mark.slow]\n",          # m-3: the annotated form
+     "import pytest\npytestmark: list = [pytest.mark.slow]\n"),
+    ("import pytest\npytestmark: object = pytest.mark.records\nX = 1\n", "import pytest\nX = 1\n"),
+])
+def test_remove_marker_takes_off_only_the_records_mark(tmp_path, before, after):
+    for nl in ("\n", "\r\n"):
+        p = tmp_path / "test_r.py"
+        p.write_bytes(before.replace("\n", nl).encode())                     # bytes: the line ending as given
+        RS._parse.cache_clear()
+        assert RS.has_marker(p) and RS.remove_marker(p)
+        assert p.read_bytes() == after.replace("\n", nl).encode()
+        RS._parse.cache_clear()
+        assert not RS.has_marker(p) and not RS.remove_marker(p)            # once only
+
+
+def _bound_folder(m: Path, run: dict, man: dict) -> None:
+    """A measurement folder whose four outcome files are bound to their manifests (m2-1), as
+    `records_measure.py outcomes --manifest` leaves them."""
+    import hashlib
+    import json
+    m.mkdir(exist_ok=True)
+    for k in RS.MEASUREMENT_RUNS:
+        tsv = m / f"{k}.tsv"
+        tsv.write_text("".join(f"{t}\t{o}\n" for t, o in run.items()), encoding="utf-8")
+        bound = {**man[k], "started": 1000.0, "junit_start": 1001.0,
+                 "outcomes_sha256": hashlib.sha256(tsv.read_bytes()).hexdigest()}
+        (m / f"{k}.manifest.json").write_text(json.dumps(bound), encoding="utf-8")
+
+
+def test_the_cli_writes_through_the_checks(tmp_path, monkeypatch, capsys):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    monkeypatch.setattr(RS, "EXEMPT", ex)
+    monkeypatch.setattr(RS, "MEASURED", measured)
+    monkeypatch.setattr(RS, "collect_ids", lambda rels: {r: list(EX_IDS.get(r, [])) for r in rels})
+    m = tmp_path / "measurement"
+    _bound_folder(m, run, man)
+    entries = tmp_path / "entries.tsv"
+    entries.write_text("# module TAB why\ntests/test_ex.py\tits DECISIONS.md is a tmp tree's\n", encoding="utf-8")
+    args = ["--exempt", str(entries), "--measurement", str(m)]
+    assert RS.main(args) == 0
+    out = capsys.readouterr().out
+    assert "exempt tests/test_ex.py" in out                                     # m2-3: the provenance printed
+    assert f"certified from the measurement {m.resolve()} at commit {man['clean']['commit']}" in out
+    assert RS.exempt(ex)["tests/test_ex.py"][0] == RS.digest(p)
+    (m / "rewrite.tsv").write_text("tests.test_ex::test_a\terror\ntests.test_ex::test_b\tpassed\n", encoding="utf-8")
+    entries.write_text("tests/test_ex.py\tagain\n", encoding="utf-8")
+    before = ex.read_bytes()
+    assert RS.main(args) == 1 and "rewrite.tsv is not the outcome file" in capsys.readouterr().out
+    (m / "clean.manifest.json").unlink()
+    assert RS.main(args) == 1 and "lacks clean.manifest.json" in capsys.readouterr().out
+    assert ex.read_bytes() == before
+
+
+@pytest.mark.parametrize("case,why", [
+    ("unbound", "row.manifest.json is bound to no outcome file"),
+    ("sha", "decoy.tsv is not the outcome file decoy.manifest.json was bound to"),
+    ("old_report", "clean.manifest.json: its report did not start after its run did"),
+    ("no_start", "rewrite.manifest.json: its report did not start after its run did"),
+])
+def test_m2_1_an_outcome_file_not_bound_to_its_manifest_is_refused(tmp_path, monkeypatch, case, why):
+    import json
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    m = tmp_path / "measurement"
+    _bound_folder(m, run, man)
+    if case == "unbound":
+        j = json.loads((m / "row.manifest.json").read_text(encoding="utf-8"))
+        del j["outcomes_sha256"]
+        (m / "row.manifest.json").write_text(json.dumps(j), encoding="utf-8")
+    elif case == "sha":
+        (m / "decoy.tsv").write_text("tests.test_ex::test_a\tpassed\n", encoding="utf-8")
+    elif case == "old_report":
+        j = json.loads((m / "clean.manifest.json").read_text(encoding="utf-8"))
+        j["junit_start"] = j["started"] - 1
+        (m / "clean.manifest.json").write_text(json.dumps(j), encoding="utf-8")
+    elif case == "no_start":
+        j = json.loads((m / "rewrite.manifest.json").read_text(encoding="utf-8"))
+        del j["started"]
+        (m / "rewrite.manifest.json").write_text(json.dumps(j), encoding="utf-8")
+    with pytest.raises(ValueError, match="no exemption written") as e:
+        RS.load_measurement(m)
+    assert why in str(e.value), str(e.value)
+
+
+def _junit(path: Path) -> None:
+    """A one-test junit report whose testsuite started now (pytest's own form, local time with its offset), a moment
+    after the manifest was stamped -- as a real run starts seconds after its stamp (the clock's microsecond rounding
+    would otherwise let a report made in the same tick read as earlier)."""
+    import time
+    from datetime import datetime
+    time.sleep(0.05)
+    ts = datetime.now().astimezone().isoformat()
+    path.write_text(f'<testsuites><testsuite name="pytest" timestamp="{ts}" tests="1">'
+                    '<testcase classname="tests.test_ex" name="test_a" time="0.1"/></testsuite></testsuites>',
+                    encoding="utf-8")
+
+
+def test_m2_1_a_reused_folder_with_fresh_manifests_over_old_outcome_files_is_refused(tmp_path):
+    """The red team's stale_demo: a measurement folder is reused at a later commit -- fresh manifests, the old
+    reports and outcome files left (a re-measure killed before its report was written). `stamp` and `apply` refuse
+    the folder; a hand-written fresh manifest is bound to nothing; and binding the old report to a fresh manifest is
+    refused, its report having started before the run."""
+    import json
+    t = tmp_path / "t"
+    (t / "docs").mkdir(parents=True)
+    (t / "docs" / "a.md").write_text("# a\n", encoding="utf-8")
+    _g(t.parent, "init", "-q", "-b", "main", str(t))
+    _g(t, "config", "user.email", "t@example.invalid")
+    _g(t, "config", "user.name", "t")
+    _g(t, "add", "docs")
+    _g(t, "commit", "-q", "--no-verify", "-m", "c1")
+    m = tmp_path / "measurement"
+    m.mkdir()
+    RM.stamp(t, m / "clean.manifest.json")                       # the first measurement's clean run ...
+    _junit(m / "clean.xml")                                      # ... and its report, written after it started
+    assert RM.main(["outcomes", str(m / "clean.xml"), str(m / "clean.tsv"), "--manifest",
+                    str(m / "clean.manifest.json")]) == 0
+    first = json.loads((m / "clean.manifest.json").read_text(encoding="utf-8"))
+    assert first["outcomes_sha256"] and first["junit_start"] >= first["started"]
+    with pytest.raises(SystemExit, match="already bound"):       # a manifest is bound once
+        RM.bind(m / "clean.manifest.json", m / "clean.xml", m / "clean.tsv")
+    (tmp_path / "hand.manifest.json").write_text(json.dumps({"kind": "clean", "commit": first["commit"]}),
+                                                 encoding="utf-8")
+    with pytest.raises(SystemExit, match="records no start"):    # a manifest written by hand, not by stamp or apply
+        RM.bind(tmp_path / "hand.manifest.json", m / "clean.xml", m / "clean.tsv")
+    with pytest.raises(SystemExit, match="one folder serves one measurement"):
+        RM.stamp(t, m / "clean.manifest.json")                   # the folder reused: refused
+    (m / "clean.manifest.json").unlink()                         # a fresh manifest by hand, the old files kept
+    with pytest.raises(SystemExit, match="one folder serves one measurement"):
+        RM.stamp(t, m / "clean.manifest.json")                   # the old report and outcome file still refuse it
+    (m / "clean.tsv").unlink()
+    (m / "clean.xml").rename(tmp_path / "old.xml")
+    RM.stamp(t, m / "clean.manifest.json")                       # a fresh run's manifest, now ...
+    (tmp_path / "old.xml").rename(m / "clean.xml")               # ... and the old report put back as if it were its
+    with pytest.raises(SystemExit, match="started before its manifest's run"):
+        RM.main(["outcomes", str(m / "clean.xml"), str(m / "clean.tsv"), "--manifest",
+                 str(m / "clean.manifest.json")])
+    with pytest.raises(SystemExit, match="one folder serves one measurement"):
+        RM.main(["outcomes", str(m / "clean.xml"), str(m / "clean.tsv"), "--manifest",
+                 str(m / "clean.manifest.json")])                # its outcome file was written: not again
+
+
+def test_m2_2_a_reader_two_imports_away_voids_the_line_in_the_guard_itself(tmp_path, monkeypatch):
+    """m2-2: `test_ex` imports `extended/a.py`, which imports `extended/b.py` (outside the direct digest, naming no
+    record). Once exempt, an edit making `b.py` read the real log -- or import a records reader of the package --
+    must make the guard (`missing`, `exempt_problems`), not only the writer, name the module again."""
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    (tmp_path / "extended").mkdir()
+    (tmp_path / "extended" / "a.py").write_text("from extended import b\n", encoding="utf-8")
+    b = tmp_path / "extended" / "b.py"
+    b.write_text("X = 1\n", encoding="utf-8")
+    (tmp_path / "extended" / "report.py").write_text("Y = 2\n", encoding="utf-8")
+    p.write_text("from extended import a\n" + EX_BODY, encoding="utf-8")
+    _g(tmp_path, "add", "tests", "extended")
+    _g(tmp_path, "commit", "-q", "--no-verify", "-m", "reach")
+    c = _g(tmp_path, "rev-parse", "HEAD").strip()
+    man = {k: {**v, "commit": c} for k, v in man.items()}
+    RS._parse.cache_clear()
+    _write({"tests/test_ex.py": "x"}, {k: dict(run) for k in RS.EXEMPT_KINDS}, dict(run), ex, measured, man)
+    RS._parse.cache_clear()
+    tests = tmp_path / "tests"
+    assert "extended/b.py" not in RS.digest_files(p) and "extended/b.py" in RS.reach(p)
+    mine = lambda: [x for x in RS.exempt_problems(tests, measured, ex) if x.startswith("tests/test_ex.py")]  # noqa
+    assert RS.missing(tests, measured, ex) == [] and mine() == []
+    b.write_text('from pathlib import Path\nTEXT = (Path(".") / "DECISIONS.md").read_text()\n', encoding="utf-8")
+    RS._parse.cache_clear()
+    assert "extended/b.py" in RS.digest_files(p)                 # the record read joins the digest ...
+    assert RS.missing(tests, measured, ex) == ["tests/test_ex.py"]                # ... and the guard names it
+    assert len(mine()) == 1 and "changed since" in mine()[0], mine()
+    b.write_text("from extended import report\n", encoding="utf-8")  # a named records reader two imports away
+    RS._parse.cache_clear()
+    assert RS.reached_readers(p) == ["extended/report.py"]
+    assert "extended/b.py" in RS.digest_files(p)                 # importing a reader is a record reach by the scan's
+    assert RS.missing(tests, measured, ex) == ["tests/test_ex.py"]   # rules: the guard names it (and the reach check
+    assert len(mine()) == 1 and "changed since" in mine()[0], mine()  # alone, the next test)
+
+
+def test_m2_2_a_named_reader_reached_voids_a_line_whose_digest_still_holds(tmp_path, monkeypatch):
+    """The guard's own reader check, apart from the digest: a line whose digest is current but whose module reaches
+    one of the four named readers is refused by `required` and `exempt_problems`."""
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    (tmp_path / "extended").mkdir()
+    (tmp_path / "extended" / "a.py").write_text("from extended import report\n", encoding="utf-8")
+    (tmp_path / "extended" / "report.py").write_text("Y = 2\n", encoding="utf-8")
+    p.write_text("from extended import a\n" + EX_BODY.replace(
+        "pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)\n", ""),
+        encoding="utf-8")
+    RS._parse.cache_clear()
+    ex.write_text(f"tests/test_ex.py\t{RS.digest(p)}\ta line made by hand for the test\n", encoding="utf-8")
+    tests = tmp_path / "tests"
+    assert RS.missing(tests, measured, ex) == ["tests/test_ex.py"]
+    assert RS.exempt_problems(tests, measured, ex) == [
+        "tests/test_ex.py: it reaches a records reader of the package (extended/report.py): mark it and drop the line"]
+
+
+def test_collect_ids_reads_the_fast_tier_ids_in_the_outcomes_form(tmp_path, monkeypatch):
+    monkeypatch.setattr(RS, "ROOT", tmp_path)
+    _module(tmp_path, "test_col.py", "import pytest\n\n\nclass TestK:\n    def test_a(self):\n        pass\n\n\n"
+            "@pytest.mark.parametrize('x', ['a::b'])\ndef test_p(x):\n    pass\n\n\n"
+            "@pytest.mark.slow\ndef test_slow():\n    pass\n")
+    (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n    slow: s\n    heavy: h\n", encoding="utf-8")
+    got = RS.collect_ids(["tests/test_col.py"])
+    assert got == {"tests/test_col.py": ["tests.test_col.TestK::test_a", "tests.test_col::test_p[a::b]"]}
+
+
+def test_the_stamp_and_apply_manifests_name_head(tmp_path):
+    t = tmp_path / "t"
+    (t / "docs").mkdir(parents=True)
+    (t / "docs" / "a.md").write_text("# a\n\n| x | y |\n|---|---|\n| 1 | 2 |\n", encoding="utf-8")
+    _g(t.parent, "init", "-q", "-b", "main", str(t))
+    _g(t, "config", "user.email", "t@example.invalid")
+    _g(t, "config", "user.name", "t")
+    _g(t, "add", "docs")
+    _g(t, "commit", "-q", "--no-verify", "-m", "c")
+    head = _g(t, "rev-parse", "HEAD").strip()
+    s = RM.stamp(t, tmp_path / "clean.manifest.json")
+    assert s["kind"] == "clean" and s["commit"] == head and s["status_before"] == ""
+    a = RM.apply(t, "row", tmp_path / "row.manifest.json")
+    assert a["commit"] == head and a["kind"] == "row"
+    with pytest.raises(SystemExit):
+        RM.stamp(t, tmp_path / "x.json")                                   # the tree is mutated: refused
+    RM.restore(t, tmp_path / "row.manifest.json")
+    assert RM.junit_id("tests/test_x.py::K::t[a::b]") == "tests.test_x.K::t[a::b]"
+
+
+def test_q270s_measured_module_stays_marked_and_no_exemption_names_a_measured_module():
+    """Q-270's re-measure: test_mac_packages.py reads docs/OPERATOR_SETUP.md (it failed under the decoy and the
+    rewrite), so it is measured; and no exemption line names a measured module."""
+    assert "tests/test_mac_packages.py" in RS.measured()
+    assert RS.has_marker(ROOT / "tests" / "test_mac_packages.py")
+    assert not set(RS.exempt()) & set(RS.measured())
