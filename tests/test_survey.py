@@ -53,7 +53,6 @@ import survey_world as W   # noqa: E402  (tests/ is on sys.path under pytest's r
 W42, APPLY = W.load_w42(patch_shas=False)
 from extended import survey as SV  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 
 @pytest.fixture(scope="module", autouse=True)

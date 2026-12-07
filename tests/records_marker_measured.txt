@@ -2,6 +2,8 @@
 # procedure: docs/reviews/Q240_RECORDS_MARKER_MEASUREMENT_2026-12-03.md). Each must carry the records marker
 # (tests/test_records_marker.py). Sorted, one a line; names only.
 # The rewrite pass (the red team's B-1 (2)) added its module below as well.
+# Q-270's re-measure (the three kinds over every module the scan names) added test_mac_packages.py: it reads docs/OPERATOR_SETUP.md.
+# Q-270's m2 re-measure at the merge of master 31de98c added test_mac_supply.py: Q-272's cite test reads DECISIONS.md (E-357).
 tests/test_archive_queue.py
 tests/test_bon_draft.py
 tests/test_calendar_fomc_minutes.py
@@ -26,6 +28,8 @@ tests/test_lever_space_declared.py
 tests/test_lever_space_firms.py
 tests/test_lift_one_sample2.py
 tests/test_mac_agent.py
+tests/test_mac_packages.py
+tests/test_mac_supply.py
 tests/test_measures_doc.py
 tests/test_place_records.py
 tests/test_plateau_classes.py
