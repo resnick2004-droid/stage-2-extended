@@ -35,6 +35,12 @@ vendored read-only. The charter is [`CHARTER.md`](CHARTER.md); the decision log 
 
 ## The objective (CHARTER section 2)
 
+> **Amended 2026-12-07 (the operator, E-372).** Small predictive value counts: a trigger or feature that lifts the win
+> rate at a given reward-to-risk is scored on the real path beside the zero-edge reading (its form declared and
+> red-teamed in each family file), not only held by the no-harm floor. Build on answers on record (fix the dials
+> already set; search only open ones). Latency is a manual-entry grace period (5, 3, 2 minutes; never below 2). One
+> trade per account per day and no two positions at once are the operator's own rules; five accounts in all.
+
 **Judged on the user's journey (the operator, E-207, E-210; amending E-008):** a user's best journey to making money --
 least bankroll, fastest, cheapest pass and payout, steady income, least ruin -- under zero edge (direction removed,
 each outcome redrawn at its bracket's driftless odds; the coin is the evaluation's, not the playbook's: each design's

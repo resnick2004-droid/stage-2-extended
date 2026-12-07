@@ -18,7 +18,6 @@ from extended import synthetic_bars as sb
 
 import feature_reference as ref
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 SEED_SPRING, SEED_REF, SEED_DST, SEED_ROLL = 20261120, 20261121, 20261122, 20261123
 

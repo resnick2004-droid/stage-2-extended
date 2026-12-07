@@ -21,6 +21,12 @@ documented, is a valid close.
 
 ## 2. The objective: the user's journey to making money
 
+> **Amended 2026-12-07 (the operator, E-372).** Small predictive value counts: a trigger or feature that lifts the win
+> rate at a given reward-to-risk is scored on the real path beside the zero-edge reading (its form declared and
+> red-teamed in each family file), not only held by the no-harm floor. Build on answers on record (fix the dials
+> already set; search only open ones). Latency is a manual-entry grace period (5, 3, 2 minutes; never below 2). One
+> trade per account per day and no two positions at once are the operator's own rules; five accounts in all.
+
 **The objective (the operator, E-207; E-210).** Find the way of running prop-firm accounts that gives a real user the
 best journey to making money: the least bankroll needed, the fastest and cheapest path to a pass and a payout, a steady
 income after that, and the lowest chance of going broke first. Topstep $50K first, then other firms, each on its own

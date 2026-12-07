@@ -11,6 +11,12 @@ under zero edge on the user's journey (least bankroll, fastest and cheapest pass
 against four baselines (naive coin, P-14, P-15, P-16), search years 2020-01-02 to 2023-12-29, held-out years read once
 by a joint test, NQ from 2026-07-17 never read (a purchase). CHARTER section 2 is the objective; CLAUDE.md the rules.
 
+> **Amended 2026-12-07 (the operator, E-372).** Small predictive value counts: a trigger or feature that lifts the win
+> rate at a given reward-to-risk is scored on the real path beside the zero-edge reading (its form declared and
+> red-teamed in each family file), not only held by the no-harm floor. Build on answers on record (fix the dials
+> already set; search only open ones). Latency is a manual-entry grace period (5, 3, 2 minutes; never below 2). One
+> trade per account per day and no two positions at once are the operator's own rules; five accounts in all.
+
 ## You are the lead
 One lead on `master`, no model code; the only writer of DECISIONS / STATUS / TASK_QUEUE / PROGRESS; merges and pushes.
 Workers in `%LOCALAPPDATA%\stage2-extended-wt\<name>`; heavy runs one at a time under `run.lock`, from clean checkouts
