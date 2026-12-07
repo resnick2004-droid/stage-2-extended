@@ -107,6 +107,21 @@ def test_an_arm_keeps_its_keys_only_and_its_values_are_unchanged():
     assert set(c) == {"design", "real", "baselines"}
 
 
+def test_the_residue_filter_reads_a_per_unit_retention_of_numpy_made_objects():
+    """Q-276 (the Q-275 review's r-2): the retained check's residue filter is narrowed to numpy's `_stride_tricks_impl`
+    file (the residue the review measured); a plant keeping `np.mean` scalars a unit is read above the check's bound
+    under it, unfiltered it reads the same, and the first form's frame-wide filter (the mutant) reads it below the
+    bound: the control can fail. The retained check prints the filtered-out bytes beside its readings."""
+    out = _child("residue-control")
+    assert out["ok"], out["problems"]
+    g = out["growth_kb_a_unit"]
+    assert g["narrow"] > 2.0 and g["none"] > 2.0 and g["wide"] < 2.0, g
+    assert g["wide"] < g["narrow"] / 2, g
+    kept = _child("retained")
+    assert set(kept["filtered_out_kb"]) == {f"{a}:{w}:{s}" for a in ("baseline", "design", "real")
+                                            for w in ("new", "old") for s in (32, 64)}
+
+
 # ------------------------------------------------------------------------------------------------ in process
 
 

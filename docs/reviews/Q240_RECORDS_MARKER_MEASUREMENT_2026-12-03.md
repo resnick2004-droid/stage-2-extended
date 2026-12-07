@@ -139,3 +139,100 @@ re-run this procedure when such a test is added (`scripts/records_measure.py`; l
 The three kinds insert, append and rewrite; a dependence on a record's content that none of them disturbs (a test that
 reads one particular row's wording, through package code) is the residue. The scan marks every module whose own code
 names a record, scans the whole tree or drives a known records reader, which is where such a dependence is written.
+
+## The fourth pass: Q-270's re-measure and the exemptions it allowed (wt/wt-verify, 2026-12-05 and 2026-12-06)
+
+The brief (`docs/briefs/Q-270_2026-12-05.md`): measure what the records tier costs, then narrow it only by the guarded
+route. **The timing** came from one serial junit run of the whole fast tier on the clean worktree at 77de52b (the
+per-module seconds summed from it); the figures are in the hand-back and its decision row, not here. **The
+re-measure**: the three kinds (decoy, row, rewrite), each applied by `scripts/records_measure.py`, staged, run serially
+through the fast-tier lock and restored, over every module the scan names and the measured list does not hold (the
+four standing exemptions among them), on the same clean tree; each compared with the clean run's own outcomes.
+
+**What it named.** One module changed: `test_mac_packages.py` (it reads `docs/OPERATOR_SETUP.md`; the decoy and the
+rewrite failed it). It is now in the measured list. Every other module the scan names was unchanged under all three
+kinds.
+
+**Exempted** (unchanged under all three kinds, and read by hand to touch records only in a temporary tree or through a
+non-record path; the reason is each line of `tests/records_marker_exempt.txt`): the survey modules on
+`tests/survey_world.py`'s synthetic roots, the Mac supply and watch modules on `tests/mac_world.py`'s synthetic world,
+the clean-run modules on toy repositories, the held-out reader's Q-173 and Q-194 modules on `test_reader_heldout`'s
+synthetic trees, the heavy-marker and git-scan guards, the prereg-glob modules, the price-level guard (CSV and TSV
+only), the vendor and seed guards that read code or the snapshot only, the studio export and the H3a report. Each line
+was written by `python scripts/records_scan.py --exempt` (Q-270), which refuses a measured module, a module some kind
+or the clean run did not run, and any changed outcome, takes the marker off and computes the digest itself.
+
+**Kept marked though unchanged**, because by hand each reads this tree's records or is named by the brief: the records
+readers of the package (`test_report.py`, `test_journey_page.py`); the whole-tree seed scans (`test_early_look.py`,
+`test_breakeven_fidelity_2.py`, `test_rd05_draft.py`, `test_topstep_seeds.py`, `test_p14_validation.py`,
+`test_p14_validation_b.py` -- these read `config/mac_assignments.json` or `docs/`); the drafts' scratch-folder scans
+(`test_pp_draft.py`, `test_rd03_draft.py`, `test_rd04_draft.py`, `test_rd_firms_draft.py`); `test_hooks.py` (the
+decision-log hook counts the real log's rows); `test_git_env.py` (it runs measured modules' tests in this tree);
+`test_identity_cover.py` (the identity tokens); and this guard's own `test_records_marker.py`.
+`test_topstep_audit_scan.py` was unchanged at 77de52b, but code its digest covers changed on master before the commit
+(`extended/topstep_audit.py`, `extended/survey_replay.py`), and its re-measure at the new master was stopped while it
+waited for the lock with memory short: it stays marked until it is measured again.
+
+**No scan rule was narrowed**: the time sits in modules named for a records file written into a temporary tree, which
+no rule can tell from a real read without the measurement; an exemption, voided by any edit to its digest, is the
+guarded way.
+
+**The red team's B-1 (Q-270 fix round; the lead's red-team note Q270_REDTEAM_2026-12-06).**
+The first writer checked old outcome files against the tree as it is now, so a module edited after its measurement
+could be re-exempted from the old files. Now every manifest names its run's commit (`records_measure.py apply`, and
+`stamp` for the clean run), and `--exempt --measurement <folder>` refuses four runs at different commits, any file the
+digest covers that the commit does not hold, that was changed in the tree while a run was made, or that differs from
+the commit but for the marker line, and any test collected now that the clean run did not run. The Q-240 and Q-270
+manifests predate the commit field: the folder of the 77de52b measurement carries it, added after the fact from the
+worktree's reflog (HEAD at 77de52b across the clean run and all three kinds, as the red team checked), each manifest
+saying so. The 25 lines were rewritten through the fixed writer from that folder; their digests came out unchanged.
+Master then moved (2d5243c: Q-271, Q-238b, Q-264 round 9, Q-273) and changed files the digests of seven exemptions
+cover (`test_heavy_marker_guard.py`, `test_mac_supply.py`, `test_mac_watch.py`, `test_run_clean.py`,
+`test_run_clean_supply.py`, `test_survey.py`, `test_survey_parallel.py`); the fixed writer refused to restore them
+from the 77de52b folder. They were measured again, the clean run stamped and the three kinds applied at the merge
+dadec40 (this build's own uncommitted code beside them, outside every digest, `--allow-dirty`), each run serial
+through the fast-tier lock; no outcome changed, and their lines were written from that folder. The other eighteen
+were re-certified from the 77de52b folder after the merge, byte for byte.
+
+**The red team's re-read (m2-1 to m2-4; the lead's note Q270_REREAD_REDTEAM_2026-12-06).** Four minors, each closed
+in the code and its test (the hand-back names the test and the mutant that each kills):
+
+- **m2-1, an outcome file bound to its manifest.** `stamp` and `apply` record their run's start (`started`, epoch
+  seconds) and refuse a folder that already holds that run's manifest, report or outcome file: a folder serves one
+  measurement. `outcomes --manifest` writes the outcome file once and binds it: the manifest gains the file's sha256
+  and the junit report's own start, refused when the report started before the run (an old report beside a fresh
+  manifest, the red team's stale_demo) or when the manifest is already bound. The writer (`load_measurement`) refuses
+  an unbound manifest, an outcome file whose sha256 is not the bound one, and a report that did not start after its
+  run. This round's measuring driver (a scratch script beside its folder) acted on pytest's exit: anything but a pass
+  or a test failure (an interrupted run, a timeout, a refused lock) stops the measurement before its outcome file is
+  written.
+- **m2-2, the reach in the guard.** The digest now also covers every file of the module's whole reach whose own code
+  names or opens a record by the scan's own rules (`direct_reasons`: the four logs, `config/mac_assignments.json`, a
+  docs/ path, a Markdown glob, a whole-tree listing, an import of a records reader), recomputed by `digest` itself, so
+  the guard (`required`, `exempt_problems`), not only the writer, voids a line when a record read appears anywhere in
+  the reach; and the guard also refuses a line whose module reaches one of the four named readers
+  (`RECORD_READER_FILES`) at every run. A file of the reach that names no record stays outside the digest; it joins it
+  by the very edit that makes it read one. The child pytest of `test_heavy_marker_guard.py` over a module list chosen
+  at run time stays outside every static rule (the residue said above).
+- **m2-3, manifests are never edited after their run.** The one recorded exception is the 77de52b measurement, whose
+  commit fields were added from the worktree's reflog (each manifest's `commit_source`); it is not repeated. The
+  writer prints the folder and the commit it certified from, and the commit message carries that line.
+- **m2-4, the wording.** The docstrings and this note say "one of the four named readers (`RECORD_READER_FILES`)"
+  where they said "a records reader", and say where each check runs (at writing, or in the guard at every run).
+
+**The re-certification.** The widened digest voided 13 of the 29 lines (the guard named them at once). All 29 were
+measured again into one fresh, bound folder -- the clean run stamped and the three kinds applied at 6b951f2, this
+round's uncommitted scripts and test file beside them (`--allow-dirty`; none is in any of the 29 digests), each run
+serial through the fast-tier lock, each outcome file bound to its manifest. No outcome changed under any kind, and
+every line was rewritten by the writer from that folder: the sixteen lines the widened digest left standing came out
+byte for byte as they were, the thirteen it voided with their new digests.
+
+**Master merged** (31de98c: Q-275, Q-272) at 94b4f22, before the commit. It changed files five digests cover
+(`extended/mac_supply.py`, `scripts/run_clean.py`, `tests/mac_world.py`, `tests/test_mac_supply.py`), and the guard
+named the five at once. They were measured again into a second fresh, bound folder at 94b4f22 (the same procedure;
+this note, a record, patched out during the runs). Four were unchanged under all three kinds and their lines were
+rewritten from that folder (`test_heavy_marker_guard.py`, `test_mac_watch.py`, `test_run_clean.py`,
+`test_run_clean_supply.py`). **`test_mac_supply.py` changed**: Q-272's new cite test reads `DECISIONS.md` for E-357
+and failed under the decoy and the rewrite. Its line was dropped, it joined the measured list, and its marker is back
+(the file is master's again). This is the guard doing its work: the merge voided the line, and the measurement, not
+the old exemption, decided.

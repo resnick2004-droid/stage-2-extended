@@ -18,7 +18,6 @@ import pytest
 
 from extended import git_scan as GS
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 PAT = "9999000[0-9]"                        # a synthetic block: far from every declared seed range
