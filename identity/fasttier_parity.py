@@ -2,28 +2,38 @@
 
     python identity/fasttier_parity.py [--workers N]     # the tier in this clean checkout; its verdict lines last
     python identity/fasttier_parity.py --compare MAC PC  # MAC: the Mac's run.json or run.log; PC: the PC's run log
-    python identity/fasttier_parity.py --scan            # every tests/ line that reads the platform or skips
+    python identity/fasttier_parity.py --scan            # the platform branches, and the tests that reach them
     python identity/fasttier_parity.py --preflight [--workers N]   # pytest (and xdist) present? then exit (seconds)
 
 **The run** is a check run on the Mac (`outputs: []`, `scripts/mac_agent.py` (q)) and a clean run on the PC
-(`scripts/run_clean.py`), each at the same named commit. It reads no bar, no result and no record, and writes nothing
-in the checkout: pytest's output and the recording plugin's report go to a temporary folder, removed after. Its
-stdout is a host-free header line and then the verdict lines (`extended.fasttier_parity.build_lines`), the
-`verdict` line last. Exit 0 when the tier ran to its end and every line was printed -- whatever the tests' outcome,
-which is the verdict's `holds` (so a failing test on one platform comes home as data, not as an agent failure with
-nothing pushed); exit 2 when pytest could not run the tier (an interrupted session, an internal or usage error, no
-test collected) or the report is missing.
+(`scripts/run_clean.py`) inside the machine's fast-tier lock (`python scripts/run_clean.py ... -- python
+scripts/fasttier_lock.py run -- python identity/fasttier_parity.py`), each at the same named commit with the same
+`--workers`; every way it differs from the hook's tier is listed in `extended.fasttier_parity`'s docstring. It reads
+no bar, no result and no record, and writes nothing in the checkout (no bytecode: `sys.dont_write_bytecode` is set
+before this package is imported, and the child has `PYTHONDONTWRITEBYTECODE`): pytest's output and the recording
+plugin's report go to a temporary folder, removed after. Its stdout is a host-free header line and then the verdict
+lines (`extended.fasttier_parity.build_lines`), the `verdict` line last. Exit 0 when the tier ran to its end and
+every line was printed -- whatever the tests' outcome, which is the verdict's `holds` (so a failing test on one
+platform comes home as data, not as an agent failure with nothing pushed); exit 2 when pytest could not run the tier
+(an interrupted session, an internal or usage error, no test collected) or the report is missing.
 
 **The compare** prints each difference (`DIFF <kind>: ...`), each note (`NOTE ...`), and a last JSON line with
-`stands` (a Mac pass could stand for a PC pass on that commit) and the uncovered tests; exit 0 when it stands, 1 when
-it does not, 2 when either file holds no complete side.
+`stands` (outcome parity at that commit), the outcome-uncovered tests, the platform-branch files (never vouched for by
+a Mac pass) and the files a Mac pass vouches for; exit 0 when it stands, 1 when it does not, 2 when either file holds
+no complete side.
+
+**The scan** prints every platform-branch site of the code under test, every test file the rule lists with the chain
+that reaches a site, and a last JSON line with the counts and the digests (and, for information, the `direct` count).
 """
 from __future__ import annotations
 
-import argparse
-import json
 import sys
-from pathlib import Path
+
+sys.dont_write_bytecode = True                         # m-4: nothing written in the checkout, this process included
+
+import argparse  # noqa: E402
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -39,12 +49,18 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--workers", type=int, default=1, help="xdist workers (default 1: serial)")
     ap.add_argument("--compare", nargs=2, metavar=("MAC", "PC"), help="compare two sides' lines")
-    ap.add_argument("--scan", action="store_true", help="list every tests/ line that reads the platform or skips")
+    ap.add_argument("--scan", action="store_true", help="list the platform branches and the tests that reach them")
     ap.add_argument("--preflight", action="store_true", help="check that pytest (and xdist) can run, then exit")
     a = ap.parse_args(argv)
     if a.scan:
-        for path, line, text in FP.scan(ROOT):
-            print(f"{path}:{line}: {text}")
+        pb = FP.platform_branch(ROOT)
+        for path, line, text in pb.sites:
+            print(f"SITE {path}:{line}: {text}")
+        for f in pb.files:
+            print(f"BRANCH {f}: {' -> '.join(pb.why[f])}")
+        print(json.dumps({"scan": FP.CHECK, **{k: v for k, v in pb.summary().items() if k != "files"},
+                          "files": len(pb.files), "branched_modules": len(pb.branched),
+                          "direct_files_information_only": len(pb.direct)}, sort_keys=True))
         return 0
     if a.compare:
         mac, pc = (FP.load_side(Path(p)) for p in a.compare)

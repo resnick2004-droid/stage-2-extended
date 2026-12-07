@@ -30,7 +30,9 @@ so a new untracked module is read too; the exempt files are named one by one, `E
 - **a spoofed main** (E-328 m2-1): a store to `__file__` on anything but `self` (`sys.modules["__main__"].__file__ =
   ...`, `setattr(m, "__file__", ...)`), or to `sys.argv` or its first item;
 - **pytest loaded outside the tests** (`import pytest`, `import _pytest...`; E-328 m2-1: the pytest exemption needs
-  pytest loaded as well as its variable).
+  pytest loaded as well as its variable); Q-266a (the red team's m-5): so is an import of either pytest plugin module
+  of this repository (`PLUGIN_MODULES`: `extended.fasttier_report`, `extended.fasttier_parity_plugin`), by
+  `import`, `from ... import` or an importer's literal name -- each is `import:pytest`.
 - **Q-238 (the fix check's m3-1), the plain forms that name no private member**: any `__globals__` or `__slots__`
   (`Audit.run.__globals__["compare_lanes"] = ...`, `object.__getattribute__(au, type(au).__slots__[0])`); `gc`'s
   `get_referents` / `get_referrers`; a store rooted at a `sys.modules[...]` subscript or at an
@@ -86,6 +88,8 @@ WALKERS = ("get_referents", "get_referrers", "iter_modules", "walk_packages")
 #: Q-238 (m3-1): the calls whose result is a module (a store under it is a store into that module)
 IMPORTERS = ("import_module", "__import__")
 HELPERS = ("topstep_admission_checks", "topstep_fast_checks", "topstep_identity_smoke", "topstep_lever_checks")
+#: Q-266a (m-5): this repository's pytest plugin modules, by last name: an import of one is pytest loaded
+PLUGIN_MODULES = ("fasttier_report", "fasttier_parity_plugin")
 NAMED_STRINGS = ("topstep_fast", "topstep_kernel", *HELPERS, "PYTEST_CURRENT_TEST")
 MUTANT_KEYWORDS = ("logic_mutant", "kernel_mutant")
 #: the path's own modules, by name (never by a prefix)
@@ -297,7 +301,7 @@ def findings(text: str, rel: str = "scripts/x.py") -> list[str]:
             for a in node.names:
                 if a.name.split(".")[-1] in HELPERS:
                     out.append(f"helper:{a.name.split('.')[-1]}")
-                if a.name.split(".")[0] in ("pytest", "_pytest"):
+                if a.name.split(".")[0] in ("pytest", "_pytest") or a.name.split(".")[-1] in PLUGIN_MODULES:
                     out.append("import:pytest")
                 if _canon(a.name) in GUARDED or _canon(a.name) in PROTECTED:
                     alias[a.asname or a.name] = _canon(a.name)
@@ -305,6 +309,8 @@ def findings(text: str, rel: str = "scripts/x.py") -> list[str]:
             mod = _canon(_resolve(rel, node.module, node.level))
             if not node.level and (node.module or "").split(".")[0] in ("pytest", "_pytest"):
                 out.append("import:pytest")
+            if (mod or "").split(".")[-1] in PLUGIN_MODULES or any(a.name in PLUGIN_MODULES for a in node.names):
+                out.append("import:pytest")                 # Q-266a m-5: a plugin module of this repository
             for a in node.names:
                 full = _canon(f"{mod}.{a.name}" if mod else a.name)
                 if a.name in HELPERS or (mod or "").split(".")[-1] in HELPERS:
@@ -376,7 +382,8 @@ def findings(text: str, rel: str = "scripts/x.py") -> list[str]:
             out.append(f"walk:{_callname(node)}")
         if isinstance(node, ast.Call) and _callname(node) in IMPORTERS and node.args \
                 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) \
-                and node.args[0].value.split(".")[0] in ("pytest", "_pytest"):
+                and (node.args[0].value.split(".")[0] in ("pytest", "_pytest")
+                     or node.args[0].value.split(".")[-1] in PLUGIN_MODULES):
             out.append("import:pytest")
         if isinstance(node, (ast.Attribute, ast.Subscript)) and not isinstance(node.ctx, ast.Load):
             where = _store_base(node, imported)
@@ -723,3 +730,23 @@ def test_the_mac_row_pin_catches_a_planted_dynamic_import_string():
     strings = {n.value for n in ast.walk(planted) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                and "topstep_fast" in n.value}
     assert strings != {"identity/topstep_fast_levers_identity.py"}
+
+
+def test_an_import_of_a_plugin_module_from_non_test_code_is_pytest_loaded():
+    """Q-266a (the red team's m-5): an import of either pytest plugin module of this repository, by any form, is
+    `import:pytest`; naming one in a string (a `-p` argument) or importing a sibling is not."""
+    forms = ("import extended.fasttier_report\n", "import extended.fasttier_parity_plugin as P\n",
+             "from extended import fasttier_report\n", "from extended import fasttier_parity_plugin as P\n",
+             "from extended.fasttier_report import outcome_of\n", "from . import fasttier_parity_plugin\n",
+             "from .fasttier_report import outcome_of\n",
+             "import importlib\nimportlib.import_module('extended.fasttier_parity_plugin')\n",
+             "__import__('extended.fasttier_report')\n")
+    for text in forms:
+        assert "import:pytest" in findings(text, "extended/x.py"), text
+        assert "import:pytest" in findings(text, "scripts/x.py"), text
+    for text in ("from extended import fasttier_parity\n", "PLUGIN = 'extended.fasttier_parity_plugin'\n",
+                 "import extended.fasttier_xdist\n", "from extended.fasttier_parity import PLUGIN\n"):
+        assert "import:pytest" not in findings(text, "extended/x.py"), text
+    rel = "extended/fasttier_parity_plugin.py"                      # the one non-test importer, allowed by name
+    assert "import:pytest" in findings((ROOT / rel).read_text(encoding="utf-8"), rel)
+    assert (rel, "import:pytest") in ALLOW

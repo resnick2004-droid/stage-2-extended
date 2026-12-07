@@ -9,6 +9,13 @@ the compare** -- plainly, as the agent ships them in `run.json` (scrubbed and ma
 difference is reported** and only an exact match stands; **the collected-id hash changes when one id is added**; the
 plugin records each outcome and reason, serially and under xdist alike; the run writes nothing in the checkout, strips
 run_clean's markers, and says when a test dirtied the tree; the script's exit codes; the platform scan.
+
+The red team's cycle 1 on Q-266a (its note, outside the repository): **B-1** a test that reaches a platform branch is
+listed in `platform_branch` and never vouched for, its outcomes equal or not (a planted tree: an `os.name` branch and
+the tests that reach it by import, through a helper, a relative import, a package, the conftest, a name; the red
+team's named cases in the real tree); **B-2** two sides of one platform, or swapped, never stand; **m-1** a selection
+other than the hook's, unequal workers, a side not under run_clean; **m-2** git's repository variables never reach the
+tool's git; **m-3/m-4** the docstring's differences, bytecode off; the scan's exactness and its digest.
 """
 from __future__ import annotations
 
@@ -40,11 +47,17 @@ CLI = ROOT / "identity" / "fasttier_parity.py"
 
 
 def _load_cli():
+    """The script as a module; the process's `sys.dont_write_bytecode`, which the script sets, restored after."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("fasttier_parity_cli", CLI)
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    was = sys.dont_write_bytecode
+    try:
+        spec.loader.exec_module(mod)
+        mod.set_bytecode = sys.dont_write_bytecode
+    finally:
+        sys.dont_write_bytecode = was
     return mod
 
 
@@ -55,6 +68,9 @@ PLAT_PC = {"sys_platform": "win32", "os_name": "nt", "machine": "AMD64", "python
 PLAT_MAC = {"sys_platform": "darwin", "os_name": "posix", "machine": "arm64", "python": "3.12.7",
             "implementation": "cpython", "packages": {"numpy": "2.1.3", "pytest": "9.1.1"}, "packages_sha256": "a" * 64}
 COMMIT, TREE = "c" * 40, "d" * 40
+#: a scan's summary: one test file reaches a platform branch
+BRANCH = {"files": ["tests/test_f2.py"], "files_sha256": FP.sha256_text("tests/test_f2.py"), "sites": 3,
+          "sites_sha256": "b" * 64}
 
 
 def ids(n_files: int = 3, per: int = 4, extra: tuple[str, ...] = ()) -> list[str]:
@@ -66,16 +82,16 @@ def ids(n_files: int = 3, per: int = 4, extra: tuple[str, ...] = ()) -> list[str
 ODD = ("tests/test_f0.py::test_level[15000.25]", "tests/test_f1.py::test_big[123456]")
 
 
-def record(collected=None, outcomes=None, reasons=None, platform=None, **run) -> FP.Record:
+def record(collected=None, outcomes=None, reasons=None, platform=None, branch=None, **run) -> FP.Record:
     collected = list(collected if collected is not None else ids(extra=ODD))
     out = {nid: "passed" for nid in collected}
     out.update(outcomes or {})
     base = {"commit": COMMIT, "tree": TREE, "clean_before": True, "clean_after": True, "changed": "",
-            "selection": FP.FAST_TIER, "workers": 1, "minutes": 12.5, "exitstatus": 0, "pytest_exit": 0,
+            "selection": FP.FAST_TIER, "workers": 1, "clean_run": True, "minutes": 12.5, "exitstatus": 0, "pytest_exit": 0,
             "env_removed": [], "pytest_summary": "x passed", "report": "written"}
     base.update(run)
     return FP.Record(platform=dict(platform or PLAT_PC), run=base, collected=collected, outcomes=out,
-                     reasons=dict(reasons or {}))
+                     reasons=dict(reasons or {}), branch=json.loads(json.dumps(BRANCH if branch is None else branch)))
 
 
 SKIP = "tests/test_f2.py::test_1"
@@ -154,7 +170,8 @@ def test_the_check_command_passes_the_schema_once_its_script_is_reviewed(monkeyp
 def test_the_lines_parse_back_plainly_every_field_kept():
     mac, pc = pair_records()
     lines = FP.build_lines(pc)
-    assert [x["part"] for x in lines] == ["platform", "run", "collected", "files", "not_passed", "verdict"]
+    assert [x["part"] for x in lines] == ["platform", "run", "collected", "files", "platform_branch", "not_passed",
+                                          "verdict"]
     assert all(x["check"] == FP.CHECK for x in lines) and lines[-1]["holds"] is True
     s = FP.parse_side(as_text(lines))
     assert not s.problems and s.files_complete and s.listing_complete
@@ -163,6 +180,7 @@ def test_the_lines_parse_back_plainly_every_field_kept():
     assert s.collected["count"] == len(pc.collected) and sum(int(v[0]) for v in s.files.values()) == len(pc.collected)
     assert s.not_passed == {SKIP: ("skipped", "the atlas is not copied"), XF: ("xfailed", "xfail: a known gap")}
     assert s.run["commit"] == COMMIT and s.platform["sys_platform"] == "win32" and s.verdict["verdict"] == "PASSED"
+    assert s.branch_files == {"tests/test_f2.py"} and s.branch["files_sha256"] == BRANCH["files_sha256"]
 
 
 @pytest.mark.parametrize("how", ["json", "log"])
@@ -184,8 +202,13 @@ def test_the_lines_survive_the_macs_route_and_the_compare_stands_on_an_exact_mat
     rep = FP.compare(ms, ps)
     assert rep.stands and not rep.differences and not rep.uncovered, rep.lines()
     assert [k for k, _ in rep.notes] == ["platform", "platform"]       # darwin / arm64: notes, never a difference
+    assert rep.platform_branch == ["tests/test_f2.py"]                 # B-1: beside, never vouched
+    assert rep.vouched_files == ["tests/test_big0.py", "tests/test_big1.py", "tests/test_big2.py", "tests/test_f0.py",
+                                 "tests/test_f1.py"]
+    assert rep.vouches(ODD[0]) and not rep.vouches(SKIP) and not rep.vouches("tests/test_f2.py::test_0")
     last = json.loads(rep.lines()[-1])
-    assert last["stands"] is True and last["differences"] == 0
+    assert last["stands"] is True and last["outcome_parity"] is True and last["differences"] == 0
+    assert last["platform_branch_files"] == 1 and last["platform_branch_tests"] == 4 and last["vouched_files"] == 5
 
 
 def test_a_digest_of_digits_only_survives_the_scrub_and_the_mask():
@@ -207,7 +230,7 @@ def test_the_limits_hold_for_a_large_listing():
     compare of two such sides saying a truncated listing hides where they differ."""
     coll = [f"tests/test_{i:03d}.py::test_case_number_{j}" for i in range(400) for j in range(75)]
     bad = {nid: "skipped" for nid in coll[::10]}
-    rec = record(collected=coll, outcomes=bad, reasons={nid: "a long reason " * 30 for nid in bad})
+    rec = record(collected=coll, outcomes=bad, reasons={nid: "a long reason " * 30 for nid in bad}, platform=PLAT_MAC)
     lines = FP.build_lines(rec)
     assert len(lines) <= MC.VERDICTS_MAX and all(len(json.dumps(x, sort_keys=True)) <= FP.LINE_CHARS for x in lines)
     assert all(MC.shrink(x) == x for x in lines)
@@ -220,6 +243,7 @@ def test_the_limits_hold_for_a_large_listing():
     s2 = FP.parse_side(as_text(FP.build_lines(record(collected=coll, outcomes=other))))
     rep = FP.compare(s, s2)                    # no reasons on s2: its listing fits whole, s's is cut off
     assert s2.listing_complete and rep.kinds() == ["outcome (unlisted)", "exit"] and not rep.stands, rep.kinds()[:5]
+    assert rep.vouched_files == []                                    # nothing vouched when the sides do not stand
     assert rep.differences[1][1].startswith("the Mac's tier did not pass")   # s: its listing incomplete
     assert any("truncated" in t for k, t in rep.differences if k == "outcome (unlisted)")
 
@@ -250,12 +274,14 @@ def _diff(mac: FP.Record, pc: FP.Record, how: str = "json") -> FP.Report:
 
 @pytest.mark.parametrize("key,value,kind", [("commit", "e" * 40, "commit"), ("tree", "f" * 40, "tree"),
                                             ("selection", "not slow", "selection"), ("clean_after", False, "dirty"),
-                                            ("clean_before", False, "dirty")])
+                                            ("clean_before", False, "dirty"), ("workers", 2, "workers"),
+                                            ("clean_run", False, "clean run"), ("clean_run", None, "clean run")])
 def test_a_planted_run_difference_is_reported(key, value, kind):
     mac, pc = pair_records()
     mac.run[key] = value
     rep = _diff(mac, pc)
     assert kind in rep.kinds(), rep.lines()
+    assert rep.vouched_files == [] and not rep.vouches("tests/test_f0.py::test_0")
 
 
 def test_a_planted_extra_id_names_its_file():
@@ -376,11 +402,12 @@ def test_the_script_refuses_at_once_when_the_preflight_fails(monkeypatch, capsys
     assert json.loads(capsys.readouterr().out.strip())["holds"] is False
 
 
-def test_child_env_strips_run_cleans_markers():
+def test_child_env_strips_run_cleans_markers_and_gits_repository_variables():
     env, gone = FP.child_env({"S2X_CLEAN_RUN": "x", "S2X_RUN_ID": "y", "S2X_LOCK_HOLDER": "z", "PATH": "p",
-                              "OTHER": "o"})
-    assert gone == ["S2X_CLEAN_RUN", "S2X_LOCK_HOLDER", "S2X_RUN_ID"]
-    assert env == {"PATH": "p", "OTHER": "o", "PYTHONDONTWRITEBYTECODE": "1"}
+                              "OTHER": "o", "GIT_DIR": "/elsewhere", "GIT_WORK_TREE": "/w", "GIT_CONFIG_COUNT": "1",
+                              "GIT_AUTHOR_NAME": "kept"})
+    assert gone == ["GIT_CONFIG_COUNT", "GIT_DIR", "GIT_WORK_TREE", "S2X_CLEAN_RUN", "S2X_LOCK_HOLDER", "S2X_RUN_ID"]
+    assert env == {"PATH": "p", "OTHER": "o", "GIT_AUTHOR_NAME": "kept", "PYTHONDONTWRITEBYTECODE": "1"}
 
 
 def test_the_scan_finds_platform_sites(tmp_path):
@@ -388,8 +415,8 @@ def test_the_scan_finds_platform_sites(tmp_path):
     (tmp_path / "tests" / "test_a.py").write_text("import sys\nif sys.platform == 'darwin':\n    pass\nx = 1\n",
                                                    encoding="utf-8")
     (tmp_path / "conftest.py").write_text("import os\nW = os.name == 'nt'\n", encoding="utf-8")
-    assert FP.scan(tmp_path) == [("tests/test_a.py", 2, "if sys.platform == 'darwin':"),
-                                 ("conftest.py", 2, "W = os.name == 'nt'")]
+    assert FP.scan(tmp_path) == [("conftest.py", 2, "W = os.name == 'nt'"),
+                                 ("tests/test_a.py", 2, "if sys.platform == 'darwin':")]
     real = {p for p, _, _ in FP.scan(ROOT)}
     assert {"tests/test_procmem.py", "tests/test_tree_peak_memory.py", "tests/test_fasttier_xdist.py"} <= real
 
@@ -482,7 +509,8 @@ def _check_record(rec: FP.Record, project: Path) -> None:
                            "tests/test_proj.py::test_fails": "call: AssertionError: one is not two"}
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True).stdout.strip()
     assert rec.run["commit"] == head and rec.run["clean_before"] and rec.run["clean_after"]
-    assert rec.run["env_removed"] == ["S2X_CLEAN_RUN", "S2X_LOCK_HOLDER"]
+    assert rec.run["env_removed"] == ["S2X_CLEAN_RUN", "S2X_LOCK_HOLDER"] and rec.run["clean_run"] is True
+    assert rec.branch["files"] == ["tests/test_proj.py"]               # its own skip: a platform-branch file
     assert not (project / ".pytest_cache").exists()
 
 
@@ -509,3 +537,198 @@ def test_run_tier_says_when_a_test_dirtied_the_checkout(project):
     assert "left_behind.txt" in rec.run["changed"]
     v = FP.build_lines(rec)[-1]
     assert v["holds"] is False
+
+
+def test_run_tiers_git_ignores_a_git_dir_in_the_callers_environment(project, tmp_path, monkeypatch):
+    """m-2 (E-306): a GIT_DIR or GIT_WORK_TREE in the caller's environment never reaches the tool's git, so the record
+    is the checkout's own."""
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=project, capture_output=True, text=True,
+                          env=_env()).stdout.strip()
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "not_a_repository"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
+    assert FP._git(project, "rev-parse", "HEAD").strip() == head
+    assert FP.changed_paths(project) == []
+
+
+# ------------------------------------------------------------------------------------------------ B-2: the platforms
+
+@pytest.mark.parametrize("pair", ["pc-pc", "mac-mac", "swapped"])
+def test_two_sides_of_one_platform_or_swapped_never_stand(pair):
+    """B-2: the same file given twice, two PC runs, or the sides swapped: a `platform` difference, never stands."""
+    mac, pc = pair_records()
+    a, b = {"pc-pc": (pc, pc), "mac-mac": (mac, mac), "swapped": (pc, mac)}[pair]
+    rep = FP.compare(side(a, "json"), side(b))
+    assert "platform" in rep.kinds() and not rep.stands and rep.vouched_files == [], rep.lines()
+    want = {"pc-pc": ["the Mac's"], "mac-mac": ["the PC's"], "swapped": ["the Mac's", "the PC's"]}[pair]
+    assert sorted(t.split(" side")[0] for k, t in rep.differences if k == "platform") == want
+    assert FP.compare(side(mac, "json"), side(pc)).stands                 # the right way round: stands
+
+
+# ------------------------------------------------------------------------------------------------ m-1
+
+def test_a_selection_other_than_the_hooks_on_both_sides_never_stands():
+    mac, pc = pair_records()
+    for r in (mac, pc):
+        r.run["selection"] = "not slow"
+    rep = FP.compare(side(mac, "json"), side(pc))
+    assert rep.kinds() == ["selection", "selection"] and not rep.stands, rep.lines()
+
+
+def test_a_different_platform_branch_scan_is_a_difference():
+    mac, pc = pair_records()
+    mac.branch = {**BRANCH, "files": ["tests/test_f1.py", "tests/test_f2.py"],
+                  "files_sha256": FP.sha256_text("tests/test_f1.py\ntests/test_f2.py")}
+    rep = FP.compare(side(mac, "json"), side(pc))
+    assert rep.kinds() == ["platform_branch"] and not rep.stands
+    assert rep.platform_branch == ["tests/test_f1.py", "tests/test_f2.py"]   # the union, reported all the same
+
+
+def test_a_side_without_its_platform_branch_line_is_incomplete_and_does_not_hold():
+    mac, pc = pair_records()
+    lines = [x for x in FP.build_lines(mac) if x["part"] != "platform_branch"]
+    rep = FP.compare(FP.parse_side(as_text(lines)), side(pc))
+    assert any(k == "incomplete" and "no platform_branch line" in t for k, t in rep.differences)
+    unscanned = record(branch={})
+    assert FP.build_lines(unscanned)[-1]["holds"] is False
+    empty = record(branch={"files": [], "files_sha256": FP.sha256_text(""), "sites": 0, "sites_sha256": "e" * 64})
+    lines = FP.build_lines(empty)
+    assert [x["part"] for x in lines].count("platform_branch") == 1 and lines[-1]["holds"] is True
+
+
+# ------------------------------------------------------------------------------------------------ B-1: platform branches
+
+def _tree(root: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+    return root
+
+
+PLANTED = {
+    "conftest.py": "import sys\nfrom extended import plain\n",
+    "extended/__init__.py": '"""The package (sys.platform in a docstring is not a branch)."""\n',
+    "extended/killer.py": "import os\n\ndef kill(pid):\n    if os.name == 'nt':\n        return 'job'\n"
+                          "    return 'group'\n",
+    "extended/plain.py": '"""A plain module: sys.platform named in its docstring only."""\n# os.name in a comment\n'
+                         "def f():\n    '''os.name'''\n    return 1\n",
+    "extended/wrap.py": "from . import killer\n",
+    "extended/broken.py": "def (:\n    # win32\n",
+    "scripts/runner.py": "import subprocess\nsubprocess.run(['x'], start_new_session=True)\n",
+    "tests/helper.py": "from extended.killer import kill\n",
+    "tests/test_kill.py": "from extended import killer\n\ndef test_x():\n    assert killer.kill(1)\n",
+    "tests/test_plain.py": "from extended import plain\n\ndef test_y():\n    assert plain.f() == 1\n",
+    "tests/test_via_helper.py": "import helper\n\ndef test_z():\n    assert helper.kill\n",
+    "tests/test_relative.py": "import extended.wrap\n\ndef test_w():\n    pass\n",
+    "tests/test_named.py": "SCRIPT = 'scripts/runner.py'\n\ndef test_v():\n    assert SCRIPT\n",
+    "tests/test_named_broken.py": "def test_u():\n    assert 'extended.broken'\n",
+    "tests/test_own_skip.py": "import pytest\n\n@pytest.mark.skipif(True, reason='x')\ndef test_t():\n    pass\n",
+}
+
+
+def test_the_platform_branch_scan_is_exact_on_a_planted_tree(tmp_path):
+    """B-1 (the red team's remedy): an `os.name` branch, and every way a test reaches it -- a direct import, a test
+    helper, a relative import inside the package, the name of a script, a module that does not parse, its own skip; a
+    plain module (its platform words in a docstring and a comment only) reaches nothing."""
+    pb = FP.platform_branch(_tree(tmp_path, PLANTED))
+    assert pb.branched == ["extended/broken.py", "extended/killer.py", "scripts/runner.py", "tests/test_own_skip.py"]
+    assert pb.files == ["tests/test_kill.py", "tests/test_named.py", "tests/test_named_broken.py",
+                        "tests/test_own_skip.py", "tests/test_relative.py", "tests/test_via_helper.py"]
+    assert pb.why["tests/test_via_helper.py"] == ["tests/test_via_helper.py", "tests/helper.py", "extended/killer.py"]
+    assert pb.why["tests/test_relative.py"] == ["tests/test_relative.py", "extended/wrap.py", "extended/killer.py"]
+    assert ("extended/killer.py", 4, "if os.name == 'nt':") in pb.sites
+    assert ("extended/broken.py", 2, "# win32") in pb.sites            # unparsed: read whole
+    assert not any(m == "extended/plain.py" or m == "extended/__init__.py" for m, _, _ in pb.sites)
+    assert pb.direct == ["tests/test_kill.py", "tests/test_named.py", "tests/test_named_broken.py",
+                         "tests/test_own_skip.py"]
+
+
+def test_a_branch_in_the_package_or_the_conftest_lists_every_test(tmp_path):
+    """When unsure, list it: a branch in a package's `__init__` reaches every test importing the package; one in the
+    root conftest (which pytest loads for every test) reaches every test file."""
+    root = _tree(tmp_path / "a", {**PLANTED, "extended/__init__.py": "import os\nHOME = os.environ['LOCALAPPDATA']\n",
+                                  "tests/test_dotted.py": "import extended.plain\n"})
+    pb = FP.platform_branch(root)
+    assert {"tests/test_plain.py", "tests/test_dotted.py"} <= set(pb.files)
+    assert pb.why["tests/test_dotted.py"] == ["tests/test_dotted.py", "extended/__init__.py"]
+    root = _tree(tmp_path / "b", {**PLANTED, "conftest.py": "import sys\nWIN = sys.platform == 'win32'\n"})
+    pb = FP.platform_branch(root)
+    assert pb.files == sorted(f for f in PLANTED if f.startswith("tests/test_"))
+    assert pb.why["tests/test_plain.py"] == ["tests/test_plain.py", "conftest.py"]
+
+
+def test_a_new_platform_branch_changes_the_digests(tmp_path):
+    root = _tree(tmp_path, PLANTED)
+    before = FP.platform_branch(root).summary()
+    (root / "extended" / "plain.py").write_text("import os\n\ndef f():\n    return os.path.normcase('A')\n",
+                                                encoding="utf-8")
+    after = FP.platform_branch(root).summary()
+    assert after["files_sha256"] != before["files_sha256"] and after["sites_sha256"] != before["sites_sha256"]
+    assert "tests/test_plain.py" in after["files"] and after["sites"] == before["sites"] + 1
+
+
+def test_a_platform_branch_test_with_equal_outcomes_is_never_vouched(tmp_path):
+    """B-1: the planted tree's tests pass on both sides alike; the sides stand (outcome parity), yet a Mac pass
+    vouches only for the file that reaches no platform branch."""
+    pb = FP.platform_branch(_tree(tmp_path, PLANTED))
+    coll = ["tests/test_kill.py::test_x", "tests/test_plain.py::test_y", "tests/test_via_helper.py::test_z"]
+    mac = record(collected=coll, platform=PLAT_MAC, branch=pb.summary())
+    pc = record(collected=coll, platform=PLAT_PC, branch=pb.summary())
+    rep = FP.compare(side(mac, "json"), side(pc))
+    assert rep.stands and not rep.uncovered, rep.lines()
+    assert rep.vouched_files == ["tests/test_plain.py"]
+    assert rep.vouches("tests/test_plain.py::test_y")
+    assert not rep.vouches("tests/test_kill.py::test_x") and not rep.vouches("tests/test_via_helper.py::test_z")
+    last = json.loads(rep.lines()[-1])
+    assert last["vouched_tests"] == 1 and last["platform_branch_files"] == len(pb.files)
+
+
+@pytest.fixture(scope="module")
+def real_scan():
+    return FP.platform_branch(ROOT)
+
+
+def test_the_real_scan_lists_the_red_teams_cases(real_scan):
+    """B-1's named cases (the red team's note): the process-tree kill of extended/git_scan.py, fasttier_lock's
+    pid_alive, the normcase checks of reader, clean_stamp and survey; the tests that reach them, test_h3a_run's own
+    platform read, test_mac_supply's link branch, and the capability branches of test_fasttier_xdist and test_survey."""
+    pb = real_scan
+    for m in ("extended/git_scan.py", "scripts/fasttier_lock.py", "extended/reader.py", "extended/clean_stamp.py",
+              "extended/survey.py"):
+        assert m in pb.branched, m
+    for m, word in (("extended/reader.py", "normcase"), ("extended/clean_stamp.py", "normcase"),
+                    ("extended/survey.py", "normcase"), ("extended/git_scan.py", "taskkill"),
+                    ("tests/test_mac_supply.py", "symlink")):
+        assert any(p == m and word in t for p, _, t in pb.sites), (m, word)
+    for f in ("tests/test_git_scan.py", "tests/test_fasttier_lock.py", "tests/test_h3a_run.py",
+              "tests/test_mac_supply.py", "tests/test_fasttier_xdist.py", "tests/test_survey.py",
+              "tests/test_reader.py", "tests/test_procmem.py"):
+        assert f in pb.files and f in pb.direct, f
+    assert set(pb.files) <= {p.as_posix() for p in (q.relative_to(ROOT) for q in (ROOT / "tests").glob("test_*.py"))}
+
+
+def test_the_scan_reads_code_only(tmp_path):
+    assert FP.code_lines('"""os.name"""\nx = 1  # os.name\n# win32\ny = "darwin"\n', "m.py") == \
+        ["", "x = 1  # os.name", "", 'y = "darwin"']
+    assert FP.code_lines("# win32\nset -e  # darwin\n", "scripts/pre-commit") == ["", "set -e  # darwin"]
+
+
+# ------------------------------------------------------------------------------------------------ m-3, m-4
+
+def test_the_docstring_says_every_way_the_run_differs_from_the_hook():
+    doc = FP.__doc__
+    for word in ("no rerun", "fasttier_report", "cacheprovider", "PYTHONDONTWRITEBYTECODE", "S2X_FASTTIER_TEE",
+                 "S2X_FASTTIER_TOKEN", "S2X_CLEAN_RUN", "one BLAS thread", "fasttier_lock.py run", "same `--workers`",
+                 "outcome parity", "outcome-uncovered", "never vouches",
+                 "only through `scripts/run_clean.py`, inside the machine's fast-tier lock"):
+        assert word in doc, word
+    assert "fasttier_lock.py run" in _load_cli().__doc__ and "run_clean.py" in _load_cli().__doc__
+
+
+def test_the_script_turns_bytecode_off_before_it_imports_the_package():
+    import ast
+
+    tree = ast.parse(CLI.read_text(encoding="utf-8"))
+    stmts = [ast.unparse(n) for n in tree.body]
+    at = stmts.index("sys.dont_write_bytecode = True")
+    assert at < next(i for i, x in enumerate(stmts) if "extended" in x and x.startswith("from"))
+    assert _load_cli().set_bytecode is True
