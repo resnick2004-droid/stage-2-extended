@@ -10,6 +10,49 @@ E-284 pins.** The task is Q-214 (the declaration of Q-190, the Wave 5 Topstep su
 `F-XX` is the gatekeeper's to replace at the pin; the search takes no k (E-204): the held-out test's declaration takes
 the one k of NQ's joint test, k = 13 the next (CHARTER 3.7). Its scope is frozen at this round (E-294 (5)).
 
+**Text 3 (Q-279, 2026-12-07): the survey narrowed to the answers on record, option A.** At the operator's direction of
+2026-12-07 (the lead's row records it), the survey no longer searches about twenty levers by a space-filling sample, a
+surrogate and eight rounds: every lever whose answer is a verified rule, an engine default, a registered baseline's
+constant or the operator's own constraint is **fixed** at that value; the four whose answers came from data -- the
+session schedule, the stop width S1, the reward-to-risk S2 and the risk S3 with S4 tied to it -- stay **searched on the
+search years only, on a declared grid of three levels each** (3 x 3 x 3 x 3 = 81 designs); the fixed levers with an
+open question are **probed**, one at a time, counted and deciding nothing; and the latency L is fixed at five minutes,
+the reference, with three and two minutes **counted probes on every finalist**, adopted only by a rule declared before
+any reading (**the operator's ruling of 2026-12-07**: the five minutes are a grace period for entry by hand, not a rule
+of the firm; never below two minutes). The source of each fixed or searched lever, and the data its answer used, is
+section 3's narrowing table; the grid, the probes, the stride and the cost section 6's; the count section 13's. The
+lead's scout note of 2026-12-07 on the narrowed survey (the lead's folder, outside the repository) mapped the levers;
+nothing of it is a reading of an outcome. **A departure from CHARTER 3.3 (b) to (d) (survey, surrogate, rounds) and
+3.3 (g) (L searched in the grid), stated for the lead's ruling** (section 6). The operator's choice between this text
+(option A) and also fixing the trade shape at the registered plans' values (option B) is pending: the appendix after
+section 16 writes where B would differ, and is not declared.
+
+**Text 3 is a search-years-only round** (**the operator's choice of 2026-12-07**, "both": this text runs now while the
+full scope is built). It reads the search years only. **The held-out years, from 2024-01-02 on, are never read by
+it.** It runs no held-out test and **spends no k**. **It is the screen stage only** (the lead's scope change after the
+operator's review of 2026-12-07): the 81 grid cells at the screen size, each on the zero-edge composite and the real
+path, the four baselines once on both, and the year and volatility-tercile breakdown -- **no promotion, no
+candidates, no finalists, no probes, no latency probes, no plateau and no stress arms**: the later stages would be
+redone by the full-scope family on new triggers, per-phase w, routing and the daily-loss-limit election, so they move
+there. Its screen readings are declared **inputs to the
+full-scope family** -- routing (A15) and state sizing (A17) searched once wired, more triggers screened first on the
+real path -- which carries Topstep's one held-out test. Sections 8 and 9 are kept as that family's text to reuse and
+are **not run by this text**; section 10's pass line, section 15's carry and the membership event are that family's
+(sections 0, 2, 8, 10, 14 and 15). Sections 6 and 7's later stages (the promotion, the deciding size, the candidates,
+the probes, the latency probes and their adoption rule, the plateau, the stress arms) are likewise kept for that
+family to reuse, each **not run by this text**. **Text 3 scores the real path** (**the operator's correction of
+2026-12-07**): every grid cell and every baseline is read on its real outcomes beside the zero-edge reading at the
+screen size, and the map is ordered by it (section 10). **No real-path (as-traded) outcome of `p14` or `rl3` on 2022 or 2023 is computed or reported by this text** until the trigger screen (`prereg/DRAFT_F-TS_trigger_screen.md`, Q-280) has its pin row (the
+lead's constraint of 2026-12-07, the trigger screen's red team B-1: those years are its confirmation set): the
+real-path scoring and its breakdown read 2020 and 2021 only, the 2022-2023 part **deferred** to a later declared
+reading after that pin; the zero-edge readings on 2020-2023 are unaffected, since they remove direction. **The operator's rulings of 2026-12-07, cited where they bind:** one trade an
+account a day (A3), the operator's own rule, to keep fees and slippage low; no two positions at once across
+accounts, the operator's own rule; five accounts by hand the workload ceiling (`accounts_max`), **five live in
+total, evaluations and funded together** ("5 accounts is 5 in total"), one shared cap for designs and baselines alike
+(section 1); entries allowed on news days, never inside a no-entry window around a scheduled release nor inside
+Topstep's Tier 1 window (section 4);
+the prohibition of maximum size into major news kept; no high-range filter.
+
 **Declaration kind: design search.** This file keeps this line. It carries no `Judged-block reads:` line; the
 held-out test's declaration, drafted on `prereg/TEMPLATE_heldout_test.md` (LF sha256
 `33034aee9ca357b523780070996cc1242f09a4b1008b9cdd84fa47d660ab3b00`, E-284), carries it.
@@ -191,6 +234,42 @@ reading, and the red team checks the diff (section 14 step 1).
      section 12) built and not run: heavy, the lead's, under the lock, before the pin -- its measured cost a unit and
      peak memory give T (section 6), from which the lead chooses the evaluator, and T above 48 hours goes to the
      operator (E-326).
+  14. **the narrowed survey's build** (Q-279; text 3, option A; sections 3, 6, 7 and 13): `survey.load_spec` reads
+     the block's new form, each key refused off its declared form -- `survey.method` `grid` with `n` the grid's
+     product, the `grid` key (the fixed levers, the three schedules, the three unit levels of S1, S2 and the risk, S4
+     tied to S3's level) with its `stop_after` `screen` (the run ends after the grid's screen and the baselines' screen
+     readings, reading nothing at the deciding, re-read or plateau indices, which stay bound; the probes' and the
+     latency probes' keys the full-scope family's), `rounds.count` zero with no proposer keys, the screen's
+     roles the survey alone with zero rounds (today's `_screen_spec` refuses a screen whose roles are not fewer than
+     the rounds), and the protocol's `start_stride` and `start_offset` (the deciding size, the re-read, the plateau and
+     the latency probes all on that stride); the grid's enumeration on the region's dependent spans in the declared
+     order (the schedule, then w, then each on slot's k, then S3 and S4), every cell checked by `Space.check` and
+     counted by the ledger, a cell the space refuses recorded and never replaced; the grid's cells at the registered
+     joint cap of five accounts, every probe too -- the shared cap of five live accounts, `max_total_accounts` 5 with
+     A6 and A7 at five (the operator's ruling of 2026-12-07; no cap lifted) -- and every baseline's arms at the same
+     cap, each baseline's registered cap read and every change named on its rows (section 1); the
+     plateau on the grid (one level along S1, S2 and the risk tested, the schedule's neighbours beside, k = 6, at least
+     3 tested neighbours); the probes and the latency probes as cells of their own roles, and section 6's adoption rule
+     for a shorter L; the twin of a candidate dropped (its L is five already); and the pilot's `sizes` and `project`
+     (`scripts/f13_pilot.py`) read from the new keys, so section 6's cost formula is the code's; and section 11's
+     breakdown by year and volatility tercile, its trade-level keys grouped inside the reading call where the run's
+     output does not keep the per-trade rows; and section 10's real-path scoring: the four baselines' real path read
+     once on the screen's protocol, the per-trade real win rate, realised reward-to-risk, expectancy and predictive
+     lift accumulated in the real path's walk, and the finalists' order by the real-path composite; the real path on
+     its own protocol, block 2020-01-02 to 2021-12-31 (section 10 (b')), refusing any later session, with a planted
+     2022 session that refuses; **status: owed** (no
+     code of text 3 is built: today's `survey.load_spec` refuses the block on its `grid` key, the refusal intended until
+     this item lands, `tests/test_f13_draft.py`).
+  15. **text 3's standing and the operator's news ruling** (Q-279; the operator's choice and rulings of 2026-12-07;
+     sections 2, 4 and 14): (a) **the reader tells a search-years-only round from a member** -- text 3's pin row is not
+     Topstep's member hash row before the membership event, its start row binds the runner commit as the go row's
+     `runner` sub-form does but is not the membership event, and text 3 spends no k (`extended/reader.py`'s rules R-1
+     and the go row's, E-259) -- with planted controls that a member's hash row and go row still count; (b) **the
+     schedule builder's news rule** (section 4): no entry inside the no-entry window at every scheduled release of the
+     major-news floor's list, nor inside Topstep's Tier 1 window, read from the verified key alone (the named
+     placeholder TIER1_WINDOW, the key `tier1_news_window_bounds`), FOMC days no longer out whole, the designs only (the baselines' registered calendars
+     kept), every Topstep run refusing until the key is verified; **status: owed** (neither is built; until (a) lands
+     text 3's pin is refused, and until (b) lands every run is).
 
   The survey-spec block's part, engine and objective-code sha256s, the space's built digest (computed with S1 active),
   the protocol's sha256 and the plateau steps and tolerance computed from the loaded bounds are the build's, left as
@@ -201,31 +280,74 @@ reading, and the red team checks the diff (section 14 step 1).
 
 This is the first search for a way of running Topstep $50K Combine and Express Funded accounts that gives a user a
 better journey than the four plans already known (the naive coin, P-14, P-15 and P-16), traded by hand on NQ minis and
-micros. A design is a schedule of up to five components, one in each session the firm allows (the evening, Asia,
-London, NY AM, NY PM), each with its own trigger, latency, entry type and bracket, plus the account policy (how many
-evaluations and funded seats, steady or flip, the daily stop, the price and payout paths, purchases, payout requests).
-The search reads **only 2020 to 2023**: first a spread-out sample of 512 designs, then 8 rounds of 32 designs each
-chosen by a model of what the first readings showed (the sample and the first 4 rounds read cheaply, on an eighth
-of the start days and 16 coin seeds of their own; the best 32 of them and the last 4 rounds at full size, on other seeds), then a re-read of the best few on fresh coin seeds and a check
-that their neighbours do as well. Every trade's outcome is redrawn with direction removed, so nothing here rewards
-predicting the market; what can win is timing, bracket shape and how the firm's fees and payouts reward an account
-policy.
+micros. Every trade's outcome is redrawn with direction removed, so the deciding score rewards no prediction of the
+market; what can win there is when trades happen, the shape of each bracket, and how the firm's fees and payouts
+reward the way accounts are run.
 
-Three savings of compute change no verdict's meaning (Q-247): the neighbour check reads 16 of the fresh coin seeds,
-the deciding size's count, not all 64; a design that plain arithmetic proves can never be paid within the first-payout
-window from any start (too few trades in the window, each worth at most its bracket's target, to reach the Combine's
-profit target) is skipped unread and counted as a refused design; and the run saves its work at each round, so a crash
-resumes where it stopped instead of spending the one run. The search does not start near Stage 2's registered plans:
-each was chosen on data through mid-2026, which includes the held-out years.
+**Both are measured** (your correction of 2026-12-07): the structure, on the redrawn outcomes, which is what a pass
+will rest on; and the trigger's real predictive value -- how its real trades did against a coin on the same fills --
+shown beside every design and every baseline, and used to order the map for you. A trigger that wins 47 % of
+1:1 trades scores above one that wins 45 %, even though at 1:1 both do worse than a coin (which wins about half).
+In this round the real trades are read on 2020 and 2021 only: 2022 and 2023 are kept back to check the new trigger
+screen later, and their real-trade reading comes after it; the redrawn (structure) score uses all of 2020 to 2023.
+
+**What is already answered, and fixed.** Stage 2 and this repository already settled most of the "account" dials:
+at most five accounts live at once in total, evaluations and funded accounts together (your ruling of 2026-12-07: "5
+accounts is 5 in total"), a failed evaluation replaced only while fewer than five are live, the Standard payout path
+with the largest payout request each time, the standard prices, one trade per account per day, market orders, up to twenty evaluation
+purchases a month, no Back2Funded. Each of these is a firm rule, an engine default, your own rule or the registered
+plans' own setting -- not something a search chose by looking at results -- so the search takes them as given, and
+the four plans it must beat are read under the same ones (the shared cap of five is a change for any plan registered
+with another). That makes the comparison fair: a design differs from those plans only in how it trades.
+
+**What is still open, and searched.** Four dials were chosen by data in the past, and those choices read the years we
+keep sealed, so they are searched again here on **2020 to 2023 only**: which sessions to trade (NY morning only; NY
+morning and afternoon; or all five sessions), how wide the stop is, how far the target sits from the entry compared
+with the stop, and how many dollars each trade risks (one setting for the evaluation and the matching one for the funded
+account). Each has three settings -- low, middle and high inside the range the rules and the 2020-2023 data allow -- so
+there are 3 x 3 x 3 x 3 = 81 designs, every one of them read.
+
+**What this round is for** (the lead's scope, after your review of 2026-12-07). It is a shakedown of the search
+program at full scale, and **a map of which sessions, stop widths, reward-to-risk settings and risk levels resolve
+and pay on 2020 to 2023** -- the input to the full search's grid. All 81 designs are read once at one size (16 coin
+seeds on every 10th start day), each scored two ways (below), beside the four plans read the same way. Nothing is
+promoted, no finalist is named, and no design is carried from this round: the later stages -- the bigger second
+reading, the side checks, the shorter delays and the neighbour check -- belong to the full search, which adds the new
+triggers, the routing and sizing rules, a reward-to-risk per phase and the daily-loss-limit election, and would redo
+them anyway. Reading every 10th start day instead of every day costs precision on 2020 to 2023 only; it changes
+nothing in the final sealed test.
+
+**The delay.** You enter every order by hand from a push notification, so every design here is read at five minutes
+from alert to order. You allow a shorter delay if it helps (your ruling of 2026-12-07); the three- and two-minute
+readings, and the rule for adopting one, are declared for the full search's finalists, never below two minutes.
+
+**Your other rules** (2026-12-07). One trade per account per day, to keep fees and slippage low, and never two
+positions at once across accounts: both are yours, and every design keeps them. Five accounts by hand is the most you
+will run, evaluations and funded accounts together, so no design and no baseline goes above five live. Trades are allowed on news days, but never inside a no-entry window around a
+scheduled release -- five minutes before to five minutes after, Topstep's own Tier 1 window for its major releases
+and the same window for every other scheduled release; never full size into major news; no filter that skips
+high-range days.
+
+**What it costs.** The screen alone, the real-path scoring and the four plans' real readings included: well under the
+40-hour line at two workers (under a day of the PC), by section 6's formula on the pilot's measured costs, which a
+test recomputes from the pilot's file.
+
+**The choice still yours.** You could also fix the four open dials at Stage 2's own answers (option B). Those answers
+were chosen on data that includes the sealed years, so the final test would then be only "nominal" for them: it would
+still run, but a pass could partly reflect that earlier look. The appendix at the end says where the text would change. The search does not start near Stage 2's
+registered plans: each was chosen on data through mid-2026, which includes the sealed years.
 
 What a user would do with a finalist: follow its one-page playbook (which session, which trigger, which side, which
 bracket, which account takes the trade), entering every order by hand at least L minutes after its alert.
 
-What counts as a pass: a finalist is carried only if, later, on 2024 to mid-2026 (read once, by the separate held-out
-test of every firm's finalists), it beats each of the four baselines on the composite W42-R2 pins, inside every limit
-at its point estimate, with every floor held (conduct, the do-nothing floor, the long-run gate, the stresses). **What a
-fail means:** the search closes with a closing row; nothing of it is rerun; it spends no k; a new question is a new
-declaration citing this one.
+**What this round decides, and what it does not** (your choice of 2026-12-07: run this now while the full search is
+built). This round reads 2020 to 2023 only. It runs no sealed test and spends none of the sealed test's budget (no
+k). Its map goes forward as an input to the full search -- the routing and sizing rules and the new triggers added --
+which carries the one sealed test. So nothing here is a pass. In that later sealed test a design is
+carried only if, on the sealed years (read once, by the separate held-out test of every firm's finalists), it beats
+each of the four baselines on the composite W42-R2 pins, inside every limit at its point estimate, with every floor
+held (conduct, the do-nothing floor, the long-run gate, the stresses). **When this round's screen is read:** it closes
+with a closing row naming its map; nothing of it is rerun; a new question is a new declaration citing this one.
 
 ## 1. The question, the firm and the baselines
 
@@ -267,6 +389,7 @@ declaration citing this one.
   | `hold_expiry_days` | this repository's record | **unstated: refused** | A9 (its two readings, section 3) |
   | `payout_request_amount_choice` | this repository's record | **unstated: refused** | A19 (held at `max`, section 3) |
   | `back2funded_fee_by_pricing_path` | this repository's record | **unstated: refused** | the combination A4 `naf` with A12 above zero (section 3) |
+  | `tier1_news_window_bounds` | Topstep's help centre, articles 13613539 and 18515544 (read 2026-12-06), verified by the lead's firms worker; landing in this repository's record through wt-firms | **verified at the firm's pages; not in the record at this commit** | the operator's news ruling (section 4): no new opening position inside the window, on the Combine and the XFA; loaded at the pin from the key alone, every Topstep run refusing until it is in the record (the head's item 15) |
   | `tier1_news_events_restriction`, `economic_releases_list` | this repository's record | **changed: refused** | not read: no verified news window reaches Topstep's accounts (`extended/modes_news.py`); the major-news floor is section 4's declared list |
   | `reset_rebill_push`, `dll_offer_status` | this repository's record; Stage 2's ledger | verified | the dropped A13, A14 (read only to drop them) |
 
@@ -336,7 +459,13 @@ declaration citing this one.
   reading under the same seed keying, the same fill and cost mechanics, no arm shift, the same verdict settings --
   **at its registered latency** (P-14 at five minutes; P-15 and P-16 scheduled at their registered marks, latency-free,
   their latency variants dropped, E-203 B-2; the coin at L = 5), through the firm path's baseline mode
-  (`extended/three_way_baseline.py`, E-281) exactly as H4 runs them.
+  (`extended/three_way_baseline.py`, E-281) exactly as H4 runs them, **but for one argument: every baseline is
+  measured at the shared cap of five live accounts** (**the operator's ruling of 2026-12-07**, "5 accounts is 5 in
+  total"; the path's `max_total_accounts` 5, its funded cap and its Combines at once at five, the mix free). **A
+  registered value changed** wherever a baseline's registration or H4's job arguments hold another joint cap (P-14's
+  registration already holds five accounts in all, its campaign bullet; the build reads each baseline's registered
+  cap and names every change on that baseline's rows, the head's item 14); **B-I1 to B-I3 stay identities at the
+  registered values**, and the survey's baseline arms are those arms with that one argument set to five.
 - **The same convention, and the one difference declared** (CHARTER 3.8; the route's re-read, m-4): the baselines
   keep their registered plans, so H4-B's readings and the early look read each trade at an R set by the account's
   state (the registered plans' leaves), while a design is read at its one w in every state. **The convention CHARTER
@@ -347,15 +476,24 @@ declaration citing this one.
   gross is zero at any R, so the R schedule moves no trade's expectation, only the spread of outcomes through the contract (which does move the journey's composite);
   and the designs are held to one w across every state while the baselines may vary theirs, so the designs' options
   are the narrower, which can make beating a baseline only harder.
-- **Beside the R schedule, one more difference, declared: the joint account cap** (RD-03 2.2; E-321 (6) m-1). Every
-  design runs with the joint cap on evaluations, passes and funded accounts together lifted (the path's
-  `max_total_accounts` None, RD-03 2.2's inventory lever, which A7's row cites; `survey_runner.JOINT_CAP`, named in
-  every design's provenance), while the registered baselines keep their registered cap, so each stays the registered
-  plan that B-I1 to B-I3 reproduce. **Unlike the R schedule's, this difference can favour the designs** (E-325 (3)
-  m-4): a design may hold more accounts at once than any registered baseline (`max_total_accounts` None against H4's
-  registered cap, `scripts/h4_rebaseline.py`'s job arguments). **What bounds it is W42-R2's workload limit
-  `accounts_max_p90`** (section 7's limits row): a design whose 90th percentile of accounts held at once lies outside
-  it fails that limit at its point estimate, as every limit is decided.
+- **Beside the R schedule, one more difference, declared: the joint account cap** (RD-03 2.2; E-321 (6) m-1) --
+  **in text 3 no longer a difference on the grid** (Q-279). Texts 1 and 2 ran every design with the joint cap on
+  evaluations, passes and funded accounts together lifted (the path's `max_total_accounts` None, RD-03 2.2's
+  inventory lever, which A7's row cites; `survey_runner.JOINT_CAP`, named in every design's provenance), while the
+  registered baselines keep their registered cap, so each stays the registered plan that B-I1 to B-I3 reproduce.
+  **Unlike the R schedule's, this difference can favour the designs** (E-325 (3) m-4): a design may hold more
+  accounts at once than any registered baseline (`max_total_accounts` None against H4's registered cap,
+  `scripts/h4_rebaseline.py`'s job arguments). **Text 3 removes it from every cell:** the grid's cells and every probe
+  hold the registered joint cap -- five accounts in all, up to five Combines at once, P-14's registration
+  (`vendor/stage2/prereg/P-14_a3-brk30-cb20.md`, its campaign bullet) -- which is also **the operator's workload
+  ceiling of 2026-12-07: five accounts by hand (`accounts_max`)** and **"5 accounts is 5 in total"**: one shared cap
+  of five live accounts -- running Combines, funded accounts and passes waiting -- the engine's native joint cap
+  (`max_total_accounts`, D-34's "at most 5 concurrent accounts including Combines", `vendor/stage2/propedge/campaign/lockstep.py`),
+  with the funded cap (A6) and the Combines at once (A7) at five so that the mix is free: a pass becomes funded
+  inside the five (with the cap at the funded cap a pass never waits), and a failed evaluation is replaced only while
+  fewer than five are live (a Combine is bought only below the cap). No cell or probe lifts it, and **the baselines
+  are measured at the same cap** (above). **What bounds it is W42-R2's workload limit `accounts_max_p90`** (section
+  7's limits row) inside that ceiling, read as every limit is.
 - **Each baseline's runner identity** (the survey's design runner, CLAUDE.md: every new runner has its own identity),
   each refusing, each on the search years only:
   - **(B-I1) the schedules:** each registered baseline's schedule equals its registered trigger-level trades on the
@@ -383,8 +521,9 @@ declaration citing this one.
 - **What is new here** against every earlier search, family and RD map: this is the first design search of the
   program. Stage 2's families and F-01 to F-03 searched trades for lift; RD-01 to RD-05 mapped firm levers on the whole
   window (superseded by RD-06 to RD-10, search years only, E-268 to E-272); F-04's grid and RL3 were recast into this
-  lever space and its NY AM component (E-208); H4 read the four baselines only, with nothing searched. Here every lever
-  of the table is surveyed together, on the search years only, under the zero-edge convention and the journey
+  lever space and its NY AM component (E-208); H4 read the four baselines only, with nothing searched. Here the lever
+  table's data-chosen levers are searched together on a declared grid (text 3, section 6), the rest fixed at answers
+  no data chose and probed one at a time, on the search years only, under the zero-edge convention and the journey
   objective, so no earlier reading is repeated: the overlap is the baselines (H4's, reproduced by B-I3) and the
   trigger sources (P-14's breakout, RL3's tickets), whose reads are in section 2's ledger.
 - **Search-year reads of this space already exist, and are declared here** (section 2's ledger lists each, section 16
@@ -411,7 +550,9 @@ declaration citing this one.
 - **The held-out years** (E-208): 2024-01-02 to 2026-07-16, never read by this search, on the pinned calendar
   `results/q82_judged_sessions.csv` (its session count and sha256 asserted by the held-out runner). "Held out" means
   **unread by the search's code and unused by any choice in this declaration** (CHARTER 3.6 (a)). They are read by the
-  held-out test only, once (section 14).
+  held-out test only, once (section 14). **Text 3 never reads them** (the operator's choice of 2026-12-07): it runs no
+  held-out test and spends no k; its screen readings (it names no finalist) are declared inputs to the full-scope
+  family, which carries Topstep's one held-out test.
 - **The horizon embargo** (CHARTER 3.6 (d); MEASURES.md 1.1): a start is read at horizon h only if h sessions remain
   in its own years; a held-out start reads only held-out sessions for its outcomes; causal look-backs into the search
   years are allowed. The longest horizon read here: **504 sessions**, D-145's horizon, for the long-run gate's
@@ -446,6 +587,14 @@ first needs a new decision row and a reader rule that extends the market allow-l
 refused problem (F9). A member's finalists are never voided. A later search on the same bars reads NQ's held-out years
 and F-HT's results as a description only, after F-HT's verdict row (reader rule 4; n4), or moves its held-out years to
 data not yet read (a purchase or the operator's setup).
+- **Text 3 and F-HT** (the operator's choice of 2026-12-07): **text 3 is not a member search.** The full-scope family,
+  for which text 3's screen readings are inputs, is to be Topstep's member. Today the reader counts any
+  Topstep design search's hash row before the membership event as the firm's member, refuses a second (R-1; E-259),
+  and takes the first go-row token as the membership event; text 3's pin and its start row would set both. So **the
+  reader's rule that tells a search-years-only round from a member** -- its pin row not Topstep's member hash row,
+  its start row not the membership event, no k -- is the head's item 15, owed, and **until it lands text 3's pin is
+  refused** (section 14). Nothing in text 3 reads the held-out years, so a later member reading them is unaffected by
+  text 3's readings beyond their being declared inputs.
 - **The held-out read ledger** (CHARTER 3.6 (b)). Every past read of the held-out years for this search's comparators
   and trigger families, each in RD-04's leak-clause form: **written after this reading; no figure cited**. CHARTER 3.6
   (b)'s list is the floor, E-211 added Q-132 and Q-16's paired nulls, and H4's ledger (its section 2) is carried whole;
@@ -466,6 +615,7 @@ data not yet read (a purchase or the operator's setup).
   | Stage 2's signal search | the whole-window search that produced the registered triggers | the sources `p14`, `p16` | Stage 2's search programs |
   | RD-03's whole-window lever readings | its readings of A7, A8, A10 and the dropped A13, A14 | the account-policy levers A7 to A14 | RD-03's pinning row |
   | Stage 2's program U | P on the late block against P-14 for its nine families | the baselines | RD-02 records it |
+  | program U's answers beside text 3's fixed levers (Q-279) | each family chose on starts in 2020 to 2023 and was judged on starts from 2024 (the handoff's section 3.1): u_budget (Stage 2 D-629, D-634), u_seats (D-635, D-638), u_hours (D-639, D-642), u_consistency (D-646, D-648); text 3 fixes no lever at a value one of them chose -- A5 `standard` and A6 at five are the registered baselines' values and A6's the rule's maximum, A11's twenty the top of the table's range, the schedule searched -- but A5's and A6's values were judged against that block, so they are entered here | A5, A6, A11, the schedule (T2) | Stage 2 D-634, D-638, D-642, D-648; section 3's narrowing table |
   | RD-02's late-block menu of payout policy | its late-block readings of the payout levers | A18 to A21 | RD-02's pinning row |
   | RD-01's late-block reads | its firm-contract readings | the baselines | RD-01's pinning row |
   | Q-132's rows | every `judged` and `all` row for P-14, P-15 and P-16 | the baselines | E-211 |
@@ -495,6 +645,7 @@ data not yet read (a purchase or the operator's setup).
   | the pilot's table probe | the pilot's table-gate reasons and keys on its declared candidates (supply, unresolved share, stop band, pair share), search years, no coin, no account | the lead | E-348 |
   | Q-263's `walk` probe | the route's table against an independent reference walk for 24 declared one-component P-14 designs, search years; **its log holds per-design counts of stop, target and flatten exits on the real path** (`route_reference.check_table`'s `kind_s`, `kind_t`, `kind_f`), used for the identity only -- no ruling used them; the hand-back reported only that the identity held and that every kind occurred; log `walk.log` and `q263_walk.json`, scratch files kept outside the repository in the worker's probe folder (`%LOCALAPPDATA%\stage2-extended-wt\wt-fs1-probe`) | the worker (wt-fs1); the lead (the hand-back) | Q-263, E-348 |
   | Q-263's `decompose` and `map` probes | the unresolved share by cause, session, k and w (counts of trades and of flattened trades), and the narrowed space's table-gate keys on 64 Sobol points; `q263_decompose.json`, `q263_map.json`, scratch files in the same probe folder | the worker; the lead (the hand-back) | Q-263, E-349 |
+  | the runtime pilot's clean runs `f13-pilot-r9` and `f13-pilot-r10` | one declared design's reading calls on the search years, timed: seconds by part, peak memory, record bytes and the projected T (`results/f13_pilot_cost.csv`, `results/f13_pilot_cost_r10.csv`, section `call`), no measure reported; text 3's sizes and strides are chosen from these costs alone (section 6) | the lead; the worker of Q-279 (the cost rows only) | E-365, E-368 |
   | Q-264's bounded maps and gate diagnostics, rounds 1 to 4 | the resolution map of `resolution_range` on the search years (counts of trades and of flattened trades on a k x w grid at the reference cell) and the table gate's keys, reasons and stand-asides on 64 Sobol points at the pilot's seed; logs `q264.log`, `q264b.log`, `q264c.log`, `q264d.log` and their folders there | the worker; the lead (the hand-backs) | Q-264 and its rounds 2 to 4, E-349, E-350 (round 4's ruling: the lead's next row) |
 
   No range of this search is drawn from a whole-window reading: S1's range is Q-171's search-year reading
@@ -525,23 +676,28 @@ data not yet read (a purchase or the operator's setup).
   section 1). The class column is `lever_space.LEVERS`' (`declared` there is fixed here); one range is narrowed by this
   declaration (T1, below) and three searched rows are held (A15, A17 by the loader; A19 by its refused key), beside the
   four the declaration holds (T7, A1, A2 and S5, the survey-spec block's `held`, `survey_parts.HELD`) and A18, which is
-  active only on the Standard payout path (its row):
+  active only on the Standard payout path (its row). **Text 3 (Q-279):** the space is unchanged (its parts, its
+  digest, its checks); **the survey reads only its declared points**: the grid's 81 cells, which fix every lever but
+  the schedule, S1, S2 and the risk at the value the fourth column names after "in this search", and the probes'
+  cells, each one grid cell with one fixed lever moved (section 6). The fourth column keeps the loader's class first
+  and then says what this search does; the narrowing table after this one gives each fixed or searched lever's answer
+  on record, its source and the data it used:
 
   | lever | layer (trigger / trade shape / account policy) | what it is, in a phrase | fixed / searched / dropped | value or range | unit | source kind and source |
   |---|---|---|---|---|---|---|
-  | T1 | trigger | the signal source of a component | searched | **narrowed here** to the sources with a playbook side: `p14` in every session, and `rl3` in NY AM, **by the lead's ruling on this text's first read (E-297 (2))**: the table's `coin` and `p16` are not offered, because no design holding one can be carried (`trigger_sides.NO_SIDE`; `survey.no_harm` fails any design whose side source is not the trigger's), so the survey spends no cell on them | categorical | declared: the table's T1, E-221 O-4, `extended/trigger_sides.py` |
-  | T2 | trigger | the session of a component | searched (one slot a session, on or off) | `evening`, `asia`, `london`, `ny_am`, `ny_pm`, anchored per date | a session | arithmetic: `trading_hours`, E-231 (3) |
+  | T1 | trigger | the signal source of a component | searched; **in this search** `p14` in every grid cell, `rl3` in NY AM a probe (section 6) | **narrowed here** to the sources with a playbook side: `p14` in every session, and `rl3` in NY AM, **by the lead's ruling on this text's first read (E-297 (2))**: the table's `coin` and `p16` are not offered, because no design holding one can be carried (`trigger_sides.NO_SIDE`; `survey.no_harm` fails any design whose side source is not the trigger's), so the survey spends no cell on them | categorical | declared: the table's T1, E-221 O-4, `extended/trigger_sides.py` |
+  | T2 | trigger | the session of a component | searched (one slot a session, on or off); **on the grid in this search**: three nested schedules -- `ny_am`; `ny_am` and `ny_pm`; all five (section 6) | `evening`, `asia`, `london`, `ny_am`, `ny_pm`, anchored per date | a session | arithmetic: `trading_hours`, E-231 (3) |
   | T2b | trigger | the NY AM / NY PM boundary | fixed | noon New York, `lever_space.ny_boundary` | a wall-clock time | declared: E-261 |
-  | T3 | trigger | a component's offer window inside its session | searched | from its session's anchored start to its shortest span over the search years' weekdays, on the five-minute mark grid | marks after the session start | arithmetic: `trading_hours` and its note |
-  | T4 | trigger | the latency L, alert to order | searched | 5 (the reference), 3, 2 minutes for `p14`; one latency-free cell for `rl3` (`lever_space.latency_cells`) | clock minutes | declared: E-202 (2)(c) |
-  | T5 | trigger | the entry type | searched | `market`, `limit` (the source's offered cells) | order type | declared: E-202 (2)(d) |
+  | T3 | trigger | a component's offer window inside its session | searched; **fixed in this search** at each on slot's whole window as the resolution map reads it -- the reference cell's earliest admissible first offset and latest last (`resolution_range`, Q-264), the window every k\*(w) was mapped on | from its session's anchored start to its shortest span over the search years' weekdays, on the five-minute mark grid | marks after the session start | arithmetic: `trading_hours` and its note |
+  | T4 | trigger | the latency L, alert to order | searched; **fixed at 5 in this search** (the reference); 3 and 2 counted probes on every finalist, a shorter L adopted only by section 6's rule declared before any reading (the operator's ruling of 2026-12-07; never below 2) | 5 (the reference), 3, 2 minutes for `p14`; one latency-free cell for `rl3` (`lever_space.latency_cells`) | clock minutes | declared: E-202 (2)(c) |
+  | T5 | trigger | the entry type | searched; **fixed at `market` in this search**; `limit` a probe | `market`, `limit` (the source's offered cells) | order type | declared: E-202 (2)(d) |
   | T6 | trigger | how long a limit works | fixed | the table's T6 | minutes | declared: F-04 6.1 |
   | T7 | trigger | admission by forecast resolution | searched in the table, **held at `off` in this search** | `off` only: the space loads `off` and `admit` (`results/t7_forecast.csv` is present), but the route maps only `off` (`survey_route.T7_MAPPED`) because no admission forecast is wired into it; wiring admission is a later item, not this search | a probability's line | a search-year reading: `results/t7_forecast.csv` (E-253), D-212's line by key |
   | T8 | trigger | the side rule | fixed | in the evaluation the coin side (CHARTER 3.2); in the playbook the trigger's side by `trigger_sides.trigger_side` under the rules fixed in section 4 | side rule | declared: CHARTER 3.5, E-221 O-4 |
-  | S1 | trade shape | the stop width, a multiple k of the trailing range | searched (per component; since Q-264 its box a session the file's range (the caps' k range), and k <= k*(w) of the session at the design's w, the resolution region below) | each session's k range from `results/s1_range.csv` (raw sha256 `a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6`, E-240, E-245), loaded only after `s1_range.load_range` checks its manifest; **the stop in whole ticks:** the caps are checked on the unrounded k x T(d), T(d) the day's `trail20_range_pts`, and the stop is then rounded half up to whole ticks, at least one, by `vol_descriptive.band_ticks` (RD-04's and Q-121's rule for a range-scaled bracket, as the route applies it); **searched in every run** (E-297 (3)): the file is git-ignored (it carries price levels, E-245), so `scripts/run_clean.py --supply` (E-303 (2)) copies it into each clean checkout as a verified, read-only copy, `s1_range.load_range` refusing unless its raw sha256 equals the one cited here and its manifest verifies, and a clean checkout without it refuses, never falling back to `NotComputed` (the head's build item 6); the space's built digest bound in the survey-spec block is computed with S1 active | multiple of `trail20_range_pts` | a search-year reading (Q-171) |
-  | S2 | trade shape | the reward-to-risk w | searched, **one w per design** (design-wide: every component takes the design's one w; since Q-264 round 3 drawn after the slots' on/off, up to the least w_max of the on sessions, the resolution region below) | RD-05 2.6's grid ends, continuous; **why one w per design** (the route's re-read, `docs/reviews/BUILD_Q215_ROUTE_c2_2026-11-28.md` m-4, option (b)): the own-w rule refuses every design whose components' w differ (`survey_route.check_policy_reads`), and the first such design would stop the whole survey; a reader that takes each trade's own w would be new code beyond this search's frozen scope (E-294 (5)), so the space carries one design-wide S2 dimension in place of one a slot -- four dimensions fewer, the survey's and rounds' cell counts unchanged (512 + 8 x 32), the plateau's largest neighbourhood eight neighbours fewer (section 7's k_max), and no several-w design in the space; **flip under one w:** not in this search -- A1 and A2 are held at `steady` (their rows), so every leaf is a steady one read at the design's w; flip would change a trade's dollar risk, r_flip = the mode's goal / (k x w) (`lever_space._policy_eval`, `r_flip_by_w`), never its reward-to-risk, and until a flip stream is wired the runner refuses a flip leaf by name (so the runner refuses a flip leaf at any other R too); **one rule for S2 onto the engine's R** (the Q-215 route's red team, `docs/reviews/BUILD_Q215_ROUTE_2026-11-28.md` B-1): each trade is read only at its own component's w, its outcomes at every other w of the engine's grid are masked, and the runner refuses a taken trade whose R differs from its own w (the route enforces it, a build item of the head's item 2) | ratio | declared: RD-05 2.6 |
-  | S3 | trade shape | dollar risk per trade, evaluation | searched; **since Q-264 round 4 drawn after the stops, bounded above by the risk the design's own stops carry** (the lead's ruling, chosen after round 3's diagnostic read, section 16): s_ref is the median -- the inverted empirical CDF at one half, the lower median on an even count, whole ticks (`s1_range.quantile`) -- over the search-year days on which at least one on component has a stop, of that day's smallest rounded stop among the on components (each k_j x T_j(d), T_j(d) the route's trailing range of the component's session, translated and rounded by the route's own rule at the caps alone, `survey_route.stop_on`; `resolution_range.StopReference`, which refuses any day after 2023-12-29); S3's upper bound is min(the room below, the Combine row's `cap_micros` x a micro's tick value x s_ref) (`resolution_range.risk_bounds`) | one micro at the floor stop to `combine_mll`'s room | dollars at the stop | arithmetic: `combine_mll`, `combine_position_size_limit` |
-  | S4 | trade shape | dollar risk per trade, funded | searched; drawn after the stops as S3 is (its row): S4's upper bound is min(the room below, the least `cap_micros` of the funded rows a design can reach -- both, a funded account starting below the tier -- x a micro's tick value x s_ref); the lower bound unchanged; a design whose bound falls below the lower bound, or whose on components have no stop on any search-year day, is refused at sampling under the class `risk_room` (counted), and the guard `risk_bound` refuses a hand-built design above its bound and never fires on a drawn one | one micro at the floor stop to `xfa_mll_start`'s room | dollars at the stop | arithmetic: `xfa_mll_start`, `funded_scaling_plan` |
+  | S1 | trade shape | the stop width, a multiple k of the trailing range | searched, **on the grid in this search** (three levels of one unit coordinate shared by every on slot, section 6) (per component; since Q-264 its box a session the file's range (the caps' k range), and k <= k*(w) of the session at the design's w, the resolution region below) | each session's k range from `results/s1_range.csv` (raw sha256 `a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6`, E-240, E-245), loaded only after `s1_range.load_range` checks its manifest; **the stop in whole ticks:** the caps are checked on the unrounded k x T(d), T(d) the day's `trail20_range_pts`, and the stop is then rounded half up to whole ticks, at least one, by `vol_descriptive.band_ticks` (RD-04's and Q-121's rule for a range-scaled bracket, as the route applies it); **searched in every run** (E-297 (3)): the file is git-ignored (it carries price levels, E-245), so `scripts/run_clean.py --supply` (E-303 (2)) copies it into each clean checkout as a verified, read-only copy, `s1_range.load_range` refusing unless its raw sha256 equals the one cited here and its manifest verifies, and a clean checkout without it refuses, never falling back to `NotComputed` (the head's build item 6); the space's built digest bound in the survey-spec block is computed with S1 active | multiple of `trail20_range_pts` | a search-year reading (Q-171) |
+  | S2 | trade shape | the reward-to-risk w | searched, **one w per design** (design-wide: every component takes the design's one w; since Q-264 round 3 drawn after the slots' on/off, up to the least w_max of the on sessions, the resolution region below); **on the grid in this search** (three levels, section 6) | RD-05 2.6's grid ends, continuous; **why one w per design** (the route's re-read, `docs/reviews/BUILD_Q215_ROUTE_c2_2026-11-28.md` m-4, option (b)): the own-w rule refuses every design whose components' w differ (`survey_route.check_policy_reads`), and the first such design would stop the whole survey; a reader that takes each trade's own w would be new code beyond this search's frozen scope (E-294 (5)), so the space carries one design-wide S2 dimension in place of one a slot -- four dimensions fewer, the survey's and rounds' cell counts unchanged (512 + 8 x 32), the plateau's largest neighbourhood eight neighbours fewer (section 7's k_max), and no several-w design in the space; **flip under one w:** not in this search -- A1 and A2 are held at `steady` (their rows), so every leaf is a steady one read at the design's w; flip would change a trade's dollar risk, r_flip = the mode's goal / (k x w) (`lever_space._policy_eval`, `r_flip_by_w`), never its reward-to-risk, and until a flip stream is wired the runner refuses a flip leaf by name (so the runner refuses a flip leaf at any other R too); **one rule for S2 onto the engine's R** (the Q-215 route's red team, `docs/reviews/BUILD_Q215_ROUTE_2026-11-28.md` B-1): each trade is read only at its own component's w, its outcomes at every other w of the engine's grid are masked, and the runner refuses a taken trade whose R differs from its own w (the route enforces it, a build item of the head's item 2) | ratio | declared: RD-05 2.6 |
+  | S3 | trade shape | dollar risk per trade, evaluation | searched, **on the grid in this search** (three levels of its span, section 6); **since Q-264 round 4 drawn after the stops, bounded above by the risk the design's own stops carry** (the lead's ruling, chosen after round 3's diagnostic read, section 16): s_ref is the median -- the inverted empirical CDF at one half, the lower median on an even count, whole ticks (`s1_range.quantile`) -- over the search-year days on which at least one on component has a stop, of that day's smallest rounded stop among the on components (each k_j x T_j(d), T_j(d) the route's trailing range of the component's session, translated and rounded by the route's own rule at the caps alone, `survey_route.stop_on`; `resolution_range.StopReference`, which refuses any day after 2023-12-29); S3's upper bound is min(the room below, the Combine row's `cap_micros` x a micro's tick value x s_ref) (`resolution_range.risk_bounds`) | one micro at the floor stop to `combine_mll`'s room | dollars at the stop | arithmetic: `combine_mll`, `combine_position_size_limit` |
+  | S4 | trade shape | dollar risk per trade, funded | searched, **on the grid in this search, tied to S3's level** (the same unit coordinate of its own span, section 6; its top a probe); drawn after the stops as S3 is (its row): S4's upper bound is min(the room below, the least `cap_micros` of the funded rows a design can reach -- both, a funded account starting below the tier -- x a micro's tick value x s_ref); the lower bound unchanged; a design whose bound falls below the lower bound, or whose on components have no stop on any search-year day, is refused at sampling under the class `risk_room` (counted), and the guard `risk_bound` refuses a hand-built design above its bound and never fires on a drawn one | one micro at the floor stop to `xfa_mll_start`'s room | dollars at the stop | arithmetic: `xfa_mll_start`, `funded_scaling_plan` |
   | S5 | trade shape | the instrument mix | searched in the table, **held at `mixed` in this search** (E-315 (2)) | `mixed` only, its `MNQ` level dropped: the evaluation's draw prices a trade's fee by the fill model's mini-mix rule only (`vendor/stage2/propedge/campaign/sizing.py` 180-187, Stage 2 D-324) and the route's accounting refuses any draw but `TierSizedDraw` (`extended/survey_route.py` 811-829), so no adapter prices an MNQ-only trade as the evaluation prices it -- dropped on A13's ground (no adapter); a later family may add the level with its adapter and identity | categorical | declared: F-04 6.1; E-315 (2) |
   | S6 | trade shape | a maximum hold (a time stop) | dropped | none: CHARTER 4 bans time stops | -- | declared: CHARTER 4 |
   | S7 | trade shape | the breakeven stop move | dropped | off for every design (the baselines keep theirs, as registered) | -- | declared: `prohibited_strategy_auto_breakeven_sim_fills` |
@@ -549,36 +705,77 @@ data not yet read (a purchase or the operator's setup).
   | S9 | trade shape | contracts | dropped (derived) | from S1's stop and S3 or S4, at the account's state when the trade is placed, by the evaluation's `TierSizedDraw` under the registered sizing rule (`survey_runner.registered_sizing`), S5 held at the mix (the head's item 2; E-313 (2), E-315 (3)) | -- | arithmetic: the registered sizing (`vendor/stage2/propedge/campaign/sizing.py`) |
   | A1 | account policy | steady or flip, evaluation | searched in the table, **held at `steady` in this search** (the route's c3 read, m-5) | `steady` only: the baseline-mode race reads no flip stream (`three_way_baseline.replay` refuses one, and the vendored lockstep raises at the first funded flip decision with no flip draw), so a flip policy cannot run through the route; supplying the flip stream end to end is new code beyond this search's frozen scope (E-294 (5)), a later item | policy | arithmetic: RD-05 part A |
   | A2 | account policy | steady or flip, funded | searched in the table, **held at `steady` in this search** (the route's c3 read, m-5) | `steady` only: the baseline-mode race reads no flip stream (`three_way_baseline.replay` refuses one, and the vendored lockstep raises at the first funded flip decision with no flip draw), so a flip policy cannot run through the route; supplying the flip stream end to end is new code beyond this search's frozen scope (E-294 (5)), a later item; **the cells removed:** of the four (A1, A2) policy cells, the three holding a `flip` (half of each lever's declared `policies`), so two dimensions fewer; the survey's and rounds' cell counts unchanged (512 + 8 x 32) | policy | arithmetic: RD-05 part A |
-  | A3 | account policy | the session rule q, when to stop | searched | `one`, `all`, `cap`, **as E-321 (2) rules them**: `one` is one chain trade per account per trading day (the engine's session is the trading day, D-162; each leaf's `max_trades` 1); `all` applies no stop; `cap` stops at the evaluation's consistency allowance (D-313) only (the protocol's `consistency_cap_exits`) -- the engine has no funded consistency-day cap, so `cap`'s funded part (`xfa_cons_max_day_frac`) is not in this search, parked for a later family's adapter and never approximated; under `one` and `all` the evaluation's cap is off | categorical | declared: F-04 6.1, the allowance by rule; E-321 (2) |
-  | A4 | account policy | the price path | searched | `standard`, `naf`: `standard` at the ledger's prices (`subscription_fee`, `activation_fee`; `levers_terms.standard_prices`), `naf` at the record's (`levers_terms.naf_prices`), each passed as the vendored path's own `subscription` and `activation` arguments (E-317 (2); the runner's reading, E-321 (7)) | categorical | rule |
-  | A5 | account policy | the payout path | searched | `standard`, `consistency` | categorical | rule |
-  | A6 | account policy | funded seats held at once | searched | one to `max_active_funded_accounts`, set on the path and on the protocol alike (each one's `max_concurrent_accounts`; the runner's reading, E-321 (7)) | accounts | rule |
-  | A7 | account policy | evaluations running at once | searched | the table's A7 range, passed as the vendored path's own `max_concurrent_combines` argument (E-317 (2)); the joint account cap lifted in every design (section 1; E-321 (6) m-1) | accounts | declared: RD-03 2.2 |
-  | A8 | account policy | banking while a pass waits | searched | `on`, `off`, passed as the vendored path's own `stop_buying_when_queued` argument, `on` (keep buying while a pass waits) as `False` and `off` as `True` (`vendor/stage2/propedge/campaign/lockstep.py` 2100; E-317 (2)); the wait itself the ledger's `hold_queue_behaviour` as the vendored queue models it | categorical | declared: RD-03 2.2 |
+  | A3 | account policy | the session rule q, when to stop | searched; **fixed at `one` in this search** (**the operator's own rule of 2026-12-07**, to keep fees and slippage low; the registered baselines' rule too: at most one trade an account a day) | `one`, `all`, `cap`, **as E-321 (2) rules them**: `one` is one chain trade per account per trading day (the engine's session is the trading day, D-162; each leaf's `max_trades` 1); `all` applies no stop; `cap` stops at the evaluation's consistency allowance (D-313) only (the protocol's `consistency_cap_exits`) -- the engine has no funded consistency-day cap, so `cap`'s funded part (`xfa_cons_max_day_frac`) is not in this search, parked for a later family's adapter and never approximated; under `one` and `all` the evaluation's cap is off | categorical | declared: F-04 6.1, the allowance by rule; E-321 (2) |
+  | A4 | account policy | the price path | searched; **fixed at `standard` in this search**; `naf` a probe | `standard`, `naf`: `standard` at the ledger's prices (`subscription_fee`, `activation_fee`; `levers_terms.standard_prices`), `naf` at the record's (`levers_terms.naf_prices`), each passed as the vendored path's own `subscription` and `activation` arguments (E-317 (2); the runner's reading, E-321 (7)) | categorical | rule |
+  | A5 | account policy | the payout path | searched; **fixed at `standard` in this search** (the registered baselines' path) | `standard`, `consistency` | categorical | rule |
+  | A6 | account policy | funded seats held at once | searched; **fixed in this search at the rule's maximum** (`max_active_funded_accounts`, five) **inside the shared cap of five live accounts** (the operator's ruling of 2026-12-07, "5 accounts is 5 in total"; section 1), so the mix of funded and evaluation seats is free | one to `max_active_funded_accounts`, set on the path and on the protocol alike (each one's `max_concurrent_accounts`; the runner's reading, E-321 (7)) | accounts | rule |
+  | A7 | account policy | evaluations running at once | searched; **fixed at five in this search** (P-14's registered five Combines at once, inside **the shared cap of five live accounts**, the operator's ruling of 2026-12-07, section 1); A7 at two a probe (the mix: at most two evaluations at once inside the five) | the table's A7 range, passed as the vendored path's own `max_concurrent_combines` argument (E-317 (2)); the joint account cap lifted in every design (section 1; E-321 (6) m-1) | accounts | declared: RD-03 2.2 |
+  | A8 | account policy | banking while a pass waits | searched; **fixed at `off` in this search** (the vendored path's default, `stop_buying_when_queued` True; Stage 2 D-08); **inert under the shared cap**: the cap at the funded cap, a pass never waits (`lockstep.py`'s `max_total_accounts`), so `on` is not probed | `on`, `off`, passed as the vendored path's own `stop_buying_when_queued` argument, `on` (keep buying while a pass waits) as `False` and `off` as `True` (`vendor/stage2/propedge/campaign/lockstep.py` 2100; E-317 (2)); the wait itself the ledger's `hold_queue_behaviour` as the vendored queue models it | categorical | declared: RD-03 2.2 |
   | A9 | account policy | the hold's expiry | fixed (two readings) | U-1's `exp_none` as the deciding reading, `exp_30` beside, never chosen: `exp_none` decides because it is the vendored engine's reading (a held pass waits, `extended/levers_readings.py`), which every baseline reads through the firm path as H4 runs them, so design and baselines read one expiry; its key `hold_expiry_days` is unstated, so the loader refuses the row and the runner applies this declared rule | reading | declared: RD-03 U-1 |
-  | A10 | account policy | the evaluation-purchase rule | searched | `replace`, `house_stop`, `house_zero`, run through this repository's lever path (`extended.levers_path.simulate_lockstep_path`, by `extended/survey_replay.py`; `replace` as `house="off"`, `house_stop` as `"stop"`, `house_zero` as `"zero"`; E-315 (1)); `house_stop` and `house_zero` only with A12 at zero, never crossed with Back2Funded (E-315 (6); below) | categorical | declared: RD-03 2.3 |
-  | A11 | account policy | the evaluation-purchase budget | searched | the table's A11 range, the path's D-501 budget (A11, a month), the month RD-05's 21 sessions (`modes_terms.declared("month")`; the runner's reading, E-321 (7)) | purchases a month | declared: Stage 2 D-501 |
-  | A12 | account policy | Back2Funded reactivations | searched | zero to `back2funded_max_reactivations`, run through the lever path (`survey_replay.levers_of`: `reactivations` with its fee `back2funded_reactivation_fee_50k` and window `back2funded_window_days` from the record; E-315 (1)); above zero only with A10 at `replace` (E-315 (6)) and with A4 at `standard` (below) | reactivations | rule |
+  | A10 | account policy | the evaluation-purchase rule | searched; **fixed at `replace` in this search** (the registered baselines'); `house_stop` and `house_zero` not read ("gaming P", E-134 (2)) | `replace`, `house_stop`, `house_zero`, run through this repository's lever path (`extended.levers_path.simulate_lockstep_path`, by `extended/survey_replay.py`; `replace` as `house="off"`, `house_stop` as `"stop"`, `house_zero` as `"zero"`; E-315 (1)); `house_stop` and `house_zero` only with A12 at zero, never crossed with Back2Funded (E-315 (6); below) | categorical | declared: RD-03 2.3 |
+  | A11 | account policy | the evaluation-purchase budget | searched; **fixed at the range's top, 20, in this search** (P-14's registered budget, 20 purchases in 21 sessions, Stage 2 D-501: a protocol constant at the table's top, not an answer chosen by data); 10 and 15 probes | the table's A11 range, the path's D-501 budget (A11, a month), the month RD-05's 21 sessions (`modes_terms.declared("month")`; the runner's reading, E-321 (7)) | purchases a month | declared: Stage 2 D-501 |
+  | A12 | account policy | Back2Funded reactivations | searched; **fixed at zero in this search** (the vendored path's and the registered baselines'); the rule's maximum a probe | zero to `back2funded_max_reactivations`, run through the lever path (`survey_replay.levers_of`: `reactivations` with its fee `back2funded_reactivation_fee_50k` and window `back2funded_window_days` from the record; E-315 (1)); above zero only with A10 at `replace` (E-315 (6)) and with A4 at `standard` (below) | reactivations | rule |
   | A13 | account policy | resets | dropped | none: no adapter for `reset_rebill_push` | -- | declared: RD-03 2.5 |
   | A14 | account policy | the daily-loss-limit election | dropped | none: a different account | -- | declared: RD-05 2.3 |
   | A15 | account policy | routing, which account takes a trade | searched, **held until wired** | held at `longest_waiting` (`lever_space.HELD_UNTIL_WIRED`) until Q-203 wires it; a wiring merged before the pin is a new space digest, cited then; **the routing that runs is D-318's `able`** (E-321 (5); the registered routing, the draws' `route_able` on, the runner's reading, E-321 (7); `survey_runner.HELD_TEXT`): each trade goes to the longest-waiting account that can take it, and one an account cannot take passes to the next account | rotation | declared: E-261 |
   | A16 | account policy | the signal mix's shares and assignment | fixed | `dealt` (`lever_space.deal_pools`) | shares | declared: E-261 |
   | A17 | account policy | the state rule, sizing by distance to the floor or target | searched, **held until wired** | held at `none` until Q-203 wires it, as A15 | rule on dollars at the stop | declared: E-261 |
-  | A18 | account policy | the first payout request | searched | `elig`, `lock`, **active only when A5 is `standard`** (E-321 (3), E-322 (4)): `PPLock` overrides the Standard path's eligibility only, so under A5 `consistency` A18 is one cell, the vendored account, counted once (`survey_parts.cells`) and never a plateau neighbour there (the plateau steps active levers only) | rule | declared: RD-02 6.1 |
+  | A18 | account policy | the first payout request | searched; **fixed at `elig` in this search** (the vendored account's own first request); `lock` a probe | `elig`, `lock`, **active only when A5 is `standard`** (E-321 (3), E-322 (4)): `PPLock` overrides the Standard path's eligibility only, so under A5 `consistency` A18 is one cell, the vendored account, counted once (`survey_parts.cells`) and never a plateau neighbour there (the plateau steps active levers only) | rule | declared: RD-02 6.1 |
   | A19 | account policy | the request amount | searched, **held by its refused key** | held at `max`; `half` beside under RD-02's labelled assumption, never chosen | share of the maximum | declared: RD-02 6.1; `payout_request_amount_choice` unstated (E-034) |
   | A20 | account policy | the request cadence | fixed | every eligible close | -- | declared: RD-02 6.1 |
   | A21 | account policy | the payout method | fixed | Aeropay, checked undominated by key | -- | declared: RD-02 7.1 |
 
+- **The narrowing table (text 3, Q-279): each lever's answer on record, its source, the data it used, and what this
+  search does with it.** "Held-out" is 2024-01-02 to 2026-07-16, never read by this search; a source's statement about
+  its own data is cited, no held-out figure. The rule (the operator's direction of 2026-12-07): **fix** what a verified
+  rule, an engine default, a registered baseline's constant or the operator decided, since no reading of outcomes
+  chose it and the same value sits under the four baselines (so the comparison measures the trade design only);
+  **search on the grid** what data decided, on the search years only (CHARTER 3.3 (a): a range or value from a
+  whole-window row is redrawn on the search years); **probe** a fixed lever no source has answered, one at a time,
+  deciding nothing; **drop** what conduct or the engine rules out. Levers held or dropped before text 3 (T2b, T6, T7,
+  T8, S5 to S9, A1, A2, A9, A13 to A17, A19 to A21) are unchanged and not repeated.
+
+  | lever (this search) | the answer on record, with its source | the data that answer used | in this search, and why |
+  |---|---|---|---|
+  | T1 (source) | `p14` is P-14's 30-minute breakout (P-14's registration, its Question); `rl3` has only Q-213's exploratory early look (E-291), deciding nothing | `p14`: the whole window (section 2's "Stage 2's signal search"); `rl3`'s levels: the whole window (E-204, E-208), its look the search years | **fixed `p14`** in every grid cell (under the redraw it supplies timing only, the baselines' own family); **probe `rl3`** in NY AM: no answer exists, and its supply differs |
+  | T2 (the schedule, section 4) | Stage 2 D-639 / D-642 (u_hours): no single window beat R\* on the primary measure; D-525 (3): the all-day window | D-642 chose on starts 2020 to 2023 and judged on starts from 2024; D-525 the whole window | **searched on the grid**: three nested schedules, `ny_am`; `ny_am` and `ny_pm`; all five -- answered only on real trades at the bound arm, never at zero edge, and the operator's "several sessions" lever |
+  | T3 (window) | D-525 (3) window `all`; D-525 (4) a resolution cutoff on the kind columns | the whole window | **fixed at the whole session window the search-year resolution map was read on** (`results/f13_resolution_map.csv`, Q-264's reference cell); Stage 2's windows not used |
+  | T4 (latency L) | Stage 2 D-266: the operator's own five minutes; **the operator's ruling of 2026-12-07**: a grace period for entry by hand from a push notification, not a firm rule; shorter allowed if it helps, never below two | no data: the operator's constraint | **fixed at 5** (the reference) in the grid and the probes; **3 and 2 counted probes on every finalist**, a shorter L adopted only by section 6's rule |
+  | T5 (entry) | every registered baseline enters at market (Stage 2 D-525 (2); P-14's registration) | n/a | **fixed `market`**; **probe `limit`** (no answer exists) |
+  | S1 (stop k) | Stage 2's widths are in points (D-527, D-538, D-542, D-544), another unit; this repository's `results/s1_range.csv` (Q-171, E-240) and the region k\*(w) (`results/f13_resolution_map.csv`, Q-264) | Stage 2's: the whole window (D-554); this repository's: the search years only | **searched on the grid**: three levels of each on slot's feasible span (section 6) |
+  | S2 (reward-to-risk w) | Stage 2 sizes by a solved state table at an edge of -0.05 (the handoff's 2.5; D-502, D-652) | FV3-C's development rungs, the whole window | **searched on the grid**: three levels; one w a design at zero edge, so the table's answer does not carry |
+  | S3, S4 (risk) | the table asks a fresh evaluation risk and a bold funded opening, realised lower (the handoff's 2.5, 2.7) | the whole window | **searched on the grid**: three levels of S3's span, S4 at the same unit coordinate of its own span; **probe S4 at its top** with S3 at the cell's level (the bold opening the tie hides) |
+  | A3 (session rule) | **the operator's own rule (2026-12-07)**: one trade an account a day, to keep fees and slippage low; P-14's registration the same (its campaign bullet, citing D-352) | no data: the operator's constraint | **fixed `one`**, the operator's, and the baselines' own |
+  | A4 (price path) | the baselines run the standard prices; `naf` unread (E-134) | none | **fixed `standard`**; **probe `naf`** (A12 at zero, so the refused cross never arises) |
+  | A5 (payout path) | Stage 2 D-646 / D-648 (u_consistency): the Consistency path pays almost no one on the registered tables, which F-13's sizing uses (E-313 (2)) | chose on starts 2020 to 2023, **judged on starts from 2024** (entered in section 2's ledger) | **fixed `standard`**, the registered baselines' value and the null choice |
+  | A6 (funded seats) | D-635 / D-638 (u_seats): fewer than five worse on everything but cash; five is `max_active_funded_accounts`; **the operator's ruling of 2026-12-07: "5 accounts is 5 in total"** | judged on starts from 2024 (entered); the cap a verified rule | **fixed at five inside the shared cap of five live accounts**, the mix free |
+  | A7, A8 and the joint cap | P-14's registration: up to five Combines at once and five accounts in all; **the operator's workload ceiling and ruling of 2026-12-07: five accounts by hand (`accounts_max`), five live in total**; D-34 an operating policy; A8 the vendored default (D-08) | none stated | **fixed: one shared cap of five live accounts** (the engine's native joint cap, the mix free), never lifted, A7 and A6 at five inside it, A8 `off` (inert under the cap); **probe A7 at two** (the mix: at most two evaluations at once) |
+  | A10 (purchase rule) | the baselines replace a failed evaluation; `house_stop`, `house_zero` "gaming P" (E-134 (2)) | none | **fixed `replace`**; `house_*` not read |
+  | A11 (budget) | P-14's 20 purchases in 21 sessions (D-501, D-504, D-509); D-629 / D-634: the budget trades cash for speed, nothing carried | D-501 to D-509: the whole window; D-634 judged on starts from 2024 | **fixed at 20, the top of the table's range**, not as an answer; **probe 10 and 15**: the lever the bankroll stop prices, read on the search years |
+  | A12 (Back2Funded) | none (E-134 ranks it first among unread levers) | none | **fixed at zero**; **probe the rule's maximum** (A10 `replace`, A4 `standard`) |
+  | A18 (first request) | RD-02 6.1; RD-07 declared, never run | none | **fixed `elig`**; **probe `lock`** (active under A5 `standard`) |
+
+  **What fixing costs, declared:** the plateau steps only searched levers, so it no longer tests the fixed ones; the
+  probes are the substitute, one neighbour reading each, counted and deciding nothing. **The payout request is not a
+  lever:** it stays at the largest allowed each time (the vendored default, the maximum as soon as eligible), since a
+  smaller request spends a whole payout cycle (Topstep's help centre, article 8284233), the lead's ruling of
+  2026-12-07. A lever fixed here that a moved
+  searched lever would have wanted otherwise (a non-monotone response) is not seen; a grid of three levels cannot see a
+  cliff between its levels. Both are limits of the narrowed design, stated, not bounded.
 - **Volatility units** (RD-04): the stop S1 as a multiple of `trail20_range_pts`, the trailing mean session range over
   the 20 prior walked sessions, read from bars closed at or before the alert; its multiple's range read on the search
   years only (Q-171, E-240); dollar caps from the verified rules (E-211's classing, E-157). The normaliser is
   `extended/features.py`'s, under `feature-rules` in full (bars closed at or before the alert, normalised, a
   shift-invariance test). R-10's sigma is section 5's.
-- **The latency L is a searched lever** (CHARTER 3.3 (g), E-202 (2)(c)): its values, five minutes the reference and
-  three and two counted variants, are declared here before any read, every L tried counted in the variants ledger and
-  the multiplicity, nothing chosen after a look; each finalist tested at its own L; **the five-minute cell** (each
-  finalist with every `p14` component at L = 5) reported beside every finalist and read in the held-out test, reported,
-  not tested. RL3 is latency-free (E-204): its latency cells collapse to one.
+- **The latency L, fixed at the reference with counted probes** (CHARTER 3.3 (g), E-202 (2)(c); **the operator's ruling
+  of 2026-12-07**): five minutes the reference in every grid cell and probe; three and two minutes counted probes on
+  every finalist, declared here before any read, each counted in the variants ledger and the multiplicity, a shorter L
+  adopted only by section 6's rule fixed before any read, never below two (the user enters by hand from a push
+  notification); each finalist tested at its own L (five, or the shorter one the rule adopted); **the five-minute cell**
+  (each finalist with every `p14` component at L = 5) reported beside every finalist and read in the held-out test,
+  reported, not tested -- where no shorter L is adopted it is the finalist itself. RL3 is latency-free (E-204): its
+  latency cells collapse to one. **A departure from CHARTER 3.3 (g)'s "searched lever", stated for the lead's ruling:**
+  L is not a grid axis; every L read is counted, and the five-minute cell is read as 3.3 (g) asks.
 - **Signal sources are a lever** (CHARTER 3.4): `p14` and `rl3`, one source a component (T1), the shares derived from
   the schedule and the accounts dealt to components (A16) under the held routing (A15). A signal source is judged by
   what it adds to the mix. **Hard rule:** never opposing positions at once across accounts or firms (conduct tier 1);
@@ -701,6 +898,18 @@ data not yet read (a purchase or the operator's setup).
     process and in each worker, right after every world it loads (the runner part cites the same file: Q-264 round 6,
     `survey_runner.DesignRunner`'s `stops`); and the space refuses a map and a stop reference that are not **one clean
     run's** (the same `git_commit` and run name in both manifests, `resolution_range.check_one_run`).
+  * **The grid on the region** (text 3, Q-279): the grid's cells are the same draw evaluated at declared unit
+    coordinates instead of Sobol points -- (a) the schedule's on slots; (b) w at its level's unit coordinate of [S2's
+    low end, the least w_max of the on sessions]; (c) every on slot's k at the k level's unit coordinate of its own
+    feasible span [its box's low end, min(its box's high end, k\*(w) of its session at the cell's w)]; (d) S3 at the
+    risk level's unit coordinate of [its lower bound, its upper bound at the cell's stops], S4 at the same coordinate
+    of its own span. The levels are the midpoints of the three equal thirds of each span, unit coordinates 1/6, 3/6
+    and 5/6 (`grid.levels` in the block), never a span's end: k at k\*(w) sits on the map's gate line, where a cell's
+    own share can lie above the map's (above), and the risk's ends are the one-micro floor and the stop-carried bound.
+    Every span is read from the search years' files the space part cites (`results/s1_range.csv`, the map, the stop
+    reference), so no level reads 2024 on. A session the region holds off (no feasible k at any w) is off in every
+    schedule, which is then read as its feasible part and so labelled; a cell the space refuses (class `risk_room`)
+    is recorded and counted, never replaced.
   * **The map** is `scripts/f13_resolution_map.py`'s clean run on the search years (the route's table only: counts of
     trades and flattened trades -- the map counts no stop against target, though Q-263's walk probe logged such counts
     for its identity (section 2's ledger) -- no coin, no account, no outcome), written to
@@ -712,7 +921,11 @@ data not yet read (a purchase or the operator's setup).
   their boundaries read from the verified `trading_hours` and the per-date anchors (E-231 (3), E-261) (**Any hour**:
   no cap on trading hours, E-202 (2)(b); workload (30) reported, and W42-R2's two workload limits (W42-R1's, carried), `orders_max_p90`
   and `accounts_max_p90`, are the only workload ceilings, E-221). The overnight sessions enter under H2's row, E-231,
-  which admitted the overnight bars (`triggers.overnight_allowed`).
+  which admitted the overnight bars (`triggers.overnight_allowed`). **The schedules read (text 3, Q-279):** three,
+  nested -- NY AM alone; NY AM and NY PM; all five sessions -- each on slot a `p14` component over its whole window at
+  L = 5 with market entry (section 3's narrowing table), the grid's levels of S1, S2 and the risk shared by every on
+  slot; nested so that each schedule adds sessions to the one before, the order the plateau reads beside (section 7).
+  Every schedule holds NY AM, so RL3's probe (section 6) applies to every cell.
 - **Each component:** one slot a session (the survey-spec block's space parameter `slots`), on or off; its trigger
   (scheduled times, or resting orders at levels known in advance), its window, its trade shape, and its **schedule
   across sessions** -- components' windows scheduled not to collide (one position at a time across the firm); **RL3's
@@ -732,7 +945,9 @@ data not yet read (a purchase or the operator's setup).
 
 - **Triggers judged on their properties, not their accuracy:** supply, timing, resolution speed for a given shape,
   clustering, how differently timed from other components, hand-executable. Each is judged by what it adds to the whole
-  design.
+  design. **Text 3 also scores accuracy, beside** (the operator's correction of 2026-12-07): every design's real win
+  rate, realised reward-to-risk, expectancy and predictive lift on the real path are reported, and the finalists are
+  ranked for the user by the real-path composite (section 10); the deciding reading is unchanged.
 - **The side rule** (part of every design; **ruled, E-221, O-4**). **The coin is the evaluation's device, not the
   playbook's** (section 5). In the playbook each design's side comes from **its own trigger**, held by **the
   no-harm floor** against the coin on the real path (CHARTER 3.5; E-221, E-230):
@@ -763,12 +978,13 @@ data not yet read (a purchase or the operator's setup).
   |---|---|
   | stops in the stop band, above the cost floor (`vendor/stage2/results/stop_band.csv`) | S1's lower cap is the registered stand-aside floor and its upper cap the room arithmetic (`lever_space.stop_caps`); **one band at the design's own risks** (Q-264, the lead's rulings; round 2): the band is D-212 (1)'s arithmetic, the one `stop_band.csv`'s rows were built by, at the design's state risks -- for each state it trades (the evaluation at S3; each funded tier of the file at S4, with that tier's `cap_micros`) the narrow edge max(the state's `cost_drag_floor_ticks`, ceil(risk / (`cap_micros` x a micro's tick value))) and the wide edge floor(risk / tick value), the design's band the intersection over its states (`lever_space.design_band`; at S3 = the file's Combine risk the evaluation's edges are its Combine row exactly, and each funded row's at its own risk, `tests/test_one_band.py`); the route stands a day aside, counted by its own reason (`below_band`, `above_band`), when the rounded stop lies outside the caps intersected with the design's band, the table carries that band (`survey_route.RouteTrades.band`), and the gate's check of every scheduled trade against it (`stop_band`, `survey_reading.table_band`) is structurally 0 and refuses a defect only; the realised-risk path key is unchanged; **round 4:** S3 and S4 are drawn after the stops, under the risk the design's own stops carry (section 3's S3 and S4 rows: cap micros x tick value x s_ref, the median of the day's smallest stop), so the band's floor, ceil(risk / (`cap_micros` x tick value)), is at most s_ref -- D-212 (1)'s consistency as a sampling bound; the band's arithmetic is unchanged |
   | at least L minutes from alert to order, by hand; a resting ticket live L minutes after it is published | T4 for `p14` (5, 3 or 2 minutes); RL3's tickets published at 08:30 CT and live at 09:00 CT; the schedule builder refuses an order earlier than its alert plus L |
-  | one position at a time per firm, five minutes flat between trades | Stage 2 D-429's strict rule through the router (`extended/router.py`) and the firm path; the per-unit overlap count on the taken-trade log must be zero, refusing |
+  | one position at a time per firm, five minutes flat between trades -- **no two positions at once across accounts, the operator's own rule of 2026-12-07** | Stage 2 D-429's strict rule through the router (`extended/router.py`) and the firm path; the per-unit overlap count on the taken-trade log must be zero, refusing |
   | every trade resolving: at most 5 % reach any forced flatten (the 15:10, the closed window, a news window) -- D-212 as D-308 raised it; a window's flatten books neither the stop nor the target (E-223 M-4, M-8), so the trade is not held to them (Q-263 (3)); no time stops | the gate's resolution check (section 6) on every design, overall and in every search year; S6 dropped |
   | realised risk within 10 % on at least 90 % of trades, in its allowance-capped form (E-022 (1), E-032) | the gate's realised-risk check on every design, **by the reading's pooled share, start-clustered** (Q-246, the operator's directive E-339 (2); re-declared at the red team's B-1, the lead's remedy (a)): every booked trade of every start and seed index of the reading, within 10 % of its capped intention or not, pooled; the design refused when **the pooled share falls below 90 % less `survey_parts.REALISED_Z` start-clustered standard errors**, one-sided at the level `survey_parts.REALISED_ALPHA` declared before any reading, never on one start or one unit (section 6) |
   | no entry before 07:35:00 CT on a BLS 08:30 release day; FOMC days out | the void calendar, `extended/day_calendar.py` (Q-166), in the schedule builder, from the BLS 08:30 ET release days (`vendor/stage2/data/release_days_0830_2009_2025.csv`, `vendor/stage2/data/release_days_0830_2026.csv`) and the scheduled FOMC statement days (`vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv`, `vendor/stage2/config/sources/fomc_statements_2026q3.csv`) -- the five files `features.load_calendars` reads, for the search and held-out years alike --; **the schedule builder reads `day_calendar.day_context` for designs and baselines alike**, pairing with H4's coin source, and the share of offers removed for a research-only reason (`day_calendar.RESEARCH_ONLY`, known only after the alert) is reported beside per reading class; the playbook's live alerts use `alert_context` |
   | no entry and no fill inside a verified news window; a position open at its start flattened (E-202 (2)(a), E-200 R-1); limits cancelled at its start; the closed 08:30-08:59 window for every source (E-223 M-8); **the one news-flatten convention** (E-223 M-4), every source: the flatten books at the adverse extreme of the window's first bar less two ticks, or at the position's resting stop instead if that extreme reaches it (as a stop exit) -- the as-walked and as-traded readings' convention; the deciding reading takes R-10's stopped walk to the window's start | **no verified news window reaches Topstep's accounts** (`tier1_news_events_restriction` and `economic_releases_list` are `changed`, `extended/modes_news.py` reaches no Topstep account), so R-10's news-window row arises for none; what holds is the BLS and FOMC exclusions of the row above, the house's enforcement for Topstep's accounts (no ledger key holds them; they are not a Topstep rule), the closed window `triggers.CLOSED_FIRST` to `CLOSED_LAST` refused at sampling (`Space.check`'s `session` class), and E-223 M-4's convention in the walk; the deciding reading by R-10 (section 5) |
-  | **conduct tier 1** (no hedging across accounts or firms, no simulator-fill exploitation, no maximum size into major news, no trade copied across accounts, nothing that conceals a pattern) | one firm; one position at a time, each trade on one account, so none is copied and no two are open at once; the space's fixed `overlap` (`refused`) and `firms` (one); S7 dropped; no flip trade is in the space (A1 and A2 held at `steady`); nothing in any design conceals a pattern. **No maximum size into major news** (`prohibited_strategy_max_size_into_major_news`, whose page names no list): **the declared reading of "a scheduled major news event"** is every BLS 08:30 ET release in `vendor/stage2/data/release_days_0830_2009_2025.csv` and `vendor/stage2/data/release_days_0830_2026.csv` at its release minute (a stricter reading than `features.BLS_MAJOR_RELEASES`), every scheduled FOMC statement in `vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv` and `vendor/stage2/config/sources/fomc_statements_2026q3.csv` at its statement minute -- the files `features.load_calendars` reads, for the search years and the held-out years alike -- and BEA's GDP releases, whose calendar exists in neither this repository nor the vendored tree and is a build item before the pin covering 2020-01-02 to the end of the development window and nothing later (the head's item 7), never invented here; the count refuses any day its calendars do not cover; **its check** is a refusing count on the taken-trade log -- no position at the full maximum position size of its account's state open across any declared release minute, computed from the calendars, not from the accounts a rule reaches -- built with a planted violation that fails it, **applied to every path of every design read** (Q-246, the lead's follow-up: `survey_reading.news_log` and `survey.news_check`, a design with any violation refused as conduct tier 1 with its reason recorded; the head's item 7), **each entry at its fill bar's open** (a market fill's own instant, a resting fill's earliest; the red team's m-3), **and on the stress arms** `worse_1` and `missed_0.1` wherever they are read (`survey_reading.stress_news` and `survey.news_check_arms`, called at the finalists' stress reading, section 10 (c), the head's item 5; the red team's m-4), **not on the real path**, which re-books the design's signals at their historical outcomes for the no-harm floor alone (CHARTER 3.8's exception), never the user's evaluated journey; until BEA's calendar is declared every Topstep run refuses at its start (`survey.check_bea_declared`; the red team's m-2; the head's item 7) |
+  | **the operator's news ruling of 2026-12-07** (for the designs it replaces the two rows above' BLS 07:35 CT and FOMC-day exclusions): entries allowed on news days; **no entry inside a no-entry window around every scheduled release** -- every BLS 08:30 ET release, every scheduled FOMC statement and every BEA GDP release of the major-news floor's declared list (the tier-1 row below) -- **nor inside Topstep's Tier 1 window** (Topstep's help-centre articles 13613539 and 18515544, read 2026-12-06: no new opening position from five minutes before to five minutes after the release -- CPI, NFP and the unemployment rate, and PPI at 07:30 CT, so 07:25 to 07:35; the FOMC decision at 13:00 CT, so 12:55 to 13:05; the FOMC press conference at 13:30 CT, so 13:25 to 13:35 -- on the Combine and the XFA alike; both ends inside, 07:35:00 included, the conservative reading of an unstated bound); **no high-range filter**: no design skips a day, a session or a year for its range (section 11's terciles are read beside only); the prohibition of maximum size into major news stays (the tier-1 row) | **the window, by key:** <...> TIER1_WINDOW: the bounds of the key `tier1_news_window_bounds` (section 1's key table), read at the pin from the verified key alone, never typed into the block; **every other scheduled release of the calendar takes the same five minutes before to five minutes after** (the operator's "not when they occur", the lead's default of 2026-12-07), both ends inside; a position open at the window's start is flattened by the one news-flatten convention (the row above); FOMC days are no longer out whole; **the designs only:** the baselines keep their registered calendars, which B-I1 to B-I3 reproduce, **a declared difference** beside section 1's two, which can favour either side (a design trades an FOMC day outside the window; it stands aside inside the Tier 1 window where a baseline may trade), each baseline's share of trades inside the window reported beside; the schedule builder's rule is the head's item 15, owed, and **a run refuses until it lands and the key is verified** |
+  | **conduct tier 1** (no hedging across accounts or firms, no simulator-fill exploitation, no maximum size into major news, no trade copied across accounts, nothing that conceals a pattern) | one firm; one position at a time, each trade on one account, so none is copied and no two are open at once (the operator's own rule of 2026-12-07); the space's fixed `overlap` (`refused`) and `firms` (one); S7 dropped; no flip trade is in the space (A1 and A2 held at `steady`); nothing in any design conceals a pattern. **No maximum size into major news** (`prohibited_strategy_max_size_into_major_news`, whose page names no list): **the declared reading of "a scheduled major news event"** is every BLS 08:30 ET release in `vendor/stage2/data/release_days_0830_2009_2025.csv` and `vendor/stage2/data/release_days_0830_2026.csv` at its release minute (a stricter reading than `features.BLS_MAJOR_RELEASES`), every scheduled FOMC statement in `vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv` and `vendor/stage2/config/sources/fomc_statements_2026q3.csv` at its statement minute -- the files `features.load_calendars` reads, for the search years and the held-out years alike -- and BEA's GDP releases, whose calendar exists in neither this repository nor the vendored tree and is a build item before the pin covering 2020-01-02 to the end of the development window and nothing later (the head's item 7), never invented here; the count refuses any day its calendars do not cover; **its check** is a refusing count on the taken-trade log -- no position at the full maximum position size of its account's state open across any declared release minute, computed from the calendars, not from the accounts a rule reaches -- built with a planted violation that fails it, **applied to every path of every design read** (Q-246, the lead's follow-up: `survey_reading.news_log` and `survey.news_check`, a design with any violation refused as conduct tier 1 with its reason recorded; the head's item 7), **each entry at its fill bar's open** (a market fill's own instant, a resting fill's earliest; the red team's m-3), **and on the stress arms** `worse_1` and `missed_0.1` wherever they are read (`survey_reading.stress_news` and `survey.news_check_arms`, called at the finalists' stress reading, section 10 (c), the head's item 5; the red team's m-4), **not on the real path**, which re-books the design's signals at their historical outcomes for the no-harm floor alone (CHARTER 3.8's exception), never the user's evaluated journey; until BEA's calendar is declared every Topstep run refuses at its start (`survey.check_bea_declared`; the red team's m-2; the head's item 7) |
   | conduct tier 2 modelled and off in the base case (D-289); tier 3 priced, 0 % denial in the verdict | the verdict settings `wave42.VERDICT` (0 % denial, the placement off, the Focused Trader Program off); the denial ladder beside (section 11) |
   | firm rules only verified (section 1) | every key in section 1's table through the loader, which refuses any key not `verified` |
   | no automated or API order entry; designs for one user's own accounts | the output is a hand-executable playbook; nothing here places an order |
@@ -845,6 +1061,14 @@ data not yet read (a purchase or the operator's setup).
 
 *Every number here is fixed before the survey and never extended after a look.*
 
+**Text 3 runs the screen stage only** (the lead's scope change after the operator's review of 2026-12-07): the grid's
+81 cells at the screen size, the four baselines once at that size, each on the zero-edge reading and the real path,
+and nothing after. **The promotion, the deciding size, the candidates and their re-read, the probes, the latency
+probes and their adoption rule, the plateau and the stress arms below are the full-scope family's, kept to reuse,
+not run by this text**; the block's keys that bind them (`screen.promote`, `finalists`, `plateau` and the protocol's
+deciding seeds and stride) are the runner's form, bound and read by nothing in text 3 (`grid.stop_after`, the head's
+item 14).
+
 - **The gates read before any outcome**, per surveyed design, each refusing (the gate part, its declared keys in the
   survey-spec block), **in the order the code applies them** (the red team's m-10 of
   `docs/reviews/Q223_Q234_BUILD_REDTEAM_2026-12-01.md`; `survey_parts.make_gate`): first **the table keys**, properties
@@ -917,116 +1141,197 @@ data not yet read (a purchase or the operator's setup).
   neighbour. **One rule for a `survey_route.RouteRefused`** (the red team's second read, B-2): every route refusal, at any point of the declared space, **stops the run as a defect**, diagnosed by the failure protocol, as merged `survey.py` does (`read_all` catches only `survey._Refused`); it is never recorded as a refused or infeasible cell, never scored, and never narrows the space. The declared space reaches none (T1 narrowed, T7, A1, A2 and S5 held, A10 with A12 refused by the space, the side rules and RL3's parameters declared), so one is a defect of the space part or the runner; **a build item checks it:** a large synthetic sample of the declared space routed through `survey_route.route` with no bars, none refusing (the head's item 2). A design that fails a gate is counted and its
   measures are not read.
 - **The sizes are declared here and in the survey-spec block, final at the hash** (the form read's B-5; never left to
-  the pinning row): the survey's 512 designs, 8 rounds of 32, the screen's 16 seed indices on every 8th start, the
-  deciding size's 16 seed indices on every start, the 64 re-read indices, the plateau's 16 of them (Q-247, section
-  7), the promotion of 32 and the 4 candidates.
-  **They are sized from compute cost only, never from any reading of an outcome.** H4-B's measured cost per unit is
-  not yet a collected file on master, so the cost is declared as a formula, printed by the build from H4-B's collected
-  manifests in the pin row's citation of the build: the survey's wall-clock T = c U / w, where c is the measured
-  seconds of one unit (one start and one seed index) of one design with its four paired baselines and every arm the
-  reading carries, **measured by the pilot** (`scripts/f13_pilot.py`, Q-247: one declared design read at the
-  screen's and the deciding size, its cost by part -- load, draw, walk, book, read -- and its peak memory a worker,
-  written with its manifest; the lead's heavy run, under the lock), w the workers (**E-320 (4)'s count**: min(the
-  cores less two, floor((the free memory less 2 GB) / the pilot's measured peak)), 2 while unmeasured; the count
-  changes no byte, section 6's parallel rounds), and U the units read -- the screen's (512 plus 4 times 32
-  readings, each on 16 seed indices times an eighth of the starts), the deciding size's (32 promoted plus 4 times 32
-  readings, each on 16 seed indices times every start), and the re-reads' (the 4 candidates and their at most 4
-  five-minute twins, each on 64 indices times every start, and their plateau neighbours, at most 4 times k_max, each
-  on the plateau's 16 indices times every start, Q-247). The
-  survey runs in clean parts split by disjoint start ranges, each part within the house's 8 h cap at 2 workers (E-287's
-  cut rule, E-288 (3)). **The sizes never move after the hash:** were T unacceptable, the search is re-declared before
-  its pin, never re-sized at the pin row.
+  the pinning row): the grid's 81 cells and the probes at the screen size (16 seed indices on every 10th start), the
+  promotion of 8 to the deciding size (16 seed indices on every 5th start), the 2 candidates re-read on the 64 re-read
+  indices on every 5th start, the plateau's 16 of them (Q-247, section 7) on the same starts, and every finalist's two
+  latency probes on the candidate's own re-read. **They are sized from compute cost only, never from any reading of an
+  outcome.** The cost is the survey's wall-clock T = c U / w by part, as the pilot's projection computes it
+  (`scripts/f13_pilot.py`'s `project`), **measured by the pilot** (`scripts/f13_pilot.py`, Q-247: one declared design
+  read at each size, its cost by part and its peak memory a worker, written with its manifest; the clean run
+  `f13-pilot-r10`, E-368), w the workers (**E-320 (4)'s count**: min(the cores less two, floor((the free memory less
+  2 GB) / the pilot's measured peak)), 2 while unmeasured; the count changes no byte, section 6's parallel phases).
+  **The formula, every term a row of `results/f13_pilot_cost_r10.csv`** (kind `call`; a per-unit cost is the row's
+  `wall_s` over its `units`, as `project` reads it):
+
+  T(w) = S / w + W (w + 3) / 2, with S the sum of **text 3's phases** -- the screen and the baselines' real path, the
+  rows marked "text 3" below -- and W the row `world` `wall_s` (one world load a worker, staggered, and the survey's
+  own: `project`'s rule); the other rows are the full-scope family's stages, kept with their formulas to reuse, and
+  **not run by this text** (the lead's scope change of 2026-12-07);
+
+  | phase | its seconds | the counts (declared here) |
+  |---|---|---|
+  | the screen | G (t + u_s (d_s + r_s)) + u_s b_s | G = 81 grid cells; **text 3** |
+  | the probes | P (t + u_s d_s) | P = 9 x 2 = 18 probe cells, the design arm only (they decide nothing, so no real path and no baseline; their real-path scoring is not read, by cost: P u_s r_s more would cross the line) |
+  | the baselines' real path | u_s b_s r_s / d_s | **text 3**; once, on the screen's protocol: the four baselines' real-path readings beside every design (section 10's scoring, the operator's correction of 2026-12-07); not in the r10 file, so projected at the baseline arms' per-unit cost times the design's real-to-design ratio at the screen -- a bound, since it runs both real readings where the scoring needs the as-traded one; the pilot under the head's item 14 measures it |
+  | the deciding size | M u_d (d_d + r_d) + u_d b_d | M = 8 promoted |
+  | the re-read | C u_r (d_d + r_d) + u_r b_d | C = 2 candidates; no twin (every grid cell is at L = 5) |
+  | the latency probes | C x 2 x (t + u_r (d_d + r_d)) | L = 3 and L = 2 on every finalist, at most C, each with its real path (the floors) |
+  | the plateau | C n (t + u_p d_d) + u_p b_d | n = 9: the centre, 6 tested neighbours and 2 beside (section 7) |
+  | the stress arms | C x 2 x u_d d_d | the arms `worse_1` and `missed_0.1` |
+
+  where d_s, r_s and b_s are the per-unit costs of the rows `design:screen`, `real:screen` and `baselines:screen`;
+  d_d, r_d and b_d those of `design:deciding`, `real:deciding` and `baselines:deciding` (used for the re-read size too,
+  as `project` does: the measured `*:reread` rows are lower, so T is the larger); t the rows `table:design` plus
+  `prune:screen` (`wall_s`); and the units u_s = 16 N(10), u_d = u_p = 16 N(5), u_r = 64 N(5), where N(s) is the count
+  of the pinned search calendar's starts taken every s-th from the first (offset 0), the ceiling of N / s for N the
+  calendar's starts (the r10 manifest's parameter `all_starts`, `results/search_calendar.csv`, E-266). **The line:**
+  T(2) at most 40 hours -- the 48-hour line of E-326 less a fifth -- and `tests/test_f13_draft.py` recomputes T(1) and
+  T(2) from the file and this block's counts, refusing above it (text 3's two phases; the full family's stages beside
+  it, unrun); no value of T is typed here. T is a bound in two
+  places (the deciding rates for the re-read; the plateau at its most reads, an edge cell having fewer) and an estimate
+  in one: the per-unit costs are one pilot design's (three sessions on), and a five-session cell may cost more a unit
+  -- the reason for the fifth's slack. The survey runs in clean parts split by disjoint start ranges, each part within
+  the house's 8 h cap at 2 workers (E-287's cut rule, E-288 (3)). **The sizes never move after the hash:** were T
+  unacceptable, the search is re-declared before its pin, never re-sized at the pin row.
+- **What each choice costs, statistically** (text 3; chosen from the cost formula alone, before any reading):
+  - **the screen stage only** (the lead's scope change of 2026-12-07): no design is promoted, re-read, probed or
+    stepped, so no design is confirmed at a larger size and the screen's precision is the map's -- its MDE, below, at
+    16 N(10) units a cell; the stages that would test a design move to the full-scope family, which reads them on its
+    own grid; what is saved is every phase after the screen;
+  - **the real path on 2020 and 2021 only** (section 10 (b')): its units are fewer than the screen's, so the
+    formula's r_s and the baselines' real-path row, priced on every screen unit, are bounds;
+  - **the real-path scoring** (section 10): every design's real path is run already (the floors read it), so its
+    scoring adds the baselines' real path alone (the row above); the probes' real path is not read, so a probe's
+    predictive lift is unknown -- it decides nothing either way;
+  - **the grid (81 cells) against 512 + 8 x 32 = 768:** the searched levers are read at three levels each and every
+    other lever at one value, so the search sees a far smaller part of the lever space, and a peak between two levels
+    or along a fixed lever is not seen (section 3's narrowing table); in exchange every cell is read, the selection is
+    among 81 cells, not 768 (a smaller winner's curse on the screen's and the deciding size's maxima), and the plateau
+    steps one grid level, a real neighbour, on every searched lever (section 7);
+  - **the screen at every 10th start** (inside E-326 (3)'s band, its coarsest stride; E-331 (1) chose 8 for the
+    Sobol survey; this text proposes 10 from cost alone, for the lead's ruling): the screen's minimum detectable
+    difference grows by the square root of N(8) / N(10) against stride 8; it only ranks the promotion;
+  - **the deciding size, the re-read, the plateau and the latency probes at every 5th start:** each one's coin-noise
+    standard error grows by about the square root of 5 against every start (the square root of N / N(5)). This is
+    resolution on the search years only: consecutive starts share most of their history, so striding drops repeated
+    history and keeps an independent coin field at every start read; the held-out test reads every held-out start
+    and is unchanged. The keep rule's and the plateau's power fall with it (below; section 9 states the change);
+  - **2 candidates against 4, a promotion of 8 against 32:** fewer chances to carry a design, each read in full; the
+    cut that saves most is the number of re-read readings (each a re-read reading on 64 indices), not the grid;
+  - **the probes on the screen's size:** a probe is a paired difference at the screen's precision, so only a large
+    effect of a fixed lever shows; they decide nothing;
+  - **not chosen, with their cost:** a start stride of 4 for the deciding size and after it fits only with the screen's
+    real path dropped (the no-harm floor moved from the promotion to the deciding size, a build change); 4 candidates
+    at every 5th start lie above the line; the compiled baselines (Q-274) and more workers (Q-267) are held.
 - **The screen and the deciding size** (E-292 (4), E-297 (2); neither the template nor the survey runner fixes them:
-  the engine reads every survey and round cell on one ledger protocol, and the finalists on the re-read seeds,
+  the engine reads every cell on one ledger protocol, and the finalists on the re-read seeds,
   `search_space.CellLedger.protocol_for`). Declared before any read, every index a seed index of the search-year coin
   role (section 12), **the three ranges disjoint** (the red team's B-3: a promoted cell must not keep its screen luck):
-  - **the screen size**, for the survey and rounds 1 to 4, **inside E-326 (3)'s band** (16 to 32 seed indices, a start
-    stride of 5 to 10; coarse to fine on the search years), at the lead's choice inside it (E-331 (1): screen 16 indices, stride 8, inside E-326 (3)'s band, the lead's;
-    the fix check's m-4; sized from compute, never from a reading): the seed
-    indices **80 to 95** (16 indices of its own, the coin role's next above the re-read range, exactly
-    `survey_seeds.screen_range(16)`: the count is chosen and the indices follow) and **every 8th start** of the pinned
-    search calendar (`results/search_calendar.csv`), its starts taken in calendar order from the first (start stride 8,
-    offset 0), each start read at its own horizons on W42-R1's sessions-left rule, which W42-R2 carries; starts may
-    overlap the deciding size's, since the history is common to every design and only the coin draws carry selection
-    luck. **The run checks the declared size against the band at load** (the red team's m-2): `survey.load_spec`, for a
-    declaration naming this search's runner (`survey.TOPSTEP_RUNNER`), refuses unless `survey_seeds.check_spec_seeds`
-    holds -- every spec seed its role's, the deciding and re-read indices the coin role's two fixed ranges, and
-    `survey_seeds.check_screen_size`: the screen's indices exactly `screen_range` of their count, the count inside
-    `survey_seeds.SCREEN_SEED_COUNT` and the stride inside `survey_seeds.SCREEN_STRIDE`; the old screen (4 indices
-    at a start stride of 4) is refused there;
-  - **the deciding size**, for rounds 5 to 8, the promotion's re-read and every finalist rule: the seed indices **0 to
-    15** (16 indices) and **every start** (stride 1); the candidates' re-read stays at the 64 re-read indices **16 to
-    79**, every start;
-  - **the promotion**, between round 4 and round 5: the **32** screened cells with the best screen composite among
-    those passing the floors on their screen reading (section 7's floors) are re-read at the deciding size, counted as
-    readings of existing cells, never new designs. **Its edge cases:** fewer than 32 passers promote every passer;
-    none closes the search by `every-design-failed-a-gate` (the held-out template's closed list); the rounds 5 to 8
-    surrogate needs at least one deciding-size reading, which one promoted cell gives, and is fitted on those readings
-    only; **a promotion whose every promoted cell is refused by the book or a gate at the deciding size** (the gate's
-    keys are read per unit, so a cell passing at the screen can be refused there) **closes the search by
-    `every-design-failed-a-gate` at the deciding size** (E-325 (3) m-1; `survey.promote` raises it, recorded like a
-    round's refusal below), never by the proposer's refusal at round 5;
-  - **what each size feeds:** the surrogate of rounds 1 to 4 is fitted on screen readings only; the surrogate of rounds
-    5 to 8 on deciding-size readings only (the promoted cells and rounds 5 to 8); **the finalist candidates are ranked
-    only among deciding-size readings**, so no screen reading is ever compared with a deciding one, and no deciding
-    reading reuses a screen index; **and never on a plateau reading**: the candidates are ranked before the plateau, and
-    the categorical cells the plateau reads beside (section 7, Q-246) enter no rank, keep or reason. **The floors that decide** -- the no-harm floor, the `not_paid_within_B` limit and the
-    do-nothing floor -- **are applied on the deciding-size reading before ranking** (section 7); the screen reading's
-    floors decide only the promotion;
+  - **the screen size**, for the grid's cells and the probes, **inside E-326 (3)'s band** (16 to 32 seed indices, a
+    start stride of 5 to 10; coarse to fine on the search years) (E-331 (1) set screen 16 indices, stride 8, inside
+    E-326 (3)'s band, the lead's; text 3 proposes stride 10, the band's coarsest, from cost alone, sized from compute,
+    never from a reading): the seed indices **80 to 95** (16 indices of its own, the coin role's next above the
+    re-read range, exactly `survey_seeds.screen_range(16)`: the count is chosen and the indices follow) and **every
+    10th start** of the pinned search calendar (`results/search_calendar.csv`), its starts taken in calendar order
+    from the first (start stride 10, offset 0), each start read at its own horizons on W42-R1's sessions-left rule,
+    which W42-R2 carries; starts may overlap the deciding size's, since the history is common to every design and
+    only the coin draws carry selection luck. **The run checks the declared size against the band at load** (the red
+    team's m-2): `survey.load_spec`, for a declaration naming this search's runner (`survey.TOPSTEP_RUNNER`), refuses
+    unless `survey_seeds.check_spec_seeds` holds -- every spec seed its role's, the deciding and re-read indices the
+    coin role's two fixed ranges, and `survey_seeds.check_screen_size`: the screen's indices exactly `screen_range` of
+    their count, the count inside `survey_seeds.SCREEN_SEED_COUNT` and the stride inside `survey_seeds.SCREEN_STRIDE`;
+    the old screen (4 indices at a start stride of 4) is refused there;
+  - **the deciding size**, for the promotion's re-read and every finalist rule: the seed indices **0 to 15** (16
+    indices) on **every 5th start** (the protocol's `start_stride` 5, offset 0; text 3); the candidates' re-read on
+    the 64 re-read indices **16 to 79** on the same starts, and the plateau and the latency probes on them;
+  - **the promotion**, after the grid's screen: the **8** screened grid cells with the best screen composite among
+    those passing the floors on their screen reading (section 7's floors) are re-read at the deciding size, counted
+    as readings of existing cells, never new designs. **Its edge cases:** fewer than 8 passers promote every passer;
+    none closes the search by `every-design-failed-a-gate` (the held-out template's closed list); **a promotion whose
+    every promoted cell is refused by the book or a gate at the deciding size** (the gate's keys are read per unit,
+    so a cell passing at the screen can be refused there) **closes the search by `every-design-failed-a-gate` at the
+    deciding size** (E-325 (3) m-1; `survey.promote` raises it, recorded like any refusal);
+  - **what each size feeds:** no surrogate and no proposer (text 3); the screen's readings feed only the promotion;
+    **the finalist candidates are ranked only among deciding-size readings**, so no screen reading is ever compared
+    with a deciding one, and no deciding reading reuses a screen index; **and never on a plateau reading**: the
+    candidates are ranked before the plateau, and the categorical cells the plateau reads beside (section 7, Q-246)
+    enter no rank, keep or reason; the probes are read after the candidates are named and enter none of them. **The
+    floors that decide** -- the no-harm floor, the `not_paid_within_B` limit and the do-nothing floor -- **are applied
+    on the deciding-size reading before ranking** (section 7); the screen reading's floors decide only the promotion;
   - **the precision each size gives**, declared now as formulas on calendar counts and a priori bounds, never on a
     reading: for two designs read paired on n units (a unit a start and a seed index), every per-unit composite
     difference lies in [-1, 1], so its coin-noise standard deviation sigma is at most one, and the smallest composite
     difference resolvable at power `wave42.POWER_TARGET` (W42-R1's, carried unchanged by W42-R2) by a one-sided
-    comparison at level 0.05 is MDE(n) = (z_0.95 + z_power) sigma / sqrt(n). The screen's n is 16 seed indices times
-    an eighth of the starts, the deciding size's 16 times every start, so **the screen's MDE is the square root of 8
-    times the deciding size's** at every horizon (sqrt((16 x 1) / (16 x 1/8)), the ratio of the two n's under the
-    root; up to the rounding of the start count to whole starts). **The keep rule's power** (section 7's
+    comparison at level 0.05 is MDE(n) = (z_0.95 + z_power) sigma / sqrt(n). The screen's n is 16 N(10), the deciding
+    size's 16 N(5), so **the screen's MDE is the square root of N(5) / N(10) times the deciding size's** at every
+    horizon (the ratio of the two n's under the root, the seed counts equal). **The keep rule's power** (section 7's
     point-estimate rule) at a true gap of delta\* against one baseline is Phi(delta\* sqrt(n_r) / sigma), n_r the
-    re-read's 64 indices times every start, and against the four at least one less the sum of the four misses. The
-    build prints both MDEs and the keep rule's power at sigma = 1 (the a priori bound) and at H4-B's search-year sigma
-    (W42-R2's output, `power`) from the pinned calendar's E_h counts, beside delta\*, in the pinning row's citation of
-    the build; a screen that cannot resolve delta\* only screens, and the deciding size, not the screen, ranks the
-    candidates;
-  - **a build requirement** (the head's item 3): the engine and the runner read a cell on the protocol of its role (the
-    screen's for the survey and rounds 1 to 4, the deciding one after), each protocol bound in the declaration's
+    re-read's 64 N(5), and against the four at least one less the sum of the four misses; the stride lowers the
+    argument by the square root of N(5) / N against every start (section 9). The build prints both MDEs and the keep
+    rule's power at sigma = 1 (the a priori bound) and at H4-B's search-year sigma (W42-R2's output, `power`) from the
+    pinned calendar's E_h counts at these strides, beside delta\*, in the pinning row's citation of the build; a screen
+    that cannot resolve delta\* only screens, and the deciding size, not the screen, ranks the candidates;
+  - **a build requirement** (the head's item 3): the engine and the runner read a cell on the protocol of its role
+    (the screen's for the grid and the probes, the deciding one after), each protocol bound in the declaration's
     protocol sha256; the survey-spec block's `screen` key is read by `survey.load_spec` as its one optional key beside
-    `survey.SPEC_KEYS` (`survey.SCREEN_KEYS`; built and merged, Q-234, E-324). **The code points the runner got wrong
-    for two sizes before the build, each a refusing test of the build** (the red team's m-2): `survey._keep`'s `ctx.selection.setdefault` and `survey.finalist_candidates`'s
-    `seen.setdefault` keep a cell's first reading, which is a promoted cell's screen reading (the deciding one must
-    govern); `survey.run_rounds` passes every reading to `propose`, mixing the sizes; `survey.read_design`'s memo key,
-    the design id and the seeds, omits the start stride; and the ledger declares one protocol, on which
-    `search_space.admit_one` and `plateau.check` read.
-- **The survey:** the survey size **512 designs**, a **space-filling** sample of the lever space: a scrambled Sobol
-  sequence (`search_space.Sampler`, `method="sobol"`, power-of-two blocks used in order), seeded by `SEED-0` (section 12),
-  on the search years only; **each design is read at the screen size** on every measure of section 1; at most
-  64 x 512 = 32768 proposals, every proposal counted, the refused ones included (the engine's default cap, written
-  out). The size is a power of two (the Sobol sequence's balance) near ten points a dimension of the space at this
-  commit (one slot a session in five sessions, with S1's slot dimension; the build prints the dimension count beside),
-  the computer-experiment rule of thumb for a Gaussian-process start.
-- **The surrogate:** `extended/surrogate.py`'s Gaussian process, a **fixed procedure** named so (the red team's n-4 on
-  Wave 3.4): the Matern 5/2 kernel with one length-scale a continuous lever times a categorical-overlap kernel, the
-  SAAS prior (`surrogate.PRIOR_TAU`), the constant mean's prior variance (`surrogate.MEAN_VAR`), its bounds and start
-  (`surrogate.BOUNDS`, `surrogate.START`) as merged at the engine commit `3452952` (E-281), and 4 restarts from `SEED-2`'s fit
-  stream; one surrogate for the composite and one for each of W42-R2's seven limits, every one fitted through the one
-  door (`search_space.admit`). It predicts every measure the rounds need from the levers; which levers move which
-  measures and where the ruin chance jumps are reported beside from its length-scales and the readings. **It is a local
-  search, not a map of the space** (P2-8 of the external audit, E-340 (2)): 512 survey designs and 8 rounds of 32 on a
-  space of this many dimensions leave most of it far from any read design, and the rounds propose near the best read
-  designs (the 4 centres' local perturbations and the expected improvement below the incumbent); its predictions and
-  length-scales describe the levers near the designs read, never the whole space, and a region no design reached is
-  unknown, not judged poor.
-- **The rounds:** **8 rounds of 32 designs each**, proposed **inside the limits** by `extended/proposer.py`: expected
-  improvement below the incumbent multiplied by the probability that every limit holds (`acquisition="ei"`, `xi` 0, the
-  improvement's offset), the batch by the kriging believer, from a Sobol pool of 4096 points (`pool`) and 64 local
-  perturbations (`local`, scale 0.05 on the unit cube, `local_scale`) around each of the 4 read designs with the lowest
-  predicted composite (`centres`), seeded by `SEED-2`. `kappa`, the lower confidence bound's width, and `p_feasible`, its
-  feasibility threshold, are the `lcb` acquisition's: unused under `ei` and written because `proposer.RoundSpec`
-  requires them. **A departure from CHARTER 3.3 (d)'s "constrained, multi-objective" form, stated** (the form read's
-  m-4), as Wave 3.4's m-10 remedy allows: the composite is optimised, the seven limits are constraints by probability of
-  feasibility on the same protocol, and the frontier over every measure is reported from the readings (section 11).
-  **The number of rounds is fixed here and never extended after a look**; there is no stopping rule: every round runs.
-  A pool with fewer valid candidates than the batch refuses its round (the budget is never shrunk after a look), and
-  the survey closes with that refusal on record.
+    `survey.SPEC_KEYS` (`survey.SCREEN_KEYS`; built and merged, Q-234, E-324), and text 3's keys by the head's item 14.
+    **The code points the runner got wrong for two sizes before the build, each a refusing test of the build** (the
+    red team's m-2): `survey._keep`'s `ctx.selection.setdefault` and `survey.finalist_candidates`'s `seen.setdefault`
+    keep a cell's first reading, which is a promoted cell's screen reading (the deciding one must govern);
+    `survey.run_rounds` passed every reading to `propose`, mixing the sizes (no proposer runs under text 3);
+    `survey.read_design`'s memo key, the design id and the seeds, omits the start stride; and the ledger declares one
+    protocol, on which `search_space.admit_one` and `plateau.check` read.
+- **The survey: the grid** (text 3; **a departure from CHARTER 3.3 (b) to (d), stated for the lead's ruling**: no
+  space-filling sample, no surrogate, no rounds -- the operator's direction of 2026-12-07 to build on the answers on
+  record). The survey size **81 designs**, the full grid 3 x 3 x 3 x 3 over the schedule, the k level, the w level and
+  the risk level (section 3's grid on the region, the block's `grid` key), every other lever at its fixed value
+  (section 3's narrowing table), enumerated in a declared order (the schedule, then w, then k, then the risk, each
+  from its lowest level) -- no draw, no seed; **each design is read at the screen size** on every measure of section
+  1; every cell counted, a cell the space refuses included (the ledger's class). CHARTER 3.3 (b) asks for "a
+  space-filling sample ... of a size declared in advance": the grid is declared in advance and fills its four
+  searched levers' spans at the midpoints of their thirds; it fills nothing along the fixed levers, by the narrowing.
+  **What the grid maps** (P2-8 of the external audit, E-340 (2), carried to the grid): its readings describe the four
+  searched levers at their three levels with every other lever fixed, never the whole space; a region no cell reached
+  -- between two levels, or along a fixed lever -- is unknown, not judged poor.
+- **The surrogate: none** (text 3). No model of the levers is fitted; which levers move which measures is reported
+  beside from the grid's readings (the four searched levers' main effects at the screen size, descriptive only,
+  section 11). CHARTER 3.3 (c)'s map is not made by this search.
+- **The rounds: none** (text 3): the block's `rounds.count` is zero and no proposer runs; nothing is proposed after a
+  look. CHARTER 3.3 (d)'s "constrained, multi-objective" rounds are not run; the limits act as floors and limits at
+  their point estimates on the readings (sections 7 and 10).
+- **The probes** (**the full-scope family's, not run by this text**; declared before any read, for that family): after the candidates are named (the
+  top 2 by section 7's order rule, before their re-read), each candidate is read with **one fixed lever moved at a
+  time**, nine probe cells a candidate: (1) A11 at 10 and (2) A11 at 15 purchases a month; (3) A12 at
+  `back2funded_max_reactivations` (A10 `replace` and A4 `standard`, so the refused crosses never arise); (4) A18
+  `lock`; (5) A4 `naf` (A12 at zero); (6) T5 `limit` on every `p14` component (T6 as fixed); (7) T1 `rl3` in NY AM
+  (its kind `pd`, its cutoff 14:30 CT, latency-free, section 4), the other components unchanged; (8) the mix: A7
+  at two, at most two evaluations at once inside the shared cap of five (the operator's ruling), funded seats free;
+  (9) S4
+  at the top of its span, S3 at the candidate's level. Each is read **at the screen size, paired with the candidate's
+  own screen reading** (the same seed indices 80 to 95, the same every-10th starts, the same keys), the design arm
+  only; each is a cell of the role `probe:<candidate id>`, counted in the variants ledger and section 13, refused by
+  the space, the book or a gate like any cell (its refusal recorded beside). **A probe decides nothing:** it enters
+  no rank, keep, plateau or finalist; its paired composite difference, standard error and limits are reported beside
+  the candidate (section 11), and an indication that a fixed lever was a poor choice is a question for a successor
+  declaration, never a change to this search.
+- **The latency probes and the adoption rule** (**the full-scope family's, not run by this text**; **the operator's ruling of 2026-12-07**: the five minutes from
+  alert to order are a grace period for entry by hand, not a firm rule, and a shorter L is allowed if it helps; never
+  below two minutes, the user entering by hand from a push notification; declared here for that family's finalists). **Every
+  finalist** -- a candidate kept by section 7's keep rule and its plateau, at L = 5 -- is read again with every `p14`
+  component at **L = 3**, and at **L = 2**, each a cell of the role `latency:<finalist id>`, **paired on the
+  finalist's own seeds and starts**: the re-read's 64 indices 16 to 79 on every 5th start, the same keys, the design
+  arm with its real path, the four baselines' re-read readings shared. **The rule, fixed here before any read:**
+  - a shorter L is **adopted** against a reference only when all hold on these readings: (i) the paired composite
+    difference, shorter less the reference, exceeds delta\* at the point estimate **and** its one-sided check is
+    above zero at z = `wave42.RESOLVE_Z` (the difference less z standard errors, the seed-and-start-paired error);
+    (ii) the shorter L's every limit's re-read point estimate is inside its limit; (iii) its floors hold -- the
+    no-harm floor, the `not_paid_within_B` limit and the do-nothing floor; (iv) it beats each baseline on the
+    composite at the point estimate (the keep rule); (v) its book and gate pass (conduct, the table keys, realised
+    risk), a refusal recorded;
+  - **the order:** L = 3 is tested against L = 5; then L = 2 against the adopted one (L = 3 if adopted, else L = 5),
+    by the same rule; the finalist carries the last adopted L, else L = 5; **never below 2**;
+  - **why the one-sided check beside delta\***: unlike the keep rule, this is a choice among three cells read on the
+    same seeds after a look, so the point estimate alone would adopt a shorter L on coin luck about half the time
+    when it changes nothing; the check makes the default -- the grace period the user needs -- yield only to a gain a
+    user would act on and that the coin does not explain. The adopted variant's re-read estimate is still selected
+    among up to three and so biased upward; the held-out test reads it fresh (section 10);
+  - **what an adoption changes:** the finalist is the adopted variant (its playbook's L, its held-out cell); the
+    finalist at L = 5 is then **the five-minute cell**, read and reported in the held-out test, not tested (CHARTER
+    3.3 (g)); the plateau's verdict, read at L = 5, stands for the variant, whose own neighbours are not read at the
+    shorter L (a cost, stated: a spike that appears only at the shorter L is not tested); the stress arms are read on
+    the carried variant;
+  - each latency cell is counted (section 13); the order of finalists is set before any held-out read, the latency
+    readings with it (section 14 step 7).
 - **The protocol's horizon is 0 sessions** past its one block, which ends on the search years' last session, so no
   outcome reads past 2023-12-29; each start's own horizons come from its sessions left on the pinned calendar
   (W42-R1's rule, which W42-R2 carries), and the horizons the reading call reports are refused unless each equals
@@ -1044,14 +1349,16 @@ data not yet read (a purchase or the operator's setup).
 - **The reverse reading** (choose on the held-out years, judge on the search years) is not run before the held-out
   test; afterwards only as a described reading (CHARTER 3.6 (g)).
 - **The survey-spec block** -- the survey runner's one input (`extended/survey.py`'s `load_spec`; nothing is injected,
-  F-2). Its keys are `survey.SPEC_KEYS` and the `screen` key the build adds (the head's item 3). A value written
+  F-2). Its keys are `survey.SPEC_KEYS` and the `screen` key the build adds (the head's item 3), and text 3's `grid` key
+  (its `stop_after` `screen`) with the protocol's `start_stride` and `start_offset`, which the head's item 14 builds
+  (today's `load_spec` refuses them: the refusal intended until it lands). A value written
   `<...>` is one of the list at the head of this file (W42-R2's application, or the build's hashes); until each is
   filled the block is not JSON the runner accepts (`SpecRefused`), which is the refusal intended. The seeds in it are
   section 12's, by role.
 - **The zero-edge ceiling prune** (Q-247 item 3, E-339 (4); `extended/survey_prune.py`, `survey.prunes`): on the
-  survey and the rounds only (`survey.PRUNE_ROLES`; never the promotion, the re-read, the plateau or a finalist), a
-  design is refused before its campaign -- its refused row `prune: <reason>`, a cell counted like a gate's refusal and
-  kept out of the surrogate -- **only when an exact bound proves its `not_paid_within_B` reading is 1.0**: a payout
+  survey and the rounds only (`survey.PRUNE_ROLES`; under text 3 the grid's cells, the survey's role; never the
+  promotion, the re-read, the plateau, a probe or a finalist), a design is refused before its campaign -- its refused
+  row `prune: <reason>`, a cell counted like a gate's refusal -- **only when an exact bound proves its `not_paid_within_B` reading is 1.0**: a payout
   needs a pass, a pass needs the Combine's verified profit target, no Combine trade gains more than S2 x S3 dollars
   (the `TierSizedDraw` sizes at the Combine risk S3 in whole micros rounded down; the zero-edge race wins at most its
   target, S2 in R; costs only lower it), and an account of a start's path books only rows of the design's route table
@@ -1059,11 +1366,12 @@ data not yet read (a purchase or the operator's setup).
   to reach the target less a dollar is paid within W on no unit, and when **every** start complete at W of the read
   (at least one) is so, the limit's point estimate is exactly 1.0, above W42-R2's ceiling whenever that ceiling is
   below one (a ceiling at or above one prunes nothing). No outcome is read; no heuristic. **What it changes,
-  declared**: a pruned design enters no surrogate, so the search's path can differ from a run without the prune; the
-  verdict on that design cannot (the floors refuse it on its reading). **It is audited on every design it lets
+  declared**: under text 3 no surrogate exists and every grid cell is read regardless, so a pruned cell changes no
+  other cell's reading; the verdict on that design cannot change (the floors refuse it on its reading). **It is audited on every design it lets
   through** (`survey.prune_audit`): a unit paid within W at a start the bound proves short refuses the run as a defect.
-- **The parallel rounds and the checkpoint** (Q-247 items 4 and 5; `extended/survey_parallel.py`): the runner part is
-  wrapped, and within a round its calls -- the table and prune reports, each design's run with its real path, the
+- **The parallel rounds and the checkpoint** (Q-247 items 4 and 5; `extended/survey_parallel.py`; under text 3 a
+  "round" is each phase of section 6 -- the grid's screen, the promotion, the probes, the re-read, the plateau, the
+  latency probes): the runner part is wrapped, and within a round its calls -- the table and prune reports, each design's run with its real path, the
   protocol's baseline arms -- are computed ahead in worker processes at E-320 (4)'s count, **every call still made by
   the survey in its own order** (the real path still a deferral the survey forces where the serial run does, its value
   computed ahead beside the design's run and dropped at the next checkpoint when never forced; left in the survey's
@@ -1091,8 +1399,9 @@ data not yet read (a purchase or the operator's setup).
   development data at D-513, fixed as R\* on the early and late blocks at D-626; P-15 through Family RC's screens on
   every development day (D-523, D-527), passed at D-532; P-16's 37.5-point stop through the stop-width screens (D-538,
   D-542, D-544), passed at D-547, its within-history check reading 2024-2026 as its later span (D-551, D-554). So
-  **every one is dropped**: no round is seeded from a registered plan, the survey's Sobol sample and the surrogate's
-  proposals alone choose every cell, and the warm start adds **0 cells** (section 13). The baselines stay comparators
+  **every one is dropped**: no cell is seeded from a registered plan, the declared grid alone chooses every cell
+  (text 3; the fixed levers sit at the registered plans' values by section 3's narrowing rule, never at a registered
+  plan's searched trade shape), and the warm start adds **0 cells** (section 13). The baselines stay comparators
   only, read on the protocol as before (section 2's ledger names the same reads).
 - **The evaluator: two switches built, neither chosen** (Q-247 item 8, E-339 (4)): the replay (the runner's reading
   call, `survey_runner.EVALUATORS`' `replay`) in parallel (above), or the fast evaluator (`extended/survey_fast.py`)
@@ -1104,27 +1413,32 @@ data not yet read (a purchase or the operator's setup).
 ```survey-spec
 {
   "prereg_id": "F-XX",
-  "survey": {"n": 512, "method": "sobol", "seed": 20264511, "max_proposals": 32768},
-  "screen": {"seeds": [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95], "start_stride": 8, "start_offset": 0,
-             "roles": ["survey", "round-1", "round-2", "round-3", "round-4"], "promote": 32},
-  "rounds": {"count": 8, "seed": 20264513, "batch": 32, "pool": 4096, "acquisition": "ei", "kappa": 2.0,
-             "xi": 0.0, "centres": 4, "local": 64, "local_scale": 0.05, "restarts": 4, "p_feasible": 0.5},
+  "survey": {"n": 81, "method": "grid", "seed": 20264511, "max_proposals": 81},
+  "grid": {"schedules": [["ny_am"], ["ny_am", "ny_pm"], ["evening", "asia", "london", "ny_am", "ny_pm"]],
+           "levels": [[1, 6], [3, 6], [5, 6]], "order": ["schedule", "S2", "S1", "S3"], "tied": {"S4": "S3"}, "stop_after": "screen",
+           "fixed": {"T1": "p14", "T3": "whole", "T4": 5, "T5": "market", "A3": "one", "A4": "standard",
+                     "A5": "standard", "A6": "max_active_funded_accounts", "A7": 5, "A8": "off", "A10": "replace",
+                     "A11": 20, "A12": 0, "A18": "elig", "joint_cap": 5}},
+  "screen": {"seeds": [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95], "start_stride": 10, "start_offset": 0,
+             "roles": ["survey"], "promote": 8},
+  "rounds": {"count": 0, "seed": 20264513},
   "protocol": {"measure": "composite", "blocks": [["2020-01-02", "2023-12-29"]],
                "seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "horizon": 0,
-               "sha256": "<...> the build's: search_space.protocol_sha256 of this protocol, the re-read seeds, the screen, the plateau's seeds and the seven limit measures"},
+               "start_stride": 5, "start_offset": 0,
+               "sha256": "<...> the build's: search_space.protocol_sha256 of this protocol, its stride, the re-read seeds, the screen, the plateau's seeds and the seven limit measures"},
   "objective": {"rule_id": "W42-R2", "values_row": "<...> W42-R2's application row (Q-189)",
                 "code_sha256": "<...> the build's: survey.objective_code_sha at the runner commit"},
   "baselines": {"names": ["naive_coin", "p14", "p15", "p16"], "seed": 20264512},
-  "finalists": {"candidates": 4,
+  "finalists": {"candidates": 2,
                 "reread_seeds": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
                                  32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
                                  48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
                                  64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79],
                 "z": 2.0},
   "no_harm": {"margin": "<...> delta_star of W42-R2's output (Q-189)", "margin_row": "<...> W42-R2's application row (Q-189)"},
-  "plateau": {"rule": {"steps": "<...> the build's: one sixteenth of each real lever's loaded range, one step of each integer lever, cells for each categorical (read beside)",
-                       "radius": 1, "tolerance_se": "<...> the build's: plateau.critical_value(0.05, 44, 16)",
-                       "margin": "delta_star", "side": "worse", "min_share": 1.0, "min_neighbours": 4,
+  "plateau": {"rule": {"steps": "<...> the build's: one grid level of S1, S2 and the risk (a third of each feasible span in its unit coordinate), the schedule's nested cells (read beside)",
+                       "radius": 1, "tolerance_se": "<...> the build's: plateau.critical_value(0.05, 6, 16)",
+                       "margin": "delta_star", "side": "worse", "min_share": 1.0, "min_neighbours": 3,
                        "min_per_lever": 1, "neighbourhood": "axes", "draws": 0, "categoricals": "beside"},
               "seed": 20264514, "box_seed": null,
               "seeds": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]},
@@ -1172,14 +1486,17 @@ the pin (section 14), with this table filled, and every later row cites that one
 | **the composite** or **the fallback** -- **one, never both** | <...> (awaiting W42-R2's application, Q-189: the output's `form`, `composite` or `fallback`, decided by W42-R1 section 4.4's rule, carried by W42-R2, before the survey) | the fallback is P under the bankroll stop (`P_B`, MEASURES.md section 2), pinned in place of the composite, never tried after it | W42-R2 |
 | **the size that matters** (O-3) and the **power target** | delta\* <...> (awaiting W42-R2's application, Q-189: the output's `delta_star`); the power target `wave42.POWER_TARGET` (`family_stats.MDL_POWER`) | on the composite's scale: the smallest difference that would change which design a user should run, with the power reported (the output's `power`) | the lead's, from the baselines' search-year results (E-221): W42-R2 |
 | the **regimes** (the volatility threshold's rule) and **most years** (n_Y) with the minimum group size | regimes: v(t) the start's `trail20_range_pts` (the lever table's S1 unit, RD-04's), read on bars closed before the start's first decision moment; **v\* the median of v over the search-year starts of the pinned search calendar**, computed by the build from the search years and printed in the pinning row's citation of the build, never read on a held-out bar; most years: **n_Y = all of Y_ok** and **n_min = 21** (a month of starts, the design note's 3.4 proposal) | (Y) every start-year group with at least n_min complete starts positive; (R) every regime with at least n_min complete starts positive; a condition of stated size at least one half labelled vacuous | a rule fixed in advance on the search years (CHARTER 3.6 (f) (ii)); the design note 3.4 |
-| the **finalist order rule** and the **plateau rule** (metric, radius) | **the order rule:** the floors first (`survey.passes_floors`: the no-harm floor, the `not_paid_within_B` limit, the do-nothing floor, in that order, on each cell's deciding-size reading; a cell failing one recorded and never ranked); then the deciding-size cells (the promoted cells and rounds 5 to 8; never a screen reading, section 6) by their selection composite, best first, ties by cell id; the first 4 are candidates; each re-read on the 64 fresh re-read seed indices and **kept only if its re-read point estimate beats each baseline on the composite** (CHARTER 2's convention: the point estimate governs; the one-sided check of the gap, at z = `wave42.RESOLVE_Z`, printed beside and never deciding; the held-out test, not the search, bounds coin luck), every limit's re-read point estimate inside, both floors again, and the plateau accepting it; **the finalists are the kept candidates in their selection order**. The keep rule replaces today's `survey.beats_baselines` (delta\* plus about two standard errors, the red team's B-2), rebuilt before the pin (the head's item 4). **The plateau rule:** `extended/plateau.py`'s paired re-read form with **the categoricals read beside** (`"categoricals": "beside"`, `plateau.PlateauRule.categoricals`; Q-246, the operator's directive E-339 (2)): **it steps continuous and integer levers only** -- the axes neighbourhood at radius one step (one sixteenth of a real lever's loaded range, one step of an integer lever), every active continuous or integer lever stepped (a rule leaving one out refused); side `worse`; margin delta\*; **the plateau's seeds** (Q-247 item 2, E-339 (4)): the first 16 of the re-read indices, **16 to 31** (`survey_seeds.plateau_range`, the block's `plateau.seeds`, bound in the protocol's sha256; fresh, as the re-read indices are) -- the candidate's paired re-read and every neighbour, tested or beside, read on them, at the deciding size's count, the candidate's keep rule and limits still on all 64; a neighbour holds when its z is at most `plateau.critical_value(0.05, 44, 16)`, where **k = 44**, the exact law's family, is the most tested neighbours a design of this space can have: `survey_parts.k_stepped` recomputes it from the loaded space -- the design-wide real and integer levers left searched (S3, S4, A6, A7, A11, A12 and S2, two each: 14) and each of the five slots' `first`, `last` and S1 (two each: 6 a slot) -- 14 + 5 x 6 = 44, and refuses one above `survey_parts.K_STEPPED_DECLARED` (44, met exactly); **a categorical or on/off lever is read and reported beside, never a refusal**: each other cell of each active categorical (a slot's on/off, its source, latency and entry cells, A3, A4, A5, A8, A10, A18) is proposed as a cell of the same `plateau:<id>` role, read on the same 16 plateau indices **after the verdict is fixed**, paired with the same re-read of the candidate, and reported beside the verdict (`PlateauVerdict.beside`: its difference, standard error and z, whether it would have held, inert or not, or why it was not read -- refused by the space, the book or a gate), **never counted** toward the minimum neighbours, the per-lever minimum, the share, the unsteppable or unreadable rules or the size figures, **never a refusal of the candidate**, and **kept out of the finalist order rule** (the candidates are ranked before the plateau and kept by its verdict alone, `survey.choose_finalists` keeping by `accepted`, the beside rows written to the candidate's record only; `tests/test_survey.py` plants beside spikes and finds no rank, keep or reason changed); **why:** a categorical's other cell is another design, not a nearby one -- another payout path, price path, source, latency, or a slot switched on or off -- so its reading differs by that choice's real effect, which the plateau's rule would read as a spike, refusing a true optimum; **what it costs:** a history peak lying wholly along a categorical direction is no longer tested by any plateau, and the held-out test, not the plateau, bounds the verdict; **k_max = 75** stays the declared bound on every neighbour a design can have, the categoricals read beside included (section 13's cell count): the built space's count is `survey_parts.k_max` -- the account and shape levers left searched (T7, A1, A2 and S5 held, A18 counted once, under A5 `standard` only) and the design-wide S2 giving 22 neighbours, four `p14`-only slots giving 10 each, the NY AM slot 11 with its second source: 22 + 4 x 10 + 11 = 73 at most (text 2's 23 + 4 x 10 + 11 = 74 less S5's one, held at `mixed`, E-315 (2)); **75 is kept as the declared bound** (`survey_parts.K_MAX_DECLARED`), section 13's bound and the code's constant one number; `survey_parts.k_max` recomputes the count from the loaded space and refuses one above 75; accepted when every tested neighbour read holds, at least 4 are read and every steppable lever has one; **an inert neighbour counts for nothing** (E-323 (4) m2-4, E-324 (2)): a neighbour whose design arm's journey equals the candidate's on every key, start by seed, on the re-read protocol (`survey.same_journey`, passed to `plateau.check` as its `inert`) is recorded beside the verdict (`PlateauVerdict.inert`) and never counted toward the minimum neighbours, the per-lever minimum or the share; **the inert reading and its consequence** (E-325 (3)): an inert neighbour is a flat direction, the opposite of a spike, and tells nothing about the candidate's luck, so it is never counted; its consequence is that a lever which moves nothing for this candidate (plausibly A8 when no pass ever waits, A11 when the budget never binds, A6 when the seat count never binds) has no neighbour to count; **a lever unsteppable for the candidate asks no reads** (E-325 (3), remedy (a) of the red team's B-1, `docs/reviews/F13_DRAFT_REDTEAM_2026-12-01.md`): a lever with a neighbour generated of which none is read live -- **every step from it outside its range or refused by the space, or every neighbour it reaches inert** -- is unsteppable for that candidate, recorded beside the verdict (`PlateauVerdict.unsteppable`, its reason in `unsteppable_why`, `plateau.ALL_REFUSED` or `plateau.ALL_INERT`; counted by `plateau.lever_reads`; the survey's record carries it beside the plateau's verdict) and never counted toward the per-lever minimum; no neighbour that could be read is excused: the inert half is exact (an inert neighbour's reading equals the candidate's), and a direction the space forbids cannot be tested by any plateau -- the held-out test, not the plateau, bounds the verdict (the fix check's m-1, `docs/reviews/F13_DRAFT_FIXCHECK_2026-12-01.md`, E-332 (2)); **a candidate with no steppable lever holding the per-lever minimum is refused as unreadable** (`plateau.UNREADABLE`), never carried. **S1 is unsteppable for every candidate** (Q-264 round 6, the fix check's n-3; learned from the round 2 map's read, section 16): under section 3's resolution region no session's feasible k span reaches one plateau step at any w, so from any admitted k a step up leaves the region (refused by the space, class `resolution`) and a step down leaves S1's static box (outside the range): S1 is `plateau.ALL_REFUSED` for every candidate, asks no reads and is never counted toward the minimum neighbours, the per-lever minimum or the share; **the step's size is unchanged** (one sixteenth of S1's static loaded range, not the candidate's feasible span); **k = 44 stays the exact law's k** (S1's neighbours are among the 44 and are never read: with fewer tested neighbours the tolerance at 44 is lenient, a power loss, never a size error); a peak along S1 is not tested by the plateau, each session's whole feasible S1 lying inside one plateau radius, and the table gate holds the region's edge; **the pilot's preflight reports, for each candidate, which levers are steppable** by the space alone (`survey_parts.steppable_report`, `plateau.steppable`: the same neighbours, space refusals and reasons as `plateau.check`), and the survey's and the power gate's plateau verdicts carry the same (`PlateauVerdict.steppable`, `unsteppable_why`). The seven declared classes that always carry a lever with no admissible neighbour -- S1 of every on slot under the resolution region (S1, Q-264 round 6), an RL3 NY AM component (`first`), P-14 NY AM with `first` off 30 (T1), a single-component design (its slot's on/off), A12 above zero (A10 and A4), A10 at `house_stop` or `house_zero` (A12), A4 at `naf` (A12) -- are so read on their other levers, as is a design with a wholly inert lever: under this rule the continuous and integer ones (S1 under the region; RL3's `first`; A12 under A10's house cells or A4 `naf`; an inert A11) are unsteppable for the candidate and the categorical ones (T1, a slot's on/off, A10 and A4; an inert A8) are read beside (`tests/test_plateau_classes.py`, on `survey_parts.make_space` at section 6's parameters, under this rule and under Wave 3.4's `tested` mode, refusing: the old counting rejects each); how often a lever is inert on real journeys is not known before the reading call, and its heavy check waits for it (E-325 (4)); **from a Consistency design the plateau reads no A18 cell, tested or beside** (A18 inactive there, E-321 (3), E-322 (4)); **and `survey.choose_finalists` refuses a candidate whose plateau neighbour is refused by the book or fails a gate** (supply, the stop band, the pair cap, the overlap count, tier 1: the `except _Refused` around `plateau_step`; a tested neighbour's, while a categorical cell read beside and refused is recorded beside, never the candidate's, Q-246), stricter than the hold alone, **every admitted neighbour's table gated first**, in `plateau.neighbours`' order and before any neighbour's campaign (`survey.plateau_gate_first`, Q-223; section 6's table gate and its exception (c)), then each neighbour read is checked by the book and the full gate in section 6's order, **and the power gate models it** (section 9); **the build prints** the tolerance, `size_bound` and the plateau's power against a spike of twice delta\* at these 16 indices (the red team's m-9) | the order is fixed by this rule before the survey and pinned in the finalists' row before any held-out read | the survey runner (E-281) and Wave 3.4's plateau check (E-251, E-281) |
+| the **finalist order rule** and the **plateau rule** (metric, radius) | **Not run by this text** (text 3 is the screen stage only, the lead's scope change of 2026-12-07): this cell is the full-scope family's, kept to reuse; text 3 names no candidate and no finalist and runs no plateau. **The order rule:** the floors first (`survey.passes_floors`: the no-harm floor, the `not_paid_within_B` limit, the do-nothing floor, in that order, on each cell's deciding-size reading; a cell failing one recorded and never ranked); then the deciding-size cells (the promoted grid cells; never a screen reading, section 6) by their selection composite, best first, ties by cell id; the first 2 are candidates (text 3); each re-read on the 64 fresh re-read seed indices on every 5th start (section 6) and **kept only if its re-read point estimate beats each baseline on the composite** (CHARTER 2's convention: the point estimate governs; the one-sided check of the gap, at z = `wave42.RESOLVE_Z`, printed beside and never deciding; the held-out test, not the search, bounds coin luck), every limit's re-read point estimate inside, both floors again, and the plateau accepting it; **the finalists are the kept candidates in their selection order**, each then read at L = 3 and L = 2 and carrying the L section 6's adoption rule gives it (a latency probe never reorders the finalists). The keep rule replaces today's `survey.beats_baselines` (delta\* plus about two standard errors, the red team's B-2), rebuilt before the pin (the head's item 4). **The plateau rule, on the grid** (text 3, Q-279; the head's item 14): `extended/plateau.py`'s paired re-read form with **the categoricals read beside** (`"categoricals": "beside"`, `plateau.PlateauRule.categoricals`; Q-246, the operator's directive E-339 (2)): **it steps the grid's searched levers only** -- the axes neighbourhood at radius one grid level along S1 (the k level, every on slot together), S2 and the risk (S3 with S4 tied), one level up and one level down (an edge level has one), each neighbour at the same unit coordinate of its own dependent spans (section 3's grid on the region); side `worse`; margin delta\*; **the plateau's seeds** (Q-247 item 2, E-339 (4)): the first 16 of the re-read indices, **16 to 31** (`survey_seeds.plateau_range`, the block's `plateau.seeds`, bound in the protocol's sha256; fresh, as the re-read indices are), on the re-read's every-5th starts -- the candidate's paired re-read and every neighbour, tested or beside, read on them, at the deciding size's count, the candidate's keep rule and limits still on all 64; a neighbour holds when its z is at most `plateau.critical_value(0.05, 6, 16)`, where **k = 6**, the exact law's family, is the most tested neighbours a grid cell can have: three levers, two each, 3 x 2 = 6 (a centre cell's count; the build recomputes it from the block's grid and refuses one above 6); **a categorical or on/off lever is read and reported beside, never a refusal**: the schedule's nested neighbours (one schedule more or fewer, at most 2) are proposed as cells of the same `plateau:<id>` role, read on the same 16 plateau indices **after the verdict is fixed**, paired with the same re-read of the candidate, and reported beside the verdict (`PlateauVerdict.beside`: its difference, standard error and z, whether it would have held, inert or not, or why it was not read -- refused by the space, the book or a gate), **never counted** toward the minimum neighbours, the per-lever minimum, the share, the unsteppable or unreadable rules or the size figures, **never a refusal of the candidate**, and **kept out of the finalist order rule** (the candidates are ranked before the plateau and kept by its verdict alone, `survey.choose_finalists` keeping by `accepted`, the beside rows written to the candidate's record only; `tests/test_survey.py` plants beside spikes and finds no rank, keep or reason changed); **why:** a schedule's other cell is another design, not a nearby one -- a session switched on or off -- so its reading differs by that choice's real effect, which the plateau's rule would read as a spike, refusing a true optimum; **what it costs:** a history peak lying wholly along the schedule is no longer tested by any plateau, and the held-out test, not the plateau, bounds the verdict; the fixed levers are stepped by no plateau (their probes, section 6, are the substitute, deciding nothing); **k_max = 8** is the declared bound on every neighbour a grid cell can have, the schedule's read beside included (section 13's cell count): 6 tested and 2 beside, 6 + 2 = 8, and the centre with them 9 reads a candidate (section 6's cost); accepted when every tested neighbour read holds, at least 3 are read and every steppable lever has one (a corner cell has exactly 3, one a lever); **an inert neighbour counts for nothing** (E-323 (4) m2-4, E-324 (2)): a neighbour whose design arm's journey equals the candidate's on every key, start by seed, on the re-read protocol (`survey.same_journey`, passed to `plateau.check` as its `inert`) is recorded beside the verdict (`PlateauVerdict.inert`) and never counted toward the minimum neighbours, the per-lever minimum or the share; **the inert reading and its consequence** (E-325 (3)): an inert neighbour is a flat direction, the opposite of a spike, and tells nothing about the candidate's luck, so it is never counted; its consequence is that a lever which moves nothing for this candidate (plausibly the risk where whole micros round two levels to one size) has no neighbour to count; **a lever unsteppable for the candidate asks no reads** (E-325 (3), remedy (a) of the red team's B-1, `docs/reviews/F13_DRAFT_REDTEAM_2026-12-01.md`): a lever with a neighbour generated of which none is read live -- **every step from it outside its range or refused by the space, or every neighbour it reaches inert** -- is unsteppable for that candidate, recorded beside the verdict (`PlateauVerdict.unsteppable`, its reason in `unsteppable_why`, `plateau.ALL_REFUSED` or `plateau.ALL_INERT`; counted by `plateau.lever_reads`; the survey's record carries it beside the plateau's verdict) and never counted toward the per-lever minimum; no neighbour that could be read is excused: the inert half is exact (an inert neighbour's reading equals the candidate's), and a direction the space forbids cannot be tested by any plateau -- the held-out test, not the plateau, bounds the verdict (the fix check's m-1, `docs/reviews/F13_DRAFT_FIXCHECK_2026-12-01.md`, E-332 (2)); **a candidate with no steppable lever holding the per-lever minimum is refused as unreadable** (`plateau.UNREADABLE`), never carried. **S1 is steppable on the grid** (text 3): its step is one level, a third of the session's feasible span at the cell's w, so a neighbour stays inside the resolution region by construction -- unlike the space of texts 1 and 2, where a step of one sixteenth of S1's static loaded range left the region from every admitted k (Q-264 round 6, the fix check's n-3: S1 `plateau.ALL_REFUSED` for every candidate there); a peak along S1 is now tested at the grid's resolution. **The classes of the earlier space that carry a lever with no admissible neighbour** -- S1 under the region, an RL3 NY AM component (`first`), P-14 NY AM with `first` off 30 (T1), a single-component design (its slot's on/off), A12 above zero (A10 and A4), A10 at `house_stop` or `house_zero` (A12), A4 at `naf` (A12) -- **do not arise on the grid** but one: NY AM alone, a single-component design, whose schedule neighbour below does not exist (read beside, its one neighbour above); `tests/test_plateau_classes.py` stays the earlier space's test, on `survey_parts.make_space` at section 6's parameters; how often a lever is inert on real journeys is not known before the reading call, and its heavy check waits for it (E-325 (4)); **the pilot's preflight reports, for each candidate, which levers are steppable** by the space alone (`survey_parts.steppable_report`, `plateau.steppable`: the same neighbours, space refusals and reasons as `plateau.check`), and the survey's and the power gate's plateau verdicts carry the same (`PlateauVerdict.steppable`, `unsteppable_why`); **no A18 cell is read by the plateau** (A18 fixed at `elig`, its `lock` a probe); **and `survey.choose_finalists` refuses a candidate whose plateau neighbour is refused by the book or fails a gate** (supply, the stop band, the pair cap, the overlap count, tier 1: the `except _Refused` around `plateau_step`; a tested neighbour's, while a categorical cell read beside and refused is recorded beside, never the candidate's, Q-246), stricter than the hold alone, **every admitted neighbour's table gated first**, in `plateau.neighbours`' order and before any neighbour's campaign (`survey.plateau_gate_first`, Q-223; section 6's table gate and its exception (c)), then each neighbour read is checked by the book and the full gate in section 6's order, **and the power gate models it** (section 9); **the build prints** the tolerance, `size_bound` and the plateau's power against a spike of twice delta\* at these 16 indices on these starts (the red team's m-9) | the order is fixed by this rule before the survey and pinned in the finalists' row before any held-out read | the survey runner (E-281) and Wave 3.4's plateau check (E-251, E-281) |
 | **the gate's quantile** and the **minimum count of held-out starts** complete over its horizon | the quantile **0.05** over coin seeds (D-145's one-sided 95 % form carried); the minimum **21** held-out starts complete over D-145's horizon of 504 sessions (n_min's calendar rule) | over coin seeds on the held-out years; the search years' history-block reading beside, as a consistency condition (CHARTER 3.8 (c); E-221, O-6) | declared here; the design note's 4.4; Stage 2 D-145 |
 | the **no-harm margin** for the playbook's trigger sides (E-221) and for as-traded resting triggers (one margin for both, unless two are named) | **one margin for both: delta\***, so its value is <...> (awaiting W42-R2's application, Q-189: the output's `delta_star`) | a design's trigger-side (or as-traded) composite on the search years not below its coin-side (reflected) composite by more than the margin, at the point estimate over the search-year coin role's deciding indices (`survey.no_harm`) | the lead's (E-221), ruled delta\* (E-297 (2)): a side worse by less than a difference a user would act on does no harm a user would see |
 | **the do-nothing floor** (E-255) | W42-R1's do-nothing composite and `wave42.DO_NOTHING_EPS`, carried unchanged by W42-R2, at W42-R2's pinning row; its value <...> (awaiting W42-R2's application, Q-189: the output's `null_journeys`, its `floor`) | a design's search-year composite on its deciding-size reading above it by more than `DO_NOTHING_EPS`, applied before ranking (and on the screen reading for the promotion only); a design not above it is no finalist; the finalist's held-out composite above it by the same margin at the verdict | E-255; W42-R2 at its pinning row |
-| **the L values** in the lever space | 5, 3 and 2 minutes for `p14`; one latency-free cell for `rl3` | five the reference; three and two counted | E-202 (2)(c) |
+| **the L values** in the lever space | 5 minutes for `p14` in every grid cell and probe; 3 and 2 minutes counted probes on every finalist, a shorter L adopted only by section 6's rule, never below 2; one latency-free cell for `rl3` (its probe) | five the reference; three and two counted | E-202 (2)(c); the operator's ruling of 2026-12-07 (text 3) |
 | the deciding bound's form, J (seed sets) and m (seeds per set), and the seed keying | **2.2 (a)**, McDiarmid's bound over every start-seed term, which admits W42-R2's composite and its fallback by construction (each dimension an unconditional mean of a per-unit value clipped to the pinned caps over its E_h, W42-R1 section 4.1, mapped with a_d = lo_d and r_d = hi_d - lo_d, so each term of c_u is 2 w_d / (J |E_{h_d}|), section 8 (i)); **J = `wave42.TEST_SEEDS`**; m does not arise under 2.2 (a) (each seed's units are the terms); a composite with a dimension 2.2 (a) does not admit is refused, never switched to 2.2 (b); the keying is the design note's choice 3 (section 8) | by the composite's form (section 8) | the design note's 2.2, 2.5; W42-R1 section 5.3, carried by W42-R2 |
 
 ## 8. The three-way test
+
+*Not run by this text* (text 3, the operator's choice of 2026-12-07): this section is the full-scope family's held-out
+test, kept here to reuse; text 3 never reads the held-out years and spends no k.
 
 The design is the three-way test's design note, `docs/plans/THREE_WAY_TEST_design.md` at `181eb44` (Q-153, after
 three red-team reads; merged, E-213), in the text H3 copies (its LF sha256 as `prereg/H3_three_way.md` records it,
@@ -1224,6 +1541,10 @@ adopted, because this search refuses overlap (section 5).
 - The coin-seed spread is reported: it is the user's payout variance.
 
 ## 9. Calibration and the power gate
+
+*Not run by this text* (text 3, the operator's choice of 2026-12-07): the calibration and the power gate are the
+full-scope family's, kept here to reuse; text 3 carries no pass line, so no gate precedes its run. What text 3 changes
+in the gate's inputs (the last bullet but one) is written for that family's declaration.
 
 *The deciding calibration and the power gate run after this whole file is pinned (section 14) and before the go row;
 they read only what this file fixed. H3's earlier runs are design checks only.*
@@ -1274,22 +1595,47 @@ they read only what this file fixed. H3's earlier runs are design checks only.*
   O-3), at the **power target**, under the horizon embargo. **The gate simulates the whole selection pipeline** (the
   red team's B-2; the head's item 9): on synthetic worlds, the planted design (the best baseline plus delta\*) among
   synthetic designs equal to the best baseline in expectation, at the survey's declared counts, goes through every
-  declared search-year stage -- the screen at its size with its floors, the promotion, the deciding size, the top-4
+  declared search-year stage -- the screen at its size with its floors, the promotion, the deciding size, the top-2
   cut, the point-estimate keep rule and the plateau (a candidate refused when a plateau neighbour fails a gate, as `survey.choose_finalists` does), **the planted design's neighbours planted with it** (**equal to it in expectation**, a true plateau; were H3-D to plant them worse, it states the gap and the power the gate reports is at that gap) -- and then the held-out pass line; **the power reported is that
   whole pipeline's**, per stage and in all, no stage left unmodelled, and the go row requires the power target on it.
   **The plateau stage is the plateau function as built** (E-325 (3)): `plateau.check` itself runs on the synthetic
   world's designs in the declared space, never a model of it, so its outside-range, space-refused and inert
   neighbours, the unsteppable rule and the unreadable refusal of section 7 are the ones the survey runs (under
-  section 7's rule, the categoricals read beside: Q-246), **on the resolved space** (the resolution region and the risk
-  bound of section 3, so S1 is unsteppable there as in the survey: section 7, Q-264 round 6), **each candidate's
-  steppable levers reported** (`PlateauVerdict.steppable` and `unsteppable_why`), and
-  single-component and RL3 designs are among the plants.
+  section 7's rule, the categoricals read beside: Q-246), **on the resolved space and its grid** (the resolution
+  region and the risk bound of section 3, the plateau stepping one grid level as section 7's grid rule does, S1
+  steppable there as in the survey: text 3), **each candidate's steppable levers reported**
+  (`PlateauVerdict.steppable` and `unsteppable_why`), and single-component designs (NY AM alone) are among the plants,
+  as is RL3's probe cell where H3-D's generator carries a resting source.
+  **The latency adoption is a stage, modelled** (text 3): each synthetic finalist's L = 3 and L = 2 variants are
+  planted equal to it in expectation (a shorter L that changes nothing), go through section 6's adoption rule, and
+  the gate reports the rule's false-adoption rate beside the power; a variant adopted goes on to the held-out pass
+  line in the finalist's place, as the survey does. **The probes are not modelled**: they decide nothing (section 6).
   In the same run, on the same route, a design equal to the best baseline on every limit passes every limit check, in
   the form in force, with at least the power target (E-015's condition); and
   **the count of held-out starts complete over D-145's horizon** reaches its pinned minimum. If any fails, **the
   search goes no further** -- no go row, no survey: CHARTER 3.7's "the search does not pin" read on this template's
   order, the file closed by a row, its k unspent (it is assigned only at a held-out row) -- and exit (B) states the
   line's power from this gate.
+- **What text 3 changes in the gate's inputs, checked against the new re-read** (written for the full-scope family's
+  declaration, which runs the stages after the screen; text 3 runs no gate) (Q-279; nothing is chosen after a
+  gate output, and H3-D's declaration does not exist yet, so its inputs are set from this file at its own pin):
+  - **the counts the pipeline runs at:** 81 grid cells (against 512 + 8 x 32), screened at 16 indices on every 10th
+    start, 8 promoted, 2 candidates, each re-read on the 64 indices 16 to 79 on every 5th start, the plateau on 16 to
+    31 on the same starts, k = 6 for its tolerance (against 44), at least 3 tested neighbours; the seed indices and
+    their roles are unchanged (section 12), only the starts read are strided;
+  - **the keep rule's power falls** by the stride: its z at a true gap of delta\* is delta\* sqrt(64 N(5)) / sigma
+    against delta\* sqrt(64 N) / sigma at every start, smaller by the square root of N(5) / N (section 6); the
+    plateau's power against a spike, and the latency rule's power to adopt a real gain, fall the same way; the
+    held-out pass line's level and its own power at k = 13 are unchanged (F-HT reads every held-out start);
+  - **the selection's winner's curse falls**: the planted design competes with 80 null cells, not 767, so a null
+    cell's chance to outrank it at the screen and the deciding size is smaller; and with 2 candidates there are fewer
+    chances to carry it. Which way the whole pipeline's power moves is the gate's to report, not this file's;
+  - **H3-D's plants on the grid**: the planted design is a grid cell and its neighbours the grid's (one level along
+    S1, S2 and the risk, equal in expectation, a true plateau), the schedule's beside; **H3-D's replicate counts,
+    its synthetic generator and its seeds `SEED-5`** stay its own declaration's (the H3-D placeholder of this section's first bullet);
+  - **the go row requires the power target on the narrowed pipeline**; if the stride's loss puts it below the
+    target, the search goes no further (the power gate's bullet) -- the remedy is a re-declaration before the pin (a finer stride
+    paid by the compiled path, Q-274, or more workers), never a change after the gate's output.
 - **The data decision** (E-007 (2); held, E-221): more history (QuantConnect's free NQ/ES from 2009, the operator's
   setup; or older bars bought, stated, never authorised) is not added -- the operator held the purchase. The power
   gate's result is reported with the size that matters and the power (the lead's, Wave 4.2); a purchase stays the
@@ -1299,6 +1645,12 @@ they read only what this file fixed. H3's earlier runs are design checks only.*
 
 *A finalist passes, in its place in the fixed sequence, when (a), (b) and (c) all hold, every deciding reading the
 martingale-outcome reading for the finalist and every baseline alike.*
+
+**Not run by this text** (text 3, the operator's choice of 2026-12-07): text 3 reads the search years only and runs no
+held-out test; the pass line below is **the full-scope family's**, kept to reuse, and text 3 names no finalist: its
+screen readings go to that family as inputs, never as passes. What text 3 reads, on the search years at the screen
+size, is the gate and conduct (refusing, as in every run) and (c)'s search-year floors (the no-harm floor, the
+do-nothing floor), each reported per cell beside its readings and deciding nothing, since no promotion follows.
 
 - **(a) Limits** (E-221, the lead's O-5 ruling, E-230; it replaces E-207's limit wording).
   **The point estimate governs:** the finalist passes a limit when its point estimate is inside it, and
@@ -1347,6 +1699,46 @@ martingale-outcome reading for the finalist and every baseline alike.*
   `prereg/TEMPLATE_heldout_test.md` (M-1) -- run under the held-out test's declaration, one declaration of
   its own (E-238), which fixes the order across the firms before the held-out read -- each finalist at the full
   level of the one k, stopping at the first failure -- one k for the joint sequence.
+- **The real path, scored** (text 3; **the operator's correction of 2026-12-07**, which the lead's row records as
+  amending how CHARTER 3.2 and 3.5 use the real path):
+  - **(a) The primary pass line is unchanged:** the zero-edge structure (sections 5 and 8), the martingale-outcome
+    reading deciding; nothing pinned moves.
+  - **(b) Every design and every baseline scored on the real path, beside:** every grid cell and every baseline at
+    the screen size (text 3 reads no other size; the full family adds its own), each read on its real path (`AS_TRADED`: the trigger's own sides, no redraw -- the reading `survey.no_harm`
+    already takes) beside its zero-edge reading: the real-path journey measures and composite, and per trade **the real
+    win rate, the realised reward-to-risk** (the mean winning trade over the mean losing trade, each in R, the trade's
+    own risk) **and the expectancy in R**; and **the predictive lift, real less zero-edge, paired on the same fills**:
+    per trade, the real outcome in R less the zero-edge reading's exact expectation at the same fill (section 5: gross
+    zero, net minus the costs, the win odds L / (L + g)), so the pairing carries no coin noise; per journey, the
+    real-path composite less the zero-edge composite on the same starts and seed indices (the two readings' trades
+    diverge once an account's state differs; their share of shared fills is reported beside). The four baselines'
+    real paths are read once, on the screen's protocol (section 6's cost row), and reported beside every design
+    there; the probes' real path is not read (section 6, by cost) and the plateau's neighbours are read on the design
+    arm only. The per-trade summaries are accumulated in the walk the real path already makes (the head's item 14).
+  - **(b') The real path on 2020 and 2021 only** (the lead's constraint of 2026-12-07, the trigger screen's red team
+    B-1): **No real-path (as-traded) outcome of `p14` or `rl3` on 2022 or 2023 is computed or reported by this text** until the trigger screen (`prereg/DRAFT_F-TS_trigger_screen.md`, Q-280) has its pin row, since those years are that screen's confirmation set. So every real-path
+    reading of (b) and (c) -- the journey measures and composite, the per-trade statistics, the lift, the baselines'
+    real paths and the no-harm floor's as-traded side -- is read on the screen's starts whose outcome sessions all lie
+    in 2020-01-02 to 2021-12-31 (the horizon embargo applied at that end, each start's own sessions left deciding), and
+    on the trades booked in those two years; **the 2022-2023 real-path part is deferred**, never omitted silently: a
+    later declared reading, after the trigger screen's pin, under a row of its own, reads it. The zero-edge readings on
+    2020-2023 are unaffected (they remove direction). The runner's real path is therefore built on its own protocol,
+    block 2020-01-02 to 2021-12-31 (the head's item 14), never computed on a later session and filtered afterwards.
+  - **(c) The order shown to the user:** text 3 names no finalist, so its map is ordered -- the 81 cells by the
+    real-path composite at the screen size (seed indices 80 to 95, every 10th start; on 2020 and 2021, (b')), best first; ties by the zero-edge
+    composite, then by cell id; fixed by this rule now, before any reading. It is an order, never a cut: it promotes,
+    keeps and drops nothing. **For the full-scope family, declared to reuse:** its finalists that pass the held-out
+    pass line are shown to the user by the real-path composite on the search years at its re-read size, the same
+    ties; that family's fixed-sequence order is its own.
+  - **(d) The held-out test of the predictive lift moves to the full-scope family** (it reads the held-out years; text
+    3 never reads them). Its power, stated now for that family: telling a 47 % trigger from a 45 % one at 1:1 is a
+    difference of 0.02 in win rate (0.04 R of expectancy); at a one-sided level of 0.025 and a power of 0.8, with the
+    variance w (1 - w) at w = 0.46, it needs n = (z(0.025) + z(0.2))^2 w (1 - w) / 0.02^2, **4875 independent trades
+    for one trigger against a known value**, and **9749 trades each to compare two triggers** (3840 and 7679 at a
+    level of 0.05), before the design effect of trades clustered by day; `tests/test_f13_draft.py` recomputes them.
+    **At 1:1 the coin's win odds are near one half** (L / (L + g), section 5), **so both a 47 % and a 45 % trigger
+    show a negative lift; the order of (c) still ranks them** (stylised win rates, the operator's example), the
+    stylised 47 % first, all else equal.
 
 ## 11. Beside, never deciding
 
@@ -1372,6 +1764,42 @@ martingale-outcome reading for the finalist and every baseline alike.*
   playbook page. Ordering passing finalists by an as-traded statistic is not adopted here (E-294 (4)).
 - W42-R2's disclosure beside the verdict: the operator and the lead saw P-14's early-look 12-month figures (section 2's
   search-year ledger), and W42-R2 chose nothing from them (its section 9).
+- **Text 3's readings beside** (Q-279): **the map** -- every grid cell at the screen size with its zero-edge and
+  real-path composites, every limit's point estimate, the gate's and the floors' verdicts and its refusal reason
+  where refused -- and the grid's main effects of the schedule, S1, S2 and the risk on both composites (descriptive,
+  no model fitted, section 6). The probes' and the latency probes' readings are the full-scope family's (section 6).
+- **The breakdown by year and by volatility tercile** (the operator's question of 2026-12-07, "do results depend on
+  high-range years?"; beside, never deciding; the pass line is unchanged). **Who:** every grid cell and every baseline,
+  on their screen readings (the 16 indices 80 to 95 on every 10th start, section 6; text 3 reads no other size). **The cells:** each search year, 2020, 2021, 2022 and 2023; and each
+  volatility tercile, low, middle and high. **The rule, declared now:** a start's year is its first session's; a
+  start's tercile is set by v(t), section 7's regime variable (the start's `trail20_range_pts`, read on bars closed
+  before its first decision moment), cut at the first and second tercile points -- the inverted empirical CDF at one
+  third and at two thirds, `s1_range.quantile`'s rule -- of v over the pinned search calendar's search-year starts, the
+  build computing the two cuts from the search years only and printing them in the pinning row's citation of the
+  build, never reading a held-out bar; a trade's tercile, for the trade-level keys, is its session-day's trailing range
+  T(d) (the stop reference, `results/f13_stop_reference.csv`) against the same rule's cuts taken per S1 session over
+  that session's search-year days (each session its own cuts, the sessions' ranges differing). **Per cell:** the
+  journey measures of `docs/MEASURES.md` (each over the cell's starts, by the function that file names, on the cell's
+  complete starts under the horizon embargo); the share of brackets resolved before any forced flatten (one less the
+  gate's `unresolved_share`, on the cell's trades); the realised risk against the asked risk (the share of booked
+  trades within 10 % of their capped intention, the gate's `realised_risk` count, and the mean of realised over asked
+  dollars); and trades per account-day (booked trades over the account-days the accounts were open). **The flag:**
+  for each grid cell and each baseline b, the margin is the cell's composite less b's on the screen readings; for each
+  group g (one year or one tercile), the margin without g is the same difference on the starts outside g; **a cell
+  whose margin over some baseline is positive and whose margin without one year, or without one tercile, is at or
+  below zero is flagged on its row of the map for the operator** ("its margin over b comes from g alone", the group
+  named), on the zero-edge and on the real-path composite each. The flag decides nothing and changes no pass line.
+  **Its cost:** a re-cut of readings already made -- the journey keys are per unit (a start and a seed index) and each
+  start carries its year and its v(t), so the cells are groupings of the screen's own rows; the trade-level keys group
+  the taken-trade log the reading call already builds for the major-news floor (`survey_reading.news_log`) and the
+  route table's per-trade rows; no new reading and no new unit, so nothing is added to section 6's T. Where the run's
+  output does not keep the per-trade rows, the head's item 14 returns them grouped by year and tercile from the same
+  call -- a grouping inside the reading call, not a reading.
+- **The real path beside every design and every baseline** (section 10's (b)): the real-path journey measures and
+  composite, the per-trade real win rate, realised reward-to-risk and expectancy, and the predictive lift, at the
+  screen size, on 2020 and 2021 only (section 10 (b'): the 2022-2023 real-path part deferred until the trigger
+  screen's pin); the breakdown above re-cut on the real path too, its year cells 2020 and 2021 and its terciles on
+  those years' starts (the same rows, nothing added to T); the zero-edge breakdown keeps all four years.
 - Not modelled, said wherever a scorecard appears: the user's time, taxes.
 
 ## 12. Seeds -- by role, found nowhere else
@@ -1379,9 +1807,9 @@ martingale-outcome reading for the finalist and every baseline alike.*
 | seed | its role: what it draws, by draw kind |
 |---|---|
 | 20264510 | the unit tests of this search's build (synthetic toys only), in a part of their own |
-| 20264511 | `SEED-0`: the survey's space-filling sample (the Sobol scramble, `search_space.Sampler`) |
+| 20264511 | `SEED-0`: the survey's space-filling sample (the Sobol scramble, `search_space.Sampler`) in texts 1 and 2; **under text 3 bound in the block's `survey.seed` and drawn by nothing**: the grid is enumerated, not drawn (section 6); never reused for another role |
 | 20264512 | `SEED-1`: the search-year coin role -- the reflection coin, the race, R-10's stopped walk, missed-signal draws (28) -- one draw kind each, for every design and every baseline alike, at three disjoint ranges of seed indices: the deciding indices 0 to 15, the re-read indices 16 to 79 and the screen indices 80 to 95 (`survey_seeds.screen_range(16)`, section 6); one role, the pairing: the cell ledger's baseline role is begun under it because the baselines read this same coin field |
-| 20264513 | `SEED-2`: the surrogate's fitting and the round proposer's optimiser (the fit starts, the Sobol pool, the local perturbations) |
+| 20264513 | `SEED-2`: the surrogate's fitting and the round proposer's optimiser (the fit starts, the Sobol pool, the local perturbations; `SEED-2`'s fit stream) in texts 1 and 2; **under text 3 bound in the block's `rounds.seed` and drawn by nothing**: no surrogate, no rounds (section 6); never reused for another role |
 | 20264514 | `SEED-3`: the plateau rule's ledger seed; the axes neighbourhood draws nothing |
 | 20264515 | `SEED-4`: proposed for the held-out test's coin field, which F-HT owns (it is joint over the firms, E-238) and may adopt, checking it disjoint from every member's search-year roles, this search's screen indices included; drawn by nothing in this search |
 | H3's deciding roles | `SEED-5`: the deciding calibration and the power gate -- not this block: H3's `h3d_histories`, `h3d_coins`, `h3d2_history_null`, `h3d3_plants` (owner: `prereg/H3_three_way.md`, E-279, its section 15; registered by H3-D's declaration) |
@@ -1444,6 +1872,8 @@ martingale-outcome reading for the finalist and every baseline alike.*
 
 ## 13. The count
 
+- **Text 3 spends no k** (the operator's choice of 2026-12-07): it runs no held-out test; its finalists are the
+  full-scope family's inputs. The bullets on the k below are that family's, kept to reuse.
 - **One k per held-out test** at **0.05 / (k (k + 1))**; the one joint fixed-sequence test of every firm's finalists
   spends one k (E-221, O-1), taken by the held-out test's declaration, one declaration of its own (E-238), not by
   this search; the confirmation spends none (CHARTER 3.7). The program's numbering continues Stage 2's
@@ -1456,22 +1886,23 @@ martingale-outcome reading for the finalist and every baseline alike.*
   run of the gate, from the go row's runner commit at the gate's pinned seeds -- a re-statement only, closing nothing,
   exit (B) citing it; without it the pass line is refused (n-c). F-HT withdrawn after its held-out row still spends
   its k (E-005 (d)); **a search's withdrawal before F-HT's held-out row spends nothing** -- no search holds a k.
-- **Every design tried is counted** in `results/variants.jsonl`: the survey's N, every round's batch, every L, every
+- **Every design tried is counted** in `results/variants.jsonl`: the grid's cells, every probe, every L, every
   failed-gate design. Each design is one cell carrying its components' latencies (T4 is a dimension of each slot, so
   every L tried is inside the count, recorded per active component by the cell ledger). Written as a product and a
-  number:
-  - the survey and the rounds: the rounds' 8 x 32 = 256 designs, so `k_cells` = 512 + 256 = 768 designs read;
-  - the promotion: 32 screened cells re-read at the deciding size (readings of counted cells, no new design);
-  - the five-minute twins of the candidates, read beside: at most 4 more cells, each read on the re-read indices 16 to 79, paired with its candidate;
-  - the plateau checks: at most 4 candidates' neighbourhoods, each at most k_max = 75 cells (section 7), so at most
-    4 x 75 = 300 cells, counted by the ledger under `plateau:<id>` as they are proposed -- the categorical cells read
-    beside (Q-246) among them, so the bound holds unchanged;
-  - **the bound on every design cell of this search:** 768 + 4 + 300 = 1072;
-  - **the pruned cells** (Q-247, section 6): among the 768 read, never added -- each a refused cell of its role, its
+  number (text 3, Q-279):
+  - the survey, the grid: `k_cells` = 3 x 3 x 3 x 3 = 81 designs read (the schedule, the k level, the w level, the
+    risk level); no rounds, so no round's batch;
+  - **the screen stage only** (the lead's scope change after the operator's review of 2026-12-07): no promotion, no
+    candidate, no probe, no latency probe, no plateau cell and no stress arm is read, so each adds 0 cells; the full
+    family's counts for them (a promotion of 8, at most 2 x 9 = 18 probe cells, 2 x 2 = 4 latency cells and
+    2 x 8 = 16 plateau cells at its own sizes) are that family's to declare;
+  - **the bound on every design cell of this search:** 81 x 1 = 81, each cell read once, at the screen size;
+  - **the pruned cells** (Q-247, section 6): among the 81 read, never added -- each a refused cell of its role, its
     row `prune: <reason>`, counted by the ledger and the readings like a gate's refusal;
   - **the warm start:** 0 cells (section 6: every registered plan dropped);
-  - the survey's refused proposals: at most 64 x 512 = 32768 proposals in all, every refusal counted with its class;
-  - the baselines: 4, read once each on the protocol, not designs;
+  - the grid's proposals: exactly its 81 cells, each proposed once, no draw; a cell the space refuses counted with its
+    class and never replaced;
+  - the baselines: 4, read once each on each protocol, not designs;
   - **beside the count, the early look's one cell** (Q-213, E-291; section 1): read on the search years before this
     file's pin, exploratory, under its own seed block and its own manifest (`exploratory: true`), never a cell of this
     search's ledger; it is counted here so that the reads of this space on these years are all on record.
@@ -1485,6 +1916,13 @@ martingale-outcome reading for the finalist and every baseline alike.*
 
 ## 14. The run order -- refusals first
 
+**Text 3's run order** (the operator's choice of 2026-12-07; the screen stage only, the lead's scope change): steps 1
+and 2, then the grid's screen and the baselines' screen readings on the search years, and nothing after;
+step 3 (the calibration and the power gate) and every held-out step are the full-scope family's, **not run by this
+text**. Step 4's go row is the membership event, which text 3 must not set: **text 3's start row** -- binding the
+runner commit as the go row's `runner` sub-form does, setting no membership event and spending no k -- is the head's
+item 15, owed; **until it exists the survey does not run**.
+
 1. **The reads of the draft, before anything is pinned:** the scout's challenger brief (Q-150), the red team and the
    gatekeeper read the final text with section 7's values filled in; every blocking finding answered. A value filled
    in after a read is a change: the red team checks its diff, or re-reads the draft if the value bears on a blocking
@@ -1492,7 +1930,7 @@ martingale-outcome reading for the finalist and every baseline alike.*
 2. **The pin**: after H4 and Wave 4.2's inputs (the lead's, E-221) are written into section 7 -- W42-R2 applied once
    to H4's collection result (Q-189) -- and after **H3-D's declaration is pinned** (section 9) and **every item of the
    head's build list is built, reviewed and merged** (E-297 (2), (3): the spec binds code hashes, and the pin row
-   cites them; the list's items 1 to 13, W42-R2's merge and pin, done at E-299, first), so that the survey-spec block's hashes can be
+   cites them; the list's items 1 to 15, W42-R2's merge and pin, done at E-299, first), so that the survey-spec block's hashes can be
    filled and the deciding-files line re-checked against the built closure, the lead's row pins **the whole renamed file** by its LF sha256 (the gatekeeper renames and
    replaces `F-XX` first, then hashes). Section 7 is never pinned alone; the calibration's and gate's inputs are inside
    the frozen file. Q-158, the reader's held-out guard, is merged (E-222). **No search pins before E-258 (the lead's
@@ -1545,8 +1983,11 @@ martingale-outcome reading for the finalist and every baseline alike.*
    checkout, the run lock held -- **Refusals first**, each refusing.
 5. **The survey** on the search years only (one clean run, from the go row's runner commit,
    `python scripts/survey_run.py prereg/F-NN_topstep_survey.md` exactly); its gates before its measures; logged.
-6. **The rounds**, each one clean run from the go row's runner commit, collected (`/collect`), never extended.
-7. **The finalists' row**: the ordered finalists, their playbooks' rules and every fitted model's hash, written as a
+6. **The phases** (text 3: no rounds): the promotion, the candidates' probes, the re-read, the plateau and the
+   latency probes, each from the go row's runner commit in the same clean run or its declared parts, collected
+   (`/collect`), never extended.
+7. **The finalists' row**: the ordered finalists, each at its carried L (section 6's adoption rule) and with section
+   11's year-or-tercile flag where it is raised, their playbooks' rules and every fitted model's hash, written as a
    finalists' list file outside `prereg/` before the row, and the row in Q-158's token form,
    `heldout-finalists: F-NN @ <sha> list <sha>` -- this file's LF sha256, then the list file's -- as the first text
    of its third cell; written before any held-out read; the scout's challenger brief and the red team on the
@@ -1590,6 +2031,11 @@ the denial ladder, the playbook trigger side's held-out reading and the fill-tim
 +1 tick and 10 %-missed stresses and the as-traded floor. Nothing of this search reads the held-out years.
 
 ## 15. What a pass and what a fail mean; the confirmation
+
+**Text 3 carries nothing** (the operator's choice of 2026-12-07; the screen stage only): it reads the search years
+only and names no finalist; its map, ordered by section 10's (c), is declared an input to the full-scope family,
+whose held-out test carries Topstep's line; a pass and the confirmation below are that family's. Once its screen is
+read, text 3 closes by a closing row naming its map and spends no k.
 
 - **A pass:** the finalist is **carried** -- it takes a registration id, its playbook, the auditor's read; its one
   confirmation is read against **a criterion declared at its registration, before the read** (CHARTER 5 (A)): at least,
@@ -1638,7 +2084,37 @@ is taken from it.** Every choice it could touch, dated against it:
 | the scoring fixes and the pin round's prepared items: the plateau stepping continuous and integer levers only, the categoricals read beside and kept out of the order rule, its exact law at the tested k; the realised-risk gate on the reading's pooled share, start-clustered (refused below 0.90 less z start-clustered standard errors, one-sided at a level declared before any reading, its rate at the edge checked flat across the trades a start books and the start counts, the share-of-starts and any-unit rules and an unclustered error its killed mutants, a Topstep run below its fewest starts refused, the history-conditional error disclosed); the major-news floor wired into the reading (every path counted, each entry at its fill bar's open, the stress arms counted where read and the real path not, a violation refused as conduct tier 1, BEA read from the pin's row, never silently skipped once declared, and a Topstep run refused until it is); the surrogate described as a local search; the fix check's m-1 to m-5; BEA's derived calendar prepared; the screen's audit spec and the fast evaluator's option, not adopted | the operator's directive E-339 (2), the red team's read of Q-246 (`docs/reviews/Q246_REDTEAM_2026-12-03.md`: B-1 under the lead's remedy (a), m-1 to m-5), the external audit's P2-8 ruled at E-340 (2), the fix check (`docs/reviews/F13_DRAFT_FIXCHECK_2026-12-01.md`) and E-334 (2), E-336 (1) (2026-12-02; Q-246), after the look | no | **yes: made after the look, from a directive, an audit's and a review's findings and a model fixed before any reading, none using the look's figures or any survey reading** |
 | **one stop band for the route and the gate, at the design's own risks** (the route stands aside outside the caps intersected with D-212 (1)'s band at the design's S3 and S4, section 4) and **the resolution region** (S1's box the file's range, the map read at the caps alone; k <= k*(w) a session, **drawn inside the region** -- the sessions, then w up to the least w_max of the on sessions, then each k up to k*(w), dependent bounds -- with the class `resolution` a guard that never fires on a drawn design; the marginal of w and k changes) and **the risk bound** (round 4: S3 and S4 drawn after the stops, each at most cap micros x tick value x s_ref, the median of the design's smallest daily stop; `risk_room` counted, `risk_bound` a guard), sections 3 and 4 | the lead's rulings Q-264 and its rounds 2 to 5, after the pilot's table-gate refusals, Q-263's probes and diagnostic reads of the same rule's map on the same bars (Q-264 rounds 1 to 4), on the search years only: counts of trades and of flattened trades, and the table gate's keys -- no coin, no account, no evaluation outcome; Q-263's walk also logged per-design stop, target and flatten counts on the real path, used for its identity only (section 2's ledger); rules chosen after diagnostic reads of the same rule's map on the same bars; the registered map is the clean run's; none using the look's figures, nor the walk's s/t counts | no | **yes: chosen after the pilot's table-gate refusals, Q-263's read and Q-264's diagnostic read (round 3's draw after round 2's; round 4's risk bound after round 3's diagnostic read, the route's table keys only)** |
 | **S1 unsteppable for every candidate under the resolution region** (section 7: `plateau.ALL_REFUSED`, never counted, the plateau step's size unchanged, k = 44 kept) and **its report** (the pilot's preflight and the power gate's plateau verdicts give each candidate's steppable levers) | the lead's round-6 ruling (the red team's fix check of round 5, its n-3), learned from the worker's read of the round 2 map (Q-264 round 2; section 2's ledger): the region's feasible k span per session against one plateau step -- the route's table keys and the map only, no coin, no account, no evaluation outcome; the spans are in the probe's log, never typed here | no | **yes: declared after the round 2 map's read, none using the look's figures** |
+| **text 3 as a search-years-only round, the screen stage only, the real path scored, and the operator's rulings** (Q-279): the held-out test moved to the full-scope family (no k), every stage after the screen moved there too (the lead's scope change after the operator's review), the real-path scoring (a) to (c) with the baselines' real path, the lift test (d) moved, A3 and the one-position rule cited as the operator's, the joint cap never lifted (the ceiling of five), the shared cap of five live accounts for designs and baselines (a registered value changed where a baseline's differs), the inventory probe replaced by A7 at two, the news window rule with Topstep's verified Tier 1 window by its key and the same five minutes either side of every other scheduled release, the payout request at its maximum, no high-range filter | the operator's choice, correction and rulings of 2026-12-07, after the look and after the pilot's cost reading; the added cost from the pilot's cost rows alone | no | **yes: made after the look, from the operator's rulings and compute arithmetic, none using the look's figures or any survey reading** |
+| **text 3, the narrowed survey** (Q-279): the levers fixed at answers no data chose, the four data-chosen levers on a grid of three levels each, the levels at the thirds' midpoints of the search-year spans, the nine probes deciding nothing, the joint cap restored on the grid, L fixed at five with three and two counted probes on every finalist and the adoption rule, the strides (the screen every 10th start, the deciding size and after every 5th), the promotion of 8 and the 2 candidates, the plateau on the grid (k = 6), the year-and-tercile breakdown and its flag | the operator's direction and rulings of 2026-12-07 (the narrowing; the delay a grace period, never below two minutes; the breakdown), the lead's brief Q-279 and its scout note (a map of the answers on record and their data, no outcome), after the look; the sizes and strides from the pilot's cost rows alone (`results/f13_pilot_cost_r10.csv`, section `call`, E-368), no measure of any design | no | **yes: made after the look and after the pilot's cost reading, from rules, defaults, the operator's rulings and compute arithmetic, none using the look's figures or any survey reading** |
 | every other choice of this file | text 1 | yes | no |
+
+## Appendix (not declared): where option B would differ
+
+*Written at the lead's brief (Q-279) for the operator's pending choice; it declares nothing, is deleted before the
+pin whichever option is chosen, and under option B is replaced by a redraft of the sections it names.* **Option B**
+also fixes the trade shape -- the schedule, S1, S2, S3 and S4 -- at the answers on record from the registered plans'
+work (Stage 2's all-day window, D-525 (3); its stop widths, D-538, D-542, D-544; its sizing table's asks, D-502,
+D-652), so only the probes and the latency probes would be read. Where the text would change:
+
+- **Section 3 and section 2's ledger:** the five rows fixed at whole-window answers, each entered in the held-out read
+  ledger as a value a choice of this declaration used (CHARTER 3.3 (a), 3.6 (a)); the held-out test still runs, at
+  the same level, but its verdict is printed **"a pass at nominal level for the schedule, S1, S2, S3 and S4"**, those
+  levers named on the finalists' row, since the coin-seed test bounds coin luck, not a whole-window choice (CHARTER
+  3.6 (f) (i)).
+- **The units:** Stage 2's stops are in points; this space's S1 is a multiple of the trailing range, its box and the
+  resolution region read on the search years at range multiples only. A fixed point stop lies outside the declared
+  space, so B needs a translation rule declared on the search years or new code -- a build item, not a value.
+- **Section 6:** no grid, no screen and no promotion: one design a schedule (or one in all), re-read directly; the
+  cost falls to the re-read, the probes and the latency probes, well inside the line.
+- **Section 7:** the plateau has no searched lever to step, and under its rule a candidate with no steppable lever is
+  refused as unreadable; B needs the probes taken as the neighbours (a new rule) or a stated departure from CHARTER
+  3.3 (e).
+- **Fairness:** with the account levers and the trade shape both at the registered plans' values and the `p14`
+  trigger, a design can differ from P-14 in little more than its window and the redraw's convention -- "a baseline
+  plus one setting" -- so beating P-14 is hard by construction, and a pass would say little about a new design.
+- **Sections 9, 13 and 16:** H3-D's pipeline shrinks to the keep rule and the latency rule (no selection: its power
+  rises, the history null's meaning shifts to a whole-window choice); the count is the designs read plus the probes;
+  section 16 dates the five fixed values as chosen on the whole window, labelled.
 
 ---
 
@@ -1648,4 +2124,5 @@ is taken from it.** Every choice it could touch, dated against it:
 `prereg/H4_rebaseline.md` (E-287); `extended/survey.py` and the Wave 3.4 engine (E-281); E-204, E-208, E-211, E-221,
 E-230, E-255, E-257, E-258, E-259, E-290, E-291, E-292, E-294, E-296, E-297; the build's fills E-313, E-315, E-317,
 E-321, E-322, E-323, E-324; the fix round E-325; the reading call's round E-326, E-329; the scoring fixes and the pin
-round's preparation E-331, E-332, E-334, E-336, E-339, E-340 (Q-246).*
+round's preparation E-331, E-332, E-334, E-336, E-339, E-340 (Q-246); text 3's narrowing, the operator's direction and
+rulings of 2026-12-07, E-326, E-333, E-365, E-368 and `results/f13_pilot_cost_r10.csv` (Q-279).*

@@ -112,7 +112,7 @@ def test_the_sizes_are_the_drafts_block():
 
     b = PI.block()
     sz = PI.sizes(b)
-    assert sz["survey"] == b["survey"]["n"] and sz["batch"] == b["rounds"]["batch"]
+    assert sz["survey"] == b["survey"]["n"] and sz["batch"] == b["rounds"].get("batch", 0)   # Q-279: text 3, no rounds
     assert sz["screen_rounds"] == len(b["screen"]["roles"]) - 1 and sz["k_max"] == SP.K_MAX_DECLARED
     prot = PI.protocols(b)
     assert tuple(prot["screen"].seeds) == SVS.screen_range(sz["screen_seeds"])
