@@ -2211,45 +2211,144 @@ rules:
     status: unstated
     article_id: "8284233; 10513413"
     url: https://help.topstep.com/en/articles/8284233-topstep-payout-policy
-    date_read: 2026-11-16
-    verified_by: rules-verifier (Q-39, worktree wt-firms, branch wt/wt-firms)
+    date_read: 2026-12-06
+    verified_by: rules-verifier (stage2-extended, 2026-12-06 three-rule read); first read rules-verifier (Q-39, worktree wt-firms, branch wt/wt-firms)
     quote: |
-      No official page read states whether a payout request may be any amount between the minimum and the maximum, or only fixed, preset or stepped amounts, and none describes the request form's amount field.
-      8284233, "Topstep Payout Policy" ("Updated this week"): "Minimum Payout: $125"; "Max Payout per request: 50% of your account balance up to the cap below."; "Request Payouts in the Express Funded Account (XFA) and Live Funded Account (LFA) via your Topstep Dashboard"
-      Its worked example, under "How the eligible Payout balance works", rows as the page shows them (each "Eligible?" cell opens with a check-mark symbol, written here as [check]):
-      "Payout 1 | $6,000 (starting from $0) | [check] No profit requirement on first Payout" / "Take $3,000 Payout | New balance: $3,000"
-      "Payout 2 | $4,000 (up from $3,000) | [check] Profitable since last Payout" / "Take $1,800 Payout | New balance: $2,200"
-      "Payout 3 | $4,500 (up from $2,200) | [check] Profitable since last Payout" / "Take $2,000 Payout | New balance: $2,500"
-      Under "Payout Methods": "Example (ACH, $500 request): $500 minus $50 (10% split) minus $30 (processing fee) = $420 received"
-      For the Live Funded Account's daily payouts only: "request as much of your unlocked balance as you want, once per day (min $125)."
-      10513413, "Getting Started with the Topstep Dashboard" ("September 23, 2026"): "Payout Tracker & Instant Deductions — Monitor Payout requests in real time." / "Amounts deduct instantly so you can get back to trading." (no step or field described)
+      No official page read states whether a payout request may be any amount between the minimum and the maximum; the
+      pages set a minimum and a maximum and show requests below the maximum in their examples.
+      8284233, "Topstep Payout Policy" ("Updated over a week ago"):
+      "Minimum Payout: $125" ; "Max Payout per request: 50% of your account balance up to the cap below."
+      Example "How the eligible Payout balance works" (.md copy; the article fetch gave the same rows in substance):
+      "Payout 1 | $6,000 (starting from $0) | ✅ No profit requirement on first Payout" / "Take $3,000 Payout | New balance: $3,000"
+      "Payout 2 | $4,000 (up from $3,000) | ✅ Profitable since last Payout" / "Take $1,800 Payout | New balance: $2,200"
+      "Payout 3 | $4,500 (up from $2,200) | ✅ Profitable since last Payout" / "Take $2,000 Payout | New balance: $2,500"
+      "Payout 4 | $1,800 (down from $2,500) | ❌ Not profitable — keep trading"
+      "After you request a Payout, your winning day count restarts." / "You'll need 5 new winning days before you're eligible to request your next Payout."
+      "After each Payout: Your Maximum Loss Limit (MLL) resets to $0 permanently, and your 5-day count restarts."
+      "The trading day your Payout is requested doesn't count toward your next 5."
+      "You must have earned at least $0.01 since your last Payout." / "Your first Payout is exempt." (once)
+      "Each XFA follows its own Payout Policy independently. Requests from one account don't affect another." (once)
+      Live Funded Account daily payouts only: "request as much of your unlocked balance as you want, once per day (min $125)."
     stage2_key: null
     stage2_value: null
     note: >
-      UNSTATED, a successful reading. NEW TO THIS RECORD. Stage 2 has no key for it; the related keys payout_min (125.0)
-      and payout_max_frac_of_balance (0.5) read the same today: "Minimum Payout: $125" and "Max Payout per request:
-      50% of your account balance up to the cap below." (three fetches each). Those two entries are not re-recorded
-      here. FETCHES: 8284233 four times: three of the article, at /8284233 and at its slug URL, and one of its .md
-      copy. The example rows came back verbatim in two (the .md copy and the fourth fetch), and their "Take $" cells
-      in a third. The ACH example came back in three, and the Dashboard sentence in two. Read once: "Once you've
-      earned $150+ Net P&L on 30 non-consecutive days in your Live Funded Account, you unlock daily Payouts" and
-      "Requesting a full 100% Payout closes your LFA since the balance reaches the Maximum Loss Limit.". ASKED
-      DIRECTLY: no sentence says "any amount" (three fetches). In the first fetch, no sentence names an increment or
-      preset, or says whether the trader enters or selects the amount. 10513413 was fetched twice (the article and
-      its .md copy) and describes no request step or amount field. The help centre's index (llms.txt) has no article
-      on requesting payouts or payout methods beyond 8284233 (asked twice). Article 8284234 ("payout FAQs", seen in a search result on intercom.help, not an official domain, so not
-      read there) returned HTTP 404 on help.topstep.com twice, with and without its slug. 8284215 (once) has only the
-      cells "50% of balance, up to $5,000*" and "50% of balance, up to $6,000*" and "See the Payout Policy for Payout
-      cap details by account size.". The request form itself is behind the login and was not read (the brief).
-      WHAT THE EXAMPLES SHOW, AS WRITTEN: the example names no account size. Its Payout 1 takes $3,000 from $6,000,
-      which is above the 50K Standard per-request cap with no DLL in Stage 2's ledger (xfa_std_cap 2000.0), so the
-      example is not drawn at that cap. Its Payout 2 takes $1,800 from a $4,000 balance, below that balance's 50 %
-      maximum of $2,000. The ACH example prices a $500 request. So the page illustrates requests below the maximum and of amounts that are not
-      the minimum. It does not state the rule. A READING, NOT A RULING: F-P's `half` (half of the maximum, so any
-      dollar-and-cent amount) stays an assumption (E-025 (4); prereg/DRAFT_F-P_payout_policy.md section 4 item 2).
-      The page's partial-request examples are its nearest support. They are in round hundreds and do not show whether
-      an amount in cents, or one that is not a round figure, is accepted. Only a reading of the form would settle
-      that: the operator's browser (Stage 2 D-574's pattern), no purchase, no request submitted.
+      RE-READ 2026-12-06, STILL UNSTATED. ASKED DIRECTLY (two fetches): "any amount" is absent; no sentence says a
+      trader may choose an amount below the maximum, and none requires a request to be the full 50 % or the full cap
+      (one fetch: "Not stated" for both). WHAT A REQUEST OF ANY SIZE DOES, as the page states it without an amount
+      condition: the winning-day count restarts (5 new winning days on the Standard path, 3 on Consistency), the request
+      day does not count, the MLL "resets to $0 permanently", and the next request needs profit of $0.01 since the last.
+      So a request below the maximum spends a whole cycle just as a full one does; the page attaches no carry-over of
+      the unrequested part and no other effect on the cap or eligibility (asked once directly: "Not stated"). The
+      example's Payout 2 takes $1,800 where 50 % of $4,000 is $2,000, and Payout 3 takes $2,000 where 50 % of $4,500 is
+      $2,250 (this record's arithmetic) -- illustrations, not a rule; the example names no account size. The Standard
+      path table cell reads "Request 50% of the account balance up to $5000*" (two fetches; the asterisk unexplained in
+      the fetch). 8284234 and 8284237 (payout FAQ ids seen on intercom.help, not an official domain) return HTTP 404 on
+      help.topstep.com; the help centre's index (llms.txt, 60 articles, once) lists no payout article beyond 8284233
+      and 10513413. The request form is behind the login and was not read. F-P's `half` stays an assumption.
+      EARLIER RECORD 2026-11-16 (Q-39, rules-verifier, wt-firms): unstated; 8284233 ("Updated this week") gave the $125
+      minimum, the 50 % maximum, the example rows Payout 1-3 and the ACH "$500 request" example; 10513413 described no
+      amount field; 8284234 returned HTTP 404; full note as committed on 2026-11-16.
+
+  # ==== 2026-12-06 three-rule read (the lead's brief): the Tier 1 window's bounds; the DLL election; the request amount
+  # Hosts: help.topstep.com only. Every read was a WebFetch GET of one named page or its .md copy; no login, form,
+  # checkout or request; nothing sent. Each rule page was fetched at least twice with differently worded prompts;
+  # `quote` holds text returned verbatim in two fetches unless marked "(once)". One web search (site:help.topstep.com)
+  # was used only to find pages; its summary is not evidence (it gave an LFA "for any amount*, up to 100%" snippet that
+  # no fetch of 8284233 returned today). 8284234 and 8284237 returned HTTP 404 on help.topstep.com.
+  - key: tier1_news_window_bounds
+    firm: topstep
+    value: "a 10-minute window from 5 minutes before the release to 5 minutes after (CT: 7:25 to 7:35 AM for the 7:30 AM CPI, NFP/Unemployment Rate and PPI; 12:55 to 1:05 PM for the 1:00 PM FOMC rate decision; 1:25 to 1:35 PM for the 1:30 PM FOMC press conference); events 'for example, CPI, FOMC, NFP, PPI', five rows in the table; in SIM it applies to the Trading Combine and the Express Funded Account (a table for each); Live traders below a 3,000 USD balance are limited to 1 contract during Tier 1 News Events; whether 7:35:00 itself is inside the window is unstated"
+    units: text
+    status: changed
+    article_id: "13613539; 18515544"
+    url: https://help.topstep.com/en/articles/13613539-risk-adjustments-high-risk-high-volatility
+    date_read: 2026-12-06
+    verified_by: rules-verifier (stage2-extended, 2026-12-06 three-rule read)
+    quote: |
+      13613539, "Risk Adjustments: High Risk/High Volatility" ("Updated over 2 weeks ago"; no calendar date; the .md copy shows none):
+      "No new opening transactions permitted during the 10-minute window surrounding the release" / "(5 minutes before, 5 minutes after)."
+      "Minis (ES, RTY, YM, NQ, NKD, GC, SI, HG, PL)" (the line the window sentence belongs to; once)
+      "Ahead of Tier 1 News Events (for example, CPI, FOMC, NFP, PPI), Topstep temporarily restricts new opening positions" / "on equity index products and metals in SIM to protect Traders from extreme volatility." (once today; two fetches on 2026-11-16)
+      "Traders holding existing positions in equity index products and metals prior to 5 minutes before the news event" / "may keep them open and manage them through the Tier 1 News Events window." (once verbatim; once in substance)
+      "Live traders with a balance below $3,000 will be limited to 1 contract during Tier 1 News Events"
+      "Pending orders are not open positions." / "They will not fill during the 10-minute window, and new pending orders intended to execute during this timeframe" / "cannot be placed." (once)
+      Schedule table, Event | Announcement (CT) | Window (CT) (13613539 once; 18515544's .md copy once, identical):
+      "Consumer Price Index (CPI) | 7:30 AM | 7:25 to 7:35 AM"
+      "FOMC rate decision | 1:00 PM | 12:55 to 1:05 PM"
+      "FOMC press conference | 1:30 PM | 1:25 to 1:35 PM"
+      "Non Farm Payroll (NFP/Unemployment Rate) | 7:30 AM | 7:25 to 7:35 AM"
+      "Producer Price Index (PPI) | 7:30 AM | 7:25 to 7:35 AM"
+      18515544, "Topstep Limited Products" ("Updated this week"): "Equity Minis: No new opening transactions permitted during the 10-minute window surrounding the release" / "(5 minutes before, 5 minutes after)."; "Equities and Metals are temporarily restricted further during Tier 1 News Events."
+    stage2_key: "none in rules.yaml; RULES_LEDGER.md section C row 'CPI window restriction' (13613539)"
+    stage2_value: "CPI only, '(5 minutes before, 5 minutes after)'; the release time not stated, positions held 'prior to 7:25 AM CT' (read 2026-09-27)"
+    note: >
+      NEW KEY. THE WINDOW'S BOUNDS ARE UNCHANGED from Stage 2's section C reading: start 5 minutes before the release,
+      end 5 minutes after it, 10 minutes long, which the table gives as 7:25 to 7:35 AM CT for the 7:30 releases. The
+      status is `changed` for the same reason as tier1_news_events_restriction (2026-11-16): the events are five now,
+      not CPI alone; that change is already on record and is re-read today unaltered. WHICH ACCOUNTS: the page carries a
+      "Trading Combines" table (one fetch returned its rows as values: "$50K Standard | $50,000 | 3 | Blocked | Capped
+      at 3 micros", with $25K Static, $50K Static, $100K, $150K and $250K rows) and an "Express Funded Accounts" table
+      (two fetches; 50K rows as recorded on 2026-11-16: below $1,500 and $1,500-$2,000 "0/1", above $2,000 "0/3"); the
+      first fetch's summary also named both tables. The opening sentence says "in SIM"; the Live sentence sets a
+      separate 1-contract limit below a $3,000 balance. So both the Combine and the XFA, and Live in its own form. NOT
+      STATED (asked in two fetches): whether 7:35:00 is inside the window (open or closed end); whether the table is
+      complete ("for example"); GDP or ISM. PAGE DATE: 13613539 read "Updated this week" on 2026-11-16 and "Updated
+      over 2 weeks ago" today, so its last edit is the one already on record; no calendar date. A NEW PAGE carries the
+      same window: 18515544 (the $500K limited Trading Combine, "Updated this week"), two fetches, the window sentence
+      and the five table rows identical; it adds "MHG and SIL" caps only as 13613539 does. The engine models no news
+      window; nothing loaded moves. For the conduct item see max_size_into_major_news_scope (unchanged, not re-read).
+
+  - key: dll_offer_status
+    firm: topstep
+    value: "offered_at_combine_checkout_only; doubles_both_payout_caps; limited_time_no_published_end_date"
+    units: text
+    status: verified
+    article_id: "8284233; 10490293; 14289835"
+    url: https://help.topstep.com/en/articles/8284233-topstep-payout-policy
+    date_read: 2026-12-06
+    verified_by: rules-verifier (stage2-extended, 2026-12-06 three-rule read)
+    quote: |
+      8284233, "Topstep Payout Policy" ("Updated over a week ago"; no calendar date):
+      "Traders who voluntarily add a Daily Loss Limit to their account unlock double per-request payout caps."
+      "No DLL added = current caps remain unchanged."
+      "All Traders who make a new Trading Combine purchase and add a Daily Loss Limit (DLL) at checkout"
+      Table Account | Path | Current Cap | With DLL (new): "$50K | Standard | $2,000 | $4,000"; "$50K | Consistency | $3,000 | $6,000"; "$100K | Standard | $3,000 | $6,000"; "$100K | Consistency | $4,000 | $8,000"; "$150K | Standard | $5,000 | $10,000"; "$150K | Consistency | $6,000 | $12,000"
+      "Only if you already added the DLL when you purchased your Trading Combine." / "Adding it at the XFA stage doesn't unlock the higher cap."
+      "No — the increased cap is only available on new Trading Combine purchases."
+      "Why is this a limited-time offering, and how long will this last?" / "Keep an eye on our social channels to find out when this offer will expire and what is coming up next."
+      "Available starting at 3:30 PM CT on Tuesday, June 2nd." (once) ; "Yes — Standard and Consistency both qualify." (once)
+      10490293, "Daily Loss Limit in the Trading Combine and Express Funded Account" ("Updated over 2 weeks ago"; no calendar date):
+      "You now have the option to add a Daily Loss Limit at checkout when purchasing a Trading Combine"
+      "$50K Account: $1,000" ; "$100K Account: $2,000" ; "$150K Account: $3,000"
+      "Add a Daily Loss Limit at checkout in the Trading Combine, and increase your Payout Cap"
+      "Daily Loss Limit at checkout is fixed (no changes later)" ; "Applies to your Express Funded Account after you pass"
+      "Triggering it is not a rule violation"
+      "There's now a Responsible Trading Advantage when you add a DLL at purchase" (once; the .md fetch: "discount" absent)
+      "$10 off → 50K / $20 off → 100K / $30 off → 150K | $50 off Reactivation Fees" (.md, once; the article fetch in substance)
+      14289835, "Topstep Pricing and Payment Questions" (.md copy, once verbatim; a second .md fetch returned the cell "| **$10 off** → 50K<br>**$20 off** → 100K<br>**$30 off** → 150K | **$50 off** Reactivation Fees |"):
+      "There's now a Responsible Trading Advantage when you add a DLL at purchase for No Activation Fee Trading Combines," / "Express Funded Account Activations, and Back2Funded Reactivations."
+      "Discount is applied at checkout." ; "Discount recurs monthly." ; "The DLL is fixed and carried into your XFA when you pass."
+    stage2_key: dll_offer_status
+    stage2_value: "offered_at_combine_checkout_only; doubles_both_payout_caps; limited_time_no_published_end_date (read 2026-11-14)"
+    note: >
+      RE-READ 2026-12-06, VALUE UNCHANGED from Stage 2's row (read 2026-11-14): still offered, still only at Combine
+      checkout (adding the DLL at XFA activation or Reactivation does not unlock the cap), still doubles both paths'
+      caps (50K Standard $2,000 to $4,000; Consistency $3,000 to $6,000), still "limited time" with no published end
+      date. Stage 2's dll_amount_50k (1000.0) reads the same. TERMS AND PRICE AT 50K: the DLL is $1,000 a day, fixed at
+      checkout for the account's life and carried into the XFA. Price: 14289835 and 10490293 give "$10 off" the 50K
+      No Activation Fee Combine, and 14289835 says "Discount recurs monthly." ($95 to $85 a month by this record's
+      arithmetic; subscription_fee_naf_50k). Neither page states any discount on the Standard path's Combine ($49), and
+      neither says the DLL election costs anything. 14289835 also names "Express Funded Account Activations" in the
+      Advantage, but its table gives no activation amount (10490293's sentence names only No Activation Fee Combines and
+      Back2Funded; 8284217 stated no activation discount on 2026-11-16; not re-read): UNSTATED. WHAT ELSE CHANGES (one
+      fetch, in substance, not quoted): on hitting the DLL, positions are flattened and pending orders cancelled,
+      trading is blocked until 5 PM CT the next session, and the account stays eligible. WORDING CHANGE ON 10490293:
+      Stage 2 quoted "There's now a Responsible Trading Discount when you add a DLL at purchase" and the page date "June
+      30, 2026"; today the page says "Responsible Trading Advantage" (two fetches: once verbatim, once "discount"
+      absent) and shows "Updated over 2 weeks ago" without a calendar date, so it has been edited since 2026-11-14.
+      The offer's terms quoted above read the same. FETCHES: 8284233 four (article twice, .md once, slug once), the
+      cap table and the FAQ sentences in two; 10490293 two; 14289835 three (one returned only a summary). WHAT RESTS
+      ON IT: the vendored engine's DLL cap-doubling as Stage 2 loads it; nothing moves.
 
   # ==== Q-59 (2026-11-16): R-1..R-5 for DayTraders EOD 50K and TradeDay Fast Pass / Quick Pay End of Day 50K =========
   # Brief: TASK_QUEUE Q-59 (E-038; prereg/DRAFT_RD_firms.md section 16 item 2). Hosts: daytraders.com (its /help
