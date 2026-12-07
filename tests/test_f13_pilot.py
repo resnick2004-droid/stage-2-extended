@@ -29,6 +29,7 @@ import dataclasses
 import importlib.util
 import inspect
 import json
+import os
 import sys
 import types
 from pathlib import Path
@@ -77,8 +78,8 @@ def test_the_timers_are_exclusive_and_restored():
     tm = PI.Timers(clock=clk)
     tm.wrap(ns, "inner", "draw")
     tm.wrap(ns, "outer", "walk")
-    _, rows = PI.timed_call(tm, lambda: (ns.outer(), setattr(clk, "t", clk.t + 0.5)), label="x", units=10, seeds=2,
-                            starts=5, peak=lambda: 123.0)
+    _, rows = PI.timed_call(tm, lambda: (ns.outer(), setattr(clk, "t", clk.t + 0.5)), label="world", units=10, seeds=2,
+                            starts=5, peak=lambda: 123.0)             # Q-276 (r-4): a label on the closed list
     got = {r["metric"]: r["value"] for r in rows}
     assert got["wall_s"] == 6.5 and got["draw_s"] == 2.0 and got["walk_s"] == 4.0 and got["other_s"] == 0.5
     assert got["per_unit_s"] == 0.65 and got["peak_mb"] == 123.0 and got["load_s"] == 0.0
@@ -615,10 +616,10 @@ def test_the_preflight_refuses_a_result_already_written_in_seconds(monkeypatch, 
         pf = PI.preflight(result="f13_pilot_cost_r10")
         assert not pf["holds"] and len(pf["why"]) == 1 and "exists" in pf["why"][0] and read == [], pf
         capsys.readouterr()
-        assert PI.main(["--preflight", "--result", "f13_pilot_cost_r10"]) == 1   # (its help reads the block's sizes)
+        assert PI.main(["--preflight", "--result", "f13_pilot_cost_r10"]) == 1
         printed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
         assert not printed["holds"] and len(printed["why"]) == 1 and "exists" in printed["why"][0], printed
-        read.clear()                                           # the help's read of the block, not the pre-flight's
+        assert read == []                                      # Q-276 (r-3): `main` too reads no block before the refusal
         written.unlink()
     pf = PI.preflight(result="f13_pilot_cost_r10")             # not written: the pre-flight goes on, to the block
     assert read == [PI.ROOT] and not pf["holds"]
@@ -1039,11 +1040,14 @@ def test_the_plateau_counts_are_the_designs_neighbourhoods_from_the_space_alone(
 # ------------------------------------------------------------------------------------------------ Q-275
 
 
+ALIASES = ("PI", "FP")                  # the names a test file gives the loaded `scripts/f13_pilot.py`
+
+
 def _reaches_preflight(call: ast.Call) -> bool:
-    """A call of `PI.preflight`, or of `PI.main` with any argument but a literal list asking `--help` (argparse exits
-    before the pre-flight)."""
+    """A call of `<alias>.preflight`, or of `<alias>.main` with any argument but a literal list asking `--help`
+    (argparse exits before the pre-flight)."""
     f = call.func
-    if not (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "PI"):
+    if not (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ALIASES):
         return False
     if f.attr == "preflight":
         return True
@@ -1062,12 +1066,12 @@ def _redirects(call: ast.Call) -> bool:
             and isinstance(call.args[1], ast.Constant) and call.args[1].value == "RESULTS_DIR")
 
 
-def _preflight_callers() -> dict[str, tuple[int | None, int]]:
-    """The tests of this file that can reach the pre-flight (`_reaches_preflight`), by name, in their order -- read
-    from the file's own syntax tree, so a new caller is found without a list kept by hand -- each with the line of its
-    first redirect of the results folder (`_redirects`; None without one) and of its first call reaching the
-    pre-flight."""
-    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+def _preflight_callers(text: str | None = None) -> dict[str, tuple[int | None, int]]:
+    """The tests of a file (this one, or `text`'s) that can reach the pre-flight (`_reaches_preflight`), by name, in
+    their order -- read from the file's own syntax tree, so a new caller is found without a list kept by hand -- each
+    with the line of its first redirect of the results folder (`_redirects`; None without one) and of its first call
+    reaching the pre-flight."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8") if text is None else text)
     out = {}
     for fn in tree.body:
         if not (isinstance(fn, ast.FunctionDef) and fn.name.startswith("test_")):
@@ -1077,6 +1081,22 @@ def _preflight_callers() -> dict[str, tuple[int | None, int]]:
         if reach:
             red = [n.lineno for n in calls if _redirects(n)]
             out[fn.name] = (min(red) if red else None, min(reach))
+    return out
+
+
+def _other_callers() -> dict[str, dict[str, tuple[int | None, int]]]:
+    """Q-276 (the review's r-1): the same scan over every other `tests/*.py` that loads `scripts/f13_pilot.py` (its
+    text names the file), by file name -- a caller outside this file is found without a list kept by hand."""
+    out = {}
+    for f in sorted(Path(__file__).resolve().parent.glob("test_*.py")):
+        if f.name == Path(__file__).name:
+            continue
+        text = f.read_text(encoding="utf-8")
+        if "f13_pilot" not in text:
+            continue
+        got = _preflight_callers(text)
+        if got:
+            out[f.name] = got
     return out
 
 
@@ -1264,6 +1284,19 @@ def test_the_plan_states_each_sizes_units_and_the_reread_multiplier(tmp_path, ca
     text = " ".join(PI.reread_multiplier_text(b).split())
     assert f"{sz['reread_seeds']} seeds a start against the deciding size's {sz['deciding_seeds']}" in text
     assert "divides both" in text
+    _results_elsewhere(monkeypatch, tmp_path)
+    read = []                                                # Q-276 (r-3): the block is read for `--help` only
+    real_block = PI.block
+    PI.block = lambda root=PI.ROOT: read.append(root) or real_block(root)
+    try:
+        PI.main(["--preflight", "--result", "f13_pilot_cost_R10"])   # a refused name: the parser only, no block read
+        assert read == [], read
+        capsys.readouterr()
+        with pytest.raises(SystemExit):
+            PI.main(["--help"])
+        assert read, "--help must read the block for the multiplier"
+    finally:
+        PI.block = real_block
     with pytest.raises(SystemExit):
         PI.main(["--help"])
     assert "against the deciding size's" in " ".join(capsys.readouterr().out.split())
@@ -1315,6 +1348,57 @@ def test_the_result_rows_are_a_closed_list_and_the_only_run_statistic_is_the_scr
     assert wrote != {(r["label"], r["metric"]): r["value"] for r in reread}         # the sizes told apart
 
 
+def test_the_log_lines_and_the_parameters_are_held_to_closed_lists_too(monkeypatch, tmp_path, capsys):
+    """Q-276 (the Q-275 review's r-4): the closed list covers the log's `pilot-call:` lines (`call_line` refuses a row
+    off the list, so a planted statistic never prints), the `pilot-plan:` line's keys and the manifest's parameters'
+    keys (`main` refuses before `write_result`). Plants: a call row's pass rate, a plan size's `pass_rate` key, a
+    parameter `reread_pass_rate`; a real plan and the real parameters pass. The limit is stated in the docstring."""
+    ok = [dict(kind="call", label="world", metric="wall_s", value=1.0)]
+    assert PI.call_line(ok).startswith(PI.CALL_LINE)
+    for plant in (dict(kind="call", label="design:reread", metric="pass_rate", value=0.5),
+                  dict(kind="call", label="design:other", metric="wall_s", value=0.5)):
+        with pytest.raises(PI.PilotRefused, match="r-4"):
+            PI.call_line([plant])
+    prot = PI.protocols(PI.block())
+    good = PI.plan(prot, lambda p: 7)
+    assert PI.plan_problems(good) == [] and PI.plan_problems({}) == []
+    bad = {**good, "sizes": {**good["sizes"], "reread": {**good["sizes"]["reread"], "pass_rate": 0.5}}}
+    assert PI.plan_problems(bad) == ["plan size 'reread' key 'pass_rate'"]
+    assert PI.plan_problems({**good, "lift": 1.0}) == ["plan key 'lift'"]
+    params = {k: None for k in PI.PARAMS_ALLOWED}
+    params["plan"] = good
+    assert PI.param_problems(params) == []
+    assert PI.param_problems({**params, "reread_pass_rate": 0.4}) == ["parameter 'reread_pass_rate'"]
+    assert PI.param_problems({**params, "plan": bad}) == ["plan size 'reread' key 'pass_rate'"]
+    assert "reviewed, not guarded" in PI.param_problems.__doc__ and "outcome statistic" in PI.__doc__
+    # `main` itself: the stubs of the closed-list test, parameters with one planted key
+    import extended.results as XR
+    import extended.survey_parts as SP
+    import extended.survey_reading as RD
+
+    _results_elsewhere(monkeypatch, tmp_path)
+    world = types.SimpleNamespace(dates=["2020-01-02"])
+    info = {"design_index": 0, "design_id": "x", "design": {}, "table_reasons": [], "plan": good}
+    monkeypatch.setattr(PI, "preflight", lambda result=PI.RESULT: {"holds": True})
+    monkeypatch.setattr(PI, "designs", lambda space, seed, n: [{}])
+    monkeypatch.setattr(PI, "summary", lambda *a, **k: [])
+    monkeypatch.setattr(PI, "machine", lambda: {"cores": 1, "available_gb": 1.0})
+    for name in ("make_space", "make_gate", "load_stops"):
+        monkeypatch.setattr(SP, name, lambda *a, **k: object())
+    monkeypatch.setattr(SP, "make_schedule", lambda *a, **k: (lambda d: dict(d)))
+    monkeypatch.setattr(SP, "make_runner", lambda *a, **k: types.SimpleNamespace(world=world))
+    monkeypatch.setattr(RD, "starts_of", lambda dates, p: [0])
+    monkeypatch.setattr(PI, "measure", lambda *a, **k: (list(ok), dict(info)))
+    written = []
+    monkeypatch.setattr(XR, "write_result", lambda df, name, **k: written.append((name, k["parameters"])))
+    assert PI.main(["--result", "f13_pilot_cost_stub"]) == 0 and len(written) == 1
+    written.clear()
+    monkeypatch.setattr(PI, "PARAMS_ALLOWED", PI.PARAMS_ALLOWED - {"task"})       # a key the list does not hold
+    capsys.readouterr()
+    assert PI.main(["--result", "f13_pilot_cost_stub"]) == 1 and written == []
+    assert "parameter 'task'" in capsys.readouterr().out
+
+
 def test_main_refuses_a_row_off_the_closed_list_before_any_file_is_written(monkeypatch, tmp_path, capsys):
     """Q-275 (n-6), `main` itself: on stubs standing in for every heavy step (the pre-flight held, the space, the
     runner, the measurement, the summary and `write_result`), a measurement whose rows carry one statistic off the
@@ -1347,3 +1431,54 @@ def test_main_refuses_a_row_off_the_closed_list_before_any_file_is_written(monke
     assert "outside the closed list" in out and "pass_rate" in out
     assert len(written) == 1 and written[0][0] == "f13_pilot_cost_stub"
     assert set(written[0][1]["metric"]) == {"wall_s"}
+
+
+PLUGIN = """import os
+from pathlib import Path
+
+import pytest
+
+
+def pytest_configure(config):
+    import extended
+
+    extended.RESULTS_DIR = Path(os.environ["S2X_PLANTED_RESULTS"])
+"""
+
+
+def test_every_preflight_caller_in_every_test_file_redirects_its_results_folder(monkeypatch, tmp_path):
+    """Q-276 (the Q-275 review's r-1): n-1's guard reaches past this file. (1) Every test of any `tests/test_*.py`
+    that loads the pilot and can reach the pre-flight redirects the results folder before its first call (the scan
+    `_other_callers`), `test_q264_round6.py`'s among them, and the scan finds it. (2) The mutant -- that file's text
+    with its redirect removed -- is flagged late. (3) With a pilot result committed in place under its default name
+    as the package's results folder (a pytest plugin of this test's own, in a subprocess), every such caller still
+    passes."""
+    import subprocess
+
+    others = _other_callers()
+    assert "test_q264_round6.py" in others and "test_n3_the_pilots_preflight_reports_each_candidates_steppable_levers"         in others["test_q264_round6.py"], sorted(others)
+    late = {(f, n): v for f, d in others.items() for n, v in d.items() if v[0] is None or v[0] > v[1]}
+    assert late == {}, late
+    here = Path(__file__).resolve().parent
+    src = (here / "test_q264_round6.py").read_text(encoding="utf-8")
+    assert 'monkeypatch.setattr(extended, "RESULTS_DIR", folder)' in src
+    mutant = src.replace('monkeypatch.setattr(extended, "RESULTS_DIR", folder)', "pass")
+    flagged = {n for n, v in _preflight_callers(mutant).items() if v[0] is None or v[0] > v[1]}
+    assert flagged == {"test_n3_the_pilots_preflight_reports_each_candidates_steppable_levers"}, flagged
+    planted = tmp_path / "planted_results"
+    planted.mkdir()
+    import extended
+
+    monkeypatch.setattr(extended, "RESULTS_DIR", planted)
+    for x in PI.result_paths(PI.RESULT):
+        x.write_text("a pilot result committed in place (a stand-in)", encoding="utf-8")
+    plug = tmp_path / "plug"
+    plug.mkdir()
+    (plug / "s2x_planted_results.py").write_text(PLUGIN, encoding="utf-8")
+    env = {**os.environ, "S2X_PLANTED_RESULTS": str(planted), "PYTHONPATH": str(plug), "OMP_NUM_THREADS": "1"}
+    for f, d in others.items():
+        ids = [f"tests/{f}::{n}" for n in d]
+        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-o", "addopts=", "-p", "no:cacheprovider",
+                            "-p", "s2x_planted_results", *ids], cwd=here.parent, env=env, capture_output=True,
+                           text=True, timeout=900)
+        assert r.returncode == 0, (f, r.stdout[-1500:], r.stderr[-500:])

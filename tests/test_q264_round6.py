@@ -196,8 +196,13 @@ def test_n3_the_verdicts_steppable_is_per_levers_levers():
     assert v.steppable == ["S2", "S3"]
 
 
-def test_n3_the_pilots_preflight_reports_each_candidates_steppable_levers(spaces, monkeypatch):
+def test_n3_the_pilots_preflight_reports_each_candidates_steppable_levers(spaces, monkeypatch, tmp_path):
+    import extended
     from extended import survey_runner as RN
+
+    folder = tmp_path / "results_elsewhere"                           # Q-276 (r-1): a pilot result committed in place
+    folder.mkdir()                                                    # never meets the pre-flight's refusal here
+    monkeypatch.setattr(extended, "RESULTS_DIR", folder)
 
     nar = spaces["narrow"]
     cands = _draw(nar, 12)
