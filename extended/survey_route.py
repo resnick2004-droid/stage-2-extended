@@ -880,7 +880,10 @@ class AccountingDraw:
         object.__setattr__(self, "_tally", tally)
         object.__setattr__(self, "_rt", rt_trades)
         object.__setattr__(self, "_w", float(ws[0]))
-        if type(inner).__name__ != "TierSizedDraw":
+        from extended import survey_replay as SRP
+
+        inner = SRP.base_draw(inner)                 # Q-203b: A17's wrapper over the vendored draw admitted (the
+        if type(inner).__name__ != "TierSizedDraw":  # wrapper itself is the one held, set above)
             refuse_pnl_reader(f"the vendored draw {type(inner).__name__}", rt_trades)
 
     def __getattr__(self, name: str) -> Any:
@@ -965,6 +968,9 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
     `survey_replay.simulate` (RD-03's path with the design's A10 and A12), under the same accounting."""
     if kw.get("outcome", "race") == "vendored":
         refuse_pnl_reader("three_way_baseline outcome='vendored'", rt_trades)
+    if levers is None and args.get("state_sizing") is not None:
+        raise RouteRefused("REFUSED (Q-203b): A17's state rule is installed by the survey's replay (levers given); "
+                           "the baseline mode's replay would drop it")
     report = check_policy_reads(args["path"]["risk_policy"], rt_trades)
     own = own_rr(rt_trades, dates)
     tallies: list[dict[str, int]] = [dict() for _ in seed_indices]

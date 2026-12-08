@@ -74,6 +74,9 @@ def run_units(prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], *
         raise RunnerRefused("REFUSED (E-319 (2)(b)): the fast evaluator runs only through the standing TB audit under "
                             "a declared audit spec the declaration names")
     check_sizing(prep.args["draws"]["sizing"], micro_tick_value())
+    if prep.args.get("state_sizing") is not None or prep.args["draws"].get("routing_rule") is not None:
+        raise RunnerRefused("REFUSED (Q-203b): the fast evaluator runs A15 and A17 at their bases only (no routing "
+                            "rule, no state rule): the widened path has no identity for them")
     refuse_flip(prep.args["path"]["risk_policy"])
     if prep.policy_report is None:                   # `prepare` checked this very policy against the table (m2-7)
         raise RunnerRefused("REFUSED: the design was not prepared (its policy never checked against the table)")

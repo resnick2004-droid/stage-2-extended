@@ -103,7 +103,12 @@ CHECK_PREFIX = "python identity/"
 #: read by Q-265's red team (counts and verdicts on success; on failure, stop_columns' stops in ticks, which depend on
 #: an unprinted k) -- a new check needs its own review row before it is added here
 CHECK_SCRIPTS = ("identity/stop_column_check.py", "identity/topstep_fast_levers_identity.py",
-                 "identity/screen_identity.py")
+                 "identity/screen_identity.py", "identity/fasttier_parity.py")
+#: identity/fasttier_parity.py (Q-266a; its two red-team notes, Q266A_REDTEAM_2026-12-06 and
+#: Q266A_REREAD_REDTEAM_2026-12-07, committed under docs/reviews/ at its merge): it runs pytest and git in the checkout and prints node ids, outcomes, the first line
+#: of each non-pass's reason and digests, after the agent's own scrub and mask. **A parity run carries no supply**:
+#: the tool strips git's configuration variables, which is how run_clean excludes supplied files, so a supplied file
+#: shows as changed and the side never holds (the re-read's n-4)
 MAX_HOURS = 24.0
 MAX_MEM_GB = 64.0
 
