@@ -834,7 +834,8 @@ def test_b6_the_major_news_list_is_declared_and_its_calendars_cover_the_search_y
     assert "a refusing count on the taken-trade log" in row and "built with a planted violation that fails it" in row
     s4 = _flat(_section(text, 4))                       # Q-279 fix round (m-1, m-2): the news-window row now arises
     assert "**under text 3 this row arises for every window of the operator's news rule**" in s4
-    assert "**the flatten is the house's rule** (CHARTER 4, E-210, E-223 M-4" in s4 and "**not Topstep's**" in s4
+    assert "**the flatten is the operator's rule (E-202 (2)(a))**" in s4 and "**not Topstep's**" in s4      # E-376 (1)
+    assert "the house's rule" not in s4
     assert "**no verified news window reaches Topstep's accounts**" not in s4
 
 
@@ -2008,6 +2009,58 @@ def test_q279_the_heavy_checks_are_costed_and_the_chain_holds_the_line(text: str
     assert not re.search(r"I\(\d\) ?= ?\d", text), "a value of I typed into the text"
 
 
+def _tier1_loader_problems(text: str) -> list[str]:
+    """Why the draft does not read `tier1_news_window_bounds` by E-376 (1)'s rule ([] when it does): section 1's row
+    names `extended.tier1_window.load()` and its rule (`verified`, or `changed` only under `ADOPTED_CHANGED`, the
+    reading adopted by E-376 (1)), the fields read from the loader, never typed, both ends' inclusion a declared
+    reading of an unstated field, the flatten the operator's (E-202 (2)(a)); and no text calls the key's loader
+    `verified`-only."""
+    out = []
+    rows = [r for r in _rows(_section(text, 1)) if r[0] == "`tier1_news_window_bounds`"]
+    if len(rows) != 1:
+        return ["section 1 has no single row for the key"]
+    row = _flat(" | ".join(rows[0]))
+    for x in ("**read only through `extended.tier1_window.load()`** (Q-284, E-376 (1))",
+              "it accepts `verified`, or `changed` only for a key in `tier1_window.ADOPTED_CHANGED`",
+              "E-376 (1) adopts the 2026-12-06 reading", "`before_min`, `after_min` and `events` are read from that "
+              "loader, never typed", "**Each end's inclusion is `unstated` in the record**",
+              "**so this declaration reads both ends inside, its own declared choice**",
+              "**The flatten at a window's start is the operator's rule (E-202 (2)(a)), not Topstep's**"):
+        if x not in row:
+            out.append(f"section 1's row lacks: {x}")
+    f = _flat(text)
+    for bad in ("the loader reads the key `verified`", "loader reads it `verified`", "refused at this commit",
+                "structured fields are read `verified`", "which refuses any key not `verified`, so the window"):
+        if bad in f:
+            out.append(f"a `verified`-only loader named for the key: {bad!r}")
+    if re.search(r"tier1_news_window_bounds`[^|]{0,200}\| [^|]*verified\*\* \|", text):
+        out.append("the key's status cell calls it verified")
+    return out
+
+
+def test_q279_the_tier1_window_is_read_by_its_own_loader(text: str) -> None:
+    """E-376 (1), the lead's E-377 edit: the draft names `extended.tier1_window.load()` and its changed-under-adoption
+    rule, reads the window's fields from it, declares its reading of both ends, labels the flatten the operator's; a
+    planted draft naming a `verified`-only loader fails, and the code holds the rule the draft states."""
+    assert _tier1_loader_problems(text) == []
+    row_start = text.index("  | `tier1_news_window_bounds` | ")
+    row_end = text.index("\n", row_start)
+    planted = (text[:row_start] + "  | `tier1_news_window_bounds` | Topstep's help centre | verified | read by the "
+               "loader, which refuses any key not `verified`, so the window is refused until the loader reads it "
+               "`verified` |" + text[row_end:])
+    assert _tier1_loader_problems(planted), "a planted verified-only loader passes"
+    from extended import tier1_window as TW
+
+    assert TW.KEY == "tier1_news_window_bounds" and TW.KEY in TW.ADOPTED_CHANGED
+    src = Path(TW.__file__).read_text(encoding="utf-8")
+    assert "This\nloader accepts `verified`, and `changed` only for a key in `ADOPTED_CHANGED`" in src.replace(
+        "\r\n", "\n")
+    assert "E-376 (2), its fourth text at wt/wt-features 97f5b18)" in _head(text)
+    assert "**The trigger screen confirms nothing on 2022-2023**" in _head(text)
+    assert "**the exposure record**" in _flat(_section(text, 2)) and "**exposure record**" in _flat(_section(text, 10))
+    assert "confirmation set" not in _flat(text), "Q-280 confirms nothing on 2022-2023 (E-376 (2))"
+
+
 def test_q279_the_minors_of_the_full_reread(text: str) -> None:
     """The red team's full re-read of 73c82aa (n-1 to n-10) under the lead's rulings, each statement where it binds."""
     head, items = _head(text), _head_items(text)
@@ -2121,9 +2174,7 @@ def test_q279_the_fix_round_of_the_red_teams_block(text: str) -> None:
     assert "**the designs only:**" not in s4 and "which can favour either side" not in s4
     assert "**The four plans are read under the same news rule**" in s0
     # m-1: the key's status, its structured fields (Q-284), the house's flatten
-    row = next(r for r in _rows(_section(text, 1)) if r[0] == "`tier1_news_window_bounds`")
-    assert "`status: changed`, `units: text`" in row[1] and "refused at this commit" in row[2]
-    assert "**which Q-284 adds on wt-firms with a parse test**" in row[3]
+    assert _tier1_loader_problems(text) == []                       # Q-284 merged and adopted, E-376 (1)
     assert "**read through the key's structured fields**" in s4 and "Q-284" in items[15]
     # m-2: the held calendars listed, each tracked and covering the search years; the missing ones a data item
     held = ("vendor/stage2/data/releases_bls_all_2009_2025.csv", "config/calendar_fomc_minutes.csv",
