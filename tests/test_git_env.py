@@ -31,6 +31,7 @@ from pathlib import Path
 import pytest
 
 from extended import git_env as G
+from hook_file import install_hook
 
 pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
@@ -163,7 +164,7 @@ printf '%s|%s\n' "$(git config --get core.worktree)" "$(git config --get core.ba
 def _config_plant(decoy: Path, hooks: Path, how: str) -> dict:
     hooks.mkdir()
     reached = (decoy / "REACHED").as_posix()
-    (hooks / "post-index-change").write_text(_REACH_HOOK.format(reached=reached), encoding="utf-8", newline="\n")
+    install_hook(hooks / "post-index-change", text=_REACH_HOOK.format(reached=reached))   # Q-266: executable
     pairs = [("core.worktree", decoy.as_posix()), ("core.bare", "true"), ("core.hooksPath", hooks.as_posix())]
     if how == "parameters":
         return {"GIT_CONFIG_PARAMETERS": " ".join(f"'{k}'='{v}'" for k, v in pairs)}

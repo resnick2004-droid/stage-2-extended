@@ -70,6 +70,12 @@ def sandbox(tmp_path: Path) -> dict:
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
+    # Q-266: the finding is git's own `worktree-prune` maintenance task (git 2.56 here); a git without the task (the
+    # Mac's first parity run: its maintenance ran gc, which prunes by itself) has neither the defect nor the fix
+    probe = _git(repo, "maintenance", "run", "--task=worktree-prune", "--quiet", check=False)
+    if probe.returncode != 0 and "worktree-prune" in probe.stderr:
+        pytest.skip(f"this git has no worktree-prune maintenance task: {probe.stderr.strip()[:120]}")
+    assert probe.returncode == 0, probe.stdout + probe.stderr
     _git(repo, "commit", "-q", "--allow-empty", "-m", "a")
     _git(repo, "config", "gc.worktreePruneExpire", "never")                  # E-305 (7), as on the main repository
     _git(repo, "worktree", "add", "-q", str(tmp_path / "live"), "-b", "live")
@@ -151,3 +157,12 @@ def test_the_fixs_limit_a_hand_run_gc_still_prunes_an_entry_without_gitdir(sandb
     assert _prunes(trace), _children(trace)
     assert not (sandbox["wt"] / "ghost").exists()
     assert (sandbox["wt"] / "live").is_dir() and (sandbox["wt"] / "gone").is_dir()
+
+
+def test_the_probe_tells_a_git_without_the_task(tmp_path: Path):
+    """Q-266: the sandbox's probe skips only where git refuses the task by name -- as it refuses a task it lacks."""
+    repo = tmp_path / "probe"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    p = _git(repo, "maintenance", "run", "--task=no-such-task", "--quiet", check=False)
+    assert p.returncode != 0 and "no-such-task" in p.stderr, p.stderr

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -108,17 +109,59 @@ def test_results_dir_refused_outside_a_clean_run(tmp_path):
 
 
 def test_marker_alone_is_not_a_clean_run(tmp_path):
-    # the marker set, but this tree is not the checkout run_clean.py made under %LOCALAPPDATA%/stage2-extended-runs
+    """The marker names the tree, but the tree is not the checkout run_clean.py made under the runs folder: refused.
+
+    Q-266 (E-376 (3)): the condition is built, never assumed of this tree -- run from a clean checkout (the parity
+    route, on both machines) this tree IS `RUNS_DIR/<its name>`, and the earlier form, the marker set to this tree's
+    own name, wrote `results/t_marker_q04.csv` into it. Here the writer's tree is a synthetic one under `tmp_path`,
+    outside a synthetic runs folder; the positive control is the same marker on a tree at the runs folder's `<name>`,
+    which writes (into `tmp_path`). This tree's `results/` is never the target."""
+    real = ROOT / "results" / "t_marker_q04.csv"
+    had = real.exists()
     out = child("""
         import pandas as pd
         import extended.results as X
-        try:
-            X.write_result(pd.DataFrame({"a": [1]}), "t_marker_q04", script="t", seed=1, parameters={})
-            print(json.dumps({"got": "written"}))
-        except X.CleanRunRequired as e:
-            print(json.dumps({"got": "refused", "why": str(e)}))
-    """, tmp_path, env={"S2X_CLEAN_RUN": ROOT.name})
-    assert out["got"] == "refused", out
+        tmp = Path(os.environ["S2X_TMP"])
+        name = os.environ["S2X_CLEAN_RUN"]
+        X.RUNS_DIR = tmp / "runs"
+        got = {}
+        for label, tree in (("elsewhere", tmp / "elsewhere" / name), ("at_runs", tmp / "runs" / name)):
+            X.ROOT, X.RESULTS_DIR = tree, tree / "results"
+            tree.mkdir(parents=True)
+            try:
+                csv, _ = X.write_result(pd.DataFrame({"a": [1]}), "t_marker_q04", script="t", seed=1, parameters={})
+                got[label] = {"got": "written", "csv": str(csv)}
+            except X.CleanRunRequired as e:
+                got[label] = {"got": "refused", "why": str(e)}
+            res = tree / "results"
+            got[label]["files"] = sorted(p.name for p in res.glob("*")) if res.is_dir() else []
+        print(json.dumps(got))
+    """, tmp_path, env={"S2X_CLEAN_RUN": "q04-marker"})
+    assert out["elsewhere"]["got"] == "refused", out
+    assert "not the clean checkout" in out["elsewhere"]["why"] and out["elsewhere"]["files"] == [], out
+    # the positive control: the same marker at the runs folder's <name> is a clean run, and writes there
+    assert out["at_runs"]["got"] == "written", out
+    assert Path(out["at_runs"]["csv"]) == tmp_path / "runs" / "q04-marker" / "results" / "t_marker_q04.csv"
+    assert real.exists() == had, "this tree's results/ is never written by this test"
+
+
+#: a clean-run marker set to this tree's own name on one line (Q-266): from a clean checkout that is a clean run
+_OWN_NAME_MARKER = re.compile(r"(?:S2X_CLEAN_RUN|CLEAN_RUN_ENV).{0,60}\b(?:ROOT|REPO)\.name\b")
+
+
+def test_no_test_names_this_tree_as_its_clean_run():
+    """Q-266 (E-376 (3)): a test that sets the clean-run marker to this tree's own name turns a run from a clean
+    checkout -- where the tree IS `RUNS_DIR/<its name>` -- into a clean run that writes into its `results/`. No test
+    file does; planted lines are found (the positive control)."""
+    marker = "S2X_CLEAN" + "_RUN"
+    for planted in (f'env={{"{marker}": ROOT.name}}', f"monkeypatch.setenv({marker!r}, REPO.name)",
+                    "monkeypatch.setenv(CLEAN_RUN" + "_ENV, ROOT.name)"):
+        assert _OWN_NAME_MARKER.search(planted), planted
+    assert not _OWN_NAME_MARKER.search(f'env={{"{marker}": "q04-marker"}}')
+    found = [f"{p.name}:{i}: {line.strip()}" for p in sorted((ROOT / "tests").glob("*.py"))
+             for i, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
+             if _OWN_NAME_MARKER.search(line)]
+    assert found == [], found
 
 
 def test_another_trees_results_refused(tmp_path):

@@ -466,6 +466,12 @@ print(json.dumps(res))
 """
 
 
+def _peak_reads(v: float) -> bool:
+    """The peak memory reading as `extended.procmem` documents it (Q-266): positive on Windows (psapi), NaN on any
+    other platform -- the Mac's first parity run read NaN there, as documented, and the bare `> 0` failed."""
+    return v > 0 if sys.platform == "win32" else math.isnan(v)
+
+
 def test_b2_me_runner_chunk_and_ledger_rederivation_on_the_synthetic_job():
     proc = subprocess.run([sys.executable, "-B", "-c", _CHUNK_CODE], cwd=ROOT, capture_output=True, text=True,
                           encoding="utf-8", timeout=600)
@@ -477,7 +483,7 @@ def test_b2_me_runner_chunk_and_ledger_rederivation_on_the_synthetic_job():
     assert out["tally_arms"] == ["missed_0.1", "off", "off_as_walked", "worse_1"]
     # m-e: every sampled race row of the chunk passed the oracle with its inputs re-derived (require_inputs)
     assert out["oracle_checked"] > 0 and out["need_logged"] == [1]
-    assert out["peak"] > 0 and out["pid"] > 0
+    assert _peak_reads(out["peak"]) and out["pid"] > 0
     led = out["ledger"]
     assert led["rows"] > 0 and led["R"] == led["d"] == led["fee"] == led["need"] == led["rows"]
     if out["room_in_ledger"]:
@@ -693,7 +699,7 @@ def test_workers_flag_and_peaks():
     peaks = H4R._worker_peaks([{"pid": 7, "peak_wset_mb": 100.0}, {"pid": 7, "peak_wset_mb": 150.0},
                                {"pid": 9, "peak_wset_mb": float("nan")}, {"pid": 8, "peak_wset_mb": 90.0}])
     assert peaks == {"7": 150.0, "8": 90.0}
-    assert H4R._peak_mb() > 0
+    assert _peak_reads(H4R._peak_mb())
     # the order the scout relies on: batches submitted, then each result collected in submission order
     src = (ROOT / "scripts" / "h4_rebaseline.py").read_text(encoding="utf-8")
     assert "futs = [(idx_c, ch, ex.submit(_h4b_start_chunk, ch)) for idx_c, ch in enumerate(chunks, 1)]" in src

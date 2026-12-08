@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 
+from hook_file import install_hook
 from test_git_hook_verdicts import GIT, GIT_SH, LIMIT, clean_env
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +43,7 @@ SCRIPTS = ROOT / "scripts"
 HOOKS = ("pre-commit", "commit-msg", "post-commit")
 
 needs_sh = pytest.mark.skipif(GIT_SH is None, reason="git's own sh (git var GIT_SHELL_PATH) not found")
-pytestmark = needs_sh
+pytestmark = [needs_sh, pytest.mark.records]
 
 STUB_LOCK = r'''"""A stand-in for scripts/fasttier_lock.py: no lock, no pytest. Logs which run it was given and exits.
 
@@ -156,7 +157,7 @@ def make_repo(tmp: Path, hooks: Path | None = None, verified: bool = True) -> Pa
     hk = common(r) / "hooks"
     hk.mkdir(exist_ok=True)
     for name in HOOKS:
-        shutil.copyfile(src / name, hk / name)
+        install_hook(hk / name, src=src / name)     # Q-266: executable, as git needs off Windows
     return r
 
 
@@ -352,7 +353,7 @@ def test_a_first_commit_runs_the_full_tier(tmp_path):
         git(r, "config", k, v)
     hk = common(r) / "hooks"
     for name in HOOKS:
-        shutil.copyfile(common(src) / "hooks" / name, hk / name)
+        install_hook(hk / name, src=common(src) / "hooks" / name)
     (r / "DECISIONS.md").write_text("| E-1 | x |\n", encoding="utf-8")
     git(r, "add", "-A")
     p = git(r, "commit", "-q", "-m", "first", env=env(tmp_path), check=False)

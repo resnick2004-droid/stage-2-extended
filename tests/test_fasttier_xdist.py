@@ -35,6 +35,7 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import fasttier_xdist as X  # noqa: E402
+from hook_file import install_hook  # noqa: E402
 from extended import fasttier_report as FR  # noqa: E402
 
 SEL = "not slow and not heavy"
@@ -571,7 +572,7 @@ def hook_repo(project) -> Path:
     assert hooks.resolve().is_relative_to(r.resolve()), "the hook must go into the throwaway repository only"
     hooks.mkdir(exist_ok=True)
     for name in ("pre-commit", "commit-msg"):
-        shutil.copyfile(SCRIPTS / name, hooks / name)
+        install_hook(hooks / name, src=SCRIPTS / name)     # Q-266: executable, as git needs off Windows
     return r
 
 
