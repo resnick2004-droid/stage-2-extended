@@ -10,7 +10,6 @@ tests/test_family_stats.py	169d0bfd70bb71326a9574c67ba16571984f7a47dab0ba676105b
 tests/test_features.py	49adc7e123771c6f264f54b5f4bf3030097ba45e53bf9315630a36886b2c69af	its Markdown glob is prereg/*multifeature*.md, not a record
 tests/test_git_scan.py	639eb28f1c11663af8c837c0a056d9b61f5d0b97a86833e56d92b5e31c293204	its git grep runs on throwaway repositories (tmp); DECISIONS.md is an argv it classifies, never run here
 tests/test_h3a_report.py	2de87cfda764324ec311a0da963d6c8fe2a395fd7a0bf1a1894b0bb357fa2fab	its DECISIONS.md is a temporary tree's; the docs/ path it reads is a plan's script (.py)
-tests/test_heavy_marker_guard.py	1c0cb52a2cfc56f86a58c236e346b17e8e4770008be6536d5b871d48bf0ba0e9	its DECISIONS.md is inside a planted module's text; it scans tests/*.py only
 tests/test_reader_q173.py	5f63f20dbcc372ab7ca5ed49ac2b6a90e4bd4b30e30c82f0c5e6ee102ea79b64	its DECISIONS.md is the synthetic held-out trees' (test_reader_heldout's tree and scripted fixtures, tmp); the real-log test of that helper is not collected here
 tests/test_reader_q194.py	9490094b0b0281b17f2c833c3b1c6c0c61e05892ff217c41908f043f5a971bb0	its DECISIONS.md is the synthetic held-out trees' (test_reader_heldout's fixtures, tmp)
 tests/test_reader_q194b.py	ccd379f9df0b83383c38ec8693a5c40d601ca1ad0f28bbb72616a306c26a9065	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
