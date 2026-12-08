@@ -151,6 +151,16 @@
       "supply": [
         "results/s1_range.csv"
       ]
+    },
+    {
+      "name": "mac-q266a-parity-1",
+      "commit": "7a4718675cdf77112b96d1886296ce5b1e519200",
+      "command": "python identity/fasttier_parity.py --workers 1",
+      "hours": 4,
+      "mem_gb": 2,
+      "task": "Q-266a",
+      "outputs": [],
+      "note": "The first darwin-win32 fast-tier parity run (Q-278, E-374); the PC side runs the same commit and --workers under run_clean."
     }
   ],
   "failures_acknowledged": [

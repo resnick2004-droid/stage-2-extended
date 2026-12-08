@@ -152,17 +152,21 @@ def test_the_shipping_constants_are_the_agents():
     assert AG.scrub("x 123456 y") == "x <n> y"                       # the token the scrub writes
 
 
-def test_the_check_command_passes_the_schema_once_its_script_is_reviewed(monkeypatch):
+def test_the_check_command_passes_the_schema_because_its_script_is_reviewed(monkeypatch):
+    """Q-278: the script is in CHECK_SCRIPTS (the review row, Q-265 m-3), so the check command parses; removing it
+    from the table (the mutant) refuses with `has no review row`."""
     entry = {"name": "q266a-mac-parity", "commit": "7ed79fb6e5a8179311548e3574f76a503b38a115",
-             "command": "python identity/fasttier_parity.py", "hours": 6.0, "mem_gb": 2.0, "task": "Q-266a",
+             "command": "python identity/fasttier_parity.py --workers 1", "hours": 6.0, "mem_gb": 2.0, "task": "Q-266a",
              "outputs": []}
     text = json.dumps({"version": 1, "about": "x", "runs": [entry], "failures_acknowledged": []})
-    if "identity/fasttier_parity.py" not in MA.CHECK_SCRIPTS:      # the review row comes first (Q-265 m-3)
-        with pytest.raises(MA.AssignmentError, match="has no review row"):
-            MA.parse(text)
-    monkeypatch.setattr(MA, "CHECK_SCRIPTS", MA.CHECK_SCRIPTS + ("identity/fasttier_parity.py",))
+    assert "identity/fasttier_parity.py" in MA.CHECK_SCRIPTS
     run = MA.parse(text).runs[0]
     assert run.is_check and run.command == entry["command"]
+    src = Path(MA.__file__).read_text(encoding="utf-8")
+    assert "Q266A_REDTEAM_2026-12-06" in src and "Q266A_REREAD_REDTEAM_2026-12-07" in src and "carries no supply" in src
+    monkeypatch.setattr(MA, "CHECK_SCRIPTS", tuple(x for x in MA.CHECK_SCRIPTS if x != "identity/fasttier_parity.py"))
+    with pytest.raises(MA.AssignmentError, match="has no review row"):
+        MA.parse(text)
 
 
 # ------------------------------------------------------------------------------------------------ the lines
@@ -493,6 +497,11 @@ def _env(**extra) -> dict:
     return env
 
 
+def _CLEAN(root, env):
+    """A stand-in for the stamp check (n-3): the throwaway project is no run_clean checkout."""
+    return None
+
+
 EXPECT = {"tests/test_proj.py::test_pass": "passed", "tests/test_proj.py::test_param[1]": "passed",
           "tests/test_proj.py::test_param[2]": "passed", "tests/test_proj.py::test_skip": "skipped",
           "tests/test_proj.py::test_xfail": "xfailed", "tests/test_proj.py::test_xfail_no_reason": "xfailed",
@@ -515,7 +524,7 @@ def _check_record(rec: FP.Record, project: Path) -> None:
 
 
 def test_run_tier_records_each_outcome_and_reason_serially(project):
-    rec = FP.run_tier(project, env=_env(S2X_CLEAN_RUN="a-run", S2X_LOCK_HOLDER="a-job"), timeout=LIMIT)
+    rec = FP.run_tier(project, env=_env(S2X_CLEAN_RUN="a-run", S2X_LOCK_HOLDER="a-job"), clean_problem=_CLEAN, timeout=LIMIT)
     _check_record(rec, project)
     lines = FP.build_lines(rec)
     assert lines[-1]["verdict"] == "FAILED" and lines[-1]["holds"] is False
@@ -523,8 +532,8 @@ def test_run_tier_records_each_outcome_and_reason_serially(project):
 
 @pytest.mark.skipif(not X.xdist_available(), reason="pytest-xdist is not installed")
 def test_run_tier_under_xdist_records_the_same(project):
-    serial = FP.run_tier(project, env=_env(S2X_CLEAN_RUN="a-run", S2X_LOCK_HOLDER="a-job"), timeout=LIMIT)
-    par = FP.run_tier(project, workers=2, env=_env(S2X_CLEAN_RUN="a-run", S2X_LOCK_HOLDER="a-job"), timeout=LIMIT)
+    serial = FP.run_tier(project, env=_env(S2X_CLEAN_RUN="a-run", S2X_LOCK_HOLDER="a-job"), clean_problem=_CLEAN, timeout=LIMIT)
+    par = FP.run_tier(project, workers=2, env=_env(S2X_CLEAN_RUN="a-run", S2X_LOCK_HOLDER="a-job"), clean_problem=_CLEAN, timeout=LIMIT)
     _check_record(par, project)
     assert par.run["workers"] == 2
     s, p = FP.parse_side(as_text(FP.build_lines(serial))), FP.parse_side(as_text(FP.build_lines(par)))
@@ -732,3 +741,103 @@ def test_the_script_turns_bytecode_off_before_it_imports_the_package():
     at = stmts.index("sys.dont_write_bytecode = True")
     assert at < next(i for i, x in enumerate(stmts) if "extended" in x and x.startswith("from"))
     assert _load_cli().set_bytecode is True
+
+
+# ------------------------------------------------------------------------------------------------ Q-278: the re-read's minors
+
+def test_n1_a_collected_file_the_scan_never_read_is_never_vouched(tmp_path):
+    """n-1: pytest collects `tests/**/test_*.py` and `*_test.py`; the scan reads `tests/test_*.py` alone. A collected
+    file outside that set (a nested test, a `*_test.py`) is never vouched, though the sides stand."""
+    pb = FP.platform_branch(_tree(tmp_path, PLANTED))
+    coll = ["tests/test_plain.py::test_y", "tests/sub/test_nested.py::test_n", "tests/thing_test.py::test_t",
+            "tests/test_plain.py::test_w"]
+    mac = record(collected=coll, platform=PLAT_MAC, branch=pb.summary())
+    pc = record(collected=coll, platform=PLAT_PC, branch=pb.summary())
+    rep = FP.compare(side(mac, "json"), side(pc))
+    assert rep.stands, rep.lines()
+    assert rep.vouched_files == ["tests/test_plain.py"], rep.vouched_files
+    assert rep.unscanned_files == ["tests/sub/test_nested.py", "tests/thing_test.py"]
+    assert not rep.vouches("tests/sub/test_nested.py::test_n") and not rep.vouches("tests/thing_test.py::test_t")
+    assert json.loads(rep.lines()[-1])["unscanned_files"] == 2
+
+
+def test_n1_the_scans_universe_is_one_rule_shared_with_the_scan():
+    assert FP.scanned_test("tests/test_a.py") and FP.scanned_test("tests/test_a_b.py")
+    for p in ("tests/sub/test_a.py", "tests/a_test.py", "tests/conftest.py", "scripts/test_a.py", "test_a.py"):
+        assert not FP.scanned_test(p), p
+
+
+def test_n2_the_docstring_names_the_scans_blind_spots_and_the_conftest_edge():
+    doc = FP.__doc__
+    for word in ("os.linesep", "without `encoding`", "os.sep", "shutil.which", "computed", "vendor/", "n-2",
+                 "extended/__init__.py", "not a property of the rule", "Q-266b"):
+        assert word in doc, word
+
+
+def test_n3_clean_run_is_the_stamps_verdict_not_the_variables_presence(project, monkeypatch):
+    """n-3: `clean_run` is `extended.clean_stamp.problem` coming back None, read before the markers are stripped."""
+    seen = []
+
+    def refuse(root, env):
+        seen.append((Path(root), env.get("S2X_CLEAN_RUN")))
+        return "not the checkout scripts/run_clean.py made: no stamp"
+
+    rec = FP.run_tier(project, env=_env(S2X_CLEAN_RUN="a-run"), clean_problem=refuse, timeout=LIMIT)
+    assert rec.run["clean_run"] is False and "no stamp" in rec.run["clean_why"]
+    assert rec.run["env_removed"] == ["S2X_CLEAN_RUN"]                       # the variable was there, and stripped
+    assert seen == [(project, "a-run")]                                      # asked before the strip, of the real env
+    ok = FP.run_tier(project, env=_env(S2X_CLEAN_RUN="a-run"), clean_problem=lambda r, e: None, timeout=LIMIT)
+    assert ok.run["clean_run"] is True and "clean_why" not in ok.run
+    mac, pc = pair_records()
+    mac.run["clean_run"] = rec.run["clean_run"]                                # that side, in the compare
+    assert "clean run" in FP.compare(side(mac, "json"), side(pc)).kinds()
+
+
+def test_n3_the_real_check_refuses_a_hand_made_variable(project, monkeypatch):
+    """The default check is the repository's own stamp check: a variable set by hand in a tree that is no
+    run_clean checkout is refused (the presence test accepted any value)."""
+    monkeypatch.delenv("S2X_RUN_ID", raising=False)
+    rec = FP.run_tier(project, env=_env(S2X_CLEAN_RUN="a-run"), timeout=LIMIT)
+    assert rec.run["clean_run"] is False and rec.run["clean_why"]
+    none = FP.run_tier(project, env=_env(), timeout=LIMIT)
+    assert none.run["clean_run"] is False
+    from extended import clean_stamp as CS
+    assert CS.problem(project, FP.RUNS_DIR, {"S2X_CLEAN_RUN": "anything"})
+
+
+def test_n4_the_docstrings_say_a_parity_run_carries_no_supply():
+    for doc in (FP.__doc__, _load_cli().__doc__):
+        assert "carries no `supply`" in doc and "GIT_CONFIG" in doc
+    assert "carries no supply" in Path(MA.__file__).read_text(encoding="utf-8")
+
+
+def test_n5_the_slot_records_the_worker_count_before_the_tier_starts(tmp_path, monkeypatch):
+    """n-5: with `--workers` N > 1 inside a fast-tier slot, the slot's record carries N (so a hook's tier admitted
+    beside it reserves for N workers); serial, or outside a slot, writes nothing."""
+    import fasttier_lock as L
+
+    lock = tmp_path / "fasttier.lock"
+    assert L.try_create(L.slot_path(lock, 0), {"token": "mine", "pid": os.getpid(), "workers": 1})
+    assert FP.record_slot_workers(3, env={L.ENV_TOKEN: "mine"}, lock=lock) is True
+    assert L.workers_of(L._parse(L.slot_path(lock, 0).read_text(encoding="utf-8"))) == 3
+    assert FP.record_slot_workers(3, env={}, lock=lock) is False                  # outside a slot
+    assert FP.record_slot_workers(1, env={L.ENV_TOKEN: "mine"}, lock=lock) is False   # serial: the slot's own default
+    assert L.workers_of(L._parse(L.slot_path(lock, 0).read_text(encoding="utf-8"))) == 3
+
+
+def test_n5_the_script_records_the_workers_before_it_runs_the_tier(monkeypatch, capsys):
+    cli, order = _load_cli(), []
+    monkeypatch.setattr(cli.FP, "preflight", lambda w: {"holds": True})
+    monkeypatch.setattr(cli.FP, "record_slot_workers", lambda n, **k: order.append(("record", n)) or True)
+
+    def tier(root, workers=1, **k):
+        order.append(("tier", workers))
+        return record()
+
+    monkeypatch.setattr(cli.FP, "run_tier", tier)
+    monkeypatch.setattr(cli.FP, "build_lines", lambda rec: [])
+    cli.main(["--workers", "3"])
+    assert order == [("record", 3), ("tier", 3)]
+    order.clear()
+    cli.main([])
+    assert order == [("record", 1), ("tier", 1)]            # the call is made; serial, it writes nothing (n5 above)

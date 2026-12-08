@@ -26,6 +26,7 @@ role seed, for the identity only), 20261283 (the shift test's replacement walks;
 """
 from __future__ import annotations
 
+import copy
 import os
 import subprocess
 import sys
@@ -36,9 +37,11 @@ import numpy as np
 import pytest
 
 from extended import components as C
+from extended import firm_terms as FT
 from extended import s1_range as S1R
 from extended import supply_probe as SP
 from extended import synthetic_bars as sb
+from extended import tier1_window as TW
 from extended import trigger_sides as TS
 from extended import triggers as T
 from extended import walker as W
@@ -203,11 +206,15 @@ def test_the_1510_flatten_and_the_idle_rule():
 
 
 def test_the_tier1_window_is_read_from_the_record():
+    """Through `tier1_window.load` (Q-284): the minutes and the five events by the record's own names."""
     t1 = SP.tier1_bounds()
     assert (t1["before"], t1["after"]) == (SP.NEWS_BEFORE, SP.NEWS_AFTER) == (5, 5)
     assert (t1["cpi_nfp_ppi"], t1["fomc_decision"], t1["fomc_press"]) == (W.slot(7, 30), W.slot(13, 0),
                                                                          W.slot(13, 30))
     assert t1["key"] == "tier1_news_window_bounds" and "13613539" in t1["article"]
+    w = TW.load()
+    assert (t1["status"], t1["adopted_by"], t1["article"]) == (w.status, str(w.adopted_by), w.article_id)
+    assert set(SP.TIER1_EVENTS.values()) <= {ev.name for ev in w.events}
     fomc, bls = date(2021, 3, 17), date(2021, 3, 10)
     cal = SP.operator_calendar(bls=[bls], gdp=[], minutes=[], fomc=[fomc], tier1=t1)
     got = {(w.first, w.last, w.kind) for w in cal.windows_on(fomc)}
@@ -216,6 +223,25 @@ def test_the_tier1_window_is_read_from_the_record():
     lib = SP.news_calendar(bls=[bls], gdp=[], minutes=[])
     assert lib.windows_on(fomc) == () and {(w.first, w.last) for w in lib.windows_on(bls)} == {(W.slot(7, 25),
                                                                                                W.slot(7, 35))}
+
+
+@pytest.mark.parametrize("name", sorted(SP.TIER1_EVENTS.values()))
+def test_a_tier1_event_missing_from_the_record_refuses(name):
+    """The planted-defect control: drop one event from a copy of the record entry -- the loader still loads it (each
+    event is checked against the quote, not the list's completeness), and `tier1_bounds` refuses."""
+    e = copy.deepcopy(FT.record_entry(SP.TIER1_KEY))
+    assert SP.tier1_bounds(e)["cpi_nfp_ppi"] == W.slot(7, 30)          # the unplanted copy loads
+    e["value"]["events"] = [ev for ev in e["value"]["events"] if ev["name"] != name]
+    assert name not in {ev.name for ev in TW.load(e).events}
+    with pytest.raises(SP.SupplyRefused, match="has no event"):
+        SP.tier1_bounds(e)
+
+
+def test_a_tier1_entry_citing_another_article_refuses():
+    e = copy.deepcopy(FT.record_entry(SP.TIER1_KEY))
+    e["article_id"] = "18515544"
+    with pytest.raises(SP.SupplyRefused, match="no longer cites"):
+        SP.tier1_bounds(e)
 
 
 def test_an_fomc_day_trades_outside_its_windows_under_the_operators_ruling():

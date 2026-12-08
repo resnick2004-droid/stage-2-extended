@@ -51,10 +51,20 @@ checkout (`platform_branch`).
   fast-tier test reads the first two from its own environment (the red team's reading of Q-266a). Stripping every
   `S2X_*` also removes run_clean's markers (`S2X_CLEAN_RUN`, `S2X_RUN_ID`, `S2X_LOCK_HOLDER`), which the hook's tier
   never has, so no test behaves as inside a clean run. run_clean sets one BLAS thread, which the hook does not. The
-  names removed are reported, and `clean_run` records whether this side ran under run_clean (`S2X_CLEAN_RUN` among
-  them); the compare refuses a side that did not. (pytest's own per-test variable is not touched here: run_clean
+  names removed are reported, and `clean_run` records whether this side ran under run_clean: the repository's own
+  stamp check (`extended.clean_stamp.problem`, Q-239: the marker, the linked worktree, run_clean's stamp, HEAD at the
+  stamped commit, a clean tree), asked of the caller's environment before the markers are stripped (n-3: the
+  variable's presence alone is not the proof; the reason, when it fails, is `clean_why`); the compare refuses a side
+  that did not. (pytest's own per-test variable is not touched here: run_clean
   already strips it from the command's environment, E-328 m2-1, and the static audit scan,
   `tests/test_topstep_audit_scan.py`, refuses that name as a string outside a docstring.)
+- *Git's configuration variables and a supply.* The tool's own git calls strip `GIT_CONFIG_COUNT` and its
+  `GIT_CONFIG_KEY_n`/`VALUE_n` pairs (`extended.git_env.clean_env`), which are how run_clean excludes a run's supplied
+  files from `git status`. **A parity run carries no `supply`** (n-4): with one, the supplied files would show as
+  changed, both clean flags would be false and the side would never hold -- a false difference, never a false parity.
+- *The slot's workers.* With `--workers` N > 1 the script writes N into its own fast-tier slot record before the tier
+  starts (`record_slot_workers`, as `scripts/fasttier_xdist.py` does), so a hook's tier admitted beside it reserves for
+  N workers (n-5); serial, the slot's own default stands.
 - *Not run here.* The hook's vendor integrity, licence check, pre-flight and verdict log; they are not the tier.
 
 **The verdict lines** (`build_lines`): every line one JSON object with `"check": CHECK` and a `part`, at most
@@ -95,6 +105,17 @@ the two sides' lists must agree. (Measured at Q-266a's commit: the root conftest
 `__init__` reads `LOCALAPPDATA`, so the rule lists nearly every test file; the scan's `direct` list -- a file's own
 code or its direct imports -- is printed by `--scan` for information and decides nothing.)
 
+**The scan's known blind spots (n-2; the red team's re-read of Q-266a).** The token list does not hold
+`os.linesep` (the CRLF pin), `open()` without `encoding` (cp1252 on Windows, UTF-8 on the Mac), `os.sep`,
+`os.pathsep`, `shutil.which`, `signal` beyond the kill signals, `os.replace` and delete-while-open. The edge list does
+not follow a name built from pieces, `importlib.import_module` on a computed name, or the vendored tree (`vendor/`),
+which tests run in child processes and the scan never reads. **The vouched set's present safety rests on one site**:
+`extended/__init__.py`'s read of `LOCALAPPDATA`, reached through the root conftest by every `tests/test_*.py` file --
+it is not a property of the rule. No widening here; the finer rule (measured per test, not inferred from tokens) is
+Q-266b's, and must not inherit this one as it stands. Also (n-1), a collected file outside the scan's universe
+(`tests/test_*.py`, top level: a nested `tests/sub/test_x.py` or a `*_test.py`) is never vouched
+(`scanned_test`, `Report.unscanned_files`).
+
 **The compare** (`compare`). Differences: `incomplete` (a side's lines missing a part or a chunk); `platform` (the Mac
 side not darwin or the PC side not win32, the red team's B-2: the same platform twice, or the sides swapped, never
 stands); `commit`, `tree`; `selection` (either side not `FAST_TIER`, or the two unequal); `workers` (unequal);
@@ -110,7 +131,7 @@ never decide: `skip reason` (the same skip, said differently), the machine, Pyth
 - **`uncovered` is outcome-uncovered**: the tests passed on the PC and not passed on the Mac.
 - **`platform_branch`** is reported beside it, and **a Mac pass never vouches for a test in it**, whatever its
   outcomes. What a Mac pass vouches for (`vouched_files`, `Report.vouches`) is, when the sides stand, every collected
-  test file outside `platform_branch`; when they do not, nothing. What the PC must still run (Q-266b) is every
+  test file the scan read (`scanned_test`) and outside `platform_branch`; when they do not, nothing. What the PC must still run (Q-266b) is every
   `platform_branch` file and every file of an `uncovered` test.
 
 Light: the standard library, git and pytest; `extended.mac_checks` for the mask (its constants only),
@@ -135,6 +156,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from extended import RUNS_DIR
+from extended import clean_stamp as CS
 from extended import git_env as GE
 from extended import mac_checks as MC
 
@@ -471,6 +494,8 @@ class Report:
     platform_branch: list[str] = field(default_factory=list)
     #: the test files a Mac pass vouches for: when the sides stand, every collected file outside platform_branch
     vouched_files: list[str] = field(default_factory=list)
+    #: collected test files outside the scan's universe (n-1): never vouched
+    unscanned_files: list[str] = field(default_factory=list)
     #: per collected test file, its test count (the PC's; None where masked)
     file_counts: dict[str, int | None] = field(default_factory=dict)
     #: outcome parity at this commit: no difference at all
@@ -497,7 +522,8 @@ class Report:
                                "platform_branch_files": len(self.platform_branch),
                                "platform_branch_tests": self._tests(self.platform_branch),
                                "vouched_files": len(self.vouched_files),
-                               "vouched_tests": self._tests(self.vouched_files), "rule": VOUCH_RULE},
+                               "vouched_tests": self._tests(self.vouched_files),
+                               "unscanned_files": len(self.unscanned_files), "rule": VOUCH_RULE},
                               sort_keys=True))
         return out
 
@@ -604,9 +630,19 @@ def compare(mac: Side, pc: Side) -> Report:
     r.platform_branch = sorted(pc.branch_files | mac.branch_files)
     for f, v in pc.files.items():
         r.file_counts[f] = int(v[0]) if str(v[0]).isdigit() else None
+    r.unscanned_files = sorted(f for f in pc.files if not scanned_test(f))
     if r.stands:
-        r.vouched_files = sorted(f for f in pc.files if f not in set(r.platform_branch))
+        r.vouched_files = sorted(f for f in pc.files if scanned_test(f) and f not in set(r.platform_branch))
     return r
+
+
+#: the test files the scan reads and can list: `tests/test_*.py`, top level (pytest also collects nested and `*_test.py`)
+SCANNED_TEST = re.compile(r"tests/test_[^/]+\.py")
+
+
+def scanned_test(path: str) -> bool:
+    """Whether the platform-branch scan reads `path` as a test file (n-1): only these may ever be vouched."""
+    return SCANNED_TEST.fullmatch(path) is not None
 
 
 # ------------------------------------------------------------------------------------------------ the run
@@ -663,10 +699,34 @@ def tier_command(report: Path, workers: int = 1, selection: str = FAST_TIER,
     return cmd
 
 
+def clean_problem(root: Path, env: dict[str, str]) -> str | None:
+    """Why `root` is not a checkout this process runs in under `scripts/run_clean.py` (n-3), or None."""
+    return CS.problem(root, RUNS_DIR, env)
+
+
+def record_slot_workers(n: int, env: dict[str, str] | None = None, lock: Path | None = None) -> bool:
+    """n-5: write `n` into this process's own fast-tier slot record (the token in `S2X_FASTTIER_TOKEN`), as
+    `scripts/fasttier_xdist.py` does, so a tier admitted beside it counts it at `n`. Only for n > 1 (a serial slot's
+    default is already right); False outside a slot, serial, or if the record cannot be written."""
+    env = os.environ if env is None else env
+    token = env.get("S2X_FASTTIER_TOKEN")
+    if int(n) <= 1 or not token:
+        return False
+    scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import fasttier_lock as L
+    try:
+        return L.record_workers(L.default_lock_path() if lock is None else lock, token, int(n)) is not None
+    except (OSError, SystemExit, ValueError):
+        return False
+
+
 def run_tier(root: Path, workers: int = 1, selection: str = FAST_TIER, python: str = sys.executable,
-             env: dict[str, str] | None = None, timeout: float | None = None) -> Record:
+             env: dict[str, str] | None = None, timeout: float | None = None, clean_problem=clean_problem) -> Record:
     """The tier in `root` (module docstring), its output and report in a temporary folder removed after."""
     root = Path(root)
+    why_unclean = clean_problem(root, dict(os.environ if env is None else env))     # n-3: before the markers go
     head = _git(root, "rev-parse", "HEAD").strip()
     tree = _git(root, "rev-parse", "HEAD^{tree}").strip()
     before = changed_paths(root)
@@ -687,10 +747,12 @@ def run_tier(root: Path, workers: int = 1, selection: str = FAST_TIER, python: s
     after = changed_paths(root)
     run = {"commit": head, "tree": tree, "clean_before": not before, "clean_after": not after,
            "changed": _names(after, 5) if after else "", "selection": selection, "workers": int(workers),
-           "clean_run": "S2X_CLEAN_RUN" in gone,
+           "clean_run": why_unclean is None,
            "minutes": minutes, "exitstatus": rep.get("exitstatus", p.returncode), "pytest_exit": p.returncode,
            "env_removed": gone, "pytest_summary": first_line(summary),
            "report": "written" if rep else "absent"}
+    if why_unclean is not None:
+        run["clean_why"] = first_line(why_unclean)
     return Record(platform=platform_info(), run=run, collected=list(rep.get("collected") or []),
                   outcomes=dict(rep.get("outcomes") or {}), reasons=dict(rep.get("reasons") or {}),
                   branch=platform_branch(root).summary())
@@ -893,7 +955,7 @@ def platform_branch(root: Path) -> PlatformBranch:
                 nxt[m] = t
                 queue.append(m)
     why: dict[str, list[str]] = {}
-    for t in (m for m in mods if m.startswith("tests/test_") and m.endswith(".py")):
+    for t in (m for m in mods if scanned_test(m)):
         if t in nxt:
             chain = [t]
             while nxt.get(chain[-1]) is not None:
@@ -916,5 +978,5 @@ def scan(root: Path) -> list[tuple[str, int, str]]:
 __all__ = ["CHECK", "FAST_TIER", "PLUGIN", "REPORT_OPTION", "MAX_LINES", "LINE_CHARS", "DIGEST_PREFIX", "Record",
            "Side", "Report", "ids_sha256", "outcomes_sha256", "file_digests", "shipped", "platform_info",
            "build_lines", "read_lines", "parse_side", "load_side", "compare", "child_env", "tier_command", "run_tier",
-           "changed_paths", "scan", "preflight", "version_of", "PLATFORM_PATTERN", "PROD_PATTERN", "TEST_PATTERN",
+           "changed_paths", "scan", "SCANNED_TEST", "scanned_test", "clean_problem", "record_slot_workers", "preflight", "version_of", "PLATFORM_PATTERN", "PROD_PATTERN", "TEST_PATTERN",
            "platform_branch", "PlatformBranch", "code_lines", "MAC_PLATFORM", "PC_PLATFORM", "VOUCH_RULE", "LONG_INT", "EXIT_OK", "EXIT_DIFFERS", "EXIT_UNUSABLE"]

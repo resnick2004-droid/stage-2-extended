@@ -38,7 +38,7 @@ coin with the cap open, and to its first five trades with the cap at 5.
   - **`operator`, the primary reading (the operator's ruling, E-372 (6), recorded as E-374 (4)):** a `news` window
     over the bars stamped `NEWS_BEFORE` minutes before to `NEWS_AFTER` after every scheduled release (BLS 08:30 ET
     days, BEA's GDP releases, the FOMC statement, the FOMC minutes), and Topstep's Tier 1 windows (help centre article
-    13613539, the record `tier1_news_window_bounds` read as it stands, `tier1_bounds`: CPI, NFP and PPI at 07:30 CT;
+    13613539, the record `tier1_news_window_bounds` by its loader, `tier1_bounds`: CPI, NFP and PPI at 07:30 CT;
     the FOMC rate decision and press conference on scheduled statement days), and **nothing else**: no BLS-day window
     to 07:35, no 08:30-08:59 closed window, no FOMC day out whole (`OperatorContext`). Entries only: an order going
     live inside a window is refused and a working order does not fill inside one (13613539: "Pending orders ... will
@@ -80,7 +80,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from extended import components as C
-from extended import firm_terms as FT
+from extended import tier1_window as TW
 from extended import trigger_sides as TS
 from extended import triggers as T
 from extended import walker as W
@@ -253,28 +253,37 @@ def news_calendar(*, bls: Iterable[Any], gdp: Iterable[Mapping[str, str]], minut
     return NewsCalendar({d: tuple(sorted(v)) for d, v in by.items()})
 
 
-def _clock12(h: str, m: str, ampm: str) -> tuple[int, int]:
-    hh = int(h) % 12 + (12 if ampm.upper() == "PM" else 0)
-    return hh, int(m)
+#: the Tier 1 events this probe places, each by its name as the record's schedule table holds it (13613539)
+TIER1_EVENTS: dict[str, str] = {"cpi": "Consumer Price Index (CPI)",
+                                "nfp": "Non Farm Payroll (NFP/Unemployment Rate)",
+                                "ppi": "Producer Price Index (PPI)",
+                                "fomc_decision": "FOMC rate decision",
+                                "fomc_press": "FOMC press conference"}
 
 
-def tier1_bounds() -> dict[str, Any]:
-    """Topstep's Tier 1 window from the record `tier1_news_window_bounds` (13613539), parsed fail-loud from its text
-    as it stands (status `changed`: read for this exploratory probe under the operator's ruling, cited by its key and
-    article): the minutes before and after the release, and the CT announcement times of the CPI / NFP / PPI release,
-    the FOMC rate decision and the FOMC press conference, as trading-day slots."""
-    e = FT.record_entry(TIER1_KEY)
-    v = e["value"]
-    if TIER1_ARTICLE not in str(e.get("article_id", "")):
+def tier1_bounds(entry: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Topstep's Tier 1 window from the record `tier1_news_window_bounds` (13613539) through its loader
+    `extended.tier1_window.load` (status `changed`, adopted by the lead's rows it names; `entry` a record entry of the
+    same shape, the tests' planted defects): the minutes before and after, and the CT announcement times of CPI, NFP,
+    PPI, the FOMC rate decision and the FOMC press conference (`TIER1_EVENTS`, by the record's names) as trading-day
+    slots. Refuses an event missing from the record, CPI / NFP / PPI at different times (the BLS-day superset places
+    one window), or an entry that no longer cites 13613539."""
+    w = TW.load(entry)
+    if TIER1_ARTICLE not in str(w.article_id):
         raise SupplyRefused(f"REFUSED ({TASK}): {TIER1_KEY} no longer cites {TIER1_ARTICLE}")
-    m = FT.parse(r"from (\d+) minutes before the release to (\d+) minutes after", v, TIER1_KEY)
-    a = FT.parse(r"for the (\d{1,2}):(\d\d) (AM|PM) CPI, NFP/Unemployment Rate and PPI", v, TIER1_KEY)
-    d = FT.parse(r"for the (\d{1,2}):(\d\d) (AM|PM) FOMC rate decision", v, TIER1_KEY)
-    p = FT.parse(r"for the (\d{1,2}):(\d\d) (AM|PM) FOMC press conference", v, TIER1_KEY)
-    return {"before": int(m.group(1)), "after": int(m.group(2)),
-            "cpi_nfp_ppi": W.slot(*_clock12(*a.groups())), "fomc_decision": W.slot(*_clock12(*d.groups())),
-            "fomc_press": W.slot(*_clock12(*p.groups())), "key": TIER1_KEY, "article": str(e.get("article_id")),
-            "status": str(e.get("status")), "date_read": str(e.get("date_read"))}
+    by = {ev.name: ev for ev in w.events}
+    missing = sorted(n for n in TIER1_EVENTS.values() if n not in by)
+    if missing:
+        raise SupplyRefused(f"REFUSED ({TASK}): {TIER1_KEY} has no event {missing}")
+    at = {k: W.slot(*divmod(by[n].announcement_min, 60)) for k, n in TIER1_EVENTS.items()}
+    if len({at["cpi"], at["nfp"], at["ppi"]}) != 1:
+        raise SupplyRefused(f"REFUSED ({TASK}): {TIER1_KEY}: CPI, NFP and PPI are not at one time "
+                            f"({[by[TIER1_EVENTS[k]].announcement_ct for k in ('cpi', 'nfp', 'ppi')]}); the BLS-day "
+                            f"window assumes they are")
+    return {"before": int(w.before_min), "after": int(w.after_min), "cpi_nfp_ppi": at["cpi"],
+            "fomc_decision": at["fomc_decision"], "fomc_press": at["fomc_press"], "key": TIER1_KEY,
+            "article": str(w.article_id), "status": str(w.status), "adopted_by": str(w.adopted_by),
+            "date_read": str(w.date_read), "events": dict(TIER1_EVENTS)}
 
 
 def tier1_releases(*, bls: Iterable[Any], fomc: Iterable[Any], tier1: Mapping[str, Any]
@@ -749,7 +758,8 @@ def route_day(router: Any, pack: DayPack) -> list[Any]:
 
 __all__ = ["TASK", "RESULT", "SCRIPT", "FIRM", "SEARCH_START", "SEARCH_END", "HELD_OUT_START", "ACCOUNTS",
            "ACCOUNT_IDS", "GAP_MINUTES", "NEWS_BEFORE", "NEWS_AFTER", "READINGS", "TIER1_KEY", "TIER1_ARTICLE",
-           "tier1_bounds", "tier1_releases", "operator_calendar", "OperatorContext", "operator_context", "execute_held",
+           "TIER1_EVENTS", "tier1_bounds", "tier1_releases",
+           "operator_calendar", "OperatorContext", "operator_context", "execute_held",
            "EXECUTORS", "LIBRARY_ONLY", "SCHEDULES", "MIXES", "RL3_SESSIONS",
            "RL3_KIND", "RL3_CUTOFF", "SIDE_RULES", "W_READINGS", "S1_SESSION", "CATEGORIES", "IDLE_REASONS",
            "SupplyRefused", "HeldOutRefused", "check_span", "check_days", "triggers", "side_rule", "trigger_side_of",
