@@ -31,7 +31,7 @@ from scipy.stats import binom, norm
 
 from extended import survey_parts as SP
 
-SCREEN_STARTS = 129                  # the draft's screen: every 8th of the pinned calendar's 1034 sessions
+SCREEN_STARTS = 103                  # the draft's screen: every 10th of the pinned calendar's 1034 (text 3, Q-279)
 DECIDING_STARTS = 1034               # the deciding size: every start
 NULL_TRADES = (9, 10, 16, 32, 160)   # the lead's brief: flat across these trades a start ...
 NULL_STARTS = (103, 129, 258, 517, 1034)    # ... and these start counts
@@ -55,7 +55,7 @@ def test_the_fewest_starts_are_the_coarsest_screen_on_the_pinned_calendar():
     st = max(SS.SCREEN_STRIDE)
     assert SP.REALISED_STARTS_MIN == SP.realised_starts(n, st) == min(NULL_STARTS)
     assert min(len(range(o, n, st)) for o in range(st)) == SP.REALISED_STARTS_MIN
-    assert SP.realised_starts(n, 8) == SCREEN_STARTS and SP.realised_starts(n, 1) == DECIDING_STARTS
+    assert SP.realised_starts(n, 10) == SCREEN_STARTS and SP.realised_starts(n, 1) == DECIDING_STARTS   # Q-279: stride 10
     with pytest.raises(SP.PartsRefused):
         SP.realised_starts(0, 8)
 
@@ -274,5 +274,5 @@ def test_the_script_prints_the_drafts_sizes_and_refuses_a_smaller_screen():
         assert all(0.03 <= r <= hi for r in v["rate_at_edge"].values()), v["rate_at_edge"]
         assert set(v["power"]) == {str(p) for p in SP.REALISED_POWER_P}
         assert all(x >= 0.99 for x in v["power"]["0.8"].values())
-    small = raw.replace(b'"start_stride": 8, "start_offset": 0', b'"start_stride": 32, "start_offset": 0')
+    small = raw.replace(b'"start_stride": 10, "start_offset": 0', b'"start_stride": 32, "start_offset": 0')   # Q-279
     assert small != raw and any("below the calibration" in p for p in m.calibrate(small, DECIDING_STARTS)["problems"])

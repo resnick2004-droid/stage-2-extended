@@ -6,7 +6,9 @@ result file; fast). Modelled on `tests/test_h4_draft.py`'s form checks.
   word and in order; the design-search marker; the market, firm and deciding-files lines read exactly as the reader
   reads them (`reader.design_search_problems`, with planted controls); every rule key the levers lean on listed with
   its status in the record; every lever of `lever_space.LEVERS` classed once, as the loader classes it;
-- **the survey-spec block** -- JSON with `survey.SPEC_KEYS` exactly, its seeds section 12's by role, its selection and
+- **the survey-spec block** -- JSON with `survey.SPEC_KEYS`, the screen and text 3's keys (`grid`, `probes`,
+  `latency` until the screen-only scope moved the last two to the full-scope family; Q-279, the head's item 14), its
+  seeds section 12's by role, its selection and
   re-read seed indices disjoint, its blocks inside the search years; once its placeholders are filled with fixture
   values it loads through `survey.load_spec`, and unfilled it is refused (`SpecRefused`);
 - **the count** -- written as a product and a number, equal to the spec's sizes;
@@ -78,6 +80,14 @@ W42_ROWS = {
     "**the do-nothing floor**": "`null_journeys`",
 }
 TO_BUILD = ("extended/survey_parts.py",)
+#: Q-279 (text 3): the block's key the head's item 14 adds to `survey.SPEC_KEYS` (today's `load_spec` refuses it);
+#: the probes' and the latency probes' keys are the full-scope family's since the screen-only scope (2026-12-07)
+TEXT3_KEYS = {"grid"}
+#: Q-279: the protocol's keys the head's item 14 adds (the deciding size's start stride and offset)
+PROTOCOL_STRIDE_KEYS = {"start_stride", "start_offset"}
+#: Q-279: the cost line, E-326's 48 hours less a fifth, at two workers
+COST_LINE_H, COST_WORKERS = 40.0, 2
+COST_FILE = ROOT / "results" / "f13_pilot_cost_r10.csv"
 HELD_FIRST, HELD_LAST, CONFIRM, SEARCH_LAST = "2024-01-02", "2026-07-16", "2026-07-17", "2023-12-29"
 RECORD_DATES_FROM = "2026-11-01"
 UNREAD = re.compile(r"never read|refus|unread|held-out years|confirmation window|read ledger|written after")
@@ -206,16 +216,24 @@ def test_every_lever_is_classed_once_as_the_loader_classes_it(text: str) -> None
 
 
 def test_the_spec_block_holds_the_runners_keys_and_section_12s_seeds(text: str) -> None:
+    """Q-279 (text 3): the runner's keys, the declared screen and text 3's own keys (the head's item 14, owed); the
+    rounds hold no proposer keys (no rounds), the protocol its stride; every seed section 12's, as before."""
     from extended import search_space as SS, survey as SV
 
     s = _spec(text)
-    assert set(s) == set(SV.SPEC_KEYS) | {"screen"}, "the runner's keys and the declared screen (a build item)"
+    assert set(s) == set(SV.SPEC_KEYS) | {"screen"} | TEXT3_KEYS, "the runner's keys, the screen and text 3's keys"
     for k, want in SV.SPEC_KEYS.items():
-        if want is not None and k != "plateau":
+        if want is None or k == "plateau":
+            continue
+        if k == "rounds":
+            assert set(s[k]) == {"count", "seed"} and s[k]["count"] == 0, "text 3: no rounds, no proposer keys"
+        elif k == "protocol":
+            assert set(s[k]) == set(want) | PROTOCOL_STRIDE_KEYS, k
+        else:
             assert set(s[k]) == set(want), k
     assert s["baselines"]["names"] == list(SV.BASELINES)
     seeds = dict(zip(ROLES, F13_BLOCK))
-    assert s["survey"]["seed"] == seeds["SEED-0"] and s["survey"]["method"] == "sobol"
+    assert s["survey"]["seed"] == seeds["SEED-0"] and s["survey"]["method"] == "grid"
     assert s["baselines"]["seed"] == seeds["SEED-1"]
     assert s["rounds"]["seed"] == seeds["SEED-2"]
     assert s["plateau"]["seed"] == seeds["SEED-3"] and s["plateau"]["box_seed"] is None
@@ -233,6 +251,17 @@ def test_the_spec_block_holds_the_runners_keys_and_section_12s_seeds(text: str) 
         assert "2020-01-02" <= b[0] <= b[1] <= SEARCH_LAST
     assert SS.reads_through(s["protocol"]["blocks"], s["protocol"]["horizon"]).isoformat() <= SEARCH_LAST
     assert all(p["id"].startswith("extended.") for p in s["parts"].values())
+    # text 3's keys: the grid, the probes and the latency, each as sections 3 and 6 declare them
+    g = s["grid"]
+    assert len(g["schedules"]) == 3 and all("ny_am" in sch for sch in g["schedules"])
+    assert [len(sch) for sch in g["schedules"]] == [1, 2, 5], "three nested schedules"
+    assert all(set(a) < set(b) for a, b in zip(g["schedules"], g["schedules"][1:]))
+    assert g["levels"] == [[1, 6], [3, 6], [5, 6]] and g["order"] == ["schedule", "S2", "S1", "S3"]
+    assert g["tied"] == {"S4": "S3"}
+    fx = g["fixed"]
+    assert fx["A3"] == "one" and fx["joint_cap"] == 5 and fx["A7"] == 5 and fx["T4"] == 5 and fx["A8"] == "off"
+    assert g["stop_after"] == "screen", "text 3 is the screen stage only (the lead's scope change of 2026-12-07)"
+    assert "probes" not in s and "latency" not in s, "the probes and the latency probes are the full family's"
 
 
 def _filled(s: dict) -> dict:
@@ -253,6 +282,21 @@ def _filled(s: dict) -> dict:
     return f
 
 
+def _legacy(filled: dict, rounds: int = 1) -> dict:
+    """Q-279: text 3's filled block in the form today's `survey.load_spec` reads -- text 3's keys and the protocol's
+    stride removed, the rounds given fixture proposer keys -- so the merged screen checks run on the draft's own
+    screen; never a value of the search."""
+    from extended import survey as SV
+
+    leg = copy.deepcopy(filled)
+    for k in TEXT3_KEYS:
+        leg.pop(k)
+    for k in PROTOCOL_STRIDE_KEYS:
+        leg["protocol"].pop(k)
+    leg["rounds"].update({k: 0 for k in SV.ROUND_KEYS}, count=rounds)
+    return leg
+
+
 def test_the_spec_loads_once_filled_and_is_refused_unfilled(text: str) -> None:
     from extended import survey as SV
 
@@ -260,50 +304,64 @@ def test_the_spec_loads_once_filled_and_is_refused_unfilled(text: str) -> None:
     with pytest.raises(SV.SpecRefused):
         SV.load_spec(text)                                 # the placeholders refuse (the refusal intended)
     filled = _filled(s)
-    # the screen key is read since Q-234's build (item 3, merged at E-324): the filled spec loads with it, at its values
-    with_screen = SV.load_spec(f"```survey-spec\n{json.dumps(filled)}\n```\n")
-    assert dict(with_screen.screen) == {**filled["screen"], "seeds": tuple(filled["screen"]["seeds"]),
-                                        "roles": tuple(filled["screen"]["roles"])}
+    # Q-279: text 3's keys are the head's item 14, owed: today's load_spec refuses the filled block on its keys
+    with pytest.raises(SV.SpecRefused, match="survey-spec keys are exactly"):
+        SV.load_spec(f"```survey-spec\n{json.dumps(filled)}\n```\n")
+    items = _head_items(text)
+    assert "**status: owed**" in items[14] and "today's `survey.load_spec` refuses the block on its `grid` key" in \
+        _flat(items[14])
+    # and with text 3's keys taken out, its zero rounds still refuse the screen's roles (the item's other half)
+    with pytest.raises(SV.SpecRefused, match="fewer than every round"):
+        SV.load_spec(f"```survey-spec\n{json.dumps(_legacy(filled, rounds=0))}\n```\n")
+    # the screen key is read since Q-234's build (item 3, merged at E-324): the draft's screen loads at its values
+    leg = _legacy(filled)
+    with_screen = SV.load_spec(f"```survey-spec\n{json.dumps(leg)}\n```\n")
+    assert dict(with_screen.screen) == {**leg["screen"], "seeds": tuple(leg["screen"]["seeds"]),
+                                        "roles": tuple(leg["screen"]["roles"])}
     assert "the survey-spec block's `screen` key is read by `survey.load_spec`" in _flat(text)
     assert "is refused by today's `survey.load_spec`" not in _flat(text)
-    bad = copy.deepcopy(filled)
-    bad["screen"]["seeds"] = [0] + filled["screen"]["seeds"][1:]     # a screen index inside the deciding range
+    bad = copy.deepcopy(leg)
+    bad["screen"]["seeds"] = [0] + leg["screen"]["seeds"][1:]        # a screen index inside the deciding range
     with pytest.raises(SV.SpecRefused):
         SV.load_spec(f"```survey-spec\n{json.dumps(bad)}\n```\n")
     # the red team's m-2 (E-329 (5)): the run itself holds the declared screen to E-326 (3)'s band at load
     from extended import survey_seeds as SVS
-    first = filled["screen"]["seeds"][0]
+    first = leg["screen"]["seeds"][0]
     for seeds, stride in (([first + i for i in range(4)], 4),                        # the old screen
-                          (filled["screen"]["seeds"], SVS.SCREEN_STRIDE[0] - 1),      # a stride below the band
-                          (filled["screen"]["seeds"], SVS.SCREEN_STRIDE[1] + 1),      # and above it
-                          (filled["screen"]["seeds"][1:] + [first + 16], 8),          # indices not the next ones
+                          (leg["screen"]["seeds"], SVS.SCREEN_STRIDE[0] - 1),         # a stride below the band
+                          (leg["screen"]["seeds"], SVS.SCREEN_STRIDE[1] + 1),         # and above it
+                          (leg["screen"]["seeds"][1:] + [first + 16], 8),             # indices not the next ones
                           (list(SVS.screen_range(SVS.SCREEN_SEED_COUNT[1])) + [first + 32], 8)):   # 33 indices
-        off = copy.deepcopy(filled)
+        off = copy.deepcopy(leg)
         off["screen"].update(seeds=seeds, start_stride=stride)
         with pytest.raises(SV.SpecRefused, match="E-326"):
             SV.load_spec(f"```survey-spec\n{json.dumps(off)}\n```\n")
-    unscreened = copy.deepcopy(filled)
+    unscreened = copy.deepcopy(leg)
     unscreened.pop("screen")                               # m-2: F-13's runner reads a declared screen, or nothing
     with pytest.raises(SV.SpecRefused, match="declares its screen"):
         SV.load_spec(f"```survey-spec\n{json.dumps(unscreened)}\n```\n")
     assert SV.W42_RULE == "W42-R2", "Q-215's merge rebound the survey to W42-R2 (6289f87)"
     assert filled["objective"]["rule_id"] == SV.W42_RULE
-    body = json.dumps(filled, indent=2)
-    got = SV.load_spec(f"```survey-spec\n{body}\n```\n")
-    assert got.survey_n == 512 and got.rounds == 8 and got.candidates == 4 and got.z == 2.0
+    got = SV.load_spec(f"```survey-spec\n{json.dumps(leg, indent=2)}\n```\n")
+    assert got.survey_n == 81 and got.method == "grid" and got.candidates == 2 and got.z == 2.0
     placeholders = [m for m in re.findall(r'"<\.\.\.>[^"]*"', text)]
     assert len(placeholders) >= 12, "the build's and W42-R1's values are left visibly blank"
 
 
 def test_the_count_is_a_product_and_a_number_equal_to_the_spec(text: str) -> None:
+    """Q-279 (text 3, the screen stage only): the grid's product, every later stage at zero cells, the bound the grid's
+    81, each written as a product and a number equal to the block's sizes."""
     s = _spec(text)
-    n, r, b = s["survey"]["n"], s["rounds"]["count"], s["rounds"]["batch"]
+    g, n = s["grid"], s["survey"]["n"]
+    cells = len(g["schedules"]) * len(g["levels"]) ** 3
+    assert n == cells == 81 and s["survey"]["max_proposals"] == n and s["rounds"]["count"] == 0
+    assert g["stop_after"] == "screen"
     sec = _flat(_section(text, 13))
-    assert f"the rounds' {r} x {b} = {r * b} designs, so `k_cells` = {n} + {r * b} = {n + r * b} designs read" in sec
-    assert s["survey"]["max_proposals"] == 64 * n and f"at most 64 x {n} = {64 * n} proposals" in sec
-    assert f"at most {s['finalists']['candidates']} more cells" in sec
-    assert f"**{n} designs**" in _flat(_section(text, 6)) and f"**{r} rounds of {b} designs each**" in _flat(
-        _section(text, 6))
+    assert "`k_cells` = 3 x 3 x 3 x 3 = 81 designs read" in sec and "the grid's proposals: exactly its 81 cells" in sec
+    assert "**the screen stage only**" in sec and "so each adds 0 cells" in sec
+    assert f"**the bound on every design cell of this search:** {n} x 1 = {n}, each cell read once" in sec
+    assert "81 + 18 + 4 + 16 = 119" not in sec
+    assert f"**{n} designs**" in _flat(_section(text, 6))
 
 
 # ------------------------------------------------------------------------------------------------------- seeds
@@ -605,43 +663,45 @@ def test_the_lint_is_clean_and_its_pin_errors_are_the_placeholders(text: str) ->
 
 
 def test_the_screen_and_the_deciding_size_are_declared(text: str) -> None:
-    """The lead's addition on Q-214: the early rounds' seeds and start stride, the promotion and the precision each size
-    gives, fixed before any read."""
+    """The lead's addition on Q-214, at text 3 (Q-279): the screen's seeds and start stride, the deciding size's
+    stride, the promotion and the precision each size gives, fixed before any read."""
     s = _spec(text)
     sc = s["screen"]
     sel, rer, scr = set(s["protocol"]["seeds"]), set(s["finalists"]["reread_seeds"]), set(sc["seeds"])
     from extended import survey as SV, survey_seeds as SVS
 
-    # E-326 (3), the lead's choice (E-329 (6)): 16 indices, the coin role's next above its fixed ranges, every 8th start
+    # E-326 (3): 16 indices, the coin role's next above its fixed ranges; text 3: every 10th start, the band's coarsest
     assert sc["seeds"] == list(SVS.screen_range(16)), "the screen's own indices (B-3), as screen_range gives them"
     assert min(sc["seeds"]) == max(rer) + 1, "the coin role's next indices above the re-read range"
-    assert SVS.check_screen_size(sc) == {"seeds": 16, "start_stride": 8}
+    assert SVS.check_screen_size(sc) == {"seeds": 16, "start_stride": 10}
+    assert SVS.SCREEN_STRIDE[0] <= sc["start_stride"] <= SVS.SCREEN_STRIDE[1]
     assert not (scr & sel) and not (scr & rer) and not (sel & rer), "the three index ranges are disjoint (B-3)"
-    assert sc["start_stride"] == 8 and sc["start_offset"] == 0 and sc["promote"] == 32
+    assert sc["start_stride"] == 10 and sc["start_offset"] == 0 and sc["promote"] == 8
+    assert s["protocol"]["start_stride"] == 5 and s["protocol"]["start_offset"] == 0
+    assert s["protocol"]["start_stride"] < sc["start_stride"], "the deciding size reads more starts than the screen"
     assert s["parts"]["runner"]["id"] == SV.TOPSTEP_RUNNER, "the block names the runner whose spec is band-checked"
     SVS.check_spec_seeds(_filled(s))                           # the block's seeds and screen, as load_spec checks them
-    assert sc["roles"] == ["survey"] + [f"round-{i}" for i in range(1, 5)]
-    assert s["rounds"]["count"] == 8 and s["rounds"]["batch"] >= sc["promote"]
+    assert sc["roles"] == ["survey"] and s["rounds"]["count"] == 0
     sec = _flat(_section(text, 6))
-    for x in ("**the screen size**, for the survey and rounds 1 to 4, **inside E-326 (3)'s band**", "**every 8th start**",
+    for x in ("**the screen size**, for the grid's cells and the probes, **inside E-326 (3)'s band**",
+              "**every 10th start**",
               "the seed indices **80 to 95** (16 indices of its own, the coin role's next above the re-read range, "
-              "exactly `survey_seeds.screen_range(16)`", "(start stride 8, offset 0)",
+              "exactly `survey_seeds.screen_range(16)`", "(start stride 10, offset 0)",
               "**The run checks the declared size against the band at load** (the red team's m-2)",
-              "**the deciding size**, for rounds 5 to 8", "**the promotion**, between round 4 and round 5",
+              "**the deciding size**, for the promotion's re-read and every finalist rule",
+              "on **every 5th start** (the protocol's `start_stride` 5, offset 0; text 3)",
+              "**the promotion**, after the grid's screen",
               "**the finalist candidates are ranked only among deciding-size readings**",
               "MDE(n) = (z_0.95 + z_power) sigma / sqrt(n)",
-              "**the screen's MDE is the square root of 8 times the deciding size's**",
-              "sqrt((16 x 1) / (16 x 1/8))", "the screen's 16 seed indices on every 8th start",
-              "each on 16 seed indices times an eighth of the starts", "**a build requirement** (the head's item 3):"):
+              "**the screen's MDE is the square root of N(5) / N(10) times the deciding size's**",
+              "The screen's n is 16 N(10), the deciding size's 16 N(5)", "**a build requirement** (the head's item 3):"):
         assert x in sec, x
-    for gone in ("80 to 83", "every 4th start", "a quarter of the starts", "four times the deciding"):
+    for gone in ("80 to 83", "every 4th start", "a quarter of the starts", "four times the deciding",
+                 "rounds 1 to 4", "rounds 5 to 8", "the square root of 8 times"):
         assert gone not in sec, gone
-    # the stated ratio is the arithmetic of the declared sizes: sqrt((16 seeds x every start) / (16 seeds x an eighth))
-    full, scr = len(s["protocol"]["seeds"]) * 1.0, len(sc["seeds"]) / sc["start_stride"]
-    assert full / scr == 8.0 and f"the square root of {int(full / scr)} times" in sec
-    assert "on an eighth of the start days and 16 coin seeds of their own" in _flat(_section(text, 0))
+    assert "16 coin seeds on every 10th start day" in _flat(_section(text, 0))
     assert "never a screen reading, section 6" in _flat(_section(text, 7))
-    assert "the promotion: 32 screened cells re-read at the deciding size" in _flat(_section(text, 13))
+    assert "a promotion of 8" in _flat(_section(text, 13))     # Q-279: the full family's, text 3 the screen only
 
 
 # ------------------------------------------------------------------- text 2: the two reads' findings, each a test
@@ -687,7 +747,8 @@ def test_b1_w42r2_is_the_rule_everywhere(text: str) -> None:
     r2 = _git("show", "wt/wt-w42r2:extended/wave42_r2.py", check=False)
     if r2.returncode == 0:                                       # W42-R2's own text, where its branch is present
         assert 'LimitSpec("net_month_12_p50", "(12)", NET12_KEY, "floor", YEAR, "p50"' in r2.stdout
-    assert "one for each of W42-R2's seven limits" in _flat(_section(text, 6))
+    assert "the limits act as floors and limits at their point estimates on the readings" in _flat(
+        _section(text, 6))                                       # Q-279: no surrogate, so no per-limit model
     assert "the seven limit measures" in _spec(text)["protocol"]["sha256"]
     head = _head(text)
     for x in ("`extended/wave42_r2.py`", "`scripts/wave42_r2_apply.py`", "`results/w42_r2_values.csv`",
@@ -711,7 +772,7 @@ def test_b2_the_keep_rule_is_the_point_estimate_and_the_gate_models_the_pipeline
     assert "by more than delta\\* at the t threshold" not in order
     gate = _flat(_section(text, 9))
     assert "**The gate simulates the whole selection pipeline**" in gate
-    for stage in ("the screen at its size with its floors", "the promotion", "the deciding size", "the top-4 cut",
+    for stage in ("the screen at its size with its floors", "the promotion", "the deciding size", "the top-2 cut",
                   "the point-estimate keep rule and the plateau (a candidate refused when a plateau neighbour fails a "
                   "gate, as `survey.choose_finalists` does), **the planted design's neighbours planted with it**",
                   "and then the held-out pass line"):
@@ -771,7 +832,10 @@ def test_b6_the_major_news_list_is_declared_and_its_calendars_cover_the_search_y
     assert "the count refuses any day its calendars do not cover" in row
     assert "BEA's GDP releases, whose calendar exists in neither this repository nor the vendored tree" in row
     assert "a refusing count on the taken-trade log" in row and "built with a planted violation that fails it" in row
-    assert "**no verified news window reaches Topstep's accounts**" in _flat(_section(text, 4))
+    s4 = _flat(_section(text, 4))                       # Q-279 fix round (m-1, m-2): the news-window row now arises
+    assert "**under text 3 this row arises for every window of the operator's news rule**" in s4
+    assert "**the flatten is the house's rule** (CHARTER 4, E-210, E-223 M-4" in s4 and "**not Topstep's**" in s4
+    assert "**no verified news window reaches Topstep's accounts**" not in s4
 
 
 def test_the_deciding_files_cover_the_import_closure(text: str) -> None:
@@ -860,14 +924,14 @@ def test_k_max_is_the_loaded_spaces(text: str) -> None:
     built = SP._narrow(sp, {k: list(v) for k, v in sources.items()}, SP.HELD, ["S2"])
     assert SP.k_max(built) + 2 * len(set(sources) - has_s1) == total, "the text's count is the built space's"
     assert SP.K_MAX_DECLARED == 75 and total <= SP.K_MAX_DECLARED
-    s7 = _flat(_section(text, 7))
-    assert "**k_max = 75**" in s7 and "4 x 75 = 300" in _flat(_section(text, 13))
-    assert "22 + 4 x 10 + 11 = 73 at most" in s7 and "**75 is kept as the declared bound** (`survey_parts.K_MAX_DECLARED`)" in s7
-    assert "the built space's count is `survey_parts.k_max`" in s7 and "23 + 4 x 10 + 11 = 74 at most;" not in s7
+    # Q-279 (text 3): the space above stays the loaded one, but the plateau steps the grid: k_max is the grid's
+    s7, s13 = _flat(_section(text, 7)), _flat(_section(text, 13))
+    assert "**k_max = 8**" in s7 and "6 tested and 2 beside, 6 + 2 = 8" in s7 and "2 x 8 = 16 plateau cells" in s13
+    assert "**k_max = 75**" not in s7 and "4 x 75 = 300" not in s13
     # Q-246: the tolerance's k is the tested neighbourhood's (`test_q246_the_plateau_steps_continuous_and_integer_levers_only`)
-    assert "plateau.critical_value(0.05, 44, 16)" in s7 and "plateau.critical_value(0.05, 44, 16)" in _spec(text)[
+    assert "plateau.critical_value(0.05, 6, 16)" in s7 and "plateau.critical_value(0.05, 6, 16)" in _spec(text)[
         "plateau"]["rule"]["tolerance_se"]                                     # Q-247 item 2: the plateau's 16
-    assert "768 + 4 + 300 = 1072" in _flat(_section(text, 13))
+    assert "81 x 1 = 81" in s13                                       # the screen stage only
     assert _spec(text)["parts"]["space"]["params"].get("design_wide") == ["S2"]
 
 
@@ -881,10 +945,10 @@ def test_the_minors_of_both_reads(text: str) -> None:
     assert "**c_u**, the design note's 2.2 (a) item 4" in _flat(_section(text, 8))
     assert "the vendored engine's reading" in next(r for r in _rows(_section(text, 3)) if r[0] == "A9")[4]
     s6 = _flat(_section(text, 6))
-    for x in ("`kappa`, the lower confidence bound's width", "`p_feasible`, its feasibility threshold", "(`centres`)",
-              "(`local`,", "**The protocol's horizon is 0 sessions**",
-              "**A departure from CHARTER 3.3 (d)'s \"constrained, multi-objective\" form, stated**",
-              "**each design is read at the screen size**", "**Its edge cases:** fewer than 32 passers promote every",
+    for x in ("**The surrogate: none** (text 3)", "**The rounds: none** (text 3)",       # Q-279: no surrogate keys
+              "**The protocol's horizon is 0 sessions**",
+              "**a departure from CHARTER 3.3 (b) to (d), stated for the lead's ruling**",
+              "**each design is read at the screen size**", "**Its edge cases:** fewer than 8 passers promote every",
               "**are applied on the deciding-size reading before ranking**",
               "`survey._keep`", "`survey.finalist_candidates`", "`survey.run_rounds`", "`survey.read_design`"):
         assert x in s6, x
@@ -1071,7 +1135,8 @@ def test_v2_the_minors(text: str) -> None:
     assert "deciding-size screen" not in f
     assert "seeded by S2" not in f and "seeded by S0" not in f and "`SEED-2`'s fit" in f                     # m-13
     assert "a fresh H3-D part id registered for the successor declaration" in s9
-    assert "each read on the re-read indices 16 to 79, paired with its candidate" in _flat(_section(text, 13))
+    assert "the re-read's 64 indices 16 to 79 on every 5th start" in _flat(
+        _section(text, 6))                                       # Q-279: the latency probes, kept for the full family
 
 
 # ------------------------------------------ the lead's ruling on the third read's V3-B1 (E-308) and its minors
@@ -1252,7 +1317,7 @@ def test_e325_b1_the_unsteppable_lever_and_the_unreadable_candidate(text: str) -
                 "A12 above zero (A10 and A4)", "A10 at `house_stop` or `house_zero` (A12)", "A4 at `naf` (A12)"):
         assert cls in s7, cls
     assert "**The plateau stage is the plateau function as built** (E-325 (3)): `plateau.check` itself runs" in s9
-    assert "single-component and RL3 designs are among the plants" in s9
+    assert "single-component designs (NY AM alone) are among the plants, as is RL3's probe cell" in s9   # Q-279
     assert "a candidate refused when a plateau neighbour fails a gate" in s9                    # n-5 kept
     # the code the text names
     assert callable(PL.lever_reads)
@@ -1275,7 +1340,9 @@ def test_e325_2_b_i3_the_head_statuses_and_item_3s_reading_call(text: str) -> No
     assert "every survey reading, of a design or a baseline, runs at the causal threshold" in s1
     assert isinstance(SRP.VENDORED_D318, str)
     items = _head_items(text)
-    assert sorted(items) == list(range(1, 14))                   # Q-247: item 13, the runtime
+    assert sorted(items) == list(range(1, 16))                   # Q-247: item 13; Q-279: items 14 and 15
+    for n in (14, 15):
+        assert "**status: owed**" in items[n], n
     for n, body in items.items():
         assert "**status: done**" in body or "**status: owed**" in body or "**status: the count done**" in body, n
     for n in (9, 10):
@@ -1405,7 +1472,7 @@ def test_e329_the_table_gate_and_its_recorded_differences(text: str) -> None:
               "`survey_reading.World.coin`", "`survey_seeds.identity_coin`, part SV-I"):
         assert x in s12, x
     assert SVS.ROLE_USE[SVS.IDENTITY_ROLE][1] == frozenset({"SV-I"}) and SVS.identity_coin()[1] == SVS.PARTS["SV-I"]
-    assert "the list's items 1 to 13" in s14
+    assert "the list's items 1 to 15" in s14
     s16 = _flat(_section(text, 16))
     assert "the reading call's round:" in s16 and "E-329 (5), (6)" in s16
 
@@ -1468,25 +1535,27 @@ def test_q246_the_plateau_steps_continuous_and_integer_levers_only(text: str) ->
 
     s6, s7, spec = _flat(_section(text, 6)), _flat(_section(text, 7)), _spec(text)
     rule = spec["plateau"]["rule"]
-    assert rule["categoricals"] == PL.BESIDE and "plateau.critical_value(0.05, 44, 16)" in rule["tolerance_se"]
+    assert rule["categoricals"] == PL.BESIDE and "plateau.critical_value(0.05, 6, 16)" in rule["tolerance_se"]
     assert "(read beside)" in rule["steps"]
     PL.PlateauRule(steps={"x": 1.0}, radius=1, tolerance_se=1.0, margin=0.0, side="worse", min_share=1.0,
                    min_neighbours=1, min_per_lever=1, categoricals=rule["categoricals"])   # the code takes the word
-    for x in ("**it steps continuous and integer levers only**", "`plateau.critical_value(0.05, 44, 16)`",
-              "**k = 44**", "14 + 5 x 6 = 44", "`survey_parts.K_STEPPED_DECLARED` (44, met exactly)",
+    for x in ("**it steps the grid's searched levers only**", "`plateau.critical_value(0.05, 6, 16)`",
+              "**k = 6**", "three levers, two each, 3 x 2 = 6",
               "**a categorical or on/off lever is read and reported beside, never a refusal**",
               "**after the verdict is fixed**", "`PlateauVerdict.beside`", "**never counted**",
               "**never a refusal of the candidate**", "**kept out of the finalist order rule**",
-              "**what it costs:** a history peak lying wholly along a categorical direction is no longer tested",
+              "**what it costs:** a history peak lying wholly along the schedule is no longer tested by any plateau",
               "accepted when every tested neighbour read holds",
               "no neighbour that could be read is excused", "the held-out test, not the plateau, bounds the verdict"):
         assert x in s7, x
     assert "no safeguard is weakened" not in s7 and "every active lever stepped" not in s7          # m-1
     assert "plateau.critical_value(0.05, 75, 64)" not in s7 and "plateau.critical_value(0.05, 75, 16)" not in s7
-    assert "plateau.critical_value(0.05, 44, 64)" not in s7                   # Q-247 item 2: never the 64
+    assert "plateau.critical_value(0.05, 6, 64)" not in s7                    # Q-247 item 2: never the 64
+    assert "plateau.critical_value(0.05, 44, 16)" not in s7                   # Q-279: the grid's k, not the space's
     assert "**and never on a plateau reading**" in s6
     assert "The plateau's categorical cells read beside (section 7, Q-246) are never in it" in s6
-    # the tested k on the loaded space (S1's slot dimensions added where this tree lacks its git-ignored file)
+    # the tested k on the loaded space of texts 1 and 2 (S1's slot dimensions added where this tree lacks its
+    # git-ignored file): a statement about the space and the build's constant, kept; text 3's plateau steps the grid
     sources = {"evening": ("p14",), "asia": ("p14",), "london": ("p14",), "ny_am": ("p14", "rl3"), "ny_pm": ("p14",)}
     sp = SS.from_lever_space(slots={k: 1 for k in sources})
     has_s1 = {d.name.split(".")[0] for d in sp.dims if d.name.endswith(".S1")}
@@ -1553,9 +1622,10 @@ def test_q246_the_red_teams_minors_m2_to_m4_are_stated(text: str) -> None:
 def test_q246_p2_8_and_the_fix_checks_minors(text: str) -> None:
     """P2-8 (wording); the fix check's m-1 (above), m-2, m-4 and m-5; the section 16 row."""
     s6, s12, s14, s16 = (_flat(_section(text, n)) for n in (6, 12, 14, 16))
-    assert "**It is a local search, not a map of the space** (P2-8 of the external audit, E-340 (2))" in s6
-    assert "a region no design reached is unknown, not judged poor" in s6
-    assert "(E-331 (1): screen 16 indices, stride 8, inside E-326 (3)'s band, the lead's;" in s6                 # m-4
+    assert "**What the grid maps** (P2-8 of the external audit, E-340 (2), carried to the grid)" in s6       # Q-279
+    assert "is unknown, not judged poor" in s6
+    assert ("(E-331 (1) set screen 16 indices, stride 8, inside E-326 (3)'s band, the lead's; text 3 proposes "
+            "stride 10, the band's coarsest, from cost alone") in s6                                         # m-4
     assert "Q-234's brief under E-329 (6)" not in s6
     assert "**A heavy check's verdict counts only while its cover is unchanged** (E-104's positional token rule" in s12
     assert "`identity_tokens.held`" in s12 and "`identity_cover.BASE`" in s12                                   # m-2
@@ -1797,3 +1867,398 @@ def test_q247_the_runtime_items_are_declared_before_the_pin(text: str) -> None:
     assert "**status: done** (Q-247: built), **but for the pilot's run, owed**" in items[13]
     assert "built and not run: heavy, the lead's, under the lock, before the pin" in items[13]
     assert (ROOT / "scripts" / "f13_pilot.py").is_file()
+
+
+# ------------------------------------------------------- Q-279 (text 3): the cost line, the round's standing, the
+# ------------------------------------------------------- real path scored and the operator's rulings of 2026-12-07
+
+
+def _cost_hours(workers: int) -> tuple[float, dict[str, float]]:
+    """Section 6's formula, every term a `call` row of the pilot's cost file (`wall_s` over `units`), N its manifest's
+    `all_starts`, the counts the block's: T(w) = S / w + W (w + 3) / 2, in hours, and each phase's serial hours."""
+    import csv
+    import math
+
+    rows = list(csv.DictReader(COST_FILE.open(encoding="utf-8")))
+
+    def g(label: str, metric: str) -> float:
+        hit = [float(r["value"]) for r in rows if r["kind"] == "call" and r["label"] == label and r["metric"] == metric]
+        assert len(hit) == 1, (label, metric)
+        return hit[0]
+
+    def pu(label: str) -> float:
+        return g(label, "wall_s") / max(1.0, g(label, "units"))
+
+    man = json.loads(Path(f"{COST_FILE}.manifest.json").read_text(encoding="utf-8"))
+    n_all = int(man["parameters"]["all_starts"] if "parameters" in man else man["all_starts"])
+    s = _spec(_lf(DRAFT))
+    d_s, r_s, b_s = pu("design:screen"), pu("real:screen"), pu("baselines:screen")
+    d_d, r_d, b_d = pu("design:deciding"), pu("real:deciding"), pu("baselines:deciding")
+    tab = g("table:design", "wall_s") + g("prune:screen", "wall_s")
+    world = g("world", "wall_s")
+    ns = lambda st: math.ceil(n_all / st)                                  # N(s): every s-th start from the first
+    k_sc, k_de = len(s["screen"]["seeds"]), len(s["protocol"]["seeds"])
+    u_s = k_sc * ns(s["screen"]["start_stride"])
+    u_d = u_p = k_de * ns(s["protocol"]["start_stride"])
+    u_r = len(s["finalists"]["reread_seeds"]) * ns(s["protocol"]["start_stride"])
+    G, M, C = s["survey"]["n"], s["screen"]["promote"], s["finalists"]["candidates"]
+    P, Lp, n_pl = C * 9, 2, 9                              # the full family's stages, priced beside, not run
+    ph = {"screen": G * (tab + u_s * (d_s + r_s)) + u_s * b_s,
+          "probes": P * (tab + u_s * d_s),
+          "baselines' real path": u_s * b_s * r_s / d_s,
+          "deciding": M * u_d * (d_d + r_d) + u_d * b_d,
+          "re-read": C * u_r * (d_d + r_d) + u_r * b_d,
+          "latency": C * Lp * (tab + u_r * (d_d + r_d)),
+          "plateau": C * n_pl * (tab + u_p * d_d) + u_p * b_d,
+          "stress": C * 2 * u_d * d_d}
+    run = ("screen", "baselines' real path")              # text 3 is the screen stage only (2026-12-07)
+    total = sum(ph[k] for k in run)
+    return (total / workers + world * (workers + 3) / 2) / 3600.0, {k: v / 3600.0 for k, v in ph.items()}
+
+
+def test_q279_the_cost_formula_holds_the_line(text: str) -> None:
+    """Section 6's T(2) at most 40 hours, recomputed from the pilot's committed cost rows and the block's counts; no
+    value of T typed in the text; every phase of the formula named in section 6's table."""
+    if not COST_FILE.is_file():
+        pytest.skip("the pilot's cost file is committed on master (E-368); absent in this checkout")
+    t2, phases = _cost_hours(COST_WORKERS)
+    t1, _ = _cost_hours(1)
+    print(f"T(2) = {t2:.2f} h, T(1) = {t1:.2f} h (the screen and the baselines' real path); every phase (serial h): " +
+          ", ".join(f"{k} {v:.2f}" for k, v in phases.items()))
+    assert t2 <= COST_LINE_H, f"T(2) = {t2:.2f} h above the {COST_LINE_H} h line"
+    assert t1 > t2
+    s6 = _flat(_section(text, 6))
+    for x in ("T(w) = S / w + W (w + 3) / 2", "| the screen | G (t + u_s (d_s + r_s)) + u_s b_s |",
+              "| the probes | P (t + u_s d_s) |", "| the baselines' real path | u_s b_s r_s / d_s |",
+              "| the deciding size | M u_d (d_d + r_d) + u_d b_d |", "| the re-read | C u_r (d_d + r_d) + u_r b_d |",
+              "| the latency probes | C x 2 x (t + u_r (d_d + r_d)) |",
+              "| the plateau | C n (t + u_p d_d) + u_p b_d |", "| the stress arms | C x 2 x u_d d_d |",
+              "T(2) at most 40 hours", "no value of T is typed here", "S the sum of **text 3's phases**",
+              "| G = 81 grid cells; **text 3** |"):
+        assert x in s6, x
+    assert not re.search(r"T\(\d\) ?= ?\d", text), "a value of T typed into the text"
+
+
+CHAIN_LINE_H = 48.0                                   # E-326's line for a prerequisite chain
+
+
+def _const(rel: str, pattern: str) -> int:
+    """A module-level integer constant read from the code's text (no import: the identities are heavy modules)."""
+    m = re.search(pattern, (ROOT / rel).read_text(encoding="utf-8"), flags=re.M)
+    assert m, (rel, pattern)
+    return int(m.group(1))
+
+
+def _chain_hours(workers: int, strided: bool) -> tuple[float, dict[str, float]]:
+    """Section 6's heavy checks before the first screen read (the red team's m-9, E-333), each term a `call` row of
+    the pilot's cost file or a constant of the code it names: I(w), the four clean runs, in hours, and each check's
+    serial hours."""
+    import csv
+    import math
+
+    rows = list(csv.DictReader(COST_FILE.open(encoding="utf-8")))
+
+    def g(label: str, metric: str) -> float:
+        hit = [float(r["value"]) for r in rows if r["kind"] == "call" and r["label"] == label and r["metric"] == metric]
+        assert len(hit) == 1, (label, metric)
+        return hit[0]
+
+    pu = lambda label: g(label, "wall_s") / max(1.0, g(label, "units"))            # noqa: E731
+    man = json.loads(Path(f"{COST_FILE}.manifest.json").read_text(encoding="utf-8"))
+    n_all = int(man["parameters"]["all_starts"] if "parameters" in man else man["all_starts"])
+    s = _spec(_lf(DRAFT))
+    d_s, b_d = pu("design:screen"), pu("baselines:deciding")
+    t = g("table:design", "wall_s") + g("prune:screen", "wall_s")
+    world = g("world", "wall_s")
+    stride = s["screen"]["start_stride"]
+    u_s = len(s["screen"]["seeds"]) * math.ceil(n_all / stride)
+    j = _const("extended/h4_audit.py", r"^H4_J: int = (\d+)")
+    n_i = _const("identity/screen_identity.py", r"^SAMPLE = (\d+)")
+    n_c = _const("identity/stop_column_check.py", r"^SAMPLE = (\d+)")
+    k = _const("extended/resolution_range.py", r"^MAP_K_POINTS = (\d+)")
+    starts = math.ceil(n_all / stride) if strided else n_all
+    ph = {"B-I1, B-I2": 0.0, "B-I3": starts * j * b_d, "screen identity": (n_i + 2) * (t + u_s * d_s),
+          "stop-column check": (n_c + 2) * t, "map re-run": 5 * k * t}
+    runs = 4                                          # B-I1 to B-I3 in one run; the screen's; the stop columns'; the map
+    return (sum(ph.values()) / workers + runs * world * (workers + 3) / 2) / 3600.0, {a: v / 3600 for a, v in ph.items()}
+
+
+def test_q279_the_heavy_checks_are_costed_and_the_chain_holds_the_line(text: str) -> None:
+    """The red team's m-9 (E-333): the heavy checks before the first screen read are costed by section 6's table from
+    the pilot's rows and the code's constants; the declared chain I(2) + T(2) is inside E-326's 48-hour line, and the
+    strict B-I3 (every start), the reason for the stride, is printed beside it and never asserted (the re-read's
+    n-10)."""
+    if not COST_FILE.is_file():
+        pytest.skip("the pilot's cost file is committed on master (E-368); absent in this checkout")
+    t2, _ = _cost_hours(COST_WORKERS)
+    i2, checks = _chain_hours(COST_WORKERS, strided=True)
+    i2_strict, _ = _chain_hours(COST_WORKERS, strided=False)
+    print(f"I(2) = {i2:.2f} h strided, {i2_strict:.2f} h strict; chain {t2 + i2:.2f} h against {t2 + i2_strict:.2f} h; "
+          + ", ".join(f"{a} {v:.2f}" for a, v in checks.items()))
+    assert t2 + i2 <= CHAIN_LINE_H, "the declared chain above E-326's line"
+    # the strict chain is printed, never asserted against the line (the re-read's n-10: a margin, not a safeguard)
+    s6 = _flat(_section(text, 6))
+    for x in ("**The heavy checks before the first screen read, costed** (E-333's multiplier arithmetic; the red team's "
+              "m-9)", "| B-I3, at every start (the strict form, not declared) | N J b_d |",
+              "| **B-I3, as declared for text 3** | N(10) J b_d |", "| the screen's identity | (n_I + 2) (t + u_s d_s) |",
+              "| the stop-column check | (n_I + 2) t |", "| the map's re-run (the head's item 15 (d)) | 5 K t |",
+              "**B-I3 strided, for the lead's ruling**", "**What changes statistically:**", "the chain I(2) + T(2)"):
+        assert x in s6, x
+    assert "(**under text 3 every 10th start**, offset 0: section 6's costed stride" in _flat(_section(text, 1))
+    assert not re.search(r"I\(\d\) ?= ?\d", text), "a value of I typed into the text"
+
+
+def test_q279_the_minors_of_the_full_reread(text: str) -> None:
+    """The red team's full re-read of 73c82aa (n-1 to n-10) under the lead's rulings, each statement where it binds."""
+    head, items = _head(text), _head_items(text)
+    s0, s1, s2, s4, s5 = (_flat(_section(text, n)) for n in (0, 1, 2, 4, 5))
+    s6, s10, s11, s14 = (_flat(_section(text, n)) for n in (6, 10, 11, 14))
+    # n-1: the 2022-2023 share named as such
+    assert "**pooling hides nothing** (the re-read's n-1)" in head and "**Pooling hides nothing** (the re-read's n-1)" in s10
+    assert "**the 2022-2023 two-year resolution share**, recoverable exactly from the pooled share and the 2020 and " \
+        "2021 cells" in s2
+    assert "it is recorded for the trigger screen as 2022-2023's share, not as a diluted one" in s0
+    # n-2: the key split at source, the scan over the journal
+    i14 = items[14]
+    for x in ("**and over the checkpoint journal's records too**", "**a raw `unresolved_share`**",
+              "**(v') the gate's key split at source**", "`survey_screen.unresolved_key`'s value never leaves the gate",
+              "drops the 2022 and 2023 resolution groups at source"):
+        assert x in i14, x
+    assert "**the key split at source** (the re-read's n-2)" in s6
+    # n-3: the ledger gate; P-14 and every key of the year cells named
+    assert "(ix) the ledger gate** (the re-read's n-3)" in i14
+    assert "**P-14 as a baseline**" in s2 and "**that the run refuses to start without**" in s2
+    assert "the realised-risk share and the mean of realised over asked dollars, and trades per account-day" in s2
+    assert "**the ledger gate** (the re-read's n-3, the lead's ruling)" in s14
+    assert "**the run refusing to start without it**" in s14 and "**its 2022 and 2023 year cells, every key of them**" in s11
+    # n-4: P(win) from R-10's terminal law, its driftless test
+    assert "**P(win) = P(net > 0) under R-10's law**" in s10 and "never P(target) alone" in s10
+    assert "the lift's zero line** (the re-read's n-4): on synthetic driftless paths, time-limited trades included" in i14
+    # n-5: the calendar a hashed job key; the per-day day-kind check; the limits' footing
+    assert "**the calendar a hashed job key**" in i14 and "**and a per-day day-kind check**" in i14
+    assert "**The limits' footing** (the re-read's n-5)" in s1 and "E-015's condition" in s1
+    # n-6: the m-8 experiment is the full family's pin's
+    assert "**the full-scope family's pin**" in s5 and "**text 3's pin does not wait on it**" in s5
+    assert "is a condition of the pin (section 14 step" not in s5
+    # n-8: the closing rule, EIA listed, item 7's reason re-worded
+    assert "**The closing rule** (the re-read's n-8, the lead's ruling)" in s4 and "**a release on neither is out of " \
+        "scope**" in s4
+    assert "**EIA's Weekly Petroleum Status Report**" in s4
+    assert "under text 3 every release of section 4's calendars has a no-entry window whose start flattens" in items[7]
+    assert "a release on neither out of scope (the closing rule, the re-read's n-8)" in items[15]
+    # n-9: both sides of the no-harm floor
+    assert "**both sides of the no-harm floor**" in s10 and "the no-harm floor's as-traded side" not in s10
+    assert "**text 3's minors of the full re-read**" in _flat(_section(text, 16))
+
+
+def test_q279_the_round_tokens_equal_the_readers_constants(text: str) -> None:
+    """The re-read's n-7: the pinned text carries the round's built token forms, and the reader's constants equal
+    them. Text-only until item 15 (a) is built (the item stays owed); it binds once the reader holds the constants."""
+    i15 = _head_items(text)[15]
+    start = "`round-start: F-NN @ <its LF sha256> -- runner <the runner commit, 40 hex> -- <text>`"
+    closed = "`round-closed: F-NN @ <its LF sha256> -- <cause> -- <text>`"
+    causes = ("screen-read", "withdrawn", "defect-on-record")
+    assert start in i15 and closed in i15 and all(f"`{c}`" in i15 for c in causes)
+    assert "`tests/test_f13_draft.py` holding the reader's token constants equal to them" in i15
+    from extended import reader as RD
+
+    pats = {n: v for n, v in vars(RD).items() if isinstance(v, re.Pattern) and "round-" in v.pattern}
+    if not pats:
+        assert "**status: owed**" in i15, "the reader holds no round token, so item 15 must be owed"
+        return
+    sha, run = "a" * 64, "b" * 40
+    start_row = f"| E-999 | 2026-12-07 | round-start: F-13 @ {sha} -- runner {run} -- text |"
+    assert any(p.search(start_row) for p in pats.values()), "the reader's start token differs from the pinned form"
+    for c in causes:
+        row = f"| E-999 | 2026-12-07 | round-closed: F-13 @ {sha} -- {c} -- text |"
+        assert any(p.search(row) for p in pats.values()), f"the reader's closing token refuses the cause {c}"
+    bad = f"| E-999 | 2026-12-07 | round-closed: F-13 @ {sha} -- finalists-named -- text |"
+    assert not any(p.search(bad) for p in pats.values()), "a cause outside the pinned list is accepted"
+
+
+def test_q279_the_fix_round_of_the_red_teams_block(text: str) -> None:
+    """The red team's BLOCK of 4b3cb49 (cycle 1) and the lead's rulings: B-1 (the rule re-worded, the resolution
+    statistics pooled and ledgered, item 14's refusing tests), B-2 (one calendar for designs and baselines, CHARTER 4's
+    clause replaced), and m-1 to m-10, each stated where the note says."""
+    head, items = _head(text), _head_items(text)
+    s0, s1, s2, s3, s4 = (_flat(_section(text, n)) for n in (0, 1, 2, 3, 4))
+    s6, s10, s11, s14, s15 = (_flat(_section(text, n)) for n in (6, 10, 11, 14, 15))
+    # B-1 (b): the resolution statistics pooled for 2022-2023, ledgered before they are produced
+    pooled = ("**are reported pooled over 2020-2023 only, never per year for 2022 or 2023**")
+    assert pooled in head and pooled in s10
+    assert "**the 2022-2023 share of every grid cell and of P-14 (and of `rl3`, wherever a later reading reads it) is " \
+        "entered under that name in the trigger screen's exposure ledger (Q-280) before it is produced**" in head
+    assert "**For the trigger screen's exposure ledger (Q-280)**" in s2 and "`results/f13_resolution_map.csv`" in s2
+    assert "**its year cells 2020 and 2021 only and its terciles on those years' trades" in s11
+    assert "**entered by name in the trigger screen's exposure ledger before they are produced**" in s11
+    assert "a refusal recorded as `unresolved_share` in \"a search year\" with no year 2022 or 2023 named**" in s6
+    # B-1 (c): item 14's refusing tests, and no real path on the screen's protocol
+    i14 = items[14]
+    for x in ("**on the real path's own protocol, block 2020-01-02 to 2021-12-31**", "(i) `survey_reading.real_output` "
+              "takes the real path's own protocol", "refuses a block ending after 2021-12-31",
+              "a planted 2022 fact refusing at `real_arms`", "(iii) the real path's horizons are counted to that block's "
+              "end (`survey.check_horizons` and `starts_of`", "(iv) the baselines' real path runs on that protocol",
+              "(v) **a report scan**", "(vi) **one calendar:**", "(vii) **the job-diff test:**"):
+        assert x in i14, x
+    assert "read once on the screen's protocol" not in i14 and "read once, on the screen's protocol" not in s10
+    assert "**on the real path's own protocol** ((b'); section 6's cost row)" in s10
+    # m-4: the lift's definitions; m-5: the 2020-only disclosure
+    for x in ("**at the real-path trade's own fill, room c and costs**", "**the exit-state probabilities of R-10's law "
+              "from sigma and T read on bars closed before the fill**", "**each dimension on the real path's common "
+              "start set E_h**", "every R outcome is **net**", "**a real win** is a trade whose net outcome in R is above "
+              "zero", "**Its disclosure** (the red team's m-5)", "**the E_h counts of every horizon are printed beside "
+              "the order**"):
+        assert x in s10, x
+    assert "**the real-trade score's twelve-month parts rest on start days in 2020 only**" in s0
+    # B-2: one calendar; CHARTER 4's clause replaced; the old "designs only" difference gone
+    assert "**for designs and baselines alike** (the lead's ruling on the red team's B-2; section 4)" in head
+    assert "**CHARTER 4's BLS 07:35 CT and FOMC-day clause**" in head
+    for x in ("3.3 (b), (c) and (d)**", "**3.3 (g)**"):
+        assert x in head, x
+    assert "**designs and baselines alike** (the lead's ruling on the red team's B-2)" in s4
+    assert "**replaced for this round, for designs and baselines alike, by the operator's news rule**" in s4
+    assert "**under text 3 the registered calendars are read only by the identities B-I1 to B-I3:**" in s4
+    assert "**the designs only:**" not in s4 and "which can favour either side" not in s4
+    assert "**The four plans are read under the same news rule**" in s0
+    # m-1: the key's status, its structured fields (Q-284), the house's flatten
+    row = next(r for r in _rows(_section(text, 1)) if r[0] == "`tier1_news_window_bounds`")
+    assert "`status: changed`, `units: text`" in row[1] and "refused at this commit" in row[2]
+    assert "**which Q-284 adds on wt-firms with a parse test**" in row[3]
+    assert "**read through the key's structured fields**" in s4 and "Q-284" in items[15]
+    # m-2: the held calendars listed, each tracked and covering the search years; the missing ones a data item
+    held = ("vendor/stage2/data/releases_bls_all_2009_2025.csv", "config/calendar_fomc_minutes.csv",
+            "config/calendar_bea_gdp_releases.csv")
+    for f in held:
+        assert f"`{f}`" in s4, f
+        assert _git("ls-files", f).stdout.strip() == f, f"{f} is a tracked file"
+        days = re.findall(r"^\D{0,40}?(\d{4})-\d{2}-\d{2}", (ROOT / f).read_text(encoding="utf-8"), re.M)
+        assert SEARCH_YEARS <= set(days), f"{f} covers the search years"
+    bls = (ROOT / held[0]).read_text(encoding="utf-8")
+    assert re.search(r"^20\d\d-\d\d-\d\d,\w+,10:00 AM,", bls, re.M), "the BLS file holds its 10:00 ET releases"
+    assert "**\"any scheduled release\" read as every release of the calendars this repository holds**" in s4
+    assert "each **a declared data item** the build adds from its publisher's official schedule" in s4
+    assert "(c) **the release calendars the repository does not hold**" in items[15]
+    # m-3: the map re-run on 2020-2021 under the new calendar, the levels recomputed, the fallback
+    assert "**The map re-run for text 3**" in s3 and "**its map read on 2020-01-02 to 2021-12-31 only**" in s3
+    assert "**Where a span cannot be set from 2020 and 2021:**" in s3 and "**if NY AM is held off**" in s3
+    assert "(d) **the resolution map re-run**" in items[15]
+    # m-6: exploratory inputs, the full family's fresh seed block
+    assert "**Its readings are exploratory inputs**" in s15 and "`exploratory: true`" in s15
+    assert "(v) takes a fresh seed block, text 3's block being spent at its closing row" in s15
+    s9 = _flat(_section(text, 9))
+    assert "**the full-scope family takes a fresh seed block**" in s9 and "their roles are unchanged" not in s9
+    # m-8: the round's kind marker and tokens; m-9: what the pin waits on
+    assert "**by the non-member round's marker, of the kind `search-years-only round`**" in head
+    assert "**The code behind the refusal:**" in head
+    for x in ("`round-start: F-NN @ <its LF sha256> -- runner <the runner commit, 40 hex> -- <text>`",
+              "`round-closed: F-NN @ <its LF sha256> -- <cause> -- <text>`", "`screen-read`"):
+        assert x in items[15], x
+    assert "**What text 3's pin waits on** (the red team's m-9" in s14
+    assert "**Not** H3-D's declaration, the head's items 9 and 10" in s14
+    assert "**text 3's fix round**" in _flat(_section(text, 16))
+
+
+def test_q279_the_round_reads_the_search_years_only_and_spends_no_k(text: str) -> None:
+    """The operator's choice of 2026-12-07: text 3 runs no held-out test and spends no k; its finalists are the
+    full-scope family's inputs; sections 8 and 9 are kept to reuse and not run; text 3 is no member of F-HT until the
+    reader can tell it apart (the head's item 15, refusing the pin until then)."""
+    head = _head(text)
+    assert "**Text 3 is a search-years-only round**" in head and "**spends no k**" in head
+    assert "**The held-out years, from 2024-01-02 on, are never read by it.**" in head
+    s0 = _flat(_section(text, 0))
+    assert "It runs no sealed test and spends none of the sealed test's budget (no k)" in s0
+    assert "So nothing here is a pass." in s0
+    assert "**What this round is for**" in s0 and "a shakedown of the search" in s0
+    assert "**a map of which sessions, stop widths, reward-to-risk settings and risk levels resolve and pay on 2020 to " \
+        "2023**" in s0
+    s6 = _flat(_section(text, 6))
+    assert "**Text 3 runs the screen stage only**" in s6
+    for x in ("- **The probes** (**the full-scope family's, not run by this text**",
+              "- **The latency probes and the adoption rule** (**the full-scope family's, not run by this text**"):
+        assert x in "- " + s6.split("- ", 1)[1] or x in s6, x
+    assert "**Not run by this text** (text 3 is the screen stage only" in _flat(_section(text, 7))
+    s2 = _flat(_section(text, 2))
+    assert "**Text 3 never reads them**" in s2 and "**text 3 is not a member search.**" in s2
+    assert "**until it lands text 3's pin is refused**" in s2
+    assert "*Not run by this text*" in _flat(_section(text, 8)) and "*Not run by this text*" in _flat(_section(text, 9))
+    s10 = _flat(_section(text, 10))
+    assert "**Not run by this text**" in s10 and "the pass line below is **the full-scope family's**" in s10
+    assert "**Text 3 spends no k**" in _flat(_section(text, 13))
+    assert "**until it exists the survey does not run**" in _flat(_section(text, 14))
+    assert "**Text 3 carries nothing**" in _flat(_section(text, 15))
+    items = _head_items(text)
+    assert "**the reader tells a search-years-only round from a member**" in items[15]
+    assert "**status: owed**" in items[15]
+    s = _spec(text)
+    assert all(b[1] <= SEARCH_LAST for b in s["protocol"]["blocks"]) and s["protocol"]["horizon"] == 0
+
+
+def test_q279_the_real_path_is_scored_ranked_and_its_test_moved(text: str) -> None:
+    """The operator's correction of 2026-12-07: the pass line unchanged; every design and baseline scored on the real
+    path beside; the finalists ranked by it; the lift test moved to the full-scope family, its power recomputed."""
+    import math
+    from statistics import NormalDist
+
+    s10 = _flat(_section(text, 10))
+    for x in ("**The real path, scored**", "**the operator's correction of 2026-12-07**",
+              "**(a) The primary pass line is unchanged:**", "**(b) Every design and every baseline scored on the "
+              "real path, beside:**", "**the predictive lift, real less zero-edge, paired on the same fills**",
+              "**(c) The order shown to the user:** text 3 names no finalist, so its map is ordered",
+              "fixed by this rule now, before any reading",
+              "It is an order, never a cut", "**(d) The held-out test of the predictive lift moves to the full-scope "
+              "family**", "**At 1:1 the coin's win odds are near one half**",
+              "**so both a 47 % and a 45 % trigger show a negative lift; the order of (c) still ranks them**",
+              "the probes' real path is not read"):
+        assert x in s10, x
+    z = NormalDist().inv_cdf
+    var, d = 0.46 * 0.54, 0.02
+    for level, one, two in ((0.025, "4875", "9749"), (0.05, "3840", "7679")):
+        k = (z(1 - level) + z(0.8)) ** 2
+        assert str(math.ceil(k * var / d ** 2)) == one and str(math.ceil(2 * k * var / d ** 2)) == two, level
+    assert "**4875 independent trades for one trigger against a known value**" in s10
+    assert "**9749 trades each to compare two triggers** (3840 and 7679 at a level of 0.05)" in s10
+    assert "**Both are measured**" in _flat(_section(text, 0))
+    assert "**The real path beside every design and every baseline**" in _flat(_section(text, 11))
+    assert "**Text 3 also scores accuracy, beside**" in _flat(_section(text, 4))
+    assert "**the real-path scoring**" in _flat(_section(text, 6))
+    # the lead's constraint of 2026-12-07 (the trigger screen's red team B-1): no real-path outcome on 2022-2023 here
+    # re-worded at the fix round (the red team's B-1 (a), the lead's ruling): what can be enforced
+    rule = ("**The trigger side's walk on 2022 and 2023 is computed in memory only, as an input to the zero-edge "
+            "reading** (its fills, its clocks and its resolution: which law a trade takes")
+    never = ("**it is never read by a real-path reader** (`rebooked`, `as_walked`, the real path's `AS_TRADED`), "
+             "**never written to any file and never reported per trade or per year**, until the trigger screen "
+             "(`prereg/DRAFT_F-TS_trigger_screen.md`, Q-280) has its pin row")
+    head = _flat(_head(text))
+    assert rule in head and rule in s10 and never in head and never in s10
+    assert "is computed or reported by this text**" not in _flat(text), "the old, unenforceable rule is gone"
+    assert "**(b') The real path on 2020 and 2021 only**" in s10 and "**the 2022-2023 real-path part is deferred**" in s10
+    assert "block 2020-01-02 to 2021-12-31" in s10 and "unaffected (they remove direction)" not in s10
+    assert "**The zero-edge reading is not free of the trigger side**" in s10
+    assert "on 2020 and 2021 only (section 10 (b')" in _flat(_section(text, 11))
+
+
+def test_q279_the_operators_rulings_of_2026_12_07(text: str) -> None:
+    """A3 and the one-position rule the operator's; one shared cap of five live accounts for designs and baselines
+    (the engine's native joint cap, the mix free); the news window by its verified key, never typed into the block;
+    the maximum-size prohibition kept; no high-range filter; the payout request at its maximum."""
+    rows3 = _rows(_section(text, 3))
+    a3 = next(r for r in rows3 if r[0] == "A3")
+    assert "**the operator's own rule of 2026-12-07**" in a3[3] and "fees and slippage" in a3[3]
+    s1, s4 = _flat(_section(text, 1)), _flat(_section(text, 4))
+    assert "`accounts_max`" in s1 and "**\"5 accounts is 5 in total\"**" in s1
+    assert "the engine's native joint cap (`max_total_accounts`" in s1
+    assert "**but for the keys named on its rows, two rulings of 2026-12-07**" in s1 and "but for one argument" not in s1
+    assert "**every baseline is measured at the shared cap of five live accounts**" in s1
+    assert "**and on the designs' news calendar**" in s1 and "**Their own identity statement:**" in s1
+    assert "**A registered value changed**" in s1 and "**B-I1 to B-I3 stay identities at the registered values**" in s1
+    src = (ROOT / "vendor" / "stage2" / "propedge" / "campaign" / "lockstep.py").read_text(encoding="utf-8")
+    assert "max_total_accounts: a cap on live accounts of both kinds together" in src, "the joint cap is native"
+    assert "no two positions at once across accounts, the operator's own rule of 2026-12-07" in s4
+    for x in ("**the operator's news ruling of 2026-12-07**", "13613539", "18515544", "**no high-range filter**",
+              "<...> TIER1_WINDOW: the bounds of the key `tier1_news_window_bounds`",
+              "07:35:00 included", "the prohibition of maximum size into major news stays"):
+        assert x in s4, x
+    assert "tier1_news_window_bounds" not in json.dumps(_spec(text)), "the window is read from the key, not the block"
+    assert "| `tier1_news_window_bounds` |" in _section(text, 1)
+    s3 = _flat(_section(text, 3))
+    assert "**The payout request is not a lever:**" in s3 and "article 8284233" in s3
