@@ -48,6 +48,9 @@ from pathlib import Path
 
 import pytest
 
+#: Q-281: marked rather than exempt -- its measured exemption (tests/records_marker_exempt.txt) was voided by Q-281's
+#: LIGHT entry; the scan names it for the planted DECISIONS.md text it scans (it reads tests/*.py only)
+pytestmark = pytest.mark.records
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIRS = (("vendor", "stage2", "data", "bars"), ("vendor", "stage2", "data", "atlas"))
@@ -131,6 +134,11 @@ LIGHT: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
          "every input supplied (a synthetic bar manifest, Q-40 calendar and H2 flags under tmp_path) into a temporary "
          "--out-dir: nothing under the data read (by default the script reads the bar manifest's metadata, never a "
          "bar)"),),
+    "scripts/supply_probe.py": (
+        (("--end", "2024-01-02", "!--start"),
+         "refused by supply_probe.check_span (a held-out span) before any import of a reader or any read (Q-281)"),
+        (("--start", "2024-01-02"), "refused by supply_probe.check_span (a held-out span) before any import of a "
+                                    "reader or any read (Q-281)"),),
     "scripts/run_clean.py": (
         (("--name", "q237-m2-1-refusal-probe"),
          "E-328 m2-1's probe: refused before the lock, the checkout or any link to the data (pytest's variable in its "
