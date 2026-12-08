@@ -1986,7 +1986,8 @@ def _chain_hours(workers: int, strided: bool) -> tuple[float, dict[str, float]]:
 def test_q279_the_heavy_checks_are_costed_and_the_chain_holds_the_line(text: str) -> None:
     """The red team's m-9 (E-333): the heavy checks before the first screen read are costed by section 6's table from
     the pilot's rows and the code's constants; the declared chain I(2) + T(2) is inside E-326's 48-hour line, and the
-    strict B-I3 (every start) is the reason for the stride: its chain lies above it, as section 6 says."""
+    strict B-I3 (every start), the reason for the stride, is printed beside it and never asserted (the re-read's
+    n-10)."""
     if not COST_FILE.is_file():
         pytest.skip("the pilot's cost file is committed on master (E-368); absent in this checkout")
     t2, _ = _cost_hours(COST_WORKERS)
@@ -1995,7 +1996,7 @@ def test_q279_the_heavy_checks_are_costed_and_the_chain_holds_the_line(text: str
     print(f"I(2) = {i2:.2f} h strided, {i2_strict:.2f} h strict; chain {t2 + i2:.2f} h against {t2 + i2_strict:.2f} h; "
           + ", ".join(f"{a} {v:.2f}" for a, v in checks.items()))
     assert t2 + i2 <= CHAIN_LINE_H, "the declared chain above E-326's line"
-    assert t2 + i2_strict > CHAIN_LINE_H, "section 6 says the strict B-I3's chain lies above the line"
+    # the strict chain is printed, never asserted against the line (the re-read's n-10: a margin, not a safeguard)
     s6 = _flat(_section(text, 6))
     for x in ("**The heavy checks before the first screen read, costed** (E-333's multiplier arithmetic; the red team's "
               "m-9)", "| B-I3, at every start (the strict form, not declared) | N J b_d |",
@@ -2005,6 +2006,74 @@ def test_q279_the_heavy_checks_are_costed_and_the_chain_holds_the_line(text: str
         assert x in s6, x
     assert "(**under text 3 every 10th start**, offset 0: section 6's costed stride" in _flat(_section(text, 1))
     assert not re.search(r"I\(\d\) ?= ?\d", text), "a value of I typed into the text"
+
+
+def test_q279_the_minors_of_the_full_reread(text: str) -> None:
+    """The red team's full re-read of 73c82aa (n-1 to n-10) under the lead's rulings, each statement where it binds."""
+    head, items = _head(text), _head_items(text)
+    s0, s1, s2, s4, s5 = (_flat(_section(text, n)) for n in (0, 1, 2, 4, 5))
+    s6, s10, s11, s14 = (_flat(_section(text, n)) for n in (6, 10, 11, 14))
+    # n-1: the 2022-2023 share named as such
+    assert "**pooling hides nothing** (the re-read's n-1)" in head and "**Pooling hides nothing** (the re-read's n-1)" in s10
+    assert "**the 2022-2023 two-year resolution share**, recoverable exactly from the pooled share and the 2020 and " \
+        "2021 cells" in s2
+    assert "it is recorded for the trigger screen as 2022-2023's share, not as a diluted one" in s0
+    # n-2: the key split at source, the scan over the journal
+    i14 = items[14]
+    for x in ("**and over the checkpoint journal's records too**", "**a raw `unresolved_share`**",
+              "**(v') the gate's key split at source**", "`survey_screen.unresolved_key`'s value never leaves the gate",
+              "drops the 2022 and 2023 resolution groups at source"):
+        assert x in i14, x
+    assert "**the key split at source** (the re-read's n-2)" in s6
+    # n-3: the ledger gate; P-14 and every key of the year cells named
+    assert "(ix) the ledger gate** (the re-read's n-3)" in i14
+    assert "**P-14 as a baseline**" in s2 and "**that the run refuses to start without**" in s2
+    assert "the realised-risk share and the mean of realised over asked dollars, and trades per account-day" in s2
+    assert "**the ledger gate** (the re-read's n-3, the lead's ruling)" in s14
+    assert "**the run refusing to start without it**" in s14 and "**its 2022 and 2023 year cells, every key of them**" in s11
+    # n-4: P(win) from R-10's terminal law, its driftless test
+    assert "**P(win) = P(net > 0) under R-10's law**" in s10 and "never P(target) alone" in s10
+    assert "the lift's zero line** (the re-read's n-4): on synthetic driftless paths, time-limited trades included" in i14
+    # n-5: the calendar a hashed job key; the per-day day-kind check; the limits' footing
+    assert "**the calendar a hashed job key**" in i14 and "**and a per-day day-kind check**" in i14
+    assert "**The limits' footing** (the re-read's n-5)" in s1 and "E-015's condition" in s1
+    # n-6: the m-8 experiment is the full family's pin's
+    assert "**the full-scope family's pin**" in s5 and "**text 3's pin does not wait on it**" in s5
+    assert "is a condition of the pin (section 14 step" not in s5
+    # n-8: the closing rule, EIA listed, item 7's reason re-worded
+    assert "**The closing rule** (the re-read's n-8, the lead's ruling)" in s4 and "**a release on neither is out of " \
+        "scope**" in s4
+    assert "**EIA's Weekly Petroleum Status Report**" in s4
+    assert "under text 3 every release of section 4's calendars has a no-entry window whose start flattens" in items[7]
+    assert "a release on neither out of scope (the closing rule, the re-read's n-8)" in items[15]
+    # n-9: both sides of the no-harm floor
+    assert "**both sides of the no-harm floor**" in s10 and "the no-harm floor's as-traded side" not in s10
+    assert "**text 3's minors of the full re-read**" in _flat(_section(text, 16))
+
+
+def test_q279_the_round_tokens_equal_the_readers_constants(text: str) -> None:
+    """The re-read's n-7: the pinned text carries the round's built token forms, and the reader's constants equal
+    them. Text-only until item 15 (a) is built (the item stays owed); it binds once the reader holds the constants."""
+    i15 = _head_items(text)[15]
+    start = "`round-start: F-NN @ <its LF sha256> -- runner <the runner commit, 40 hex> -- <text>`"
+    closed = "`round-closed: F-NN @ <its LF sha256> -- <cause> -- <text>`"
+    causes = ("screen-read", "withdrawn", "defect-on-record")
+    assert start in i15 and closed in i15 and all(f"`{c}`" in i15 for c in causes)
+    assert "`tests/test_f13_draft.py` holding the reader's token constants equal to them" in i15
+    from extended import reader as RD
+
+    pats = {n: v for n, v in vars(RD).items() if isinstance(v, re.Pattern) and "round-" in v.pattern}
+    if not pats:
+        assert "**status: owed**" in i15, "the reader holds no round token, so item 15 must be owed"
+        return
+    sha, run = "a" * 64, "b" * 40
+    start_row = f"| E-999 | 2026-12-07 | round-start: F-13 @ {sha} -- runner {run} -- text |"
+    assert any(p.search(start_row) for p in pats.values()), "the reader's start token differs from the pinned form"
+    for c in causes:
+        row = f"| E-999 | 2026-12-07 | round-closed: F-13 @ {sha} -- {c} -- text |"
+        assert any(p.search(row) for p in pats.values()), f"the reader's closing token refuses the cause {c}"
+    bad = f"| E-999 | 2026-12-07 | round-closed: F-13 @ {sha} -- finalists-named -- text |"
+    assert not any(p.search(bad) for p in pats.values()), "a cause outside the pinned list is accepted"
 
 
 def test_q279_the_fix_round_of_the_red_teams_block(text: str) -> None:
@@ -2017,11 +2086,11 @@ def test_q279_the_fix_round_of_the_red_teams_block(text: str) -> None:
     # B-1 (b): the resolution statistics pooled for 2022-2023, ledgered before they are produced
     pooled = ("**are reported pooled over 2020-2023 only, never per year for 2022 or 2023**")
     assert pooled in head and pooled in s10
-    assert "**the pooled shares for `p14` (and for `rl3`, wherever a later reading reads it) enter the trigger screen's " \
-        "exposure ledger (Q-280) before they are produced**" in head
+    assert "**the 2022-2023 share of every grid cell and of P-14 (and of `rl3`, wherever a later reading reads it) is " \
+        "entered under that name in the trigger screen's exposure ledger (Q-280) before it is produced**" in head
     assert "**For the trigger screen's exposure ledger (Q-280)**" in s2 and "`results/f13_resolution_map.csv`" in s2
     assert "**its year cells 2020 and 2021 only and its terciles on those years' trades" in s11
-    assert "**its 2022 and 2023 year cells entered by name in the trigger screen's exposure ledger" in s11
+    assert "**entered by name in the trigger screen's exposure ledger before they are produced**" in s11
     assert "a refusal recorded as `unresolved_share` in \"a search year\" with no year 2022 or 2023 named**" in s6
     # B-1 (c): item 14's refusing tests, and no real path on the screen's protocol
     i14 = items[14]
@@ -2067,7 +2136,7 @@ def test_q279_the_fix_round_of_the_red_teams_block(text: str) -> None:
     bls = (ROOT / held[0]).read_text(encoding="utf-8")
     assert re.search(r"^20\d\d-\d\d-\d\d,\w+,10:00 AM,", bls, re.M), "the BLS file holds its 10:00 ET releases"
     assert "**\"any scheduled release\" read as every release of the calendars this repository holds**" in s4
-    assert "**is a declared data item** the build adds from its publisher's official schedule" in s4
+    assert "each **a declared data item** the build adds from its publisher's official schedule" in s4
     assert "(c) **the release calendars the repository does not hold**" in items[15]
     # m-3: the map re-run on 2020-2021 under the new calendar, the levels recomputed, the fallback
     assert "**The map re-run for text 3**" in s3 and "**its map read on 2020-01-02 to 2021-12-31 only**" in s3

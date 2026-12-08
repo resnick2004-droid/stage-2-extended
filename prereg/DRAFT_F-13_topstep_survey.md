@@ -55,8 +55,10 @@ the 2022-2023 part **deferred** to a later declared reading after that pin. **Th
 trigger side:** for a bracket whose w is not one, the share of trades resolved before a forced flatten moves with the
 trigger's direction (this text's red team, B-1), so **the resolution statistics** (the gate's `unresolved_share`,
 section 11's resolved share) **are reported pooled over 2020-2023 only, never per year for 2022 or 2023**, their year
-breakdown covering 2020 and 2021 only, and **the pooled shares for `p14` (and for `rl3`, wherever a later reading
-reads it) enter the trigger screen's exposure ledger (Q-280) before they are produced** (section 10 (b')). **The operator's rulings of 2026-12-07, cited where they bind:** one trade an
+breakdown covering 2020 and 2021 only; **pooling hides nothing** (the re-read's n-1): with the 2020 and 2021 cells
+beside it, the pooled share gives each cell's **2022-2023 share** exactly, so **the 2022-2023 share of every grid
+cell and of P-14 (and of `rl3`, wherever a later reading reads it) is entered under that name in the trigger screen's
+exposure ledger (Q-280) before it is produced**, and the run refuses until it is (sections 10 (b') and 14). **The operator's rulings of 2026-12-07, cited where they bind:** one trade an
 account a day (A3), the operator's own rule, to keep fees and slippage low; no two positions at once across
 accounts, the operator's own rule; five accounts by hand the workload ceiling (`accounts_max`), **five live in
 total, evaluations and funded together** ("5 accounts is 5 in total"), one shared cap for designs and baselines alike
@@ -223,8 +225,10 @@ reading, and the red team checks the diff (section 14 step 1).
      undeclared, or declared and absent), so once declared a BEA minute is never silently passed; and **until then a
      Topstep run refuses** (the red team's m-2 of `docs/reviews/Q246_REDTEAM_2026-12-03.md`): at its start, before any
      reading or once record (`survey.check_bea_declared` in `survey.run_survey`), and on every count
-     (`survey._news_one`) -- on BLS and FOMC days the void calendar already keeps every entry before the release minute,
-     so BEA's is the minute the floor exists for -- so **the pin's row must land BEA** (section 14 step 2);
+     (`survey._news_one`) -- under text 3 every release of section 4's calendars has a no-entry window whose start
+     flattens an open position, so the count is structurally zero there and stays a refusing check of the build (the
+     re-read's n-8; in texts 1 and 2 the void calendar kept every entry before the BLS and FOMC release minutes, so
+     BEA's was the minute the floor existed for) -- so **the pin's row must land BEA** (section 14 step 2);
   8. **this search's seed block** in its own module, `extended/survey_seeds.py` (E-313 (1): `extended/three_way_seeds.py`
      is one of H3's frozen build files, `h3a_report.H3_BUILD_FILES`; section 12); **status: done** (E-324);
   9. **the power gate's whole-pipeline simulation** (section 9), running the plateau function as built (E-325 (3));
@@ -288,11 +292,27 @@ reading, and the red team checks the diff (section 14 step 1).
      before any is written, refusing any real-path key (as-traded, reflected, the win rate, the realised
      reward-to-risk, the expectancy, the lift, the real-path composite) on a row or group dated 2022 or 2023, and any
      per-year resolution key (`unresolved_share`, the resolved share, a gate reason naming either year) of 2022 or
-     2023; (vi) **one calendar:** every arm -- every grid cell and every baseline's survey arm -- reads section 4's
-     one news calendar, a planted arm on another calendar refusing; (vii) **the job-diff test:** each baseline's
-     survey job equals its registered job key for key except the keys named on its rows (the joint cap's three
-     where they differ, and the calendar), the differing keys printed, any other difference refusing; **status:
-     owed** (no
+     2023, **and over the checkpoint journal's records too** (`extended/survey_parallel.py`'s journal, the re-read's
+     n-2), refusing there and in any report **a raw `unresolved_share`**, a planted report and a planted journal
+     record carrying the gate key's raw value each failing it; **(v') the gate's key split at source** (the re-read's
+     n-2, the lead's ruling): the gate keeps its maximum over the overall and every search year's share inside it,
+     and what any call returns, journals or reports carries only the pooled share, the 2020 and 2021 shares and one
+     pass/fail bit for the per-year line -- `survey_screen.unresolved_key`'s value never leaves the gate -- and the
+     reading call drops the 2022 and 2023 resolution groups at source, before its output is journaled; (vi) **one
+     calendar:** every arm -- every grid cell and every baseline's survey arm -- reads section 4's one news calendar,
+     **the calendar a hashed job key** (its name and the sha256 of every file it reads; the re-read's n-5), a planted
+     arm on another calendar refusing; (vii) **the job-diff test:** each baseline's survey job equals its registered
+     job key for key except the keys named on its rows (the joint cap's three where they differ, and the calendar),
+     the differing keys printed, any other difference refusing, **and a per-day day-kind check** (the re-read's n-5):
+     on every search-year day the survey arm's day kind -- the leaf, so the R, the registered plans read by day kind,
+     `h4_coin_source`'s `"b" if ctx.bls else "n"` among them -- equals the registered arm's, or the day kind is a
+     named changed key on that baseline's rows, a planted day whose kind moves with the calendar refusing; **(viii)
+     the lift's zero line** (the re-read's n-4): on synthetic driftless paths, time-limited trades included, the
+     mean per-trade R lift and the mean win-rate lift of section 10 (b) are zero within their simulation error, a
+     planted P(win) = P(target) failing it; **(ix) the ledger gate** (the re-read's n-3): the run refuses at its
+     start unless the lead's row recording section 2's ledger entries for the trigger screen, or the trigger
+     screen's pin row, exists in `DECISIONS.md` and is cited by id in the round's start row, a planted start row
+     without it refusing; **status: owed** (no
      code of text 3 is built: today's `survey.load_spec` refuses the block on its `grid` key, the refusal intended until
      this item lands, `tests/test_f13_draft.py`).
   15. **text 3's standing, the operator's news ruling and its data** (Q-279; the operator's choice and rulings of
@@ -300,7 +320,8 @@ reading, and the red team checks the diff (section 14 step 1).
      (a) **the reader tells a search-years-only round from a member**: the round's kind marker (the kind
      `search-years-only round`, the paragraph after the head's rulings) and its rows' tokens, each the first text of a
      decision row's third cell in the reader's positional form, the forms proposed here and fixed by the item's build
-     and its red team -- its pin row the reader's ordinary pin, counted as a pin but never as a member's hash row; its
+     and its red team, **the pinned text carrying the built forms** and `tests/test_f13_draft.py` holding the
+     reader's token constants equal to them once they exist (the re-read's n-7) -- its pin row the reader's ordinary pin, counted as a pin but never as a member's hash row; its
      start row `round-start: F-NN @ <its LF sha256> -- runner <the runner commit, 40 hex> -- <text>`, binding the
      runner commit as the go row's `runner` sub-form does (`go_runner` and `go_row_present` read for it) but never the
      membership event; its closing row `round-closed: F-NN @ <its LF sha256> -- <cause> -- <text>`, the causes
@@ -318,7 +339,8 @@ reading, and the red team checks the diff (section 14 step 1).
      closure re-check); every Topstep run refusing until a lead's row adopts the key's reading for this use and the
      loader reads it `verified`; (c) **the release calendars the repository does not hold** (section 4's list): each a
      declared data item, added from its publisher's official schedule, cited by page and read date under its own row,
-     covering the search years, before any bar is read; (d) **the resolution map re-run** under the new calendar on
+     covering the search years, before any bar is read -- the held calendars and section 4's list the complete set for
+     this round, a release on neither out of scope (the closing rule, the re-read's n-8); (d) **the resolution map re-run** under the new calendar on
      2020 and 2021 only, and the grid's spans recomputed from it by section 3's rule (section 3); **status: owed**
      (none is built; Q-284 is wt-firms'; until (a) lands text 3's pin is refused, and until (b) to (d) land every run
      is).
@@ -346,7 +368,9 @@ Two consequences, said plainly. First, a twelve-month score needs a start day wh
 2021, so **the real-trade score's twelve-month parts rest on start days in 2020 only** -- a year of unusually wide
 ranges -- and the map's real-trade order on those parts is 2020's order; the number of start days behind each part is
 printed beside it. Second, how often brackets finish before a forced exit carries a faint trace of the trigger's
-direction, so that share is shown for 2020 to 2023 pooled and year by year only for 2020 and 2021.
+direction, so that share is shown for 2020 to 2023 pooled and year by year only for 2020 and 2021 -- and since
+those three figures together give 2022-2023's share exactly, it is recorded for the trigger screen as 2022-2023's
+share, not as a diluted one, before this round produces it.
 
 **What is already answered, and fixed.** Stage 2 and this repository already settled most of the "account" dials:
 at most five accounts live at once in total, evaluations and funded accounts together (your ruling of 2026-12-07: "5
@@ -383,8 +407,10 @@ positions at once across accounts: both are yours, and every design keeps them. 
 will run, evaluations and funded accounts together, so no design and no baseline goes above five live. Trades are allowed on news days, but never inside a no-entry window around a
 scheduled release -- five minutes before to five minutes after: Topstep's own Tier 1 window for its major releases,
 and the same window around every other release on the calendars this repository holds (every Labor Department
-release, the Fed's statements and minutes, and the GDP releases); a release on no calendar held here, such as other
-agencies' 10:00 a.m. reports, is added from its official schedule before anything is read. **The four plans are read
+release, the Fed's statements and minutes, and the GDP releases); the releases on no calendar held here -- a
+declared list (section 4): the weekly oil-inventory report, the purchasing managers' surveys, the main Census,
+weekly-claims, income-and-spending and trade reports, and the two consumer-mood surveys -- are added from their
+official schedules before anything is read; a release on neither list is outside this round. **The four plans are read
 under the same news rule** as the designs, so the comparison stays fair. A position still open when a window starts
 is closed then: that is this project's own safety rule, not Topstep's (Topstep lets a position opened before the
 window stay open). Never full size into major news; no filter that skips high-range days.
@@ -451,7 +477,7 @@ with a closing row naming its map; nothing of it is rerun; a new question is a n
   | `hold_expiry_days` | this repository's record | **unstated: refused** | A9 (its two readings, section 3) |
   | `payout_request_amount_choice` | this repository's record | **unstated: refused** | A19 (held at `max`, section 3) |
   | `back2funded_fee_by_pricing_path` | this repository's record | **unstated: refused** | the combination A4 `naf` with A12 above zero (section 3) |
-  | `tier1_news_window_bounds` | Topstep's help centre, articles 13613539 and 18515544, read at the firm's pages by the lead's firms worker (2026-12-06); in the record on wt-firms (8e979fe) as `status: changed`, `units: text`, proposed in `docs/RULES_CURRENCY.md`; not in this branch's record | **not `verified` in the record: refused at this commit** (the red team's m-1) | the operator's news ruling (section 4): no new opening position inside the window, on the Combine and the XFA; **read only through its structured fields** -- the start and end offsets in minutes and the event list -- **which Q-284 adds on wt-firms with a parse test**, once a lead's row adopts the reading for this use and the loader reads the key `verified`; until both, text 3's pin is refused and every Topstep run refuses (the head's item 15 (b)) |
+  | `tier1_news_window_bounds` | Topstep's help centre, articles 13613539 and 18515544, read at the firm's pages by the lead's firms worker (2026-12-06); in this repository's record since E-373 (merged from wt/wt-firms 8e979fe) as `status: changed`, `units: text`, its value free text, entered in `docs/RULES_CURRENCY.md` | **not `verified` in the record: refused at this commit** (the red team's m-1) | the operator's news ruling (section 4): no new opening position inside the window, on the Combine and the XFA; **read only through its structured fields** -- the start and end offsets in minutes and the event list -- **which Q-284 adds on wt-firms with a parse test**, once a lead's row adopts the reading for this use and the loader reads the key `verified`; until both, text 3's pin is refused and every Topstep run refuses (the head's item 15 (b)) |
   | `tier1_news_events_restriction`, `economic_releases_list` | this repository's record | **changed: refused** | not read (`extended/modes_news.py` reaches no Topstep account through them); the news rule is section 4's, the major-news floor's list section 4's declared one |
   | `reset_rebill_push`, `dll_offer_status` | this repository's record; Stage 2's ledger | verified | the dropped A13, A14 (read only to drop them) |
 
@@ -535,7 +561,11 @@ with a closing row naming its map; nothing of it is rerun; a new question is a n
   holds each survey arm's job equal to its registered job key for key but for the named keys, printing the
   differing keys, any other difference refusing, so a survey arm with its named keys set back is the registered job
   B-I1 to B-I3 reproduce; the calendar's effect is reported beside, per baseline, as the share of its registered
-  offers the new calendar removes and the offers it adds.
+  offers the new calendar removes and the offers it adds. **The limits' footing** (the re-read's n-5): W42-R2's values
+  -- the limits, delta\*, sd\* -- were set from H4's baselines under their registered calendars, while text 3 reads the
+  baselines under the new one, so the map's limit estimates for the baselines rest on another footing than the one
+  the limits were set on; text 3 decides nothing, and for the full-scope family E-015's condition (a design equal to
+  the best baseline passes the limits) is to be re-checked on the new-calendar baselines.
 - **The same convention, and the one difference declared** (CHARTER 3.8; the route's re-read, m-4): the baselines
   keep their registered plans, so H4-B's readings and the early look read each trade at an R set by the account's
   state (the registered plans' leaves), while a design is read at its one w in every state. **The convention CHARTER
@@ -726,9 +756,13 @@ data not yet read (a purchase or the operator's setup).
   this text -- Q-263's `walk` log (per-design stop, target and flatten counts on the real path) and the registered
   resolution map `results/f13_resolution_map.csv` (trigger-side flatten counts by year, its gate key the largest of the
   overall and every search year's share), from which the old grid levels' upper ends (k\*(w), w_max) came; and text
-  3's run adds the pooled resolution shares of 2020-2023 and the zero-edge journey breakdown's 2022 and 2023 year
-  cells (section 11). Each is entered by name in that ledger before text 3's run produces it; the re-run map of the
-  head's item 15 (d) reads 2020 and 2021 only.
+  3's run adds, for every grid cell and for **P-14 as a baseline** (its trigger is `p14`; the re-read's n-3): **the
+  2022-2023 two-year resolution share**, recoverable exactly from the pooled share and the 2020 and 2021 cells (the
+  re-read's n-1: pooling hides nothing); and **the zero-edge breakdown's 2022 and 2023 year cells, every key of them**
+  -- the journey measures of `docs/MEASURES.md`, the realised-risk share and the mean of realised over asked dollars,
+  and trades per account-day (section 11). Each is entered by name in that ledger before text 3's run produces it, by
+  a lead's row (or the trigger screen's pin row) **that the run refuses to start without** (section 14; the head's
+  item 14 (ix)); the re-run map of the head's item 15 (d) reads 2020 and 2021 only.
 
   No range of this search is drawn from a whole-window reading: S1's range is Q-171's search-year reading
   (`results/s1_range.csv`, E-240, E-245), T7's forecast is fitted on the search years (`results/t7_forecast.csv`,
@@ -1082,7 +1116,7 @@ data not yet read (a purchase or the operator's setup).
   | realised risk within 10 % on at least 90 % of trades, in its allowance-capped form (E-022 (1), E-032) | the gate's realised-risk check on every design, **by the reading's pooled share, start-clustered** (Q-246, the operator's directive E-339 (2); re-declared at the red team's B-1, the lead's remedy (a)): every booked trade of every start and seed index of the reading, within 10 % of its capped intention or not, pooled; the design refused when **the pooled share falls below 90 % less `survey_parts.REALISED_Z` start-clustered standard errors**, one-sided at the level `survey_parts.REALISED_ALPHA` declared before any reading, never on one start or one unit (section 6) |
   | no entry before 07:35:00 CT on a BLS 08:30 release day; FOMC days out -- **replaced for this round, for designs and baselines alike, by the operator's news rule** (E-372 (6), two rows below; the lead's ruling on the red team's B-2, which the lead's row records as amending CHARTER 4 for this round); kept for the identities B-I1 to B-I3 and the playbook's live alerts | **under text 3 the registered calendars are read only by the identities B-I1 to B-I3:** every survey arm, design and baseline, reads one calendar, the operator's news rule (two rows below), through the schedule builder (the head's items 14 (vi) and 15 (b)), so the pairing with H4's coin source holds on one calendar. As registered: the void calendar, `extended/day_calendar.py` (Q-166), in the schedule builder, from the BLS 08:30 ET release days (`vendor/stage2/data/release_days_0830_2009_2025.csv`, `vendor/stage2/data/release_days_0830_2026.csv`) and the scheduled FOMC statement days (`vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv`, `vendor/stage2/config/sources/fomc_statements_2026q3.csv`) -- the five files `features.load_calendars` reads, for the search and held-out years alike --; in texts 1 and 2 **the schedule builder reads `day_calendar.day_context` for designs and baselines alike**, pairing with H4's coin source (under text 3 the identities' calendar only, above), and the share of offers removed for a research-only reason (`day_calendar.RESEARCH_ONLY`, known only after the alert) is reported beside per reading class; the playbook's live alerts use `alert_context` |
   | no entry and no fill inside a verified news window; a position open at its start flattened (E-202 (2)(a), E-200 R-1); limits cancelled at its start; the closed 08:30-08:59 window for every source (E-223 M-8); **the one news-flatten convention** (E-223 M-4), every source: the flatten books at the adverse extreme of the window's first bar less two ticks, or at the position's resting stop instead if that extreme reaches it (as a stop exit) -- the as-walked and as-traded readings' convention; the deciding reading takes R-10's stopped walk to the window's start | **under text 3 this row arises for every window of the operator's news rule** (the next row; the red team's m-2): a position open at a window's start is flattened by E-223 M-4's convention, limits are cancelled at its start, and the deciding reading takes R-10's stopped walk to the window's start; **the flatten is the house's rule** (CHARTER 4, E-210, E-223 M-4; the operator's through E-202 (2)(a)), **not Topstep's**: Topstep's pages let a position held before its Tier 1 window be kept and managed through it (the red team's m-1). `tier1_news_events_restriction` and `economic_releases_list` stay `changed` and unread (`extended/modes_news.py`); the closed window `triggers.CLOSED_FIRST` to `CLOSED_LAST` refused at sampling (`Space.check`'s `session` class); the deciding reading by R-10 (section 5). (Texts 1 and 2 read here that no verified news window reached Topstep's accounts, the BLS and FOMC exclusions of the row above holding instead, the house's enforcement for Topstep's accounts, no ledger key holding them.) |
-  | **the operator's news ruling of 2026-12-07** (E-372 (6); **for designs and baselines alike** it replaces the two rows above' BLS 07:35 CT and FOMC-day exclusions, CHARTER 4's clause, the lead's ruling on the red team's B-2): entries allowed on news days; **no entry inside a no-entry window around every scheduled release** -- **"any scheduled release" read as every release of the calendars this repository holds** (the red team's m-2, the lead's ruling): every timed BLS release of `vendor/stage2/data/releases_bls_all_2009_2025.csv` (its 08:30 ET and its 10:00 ET releases alike; the search years lie inside it), every scheduled FOMC statement (the three statement files of the row two above), the FOMC minutes (`config/calendar_fomc_minutes.csv`) and BEA's GDP releases (`config/calendar_bea_gdp_releases.csv`, read through its derived file as the head's item 7 says); EIA's two files (`vendor/stage2/config/sources/eia_wpsr_release_dates.txt`, with no times, and `vendor/stage2/config/sources/eia_wngsr_holiday_schedule.csv`, its exceptions for 2025 and 2026 only) give no timed calendar of the search years and are not read; **a release on no held calendar** -- the 10:00 ET releases of other publishers (for example ISM's surveys and the Census Bureau's) and the 08:30 ET releases of other publishers (for example the Labor Department's weekly claims and the Census Bureau's retail sales) -- **is a declared data item** the build adds from its publisher's official schedule, cited by page and read date under its own row, covering the search years, before any bar is read (the head's item 15 (c)) -- **nor inside Topstep's Tier 1 window** (Topstep's help-centre articles 13613539 and 18515544, read 2026-12-06: no new opening position from five minutes before to five minutes after the release -- CPI, NFP and the unemployment rate, and PPI at 07:30 CT, so 07:25 to 07:35; the FOMC decision at 13:00 CT, so 12:55 to 13:05; the FOMC press conference at 13:30 CT, so 13:25 to 13:35 -- on the Combine and the XFA alike; both ends inside, 07:35:00 included, the conservative reading of an unstated bound); **no high-range filter**: no design skips a day, a session or a year for its range (section 11's terciles are read beside only); the prohibition of maximum size into major news stays (the tier-1 row) | **the window, by key:** <...> TIER1_WINDOW: the bounds of the key `tier1_news_window_bounds` (section 1's key table), **read through the key's structured fields** -- its start and end offsets in minutes and its event list, which Q-284 adds on wt-firms with a parse test (the red team's m-1) -- never from its free text and never typed into the block; **every other release of the held calendars takes the same five minutes before to five minutes after** (the operator's "not when they occur", the lead's default of 2026-12-07), both ends inside; a position open at the window's start is flattened by the one news-flatten convention (the row above) -- **the house's rule, not Topstep's**; FOMC days are no longer out whole; **designs and baselines alike** (the lead's ruling on the red team's B-2): every grid cell and every baseline's survey arm reads this one calendar (the head's item 14 (vi)), the baselines' registered calendars kept for B-I1 to B-I3 only, and each baseline's share of its registered offers the new calendar removes, and the offers it adds, reported beside (section 1); the schedule builder's rule is the head's item 15 (b), owed, and **a run refuses until it lands, the key's structured fields are read `verified` and the calendars of item 15 (c) are added** |
+  | **the operator's news ruling of 2026-12-07** (E-372 (6); **for designs and baselines alike** it replaces the two rows above' BLS 07:35 CT and FOMC-day exclusions, CHARTER 4's clause, the lead's ruling on the red team's B-2): entries allowed on news days; **no entry inside a no-entry window around every scheduled release** -- **"any scheduled release" read as every release of the calendars this repository holds** (the red team's m-2, the lead's ruling): every timed BLS release of `vendor/stage2/data/releases_bls_all_2009_2025.csv` (its 08:30 ET and its 10:00 ET releases alike; the search years lie inside it), every scheduled FOMC statement (the three statement files of the row two above), the FOMC minutes (`config/calendar_fomc_minutes.csv`) and BEA's GDP releases (`config/calendar_bea_gdp_releases.csv`, read through its derived file as the head's item 7 says); EIA's two files (`vendor/stage2/config/sources/eia_wpsr_release_dates.txt`, with no times, and `vendor/stage2/config/sources/eia_wngsr_holiday_schedule.csv`, its exceptions for 2025 and 2026 only) give no timed calendar of the search years and are not read as they stand; **the missing calendars, listed** -- each **a declared data item** the build adds from its publisher's official schedule, at the time that schedule states, cited by page and read date under its own row, covering the search years, before any bar is read (the head's item 15 (c)): **EIA's Weekly Petroleum Status Report** (the re-read's n-8: scheduled, with a standard time and published exceptions); **ISM's** manufacturing and services reports; **the Census Bureau's** advance retail sales, advance durable goods, new residential construction, new residential sales, construction spending and factory orders; **the Labor Department's** weekly unemployment insurance claims; **BEA's** personal income and outlays and its international trade release with the Census Bureau; **the University of Michigan's** consumer sentiment; and **the Conference Board's** consumer confidence. **The closing rule** (the re-read's n-8, the lead's ruling): the held calendars and this list are the complete set of scheduled releases for this round; **a release on neither is out of scope**, stated as such, never added after a reading -- the list is set before any bar is read, for the lead's ruling before the pin -- **nor inside Topstep's Tier 1 window** (Topstep's help-centre articles 13613539 and 18515544, read 2026-12-06: no new opening position from five minutes before to five minutes after the release -- CPI, NFP and the unemployment rate, and PPI at 07:30 CT, so 07:25 to 07:35; the FOMC decision at 13:00 CT, so 12:55 to 13:05; the FOMC press conference at 13:30 CT, so 13:25 to 13:35 -- on the Combine and the XFA alike; both ends inside, 07:35:00 included, the conservative reading of an unstated bound); **no high-range filter**: no design skips a day, a session or a year for its range (section 11's terciles are read beside only); the prohibition of maximum size into major news stays (the tier-1 row) | **the window, by key:** <...> TIER1_WINDOW: the bounds of the key `tier1_news_window_bounds` (section 1's key table), **read through the key's structured fields** -- its start and end offsets in minutes and its event list, which Q-284 adds on wt-firms with a parse test (the red team's m-1) -- never from its free text and never typed into the block; **every other release of the held calendars takes the same five minutes before to five minutes after** (the operator's "not when they occur", the lead's default of 2026-12-07), both ends inside; a position open at the window's start is flattened by the one news-flatten convention (the row above) -- **the house's rule, not Topstep's**; FOMC days are no longer out whole; **designs and baselines alike** (the lead's ruling on the red team's B-2): every grid cell and every baseline's survey arm reads this one calendar (the head's item 14 (vi)), the baselines' registered calendars kept for B-I1 to B-I3 only, and each baseline's share of its registered offers the new calendar removes, and the offers it adds, reported beside (section 1); the schedule builder's rule is the head's item 15 (b), owed, and **a run refuses until it lands, the key's structured fields are read `verified` and the calendars of item 15 (c) are added** |
   | **conduct tier 1** (no hedging across accounts or firms, no simulator-fill exploitation, no maximum size into major news, no trade copied across accounts, nothing that conceals a pattern) | one firm; one position at a time, each trade on one account, so none is copied and no two are open at once (the operator's own rule of 2026-12-07); the space's fixed `overlap` (`refused`) and `firms` (one); S7 dropped; no flip trade is in the space (A1 and A2 held at `steady`); nothing in any design conceals a pattern. **No maximum size into major news** (`prohibited_strategy_max_size_into_major_news`, whose page names no list): **the declared reading of "a scheduled major news event"** is every BLS 08:30 ET release in `vendor/stage2/data/release_days_0830_2009_2025.csv` and `vendor/stage2/data/release_days_0830_2026.csv` at its release minute (a stricter reading than `features.BLS_MAJOR_RELEASES`), every scheduled FOMC statement in `vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv`, `vendor/stage2/config/sources/fomc_statements.csv` and `vendor/stage2/config/sources/fomc_statements_2026q3.csv` at its statement minute -- the files `features.load_calendars` reads, for the search years and the held-out years alike -- and BEA's GDP releases, whose calendar exists in neither this repository nor the vendored tree and is a build item before the pin covering 2020-01-02 to the end of the development window and nothing later (the head's item 7), never invented here; the count refuses any day its calendars do not cover; **its check** is a refusing count on the taken-trade log -- no position at the full maximum position size of its account's state open across any declared release minute, computed from the calendars, not from the accounts a rule reaches -- built with a planted violation that fails it, **applied to every path of every design read** (Q-246, the lead's follow-up: `survey_reading.news_log` and `survey.news_check`, a design with any violation refused as conduct tier 1 with its reason recorded; the head's item 7), **each entry at its fill bar's open** (a market fill's own instant, a resting fill's earliest; the red team's m-3), **and on the stress arms** `worse_1` and `missed_0.1` wherever they are read (`survey_reading.stress_news` and `survey.news_check_arms`, called at the finalists' stress reading, section 10 (c), the head's item 5; the red team's m-4), **not on the real path**, which re-books the design's signals at their historical outcomes for the no-harm floor alone (CHARTER 3.8's exception), never the user's evaluated journey; until BEA's calendar is declared every Topstep run refuses at its start (`survey.check_bea_declared`; the red team's m-2; the head's item 7) |
   | conduct tier 2 modelled and off in the base case (D-289); tier 3 priced, 0 % denial in the verdict | the verdict settings `wave42.VERDICT` (0 % denial, the placement off, the Focused Trader Program off); the denial ladder beside (section 11) |
   | firm rules only verified (section 1) | every key in section 1's table through the loader, which refuses any key not `verified` |
@@ -1138,8 +1172,10 @@ data not yet read (a purchase or the operator's setup).
   - **No breakeven move** for any design (S7 dropped), so no design trade takes H4's move law; the baselines keep it as
     H4 runs them (B-I3).
   - **Their size read before the pin:** the light synthetic experiment of the full read's m-8 (three arms: the B-2
-    rule only, with the out-of-room rule, the vendored engine's handling) is a condition of the pin (section 14 step
-    2), its result file or exploratory record cited in the pinning row; it chooses no lever.
+    rule only, with the out-of-room rule, the vendored engine's handling) is a condition of **the full-scope family's
+    pin** (section 14 step 2), its result file or exploratory record cited in the pinning row; it chooses no lever;
+    **text 3's pin does not wait on it** (section 14; the re-read's n-6): in text 3 designs and baselines read the same
+    R-10 convention at the same causal out-of-room threshold, so the experiment sizes a convention both sides share.
 - **The pair rule** (`feature-rules` section 3; the Phase 0 audit's D-1, D-13). Wherever a reading compares a resting
   entry with its reflection on the real path -- the no-harm floor, the as-traded floor, the path-structure gap -- a
   pair whose fill bar touches either leg's stop or target **contributes zero lift**: both legs are booked at the
@@ -1178,7 +1214,10 @@ item 14).
   at most 5 % overall and in every year, D-212 as D-308 raised it; Q-263 (3); **under text 3 its per-year line applies
   inside the gate unchanged, and the share is reported pooled over 2020-2023 and per year for 2020 and 2021 only, a
   refusal recorded as `unresolved_share` in "a search year" with no year 2022 or 2023 named** -- the head's rule on
-  the trigger side, the one bit a refusal carries entered in the trigger screen's exposure ledger), the stop band (section 4), and the pair rule's cap
+  the trigger side, the one bit a refusal carries entered in the trigger screen's exposure ledger; **the key split at
+  source** (the re-read's n-2): the gate's maximum over the overall and every year's share (`survey_screen.unresolved_key`)
+  never leaves the gate -- what any call returns, journals or reports carries only the pooled share, the 2020 and
+  2021 shares and the per-year line's pass/fail bit, the head's item 14 (v) and (v')), the stop band (section 4), and the pair rule's cap
   (section 5) -- then **the path key**, realised risk (D-212, D-308; `survey_parts.PATH_KEYS`), which moves with the
   room on the path and is read only after the campaign, **refused by the reading's pooled share, start-clustered**
   (Q-246, the operator's directive E-339 (2); re-declared at the red team's B-1 of
@@ -1302,7 +1341,8 @@ item 14).
   run -- at most 48 hours, E-326's line for a prerequisite chain; `tests/test_f13_draft.py` recomputes both forms of
   the chain and refuses the declared one above the line. **B-I3 strided, for the lead's ruling** (E-333: a redesign
   before any escalation): at every start and every seed index B-I3 alone reproduces H4-B's whole collection, and the
-  chain in that form lies above the line (the test prints it); strided, B-I3 compares **every H4 seed index** (so
+  chain in that form sits at about the line, with no slack left for the map's re-run's estimate or a five-session
+  cell's higher cost (the test prints both forms; it asserts only the declared one, the re-read's n-10); strided, B-I3 compares **every H4 seed index** (so
   every coin key's derivation) on every 10th start, whose horizons overlap so that every search-year session is read
   by many of them. **What changes statistically:** nothing in B-I3 is statistical -- counts, shares and day counts
   equal exactly, a dollar key within a millionth of a dollar, at H4-B's own keys -- so the stride changes only its
@@ -1839,7 +1879,10 @@ do-nothing floor), each reported per cell beside its readings and deciding nothi
     red team's m-4): gross zero and net minus the costs, by section 5's law -- for a trade that cannot reach a forced
     flatten its win odds L / (L + g); for one that can, **the exit-state probabilities of R-10's law from sigma and T
     read on bars closed before the fill** -- so the pairing carries no coin noise; and the win-rate lift, the real win
-    less that law's probability of a win; per journey, the real-path composite less the zero-edge composite, **each
+    less that law's probability of a win, **P(win) = P(net > 0) under R-10's law** at the trade's own c, costs, sigma
+    and T: the target branch plus P(flatten) x P(net > 0 | flatten), the latter from the stopped walk's terminal law
+    net of the flatten's costs, its driftless two-point last sub-step included -- never P(target) alone, which would
+    show a positive lift on a driftless path (the re-read's n-4; the head's item 14 (viii) tests it); per journey, the real-path composite less the zero-edge composite, **each
     dimension on the real path's common start set E_h** (starts complete by 2021-12-31, (b')), the zero-edge composite
     re-cut on those same E_h and seed indices (the two readings' trades diverge once an account's state differs; their
     share of shared fills is reported beside). **The definitions:** every R outcome is **net** (the fill model's costs
@@ -1857,7 +1900,8 @@ do-nothing floor), each reported per cell beside its readings and deciding nothi
     (`prereg/DRAFT_F-TS_trigger_screen.md`, Q-280) has its pin row, since those years are that screen's confirmation
     set. So every real-path
     reading of (b) and (c) -- the journey measures and composite, the per-trade statistics, the lift, the baselines'
-    real paths and the no-harm floor's as-traded side -- is read on the screen's starts whose outcome sessions all lie
+    real paths and **both sides of the no-harm floor** (the trigger side as traded and the coin side, reflected, paired
+    on the same fills; the re-read's n-9, item 14 (ii) and (iv)'s refusals covering the coin side) -- is read on the screen's starts whose outcome sessions all lie
     in 2020-01-02 to 2021-12-31 (the horizon embargo applied at that end, each start's own sessions left deciding), and
     on the trades booked in those two years; **the 2022-2023 real-path part is deferred**, never omitted silently: a
     later declared reading, after the trigger screen's pin, under a row of its own, reads it. The runner's real path is
@@ -1868,9 +1912,12 @@ do-nothing floor), each reported per cell beside its readings and deciding nothi
     bracket whose w is not one the share resolved moves with the trigger's direction. So **the resolution statistics**
     -- the gate's `unresolved_share` and section 11's resolved share -- **are reported pooled over 2020-2023 only,
     never per year for 2022 or 2023**, their year breakdown covering 2020 and 2021 only (the gate's per-year line
-    applies inside it unchanged, a refusal naming no year 2022 or 2023, section 6); and **the pooled shares for `p14`
-    (and for `rl3`, wherever a later reading reads it), with the zero-edge journey breakdown's 2022 and 2023 year cells
-    (section 11), enter the trigger screen's exposure ledger (Q-280) before they are produced** (section 2).
+    applies inside it unchanged, a refusal naming no year 2022 or 2023, the key's value never leaving the gate,
+    section 6). **Pooling hides nothing** (the re-read's n-1): with the 2020 and 2021 cells beside it, the pooled share
+    gives the 2022-2023 share exactly. So **the 2022-2023 two-year resolution share of every grid cell and of P-14 (and
+    of `rl3`, wherever a later reading reads it), with every key of the zero-edge journey breakdown's 2022 and 2023
+    year cells (section 11), enters the trigger screen's exposure ledger (Q-280) under that name before it is
+    produced**, by a row the run refuses to start without (section 2; the head's item 14 (ix)).
   - **(c) The order shown to the user:** text 3 names no finalist, so its map is ordered -- the 81 cells by the
     real-path composite at the screen size (seed indices 80 to 95, every 10th start; on 2020 and 2021, (b')), best first; ties by the zero-edge
     composite, then by cell id; fixed by this rule now, before any reading. It is an order, never a cut: it promotes,
@@ -1934,7 +1981,8 @@ do-nothing floor), each reported per cell beside its readings and deciding nothi
   complete starts under the horizon embargo); the share of brackets resolved before any forced flatten (one less the
   gate's `unresolved_share`, on the cell's trades) -- **its year cells 2020 and 2021 only and its terciles on those
   years' trades, its one 2020-2023 figure the pooled share** (section 10 (b'): it carries a trace of the trigger's
-  direction); the realised risk against the asked risk (the share of booked
+  direction, and with the 2020 and 2021 cells it gives the 2022-2023 share exactly, ledgered as such; the reading
+  call drops the 2022 and 2023 resolution groups at source, the head's item 14 (v')); the realised risk against the asked risk (the share of booked
   trades within 10 % of their capped intention, the gate's `realised_risk` count, and the mean of realised over asked
   dollars); and trades per account-day (booked trades over the account-days the accounts were open). **The flag:**
   for each grid cell and each baseline b, the margin is the cell's composite less b's on the screen readings; for each
@@ -1953,9 +2001,11 @@ do-nothing floor), each reported per cell beside its readings and deciding nothi
   screen size, on 2020 and 2021 only (section 10 (b'): the 2022-2023 real-path part deferred until the trigger
   screen's pin); the breakdown above re-cut on the real path too, its year cells 2020 and 2021 and its terciles on
   those years' starts (the same rows, nothing added to T); the zero-edge breakdown of the journey measures keeps all
-  four years -- **its 2022 and 2023 year cells entered by name in the trigger screen's exposure ledger before they are
-  produced** (they move with the trigger side's resolution through which law a trade takes; section 10 (b')) -- and
-  its resolved share is the pooled one above.
+  four years -- **its 2022 and 2023 year cells, every key of them** (the journey measures, the realised-risk share
+  and the mean of realised over asked dollars, trades per account-day; the re-read's n-3), **entered by name in the
+  trigger screen's exposure ledger before they are produced**, by a row the run refuses to start without (they move
+  with the trigger side's resolution through which law a trade takes; section 10 (b'); section 2) -- and its resolved
+  share is the pooled one above.
 - Not modelled, said wherever a scorecard appears: the user's time, taxes.
 
 ## 12. Seeds -- by role, found nowhere else
@@ -2083,7 +2133,10 @@ the map's composite, limits and floors read); the head's items 2, 3, 6, 7 (BEA's
 (Q-284's structured fields and the added calendars with it), built, reviewed and merged, and the map's re-run (item
 15 (d): its sha256 is bound in the block); then, before the first screen read, the heavy checks
 (`identity/stage2_identity.py`, B-I1 to B-I3, the screen's identity and the stop-column check, section 12; each
-costed in section 6), each held by its token. **Not**
+costed in section 6), each held by its token; and **the ledger gate** (the re-read's n-3, the lead's ruling): a
+lead's row recording section 2's entries for the trigger screen's exposure ledger, or the trigger screen's pin row,
+exists before the first screen read, cited by id in the round's start row, **the run refusing to start without it**
+(the head's item 14 (ix)). **Not**
 H3-D's declaration, the head's items 9 and 10 (the full family's power gate and its m-8 experiment, which size the
 deciding readings text 3 does not make), item 5's finalists' stress reading, or step 3: text 3 runs no gate and no
 deciding reading.
@@ -2262,6 +2315,7 @@ is taken from it.** Every choice it could touch, dated against it:
 | **text 3 as a search-years-only round, the screen stage only, the real path scored, and the operator's rulings** (Q-279): the held-out test moved to the full-scope family (no k), every stage after the screen moved there too (the lead's scope change after the operator's review), the real-path scoring (a) to (c) with the baselines' real path, the lift test (d) moved, A3 and the one-position rule cited as the operator's, the joint cap never lifted (the ceiling of five), the shared cap of five live accounts for designs and baselines (a registered value changed where a baseline's differs), the inventory probe replaced by A7 at two, the news window rule with Topstep's verified Tier 1 window by its key and the same five minutes either side of every other scheduled release, the payout request at its maximum, no high-range filter | the operator's choice, correction and rulings of 2026-12-07, after the look and after the pilot's cost reading; the added cost from the pilot's cost rows alone | no | **yes: made after the look, from the operator's rulings and compute arithmetic, none using the look's figures or any survey reading** |
 | **text 3, the narrowed survey** (Q-279): the levers fixed at answers no data chose, the four data-chosen levers on a grid of three levels each, the levels at the thirds' midpoints of the search-year spans, the nine probes deciding nothing, the joint cap restored on the grid, L fixed at five with three and two counted probes on every finalist and the adoption rule, the strides (the screen every 10th start, the deciding size and after every 5th), the promotion of 8 and the 2 candidates, the plateau on the grid (k = 6), the year-and-tercile breakdown and its flag | the operator's direction and rulings of 2026-12-07 (the narrowing; the delay a grace period, never below two minutes; the breakdown), the lead's brief Q-279 and its scout note (a map of the answers on record and their data, no outcome), after the look; the sizes and strides from the pilot's cost rows alone (`results/f13_pilot_cost_r10.csv`, section `call`, E-368), no measure of any design | no | **yes: made after the look and after the pilot's cost reading, from rules, defaults, the operator's rulings and compute arithmetic, none using the look's figures or any survey reading** |
 | **text 3's fix round** (Q-279, the red team's BLOCK of 2026-12-07, cycle 1): the 2022-2023 rule re-worded to what can be enforced (the trigger side's walk in memory for the zero-edge reading only, never read by a real-path reader, never written or reported per trade or per year), the resolution statistics pooled for 2022-2023 and entered in the trigger screen's exposure ledger, item 14's refusing tests (the real path's own protocol, its facts, its horizons, the baselines' real path, the report scan, one calendar, the job-diff test), the news rule for designs and baselines alike on one calendar (CHARTER 4's clause replaced), the key's structured fields (Q-284) and the house's flatten, "any scheduled release" read as the held calendars with the missing ones a data item, the map re-run on 2020 and 2021 under the new calendar and the levels recomputed from it, the per-trade and per-journey lift's definitions, the 2020-only disclosure, text 3's readings exploratory and the full family's fresh seed block, the round's kind marker and tokens, the pin's needs, B-I3 strided on every 10th start, the heavy checks costed, the CHARTER departures listed | the red team's read of 4b3cb49 and the lead's rulings on its B-1, B-2 and m-1 to m-10 (2026-12-07), after the look and after the pilot's cost reading; the costs from the pilot's cost rows and the code's constants alone | no | **yes: made after the look, from a review's findings, the lead's rulings and compute arithmetic, none using the look's figures or any survey reading** |
+| **text 3's minors of the full re-read** (Q-279, the red team's re-read of 73c82aa, 2026-12-07, standing with minors n-1 to n-10): the 2022-2023 share named as such in the ledger, the gate's key split at source and the scan over the journal, the ledger gate the run refuses without (P-14 and every year-cell key named), the lift's P(win) from R-10's terminal law with its driftless test, the calendar a hashed job key with a per-day day-kind check and the limits' old-calendar footing disclosed, the m-8 experiment the full family's pin's, the token constants tested against the pinned forms, the closing rule of the release calendars with EIA's weekly report listed and item 7's reason re-worded, both sides of the no-harm floor on the real path's protocol, the strict chain printed only | the red team's re-read and the lead's rulings on n-1 to n-10 (2026-12-07), after the look and after the pilot's cost reading | no | **yes: made after the look, from a review's findings and the lead's rulings, none using the look's figures or any survey reading** |
 | every other choice of this file | text 1 | yes | no |
 
 ## Appendix (not declared): where option B would differ
