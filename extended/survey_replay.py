@@ -25,6 +25,35 @@ the policy did not declare -- refuses). An account that cannot trade under it si
 identities), and every draw the path builds is checked to read the shared declared cache, at its construction and
 after the path (`check_shared`, m2-1).
 
+**A17, the state rule (Q-203b; E-261's `lever_space.state_risk`; the lead's ruling, 2026-12-07).** A job carrying
+`state_sizing` (`StateSizing`, from `survey_runner.job_args`) has every account's vendored draw wrapped in it
+(`StateSizedDraw`) before the race's wrapper; a job without the key (A17 `none`) builds its draws exactly as before.
+The wrapper makes each trade's intended dollar risk -- the draw's `target_risk`, the session's leg risk (S3 or S4) -- is `state_risk(rule, r, ...)` **before** the
+vendored cuts (the allowance and headroom D-117, the stand-aside D-212 / D-272, the room cap D-313), which apply
+unchanged. Its inputs:
+
+* the room is **the cushion at the trade** -- the account's balance less its floor just before it, the value the
+  engine passes the draw (`cushion`), so causal; the floor is the one in force at the session's start (Topstep's
+  floors trail at the close, `lockstep.py` 515, 784, so it holds through the session) and the balance is that floor
+  plus the cushion. The cushion is the room only where no daily loss limit binds the draw's barrier: the job refuses
+  A17 under the Responsible Trading Program (`survey_runner.job_args`), the only source of a limit on Topstep's
+  accounts here (`lockstep.py` 385, 2088, 2149);
+* the start room and the goal are the mode's (`modes_terms`, `modes_rules`): in the evaluation the room at the start
+  (`start_room`) and the Combine's profit target; when funded the room at activation and `b*` (`modes_rules.b_star`,
+  the payout path's), each checked against the engine's rules (`rules.profit_target`, `rules.mll`,
+  `rules.xfa_mll_start`) and refused where they differ;
+* one micro's risk is the trade's stop -- its risk a micro (`DayBlock.risk_per_contract`) over a micro's dollars a
+  tick, refused unless whole ticks -- and its win the target at the state's R, floor(R x stop) ticks (FV3's).
+
+**One wrapper, two readers** (the lead's ruling): the same risk is applied when the draw is called (`__call__`, the
+cushion at the trade) and when the vendored router asks whether the account can take a trade (`can_take`, the D-318
+question, which the router asks at the session's start with the states it holds -- for an account's first trade of a
+session the same state as the trade's). The wrapper re-registers itself with the router so its `can_take` is the one
+asked. It refuses the D-368 second trade and the collect phase (`stretch`, `can_stretch`, `trade_dollars`): no survey
+design uses them. After each call it holds the trade the draw reports to the one it computed the risk for
+(`last_trade`'s day and index), refusing a disagreement, and it writes the rule and the leg's risk beside
+(`state_rule`, `state_base_risk`).
+
 **The levers from the design** (`levers_of`): A10 `replace` -> `house="off"`, `house_stop` -> `"stop"`,
 `house_zero` -> `"zero"`; A12 n -> `reactivations=n` with its fee (`back2funded_reactivation_fee_50k`) and window
 (`back2funded_window_days`, and the window in sessions by `levers_terms.sessions_for_days`) from the record, as
@@ -48,9 +77,14 @@ it (its design, real and baseline arms all run through `simulate` here; the red 
 """
 from __future__ import annotations
 
+import math
 import threading
+from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+import numpy as np
+
+from extended import lever_space as LS
 from extended import levers_path as LP
 from extended import three_way_baseline as TB
 
@@ -64,6 +98,229 @@ _LOCK = threading.Lock()
 
 class ReplayRefused(ValueError):
     """A design or an input this replay cannot stand behind."""
+
+
+# ------------------------------------------------------------------------------------------------ A17 (Q-203b)
+
+
+STATE_FIRM = "topstep"
+STATE_BASE = "none"
+STATE_TEXT: dict[str, str] = {
+    "none": "no sizing by distance to the floor or the target beyond the rules above",
+    "floor": ("each trade's dollar risk is the mode's risk times the room above the floor just before it over the "
+              "room at the mode's start, at most the mode's risk and at least one micro"),
+    "target": ("each trade's dollar risk is at most the fewest whole micros whose win reaches what is left to the "
+               "goal (the Combine's profit target, or b* when funded), at least one micro"),
+    "floor_target": "each trade's dollar risk is the smaller of the floor rule's and the target rule's",
+}
+A4_CONFIG = {"standard": "TS-S", "naf": "TS-N"}             # the evaluation's price path (RD-05 2.1)
+A5_MODE = {"standard": "TS/std", "consistency": "TS/con"}   # the funded payout path (RD-05 2.2)
+KINDS = ("combine", "funded")
+TICK_TOL = 1e-9
+
+
+def one_cell(cell: Any) -> Any:
+    """A fixed lever's one cell (a space's fixed value is a 1-tuple), else the cell."""
+    return cell[0] if isinstance(cell, (tuple, list)) and len(cell) == 1 else cell
+
+
+@dataclass(frozen=True)
+class StateTerms:
+    """One account kind's state inputs: the goal (balance above the start) and the room at the mode's start."""
+
+    goal: float
+    start_room: float
+
+
+@dataclass(frozen=True)
+class StateSizing:
+    """A17's rule on a job: the rule, a micro's dollars a tick, and each account kind's terms."""
+
+    rule: str
+    tick_value: float
+    terms: Mapping[str, StateTerms]
+    firm: str = STATE_FIRM
+
+    def __post_init__(self) -> None:
+        if self.rule not in LS.declared("state_rules") or self.rule == STATE_BASE:
+            raise ReplayRefused(f"REFUSED: a state sizing takes a rule of {LS.declared('state_rules')} other "
+                                f"than {STATE_BASE!r} (the base installs none), got {self.rule!r}")
+        if set(self.terms) != set(KINDS):
+            raise ReplayRefused(f"REFUSED: the state terms are {KINDS}'s, got {sorted(self.terms)}")
+        if not (math.isfinite(float(self.tick_value)) and float(self.tick_value) > 0):
+            raise ReplayRefused(f"REFUSED: a micro's dollars a tick is positive, got {self.tick_value!r}")
+        LS.require_declared(self.firm, ("A17",))
+
+    def risk(self, kind: str, r: float, *, balance: float, room: float, stop_ticks: int, rr: float) -> float:
+        """The trade's intended dollar risk under the rule (`lever_space.state_risk`) for an account of `kind` whose
+        leg risk is `r`, at `balance` (above the start) and `room` (above the floor), on a stop of `stop_ticks` at R
+        `rr` (its target floor(rr x stop) ticks)."""
+        t = self.terms[kind]
+        target = int(math.floor(float(rr) * int(stop_ticks) + 1e-9))
+        return LS.state_risk(self.rule, float(r), firm=self.firm, room=float(room), start_room=float(t.start_room),
+                             to_goal=float(t.goal) - float(balance), stop_ticks=int(stop_ticks),
+                             target_ticks=target, tick_value=float(self.tick_value))
+
+    def wrap(self, draw: Any) -> "StateSizedDraw":
+        return StateSizedDraw(draw, self)
+
+
+def state_sizing(a17: Any, *, a4: str, a5: str, tick_value: float, rules: Any = None) -> StateSizing | None:
+    """A17's sizing for a job (None for `none`, the base: no wrapper). The terms are the modes' (`modes_terms`,
+    `modes_rules`): the evaluation's profit target and start room at the price path `a4`, the funded path `a5`'s b*
+    and room at activation; with `rules` (the engine's), each checked against it."""
+    a17 = one_cell(a17)
+    if a17 not in LS.declared("state_rules"):
+        raise ReplayRefused(f"REFUSED: A17 is one of {LS.declared('state_rules')} (E-261), got {a17!r}")
+    if a17 == STATE_BASE:
+        return None
+    if a4 not in A4_CONFIG or a5 not in A5_MODE:
+        raise ReplayRefused(f"REFUSED: A17 reads A4 of {tuple(A4_CONFIG)} and A5 of {tuple(A5_MODE)}, got "
+                            f"{a4!r}, {a5!r}")
+    from extended import modes_rules as MR
+    from extended import modes_terms as M
+
+    t, f = M.eval_terms(A4_CONFIG[a4]), M.funded_terms(A5_MODE[a5])
+    if t.dll is not None or f.dll is not None:
+        raise ReplayRefused("REFUSED: A17's room is the cushion at the trade; a mode with a daily loss limit "
+                            "would race another barrier")
+    terms = {"combine": StateTerms(float(t.target), float(MR.start_room(M.EVAL, t))),
+             "funded": StateTerms(float(MR.b_star(f)["b_star"]), float(MR.start_room(M.FUNDED, f)))}
+    if rules is not None:
+        got = (float(rules.profit_target), float(rules.mll), -float(rules.xfa_mll_start))
+        want = (terms["combine"].goal, terms["combine"].start_room, terms["funded"].start_room)
+        if any(abs(a - b) > 1e-9 for a, b in zip(got, want)):
+            raise ReplayRefused(f"REFUSED: the engine's target, loss limit and funded start room {got} are not "
+                                f"the modes' {want}")
+    return StateSizing(a17, float(tick_value), terms)
+
+
+def check_state_sizing(spec: Any) -> StateSizing | None:
+    """A job's `state_sizing`: None or a `StateSizing`, else refused."""
+    if spec is not None and not isinstance(spec, StateSizing):
+        raise ReplayRefused(f"REFUSED: a job's state sizing is a StateSizing, got {type(spec).__name__}")
+    return spec
+
+
+def state_level(spec: StateSizing | None) -> str:
+    return STATE_BASE if spec is None else spec.rule
+
+
+class StateSizedDraw:
+    """An account's vendored `TierSizedDraw` under A17 (the module docstring): every attribute and call its own, the
+    intended risk replaced by the state rule's for the call and for `can_take`, then restored."""
+
+    def __init__(self, inner: Any, spec: StateSizing):
+        kind = getattr(inner, "kind", None)
+        if kind not in KINDS:
+            raise ReplayRefused(f"REFUSED: A17 sizes a combine or funded draw, got kind {kind!r}")
+        if getattr(inner, "_rpc", None) is None:
+            raise ReplayRefused("REFUSED: A17 reads each trade's stop from the draw's risk a micro; this draw "
+                                "sizes at a fixed risk (no stops)")
+        object.__setattr__(self, "_inner", inner)
+        object.__setattr__(self, "_spec", spec)
+        object.__setattr__(self, "_floor", None)
+        router, key = getattr(inner, "router", None), getattr(inner, "key", None)
+        register = getattr(router, "register", None)
+        if register is not None and key is not None:
+            register(key, self)                  # the router asks this wrapper's `can_take` (one risk, two readers)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(object.__getattribute__(self, "_inner"), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(object.__getattribute__(self, "_inner"), name, value)
+
+    @property
+    def wrapped_draw(self) -> Any:
+        return object.__getattribute__(self, "_inner")
+
+    @property
+    def state_spec(self) -> StateSizing:
+        return object.__getattribute__(self, "_spec")
+
+    def begin_session(self, balance: float, floor: float) -> None:
+        object.__setattr__(self, "_floor", float(floor))
+        object.__getattribute__(self, "_inner").begin_session(balance=balance, floor=floor)
+
+    def _index(self, day: int, slot: int) -> tuple[int, int] | None:
+        """(historical day, trade index) of the call, as the vendored draw finds them; None where it has no trade."""
+        inner = object.__getattribute__(self, "_inner")
+        t = int(day) if inner.relative_days else int(inner.start_day) + 1 + int(day)
+        h = inner.table.historical_day(t)
+        if h < 0:
+            return None
+        j = slot if inner.router is None else inner.router.trade_index(inner.key, t, slot)
+        if j is None or j >= len(inner._pnl[h]):
+            return None
+        return int(h), int(j)
+
+    def _stop(self, h: int, j: int) -> int:
+        inner, spec = object.__getattribute__(self, "_inner"), object.__getattribute__(self, "_spec")
+        x = float(inner._rpc[h][j]) / float(spec.tick_value)
+        s = int(round(x))
+        if s < 1 or abs(x - s) > TICK_TOL:
+            raise ReplayRefused(f"REFUSED: trade ({h}, {j})'s risk a micro is {x!r} ticks, not whole ticks")
+        return s
+
+    def _risk(self, h: int, j: int, balance: float, room: float) -> float:
+        inner, spec = object.__getattribute__(self, "_inner"), object.__getattribute__(self, "_spec")
+        rr = getattr(inner, "_rr", None)
+        if rr is None:
+            raise ReplayRefused("REFUSED: A17 reads the target at the state's R; the draw asks for no R")
+        return spec.risk(inner.kind, float(inner.target_risk), balance=balance, room=room,
+                         stop_ticks=self._stop(h, j), rr=float(rr))
+
+    def __call__(self, n: int, day: int, slot: int, cushion: Any, **kw: Any) -> Any:
+        inner = object.__getattribute__(self, "_inner")
+        if kw.get("stretch"):
+            raise ReplayRefused("REFUSED: A17 takes no D-368 second trade (no survey design uses it)")
+        floor = object.__getattribute__(self, "_floor")
+        if floor is None:
+            raise ReplayRefused("REFUSED: A17's draw was called before begin_session (its floor unknown)")
+        at = self._index(day, slot)
+        if at is None:
+            return inner(n, day, slot, cushion, **kw)
+        h, j = at
+        room = float(np.asarray(cushion, dtype=float).ravel()[0])
+        base = float(inner.target_risk)
+        risk = self._risk(h, j, floor + room, room)
+        inner.target_risk = risk
+        try:
+            out = inner(n, day, slot, cushion, **kw)
+        finally:
+            inner.target_risk = base
+        lt = getattr(inner, "last_trade", None)
+        if lt:
+            if (int(lt.get("historical_day", -1)), int(lt.get("trade_index", -1))) != (h, j):
+                raise ReplayRefused(f"REFUSED: the draw traded ({lt.get('historical_day')}, "
+                                    f"{lt.get('trade_index')}), A17 sized ({h}, {j})")
+            lt["state_rule"] = object.__getattribute__(self, "_spec").rule
+            lt["state_base_risk"] = base
+        return out
+
+    def can_take(self, h: int, j: int, balance: float, floor: float) -> bool:
+        inner = object.__getattribute__(self, "_inner")
+        base = float(inner.target_risk)
+        risk = self._risk(int(h), int(j), float(balance), float(balance) - float(floor))
+        inner.target_risk = risk
+        try:
+            return bool(inner.can_take(h, j, balance, floor))
+        finally:
+            inner.target_risk = base
+
+    def can_stretch(self, *a: Any, **k: Any) -> bool:
+        raise ReplayRefused("REFUSED: A17 takes no D-368 second trade or collect phase")
+
+    def trade_dollars(self, *a: Any, **k: Any) -> float | None:
+        raise ReplayRefused("REFUSED: A17 takes no D-368 second trade")
+
+
+def base_draw(draw: Any) -> Any:
+    """The vendored draw under any `StateSizedDraw`."""
+    while isinstance(draw, StateSizedDraw):
+        draw = draw.wrapped_draw
+    return draw
 
 
 def levers_of(design: Mapping[str, Any], *, a9: str = "exp_none") -> LP.Levers:
@@ -317,6 +574,12 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
 
     kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(cf(i, d)), unit, lane, outcome, log, counts, book)
     kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(ff(i, d)), unit, lane, outcome, log, counts, book)
+    state = check_state_sizing(args.get("state_sizing"))
+    if state is not None:                                # Q-203b: A17's state rule on every account's draw
+        kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(state.wrap(cf(i, d))), unit, lane, outcome, log,
+                                                              counts, book)
+        kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(state.wrap(ff(i, d))), unit, lane, outcome, log,
+                                                             counts, book)
     LP.take_published()
     p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
                                   **kw, levers=lv)
@@ -352,6 +615,8 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
             TB.replay = REPLAY
 
 
-__all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "levers_of", "policy_rrs", "causal_offered",
+__all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "STATE_FIRM", "STATE_BASE", "STATE_TEXT", "A4_CONFIG",
+           "A5_MODE", "KINDS", "one_cell", "StateTerms", "StateSizing", "state_sizing", "check_state_sizing", "state_level",
+           "StateSizedDraw", "base_draw", "levers_of", "policy_rrs", "causal_offered",
            "check_offered", "check_shared", "VENDORED_D318", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate",
            "TIMED_SWITCHES", "window_draws", "check_vacuous", "draws_for_window"]

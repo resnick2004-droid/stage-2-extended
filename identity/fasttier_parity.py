@@ -5,6 +5,9 @@
     python identity/fasttier_parity.py --scan            # the platform branches, and the tests that reach them
     python identity/fasttier_parity.py --preflight [--workers N]   # pytest (and xdist) present? then exit (seconds)
 
+**A parity run carries no `supply`** (n-4): the tool's git calls strip `GIT_CONFIG_*`, which is how run_clean excludes
+supplied files, so a supplied file would show as changed and the side would never hold.
+
 **The run** is a check run on the Mac (`outputs: []`, `scripts/mac_agent.py` (q)) and a clean run on the PC
 (`scripts/run_clean.py`) inside the machine's fast-tier lock (`python scripts/run_clean.py ... -- python
 scripts/fasttier_lock.py run -- python identity/fasttier_parity.py`), each at the same named commit with the same
@@ -78,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if pf["holds"] else FP.EXIT_UNUSABLE
     print(f"fasttier_parity: the fast tier (-m \"{FP.FAST_TIER}\") in this checkout, workers {a.workers} (Q-266a)",
           flush=True)
+    FP.record_slot_workers(a.workers)                      # n-5: the slot counts this run at its workers
     rec = FP.run_tier(ROOT, workers=a.workers)
     print(f"fasttier_parity: pytest: {rec.run.get('pytest_summary')}", flush=True)
     for line in FP.build_lines(rec):
