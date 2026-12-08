@@ -252,7 +252,8 @@ def test_the_red_teams_rules_are_written():
     assert "Q-279's practice round included" in s2
     # the lead's ruling on FB-1: an exploratory ranking; the short list's size and rule pinned now
     assert "**The ranking rule (stage C, the ranking years only, read once; exploratory).**" in s9
-    assert "K1 to K3 hold in each year and e_bar > 0" in s9 and "the first **N_list = 4** are **the short list**" in s9
+    assert "K1 to K3 hold in each ranking year (K1: at least 100 trades in each of 2022 and 2023)" in s9
+    assert "**e_bar > 0 pooled over 2022-2023**" in s9 and "the first **N_list = 4** are **the short list**" in s9
     assert "**(e_bar - SE) / (1 + w)** on 2022-2023, largest first" in s9
     # B-2: Student's t at the clusters' degrees of freedom, the replicated calibration and its named mutations
     assert "Student's t with G - 1 degrees of freedom" in s9
@@ -482,6 +483,10 @@ def test_mutations_i_and_ii_fail_once_centred():
     assert round(de_min, 2) == 1.17 and round(1 + (de_min - 1) / W1_RHO, 1) == 1.6
     s17 = _flat(_section(_text(), "## 17."))
     assert "any design effect above about 1.17, so for any book of more than about 1.6 trades a session" in s17
+    # t-5: the pass line fails at either level, so from the 0.05 level's threshold (about 1.15, about 1.5 trades)
+    de_either = min((NormalDist().inv_cdf(1 - p) / NormalDist().inv_cdf(1 - band_edge(p))) ** 2 for p in LEVELS)
+    assert round(de_either, 2) == 1.15 and round(1 + (de_either - 1) / W1_RHO, 1) == 1.5
+    assert "fails from a design effect of about 1.15 (a book of more than about 1.5 trades a session" in s17
     # a book too thin for the mutation to show (one trade a session, or a correlation near zero) passes the band
     assert not all(r > band_edge(p) for r, p in zip(understated_rates(c_unclustered(1, W1_RHO)), LEVELS))
     assert not all(r > band_edge(p) for r, p in zip(understated_rates(c_unclustered(W1_TRADES, 0.03)), LEVELS))
@@ -490,6 +495,60 @@ def test_mutations_i_and_ii_fail_once_centred():
         z = NormalDist().inv_cdf(1 - p)
         assert NormalDist().pdf(z) / math.sqrt(R_REPS) < (band_edge(p) - p) / 5
     assert "under a fifth of the band's half-width at either level" in s17
+
+
+#: stream 6's cells in their declared order, and its replicates a cell (section 14)
+STREAM6_CELLS = ("W1 at w = 1", "W1 at w = 2", "W2 at w = 1", "W2 at w = 2", "W3 at w = 1")
+
+
+def stream6_index_ranges(r0: int = R_REPS) -> list[range]:
+    """t-6: cell c draws i = c R_0 + j, j = 0 to R_0 - 1."""
+    return [range(c * r0, c * r0 + r0) for c in range(len(STREAM6_CELLS))]
+
+
+def test_stream_6_cells_are_disjoint_and_the_week_law_is_pinned():
+    """t-6: each (world, bracket) cell of stream 6 on its own index range, disjoint and of R_0 draws, the key length
+    unchanged; t-4: W2's and W3's week drift Gaussian, its spread set on W2's own pilot (stream 7) by a declared rule
+    before any replicate, never retuned; a planted overlap is found."""
+    ranges = stream6_index_ranges()
+    seen: set[int] = set()
+    for r in ranges:
+        assert len(r) == R_REPS and seen.isdisjoint(r)
+        seen.update(r)
+    assert seen == set(range(len(STREAM6_CELLS) * R_REPS))
+    # a planted defect: every cell from i = 0 (common draws) overlaps
+    common = [range(0, R_REPS) for _ in STREAM6_CELLS]
+    assert not all(set(a).isdisjoint(b) for k, a in enumerate(common) for b in common[k + 1:])
+    t = _text()
+    s14, s17 = _flat(_section(t, "## 14.")), _flat(_section(t, "## 17."))
+    assert "**each (world, bracket) cell on its own disjoint index range, i = c R_0 + j**" in s14
+    assert "the order " + ", ".join(STREAM6_CELLS) + " (c = 0 to 4) and j = 0 to R_0 - 1" in s14
+    assert "the key lengths are unchanged, every key `[seed, stream, i]`" in s14
+    assert "**stream 7 W2's pilot**" in s14 and "no other stream is drawn" in s14
+    assert "**The week drift is Gaussian**" in s17 and "W3 uses the same s_W" in s17
+    assert "**s_W is set before any W2 or W3 replicate is drawn, on W2's own pilot (stream 7, section 14)**" in s17
+    assert "never retuned to pass" in s17
+    assert "**If the declared statistic still fails its pass line in W2, the build refuses**" in s17
+    # the margin: the band's edge lies 2.576 Monte Carlo SDs above a nominal rate, a noise-only failure about 0.005
+    assert round(1 - NormalDist().cdf(BAND_Z), 3) == 0.005
+    assert "noise alone with probability about 0.005" in s17
+
+
+def test_the_read_minors_are_written():
+    """t-1 (any count, one included), t-2 (pooled e_bar; K1 in the ranking years) and t-3 (run 2 writes the list, and
+    its recompute guard)."""
+    t = _text()
+    flat = _flat(t)
+    assert "any count above 1" not in flat
+    for h in ("## 10.", "## 18."):
+        assert "at any count, one included, even were they fresh" in _flat(_section(t, h)), h
+    s0, s11 = _flat(_section(t, "## 0.")), _flat(_section(t, "## 11."))
+    assert "pooled over 2022 and 2023 together" in s0 and "(section 9's rule governs these words)" in s0
+    assert "at least 100 trades in each ranking year" in s0 and "**K1** at least 100 trades in each ranking year" in s11
+    assert "| 100 in each choice year; 100 in each ranking year |" in t
+    s16, s17 = _flat(_section(t, "## 16.")), _flat(_section(t, "## 17."))
+    assert "**Run 2 writes the short list into its own result file**" in s16
+    assert "**The list's guard:** a short list in run 2's result file whose membership or order differs" in s17
 
 
 def test_the_mutation_check_finds_a_planted_figure():

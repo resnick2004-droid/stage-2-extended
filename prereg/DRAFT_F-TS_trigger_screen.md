@@ -80,10 +80,11 @@ the coin plan on 2020-2023 and more only later, so a fade could ride that era he
 
 **How it ranks.** On 2020 and 2021 only, each category's best (setting, entry, bracket) is picked by a fixed rule: at
 most eight picks, one a category. Those picks are written into a file whose fingerprint is recorded in the log before
-anything of 2022 or 2023 is read; the runner refuses to read those years until then, reads them once, and a crash
-spends the reading. The picks that stay above zero on 2022 and 2023, each year passing the supply and safety lines,
-are ranked by a fixed rule, and the first four at most make **the short list**. Nothing on it is called confirmed: it
-is a list of leads, not a finding. Nothing from 2024 on is read.
+anything of 2022 or 2023 is read; the runner refuses to read those years until then, reads them once, and a crash spends
+the reading. The picks whose average excess, pooled over 2022 and 2023 together, stays above zero, each year passing the
+supply and safety lines (at least 100 trades in each ranking year among them), are ranked by a fixed rule, and the first
+four at most make **the short list** (section 9's rule governs these words). Nothing on it is called confirmed: it is a
+list of leads, not a finding. Nothing from 2024 on is read.
 
 **The later exam.** A listed trigger is tested once, later, on NQ before 2020 -- years the earlier side rules did not
 read -- under a separate declaration written after this screen's list and before those years are read (the operator's
@@ -98,10 +99,10 @@ they fresh.** What the later exam can see depends on how many sessions the older
 session each listed trigger takes (section 10 gives the formula): with four listed, 2,440 independent trades would
 detect about 3.4 points of win rate and 488 about 7.6.
 
-**What a fail means.** A pick that does not stay above zero on 2022-2023, or fails a supply or safety line there, is
-not listed; nothing of it is rerun, re-tuned or re-chosen. If the list is empty, nothing goes on to the exam, no older
-data is read, and the survey keeps its two triggers (`p14` and `rl3`) as declared. The screen removes nothing from the
-survey.
+**What a fail means.** A pick whose pooled 2022-2023 excess is not above zero, or that fails a supply or safety line in
+either year, is not listed; nothing of it is rerun, re-tuned or re-chosen. If the list is empty, nothing goes on to the
+exam, no older data is read, and the survey keeps its two triggers (`p14` and `rl3`) as declared. The screen removes
+nothing from the survey.
 
 ## 1. Hypothesis: the mechanisms, their sources, each sign stated in advance
 
@@ -488,7 +489,7 @@ reading an outcome, at stage A, by counting each setting's admitted offers on th
 | the exposed set | the variants that can never hold | fixed at the pin | every variant (section 2, section 6.9's column) | B-1 of the red team's read; RB-1 of its re-read; FB-1 of its fix check |
 | the size that matters | the edge the screen is asked to see | fixed | two points of win rate at every w: 0.02 x (1 + w) R per trade, 0.04 R at w = 1 (the 47 % against 45 % at one to one) | the operator, 2026-12-07 |
 | the power target and the one-sided level | the later exam's planning (section 10) and LB beside (section 9) | fixed | 80 %; 0.025 / N_list, read at Student's t (section 9) | the brief; the lead's rulings |
-| supply line K1 | trades a year a variant needs | fixed | 100 in each choice year | declared (section 11) |
+| supply line K1 | trades a year a variant needs | fixed | 100 in each choice year; 100 in each ranking year | declared (section 11) |
 | N_list | the most triggers on the short list | fixed | 4 | the brief ("the top few"); the lead's ruling on the fix check |
 | the short list's rule | which picks are listed, in what order | fixed | section 9's ranking rule: K1 to K3 in each ranking year, e_bar > 0, ranked by (e_bar - SE) / (1 + w) | the lead's ruling on the fix check |
 | the calibration's worlds and R | the check of the deciding statistic | fixed | section 17's W1 to W3, their brackets, R = 2,000 replicates each | B-2 of the red team's read; r-1 to r-3 of its re-read |
@@ -567,12 +568,13 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
   thresholds, terciles and cutoff -- are written by run 1 to one freeze file, its sha256 written in run 1's result
   manifest, committed, and pinned in the lead's freeze row with run 1's result file and its manifest **before any
   2022-2023 outcome is read**. Nothing in it is changed after.
-- **The ranking rule (stage C, the ranking years only, read once; exploratory).** A frozen pick is **eligible** for
-  the short list when, on 2022-2023, K1 to K3 hold in each year and e_bar > 0. The eligible picks are ranked by
+- **The ranking rule (stage C, the ranking years only, read once; exploratory).** A frozen pick is **eligible** for the
+  short list when K1 to K3 hold in each ranking year (K1: at least 100 trades in each of 2022 and 2023) and **e_bar > 0
+  pooled over 2022-2023** (one mean over both years' trades, not a mean a year). The eligible picks are ranked by
   **(e_bar - SE) / (1 + w)** on 2022-2023, largest first (ties: more trades, then the lower id in section 6's order),
-  and the first **N_list = 4** are **the short list**. The rule's form is fixed now and reads only these statistics;
-  no other figure and no judgement enters it. **Every pick, listed or not, is reported "exposed: not a confirmation":
-  it never holds, whatever its LB.** Beside it, deciding nothing: LB = e_bar - t\* x SE, t\* the 1 - 0.025 / N_list
+  and the first **N_list = 4** are **the short list**. The rule's form is fixed now and reads only these statistics; no
+  other figure and no judgement enters it. **Every pick, listed or not, is reported "exposed: not a confirmation": it
+  never holds, whatever its LB.** Beside it, deciding nothing: LB = e_bar - t\* x SE, t\* the 1 - 0.025 / N_list
   quantile of Student's t with G - 1 degrees of freedom, G the clusters of whichever SE is larger; n_eff against
   n_req(N_list, w) of section 10; and e_bar and SE on the choice years.
 - **What the list is.** A listed trigger is a lead, not a finding. The screen credits nothing, and no later
@@ -621,8 +623,8 @@ each an upper bound on power as above:**
 | 2,440 (five a session, independent) | 0.0567 R | 0.0676 R | 0.0943 R | 0.3009 | the known answer of `test_ts_draft` |
 | 4,880 (ten a session: beyond the book) | 0.0401 R | 0.0478 R | 0.0667 R | 0.6166 | the known answer of `test_ts_draft` |
 
-**So 2022-2023 could not have confirmed the operator's two points at any count above 1, even were they fresh:** one
-variant tested alone would need about ten independent trades a session there. The rows read the same way for the
+**So 2022-2023 could not have confirmed the operator's two points at any count, one included, even were they fresh:**
+one variant tested alone would need about ten independent trades a session there. The rows read the same way for the
 later exam once its effective count is known.
 
 **The later exam, planned per listed trigger at the list's size (m = N_list = 4).** A listed trigger c with n_eff,exam
@@ -659,8 +661,10 @@ planned figures, upper bounds as above; the exam's declaration replaces them wit
   the ranking years.
 - **The freeze** (section 16): the picks pinned before stage C.
 - **Stage C (the ranking years, once; exploratory):** run 2 reads only the frozen picks: K1 to K3 in each ranking
-  year, e_bar, SE and LB beside; section 9's ranking rule forms the short list. **Kill C:** a pick with a K line
-  failing in either ranking year, or e_bar at or below zero there, is **not listed**, and its category ends here.
+  year (**K1** at least 100 trades in each ranking year; K2 and K3 as at stage A, on each ranking year), e_bar and SE
+  pooled over 2022-2023, and LB beside; section 9's ranking rule forms the short list. **Kill C:** a pick with a K
+  line failing in either ranking year, or its pooled e_bar at or below zero, is **not listed**, and its category ends
+  here.
 
 ## 12. Reported beside, never deciding
 
@@ -698,15 +702,18 @@ decides; variants not frozen have no ranking-year column.
 
 The screen's readings draw nothing: the real path, no redraw, no bootstrap (its standard errors are closed-form). **Two
 roles**, one block: **the build's synthetic tests** (the positive control's driftless and drifted bars, the
-shift-invariance test's random walk) and **the calibration** (section 17's worlds W1 to W3, W1's pilot, the null-mean
-pilot and their replicates). The integer is a fresh block the gatekeeper writes at the pin, found nowhere else (the
-house search over every tree, ref and the vendored snapshot, written beside); every stream is a child
+shift-invariance test's random walk) and **the calibration** (section 17's worlds W1 to W3, W1's pilot, W2's pilot, the
+null-mean pilot and their replicates). The integer is a fresh block the gatekeeper writes at the pin, found nowhere else
+(the house search over every tree, ref and the vendored snapshot, written beside); every stream is a child
 `default_rng([seed, stream, i])` (E-171), all of one length, i the replicate or test case. **The streams, fixed now:**
 stream 1 the build's synthetic tests; stream 2 W1's pilot (which sets W1's drift spread, apart from every replicate);
 streams 3, 4 and 5 the replicates of W1, W2 and W3; **stream 6 the null-mean pilot** (section 17: each world's and
-bracket's mu0, its own world replicates, apart from stream 2 and from every replicate checked); no other stream is
-drawn, and no role uses `[seed, stream]` alone. A failed calibration stays on record; no stream is changed to pass it.
-No seed value is written in this draft.
+bracket's mu0, its own world replicates, apart from stream 2 and from every replicate checked), **each (world, bracket)
+cell on its own disjoint index range, i = c R_0 + j**, c the cell's index in the order W1 at w = 1, W1 at w = 2, W2 at
+w = 1, W2 at w = 2, W3 at w = 1 (c = 0 to 4) and j = 0 to R_0 - 1, so no two cells share a draw; **stream 7 W2's pilot**
+(section 17: the week drift's spread s_W for W2 and W3, step s drawing i = s R_P + j, apart from every replicate); the
+key lengths are unchanged, every key `[seed, stream, i]`; no other stream is drawn, and no role uses `[seed, stream]`
+alone. A failed calibration stays on record; no stream is changed to pass it. No seed value is written in this draft.
 
 ## 15. The cost and the machine (E-333's gate, before any plan)
 
@@ -769,7 +776,9 @@ The calibration's R is never reduced for time.
 
    And it refuses any variant not named in the freeze file. Stage C, once.
 5. **The screen's row:** run 2's file by its sha256; the short list, the picks not listed, and every reading beside,
-   each labelled exposed.
+   each labelled exposed. **Run 2 writes the short list into its own result file**, under its manifest, computed by
+   section 9's ranking rule from the per-pick statistics in that same file (each pick's K lines a year, its pooled
+   e_bar and SE, its trades and its id); the row's list is that file's, recomputed and equal (section 17's guard).
 
 **The ranking years are refused to everything else.** Until the freeze row exists, every new source of this screen
 (`pdhl`'s `market` entry, `vwap`, `sweep`, `gap`, `ext`, `vsurge`) refuses a session from 2022-01-03 on under any
@@ -806,8 +815,22 @@ never rerun until it passes.
     so that the within-session correlation of excesses at the five-a-session book is about 0.3; a synthetic trigger
     offering up to eight alerts a session, its side one fair coin a session (so a session's trades share its drift and
     the null holds on average).
-  - **W2, weeks:** 104 weeks of five sessions, one trade a session, a week drift with mean zero carrying about half the
-    excess variance, the session drift small.
+  - **W2, weeks:** 104 weeks of five sessions, one trade a session, a week drift carrying about half the excess
+    variance, the session drift small. **The week drift is Gaussian**, mean zero, one draw a week shared by its five
+    sessions, standard deviation s_W; the session drift is Gaussian, mean zero, one draw a session, standard deviation
+    s_W / 10. **s_W is set before any W2 or W3 replicate is drawn, on W2's own pilot (stream 7, section 14)**, by a
+    declared rule: bisection over s_W, R_P = 200 world replicates a step (step s drawing i = s R_P + j, j = 0 to
+    R_P - 1) and at most 20 steps, until the pilot's week share of the excess variance (the one-way random-effects
+    estimator over weeks) is 0.5 within 0.05; s_W is written in the calibration's record before its replicates are
+    drawn, and W3 uses the same s_W. **Why Gaussian, and the margin:** a week's cluster sum is then five times its
+    Gaussian drift plus five bounded trade outcomes, close to normal, so the studentised centred mean at W2's about 103
+    degrees of freedom follows Student's t up to an error of order 1 / G, and taking the larger of SE_s and SE_w can
+    only lower the rate; the expected centred rate is then at about the nominal level or below, and the band's upper
+    edge lies 2.576 of the rate's Monte Carlo standard deviations above it, so a right statistic fails a given check by
+    replicate noise alone with probability about 0.005. A U-shaped or heavy-tailed week law (the fourth text's read,
+    t-4, tried a U-shaped Beta law and read near the edge) is not used. **If the declared statistic still fails its pass
+    line in W2, the build refuses** (the screen does not run, below); the law, s_W, its rule, the streams and R are
+    never retuned to pass, and a changed calibration is a new family.
   - **W3, few clusters, a mutation-detection world:** 10 weeks of five sessions, otherwise W2, at w = 1.
 
   **The null mean, and the centred excess (the fix check's FB-2).** r0's least-cost charge puts each world's null mean
@@ -844,9 +867,10 @@ never rerun until it passes.
   band; an SE understated by a factor c < 1 rejects at about P(Z > c z_alpha):
   - **(i) in W1**, five trades a session at within-session correlation 0.3 (the book W1 is built for): the trade-level
     SE understates the session-clustered one by the design effect's root, sqrt(1 + 4 x 0.3) = sqrt(2.2), so c = 1 /
-    sqrt(2.2), and the rates are about 0.134 and 0.058 at levels 0.05 and 0.01, above the band's upper edges 0.063
-    and 0.016. It fails for any design effect above about 1.17, so for any book of more than about 1.6 trades a
-    session at that correlation.
+    sqrt(2.2), and the rates are about 0.134 and 0.058 at levels 0.05 and 0.01, above the band's upper edges 0.063 and
+    0.016. The pass line fails at either level, so the mutation fails from a design effect of about 1.15 (a book of more
+    than about 1.5 trades a session at that correlation, the 0.05 level's edge); and at both levels it fails for any
+    design effect above about 1.17, so for any book of more than about 1.6 trades a session at that correlation.
   - **(ii) in W2 at w = 1**, one trade a session and the week drift carrying half the excess variance (a week variance a
     equal to a trade's own variance b): keyed a day early, each week cluster holds four of its own sessions and the next
     week's Monday, so the estimated variance of the mean is (16 a + a + 5 b) / (25 a + 5 b) = 22 / 30 of the true one, c
@@ -858,29 +882,32 @@ never rerun until it passes.
   uncentred mean check reads whatever mu0 is.
 
   A mutation that passes means the calibration has no teeth and the build is not accepted. **If the declared statistic
-  fails its pass line in W1 or W2, the screen does not run**; the failure protocol diagnoses it. The calibration is
-  run from a clean checkout of the build's commit and recorded with its manifest (synthetic: no bar).
+  fails its pass line in W1 or W2, the screen does not run**; the failure protocol diagnoses it, and nothing of the
+  calibration is retuned to pass. The calibration is run from a clean checkout of the build's commit and recorded with
+  its manifest (synthetic: no bar).
 - **The positive control's power half** (kept): with a planted drift in the trigger's direction on synthetic bars, a
   variant's LB is positive.
 - **The count:** the run's variant list equals section 6's grids crossed with the six brackets, id for id, each with
   section 6.9's exposure; a variant not in it refuses the run.
 - **The freeze guards, each a synthetic-tree test with a planted defect:** run 2 refuses with no freeze row; with a
-  freeze file edited after run 1 (a pick swapped for the second best: its sha256 differs from run 1's manifest); with
-  a freeze file and row forged consistently but whose picks differ from those recomputed from run 1's result file;
-  with the freeze file and run 1's manifest edited together (the same ids, a different `rl3` cutoff: the manifest's
-  sha256 differs from the freeze row's, and the recomputed cutoff differs); with a second run 2 after a first one's
-  ledger line (a completed run and a crashed one); with a later declaration's `ts_rank` of a category already
-  ranked; with a run 2 whose `ts_choose` recompute is not ledgered or ends after a bar of 2022-01-03 on is read; with a
-  variant not in the freeze
-  file; with a trade session outside 2022-01-03 to 2023-12-29. Run 1 refuses any session after 2021-12-31. A new
-  source called on a 2022 session under an exploratory purpose, and with no purpose, refuses; `p14` and `rl3` under
-  this file's id likewise.
+  freeze file edited after run 1 (a pick swapped for the second best: its sha256 differs from run 1's manifest); with a
+  freeze file and row forged consistently but whose picks differ from those recomputed from run 1's result file; with
+  the freeze file and run 1's manifest edited together (the same ids, a different `rl3` cutoff: the manifest's sha256
+  differs from the freeze row's, and the recomputed cutoff differs); with a second run 2 after a first one's ledger line
+  (a completed run and a crashed one); with a later declaration's `ts_rank` of a category already ranked; with a run 2
+  whose `ts_choose` recompute is not ledgered or ends after a bar of 2022-01-03 on is read; with a variant not in the
+  freeze file; with a trade session outside 2022-01-03 to 2023-12-29. **The list's guard:** a short list in run 2's
+  result file whose membership or order differs from section 9's ranking rule applied to that file's per-pick statistics
+  (a pick swapped in, two picks swapped in order, a fifth pick added) refuses the screen's row. Run 1 refuses any
+  session after 2021-12-31. A new source called on a 2022 session under an exploratory purpose, and with no purpose,
+  refuses; `p14` and `rl3` under this file's id likewise.
 
 ## 18. The pin's conditions and the open questions (the lead's)
 
 1. **The power of the operator's size, and where confirmation goes (sections 8 and 10).** Every variant being exposed,
-   nothing is confirmed on 2022-2023 (m_conf = 0), and those years could not have confirmed the operator's two points
-   at any count above 1 even were they fresh. **The alternatives, each the lead's to rule or to put to the operator:**
+   nothing is confirmed on 2022-2023 (m_conf = 0), and those years could not have confirmed the operator's two points at
+   any count, one included, even were they fresh. **The alternatives, each the lead's to rule or to put to the
+   operator:**
    - (a) **count every variant** (m = 372) or (b) **count the confirmable picks** (the third text's m_conf at most 3):
      both moot -- nothing is confirmable (the fix check's FB-1).
    - (c) **cross-fit** -- choose on 2020-2021 and read on 2022-2023, then the reverse, and test each category's choice
