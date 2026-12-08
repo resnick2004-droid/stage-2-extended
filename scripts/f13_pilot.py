@@ -384,7 +384,9 @@ def sizes(b: Mapping[str, Any]) -> dict[str, Any]:
 
     rounds, scr = b["rounds"], b["screen"]
     screen_rounds = sum(1 for r in scr["roles"] if str(r).startswith("round-"))
-    return {"survey": int(b["survey"]["n"]), "rounds": int(rounds["count"]), "batch": int(rounds["batch"]),
+    # Q-279: text 3 declares no rounds (`rounds` holds its count, zero, and its seed only), so no batch; the pilot's
+    # reading of text 3's grid, its stop after the screen and its protocol stride is the draft's head item 14, owed
+    return {"survey": int(b["survey"]["n"]), "rounds": int(rounds["count"]), "batch": int(rounds.get("batch", 0)),
             "screen_rounds": screen_rounds, "promote": int(scr["promote"]),
             "screen_seeds": len(scr["seeds"]), "screen_stride": int(scr["start_stride"]),
             "deciding_seeds": len(b["protocol"]["seeds"]), "candidates": int(b["finalists"]["candidates"]),
