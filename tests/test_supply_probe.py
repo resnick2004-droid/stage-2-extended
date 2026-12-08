@@ -98,13 +98,17 @@ def marks_trig(marks) -> Marks:
     return Marks(marks)
 
 
-def pack(h, marks, *, ctx=None, accounts=SP.ACCOUNTS, stop=40, rr=1.0, schedule="ny_am_pm", i=0):
+def pack(h, marks, *, ctx=None, accounts=SP.ACCOUNTS, stop=40, rr=1.0, schedule="ny_am_pm", i=0, reading="library"):
+    """The hand-built day packed under one news reading; `ctx` the library's context (the operator's is made from it,
+    its news windows the operator's)."""
     ctx = ctx if ctx is not None else T.DayContext(i, h.days[i])
+    if reading == "operator":
+        ctx = SP.operator_context(ctx, ctx.windows)
     trigs = {"p14": marks_trig(marks)}
     sessions = C.session_windows_of(date.fromisoformat(h.days[i]))
     stops = {s: (stop, "") for s in SP.S1_SESSION}
     groups = SP.day_groups(h, i, trigs, {"p14": ctx}, sessions, stops, schedule=schedule, mix="p14")
-    return SP.pack_day(groups, h, i, {"p14": ctx}, rr, side_of=UP, accounts=accounts, day_ctx=ctx)
+    return SP.pack_day(groups, h, i, {"p14": ctx}, rr, side_of=UP, accounts=accounts, day_ctx=ctx, reading=reading)
 
 
 def reasons(p: SP.DayPack) -> dict[int, str]:
@@ -123,7 +127,7 @@ def test_declared_constants_are_the_librarys():
     assert trig["rl3"].latency_free and trig["rl3"].cutoff in T.RL3_CUTOFFS and trig["rl3"].kind == "pd"
     for s, t in trig.items():
         TS.check_rule(t, SP.side_rule(t, s))
-    assert len(SP.configs()) == 12 and set(SP.IDLE_REASONS) == {"no_offer"} | set(SP.CATEGORIES) - {"accounts_full"}
+    assert len(SP.configs()) == 24 and SP.READINGS == ("operator", "library") and set(SP.IDLE_REASONS) == {"no_offer"} | set(SP.CATEGORIES) - {"accounts_full"}
 
 
 def test_one_trade_per_account_per_day_and_five_distinct_accounts():
@@ -193,6 +197,86 @@ def test_the_1510_flatten_and_the_idle_rule():
     s = SP.idle_split(fake)
     assert s["closed"] == pytest.approx(5 * 4 / 7) and s["position"] == pytest.approx(5 * 3 / 7)
     assert s["no_offer"] == 0.0
+
+
+# ------------------------------------------------------------------------------------------------ the operator's ruling
+
+
+def test_the_tier1_window_is_read_from_the_record():
+    t1 = SP.tier1_bounds()
+    assert (t1["before"], t1["after"]) == (SP.NEWS_BEFORE, SP.NEWS_AFTER) == (5, 5)
+    assert (t1["cpi_nfp_ppi"], t1["fomc_decision"], t1["fomc_press"]) == (W.slot(7, 30), W.slot(13, 0),
+                                                                         W.slot(13, 30))
+    assert t1["key"] == "tier1_news_window_bounds" and "13613539" in t1["article"]
+    fomc, bls = date(2021, 3, 17), date(2021, 3, 10)
+    cal = SP.operator_calendar(bls=[bls], gdp=[], minutes=[], fomc=[fomc], tier1=t1)
+    got = {(w.first, w.last, w.kind) for w in cal.windows_on(fomc)}
+    assert got == {(W.slot(12, 55), W.slot(13, 5), "news"), (W.slot(13, 25), W.slot(13, 35), "news")}
+    assert {(w.first, w.last) for w in cal.windows_on(bls)} == {(W.slot(7, 25), W.slot(7, 35))}
+    lib = SP.news_calendar(bls=[bls], gdp=[], minutes=[])
+    assert lib.windows_on(fomc) == () and {(w.first, w.last) for w in lib.windows_on(bls)} == {(W.slot(7, 25),
+                                                                                               W.slot(7, 35))}
+
+
+def test_an_fomc_day_trades_outside_its_windows_under_the_operators_ruling():
+    """Operator: the statement day is not out whole; only its +-5 windows refuse. Library: the whole day is out.
+    Catches the FOMC whole-day exclusion left on under the operator's reading (the planted defect)."""
+    day = flat_day()
+    for m in (1100, 1190, 1240):
+        spike(day, m + 1)
+    h = one_day(day, "2021-03-17")
+    t1 = SP.tier1_bounds()
+    wins = SP.operator_calendar(bls=[], gdp=[], minutes=[], fomc=[date(2021, 3, 17)], tier1=t1).windows_on(
+        "2021-03-17")
+    ctx = T.DayContext(0, h.days[0], fomc=True, windows=wins)
+    marks = (1100, 1190, 1195, 1200, 1205, 1230, 1240)
+    op = pack(h, marks, ctx=ctx, reading="operator")
+    assert [t.fill_slot for t in op.trades] == [1100, 1190, 1240]
+    assert reasons(op) == {1195: "refused:news", 1200: "refused:news", 1205: "refused:news", 1230: "refused:news"}
+    lib = pack(h, marks, ctx=T.DayContext(0, h.days[0], fomc=True), reading="library")
+    assert lib.trades == [] and set(reasons(lib).values()) == {"refused:fomc"}
+    assert SP.idle_split(lib)["day_out"] == 5.0
+
+
+def test_a_bls_day_and_the_closed_window_under_each_reading():
+    """A BLS day: an entry at 07:00 CT and one at 08:40 CT (inside the library's closed window) are taken under the
+    operator's ruling and refused under the library's (`bls`, `closed`); 07:30 +-5 is refused under both."""
+    day = flat_day()
+    for m in (W.slot(7, 0), W.slot(8, 40)):
+        spike(day, m + 1)
+    h = one_day(day, "2021-03-10")
+    t1 = SP.tier1_bounds()
+    wins = SP.operator_calendar(bls=[date(2021, 3, 10)], gdp=[], minutes=[], fomc=[], tier1=t1).windows_on(
+        "2021-03-10")
+    ctx = T.DayContext(0, h.days[0], bls=True, windows=wins)
+    marks = (W.slot(7, 0), W.slot(7, 30), W.slot(8, 40))
+    op = pack(h, marks, ctx=ctx, reading="operator", schedule="all_five")
+    assert [t.fill_slot for t in op.trades] == [W.slot(7, 0), W.slot(8, 40)]
+    assert reasons(op) == {W.slot(7, 30): "refused:news"}
+    lib = pack(h, marks, ctx=ctx, reading="library", schedule="all_five")
+    assert lib.trades == []
+    assert reasons(lib) == {W.slot(7, 0): "refused:bls", W.slot(7, 30): "refused:bls", W.slot(8, 40): "refused:closed"}
+
+
+def test_a_position_open_at_a_windows_start_is_held_under_the_operators_ruling():
+    rel = 1050
+    wins = SP.news_windows([(rel, "test_release")])
+    day = flat_day()
+    spike(day, rel + 40)                                      # the target is reached well after the window
+    h = one_day(day)
+    ctx = T.DayContext(0, h.days[0], windows=wins)
+    op = pack(h, (rel - 7, rel, rel + 30), ctx=ctx, reading="operator")
+    (held,) = op.trades                                       # held through the window: busy past rel + 30
+    assert held.fill_slot == rel - 7 and not held.window_flatten and held.exit_kind == "t"
+    assert held.exit_slot == rel + 41
+    assert reasons(op) == {rel: "refused:news", rel + 30: "position"}
+    lib = pack(h, (rel - 7, rel, rel + 30), ctx=ctx, reading="library")
+    assert lib.trades[0].window_flatten and lib.trades[0].exit_slot == rel - 5 + 1
+    assert [t.fill_slot for t in lib.trades] == [rel - 7, rel + 30]
+    # the minute before a window: the library cancels the order there (it never opens on the bar it would flatten
+    # on); the operator's ruling restricts entries inside the window only, so it fills
+    assert pack(h, (rel - 6,), ctx=ctx, reading="operator").trades[0].fill_slot == rel - 6
+    assert pack(h, (rel - 6,), ctx=ctx, reading="library").trades == []
 
 
 def test_longest_waiting_routes_across_days():
@@ -363,11 +447,14 @@ def test_the_trailing_range_reads_earlier_days_only():
     assert S1R.trailing_ranges(v3, ok)[31] != base[31]
 
 
-def pack_decisions(h, i, ctx, trigs, mix="p14_rl3") -> dict:
+def pack_decisions(h, i, ctx, trigs, mix="p14_rl3", reading="library") -> dict:
     d = date.fromisoformat(h.days[i])
+    if reading == "operator":
+        ctx = SP.operator_context(ctx, ctx.windows)
     groups = SP.day_groups(h, i, trigs, {s: ctx for s in trigs}, C.session_windows_of(d),
                            {s: (60, "") for s in SP.S1_SESSION}, schedule="all_five", mix=mix)
-    p = SP.pack_day(groups, h, i, {s: ctx for s in trigs}, 1.0, side_of=SP.trigger_side_of(trigs), day_ctx=ctx)
+    p = SP.pack_day(groups, h, i, {s: ctx for s in trigs}, 1.0, side_of=SP.trigger_side_of(trigs), day_ctx=ctx,
+                    reading=reading)
     moment = {(g.offers[0].source, g.offers[0].decision): g.live for g in groups}
     out = {}                                                  # keyed by group (source, decision), at its live minute
     for t in p.trades:
@@ -378,22 +465,26 @@ def pack_decisions(h, i, ctx, trigs, mix="p14_rl3") -> dict:
     return out
 
 
-def test_every_packing_decision_is_shift_invariant(hist):
-    """M-5's test on the probe: placed, or why not, never depends on bars from the decision's live minute on -- with
-    P-14 in every session and RL3's tickets in NY AM, a news window, the cap at five."""
+@pytest.mark.parametrize("reading", SP.READINGS)
+def test_every_packing_decision_is_shift_invariant(hist, reading):
+    """M-5's test on the probe, under each news reading: placed, or why not, never depends on bars from the decision's
+    live minute on -- with P-14 in every session and RL3's tickets in NY AM, news windows (one inside RL3's working
+    stretch, so a ticket is cancelled and re-written, and under the operator's reading a position held through it),
+    a BLS day, the cap at five."""
     trigs = SP.triggers()
     wins = SP.news_windows([(W.slot(7, 30), "t1"), (W.slot(10, 40), "t2")])
+    key = {"library": 100, "operator": 200}[reading]
     total = 0
     full = placed = 0
     for i in range(1, 6):
-        ctx = T.DayContext(i, hist.days[i], windows=wins)
-        base = pack_decisions(hist, i, ctx, trigs)
+        ctx = T.DayContext(i, hist.days[i], windows=wins, bls=(i == 3))
+        base = pack_decisions(hist, i, ctx, trigs, reading=reading)
         full += sum(1 for _, v in base.values() if v == "accounts_full")
         placed += sum(1 for _, v in base.values() if v == "placed")
         for c, t in enumerate(sorted({m for m, _ in base.values()})):
             for mode in ("replace", "delete"):
-                seed = np.random.SeedSequence(SEED_SHIFT, spawn_key=(100 + i, c))
-                got = pack_decisions(shifted(hist, i, t, mode, seed), i, ctx, trigs)
+                seed = np.random.SeedSequence(SEED_SHIFT, spawn_key=(key + i, c))
+                got = pack_decisions(shifted(hist, i, t, mode, seed), i, ctx, trigs, reading=reading)
                 for k, (m, v) in base.items():
                     if m <= t:
                         total += 1
@@ -434,7 +525,10 @@ man = {"git_commit": "0" * 40, "git_dirty": False, "script": S1R.SCRIPT, "sha256
 Path(str(s1) + ".manifest.json").write_text(json.dumps(man), encoding="utf-8")
 S1R.PINNED_SHA256 = man["sha256"]                 # the stand-in's own pin (tests/test_s1_range.py's convention)
 news = SP.news_calendar(bls=cal.bls, gdp=GDP.read_calendar(), minutes=FM.read_calendar())
-fns, k, extra = script.build(hist, kinds=kinds, cal=cal, s1_path=s1, news=news)
+op = SP.operator_calendar(bls=cal.bls, gdp=GDP.read_calendar(), minutes=FM.read_calendar(), fomc=cal.fomc,
+                          tier1=SP.tier1_bounds())
+fns, k, extra = script.build(hist, kinds=kinds, cal=cal, s1_path=s1, news=news, operator_news=op)
+assert fns["operator_windows_of"] is not None
 assert k == {s: 0.2 for s in S1R.SESSIONS}, k
 got, checks = SP.probe(hist, **fns)
 frame = pd.DataFrame(got, columns=list(SP.COLUMNS))
@@ -442,7 +536,9 @@ res = out / "res"; res.mkdir()
 paths = XR.write_result(frame, SP.RESULT, script=SP.SCRIPT, seed=None, require_seed=False, parameters=checks,
                         results_dir=res, exploratory=True, variant_count=len(SP.configs()), description="wiring test")
 findings = PL.scan_path(paths[0], schema=False)
-print(json.dumps({"rows": len(frame), "checks": checks, "findings": [str(f) for f in findings],
+by_rule = {r: float(frame.loc[(frame.period == "all") & (frame.measure == "trades_per_day") & (frame.news_rule == r),
+                               "value"].sum()) for r in SP.READINGS}
+print(json.dumps({"rows": len(frame), "checks": checks, "findings": [str(f) for f in findings], "by_rule": by_rule,
                   "trades": float(frame.loc[(frame.period == "all") & (frame.measure == "trades_per_day"),
                                             "value"].sum()),
                   "aside": float(frame.loc[(frame.period == "all") & (frame.measure == "untaken_stand_aside_per_day"),
@@ -468,6 +564,9 @@ def test_the_scripts_wiring_on_synthetic_bars_and_the_real_calendar(tmp_path):
     assert r.returncode == 0, (r.stdout[-2000:], r.stderr[-3000:])
     import json
     got = json.loads(r.stdout.strip().splitlines()[-1])
-    assert got["rows"] == len(SP.configs()) * 2 * len(SP.MEASURES)          # one year and the whole span
+    per = {r: sum(1 for c in SP.configs() if c[3] == r) for r in SP.READINGS}
+    assert got["rows"] == 2 * (per["library"] * len(SP.MEASURES)                 # one year and the whole span
+                               + per["operator"] * (len(SP.MEASURES) - len(SP.LIBRARY_ONLY)))
+    assert all(v > 0 for v in got["by_rule"].values())
     assert got["findings"] == [] and got["trades"] > 0 and got["aside"] > 0
     assert got["checks"]["trades_routed"] > 0

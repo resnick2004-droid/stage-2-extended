@@ -33,23 +33,34 @@ coin with the cap open, and to its first five trades with the cap at 5.
   every account that traded today ended later than every one that did not);
 * no two positions open at once across accounts; five minutes flat between trades -- the chain (`GAP_MINUTES` is
   `triggers.GAP_MINUTES`); the router's book refuses any overlap;
-* no entry inside +-5 minutes of a scheduled release or Topstep's Tier 1 window (help centre article 13613539: CPI,
-  NFP and PPI at 07:30 CT, window 07:25 to 07:35; the FOMC decision and press conference, on statement days, which the
-  library takes out whole) -- `news_windows`: a `triggers.Window` of kind `news` over the bars stamped `NEWS_BEFORE`
-  minutes before to `NEWS_AFTER` after each release of the repository's verified calendars (BLS 08:30 ET days, BEA's
-  GDP releases, the FOMC minutes); `triggers.admit` refuses an offer whose order would go live inside one, and, as the
-  library and the playbook do, a position open at a window's start is closed there (E-223 M-4).
+* no entry inside Topstep's Tier 1 window or within +-5 minutes of any scheduled release -- the news rule, read two
+  ways (`READINGS`):
+  - **`operator`, the primary reading (the operator's ruling, E-372 (6), recorded as E-374 (4)):** a `news` window
+    over the bars stamped `NEWS_BEFORE` minutes before to `NEWS_AFTER` after every scheduled release (BLS 08:30 ET
+    days, BEA's GDP releases, the FOMC statement, the FOMC minutes), and Topstep's Tier 1 windows (help centre article
+    13613539, the record `tier1_news_window_bounds` read as it stands, `tier1_bounds`: CPI, NFP and PPI at 07:30 CT;
+    the FOMC rate decision and press conference on scheduled statement days), and **nothing else**: no BLS-day window
+    to 07:35, no 08:30-08:59 closed window, no FOMC day out whole (`OperatorContext`). Entries only: an order going
+    live inside a window is refused and a working order does not fill inside one (13613539: "Pending orders ... will
+    not fill during the 10-minute window"), but **a position open at a window's start is held** (13613539: positions
+    held from before the window "may keep them open and manage them through" it) -- `execute_held` walks each working
+    stretch the library cuts to the base walk's end;
+  - **`library`, the second reading for comparison:** the trigger library's rules as they stand (`triggers.admit`,
+    `triggers.execute`: the BLS-day window to 07:35, the closed window, FOMC days out whole, a position open at a
+    window's start closed there, E-223 M-4) with the +-5 windows around BLS 08:30 ET, BEA GDP and the FOMC minutes.
 
 **The schedules** (`SCHEDULES`, the practice round's three): NY AM only; NY AM and NY PM; all five sessions (lever
 table T2, `lever_space.session_windows` on each date). An offer belongs to a schedule when its order goes live inside
-one of its sessions. **The source mixes** (`MIXES`): P-14 alone in every session of the schedule (`p14`); and P-14
+one of its sessions. **The configurations** (`configs`): 3 schedules x 2 brackets x 2 mixes x 2 news readings = 24.
+**The source mixes** (`MIXES`): P-14 alone in every session of the schedule (`p14`); and P-14
 with RL3's tickets in NY AM (`p14_rl3`; RL3 is NY AM's only, F-13's draft T1). **The bracket** (`W_READINGS`): k at
 the midpoint of S1's range at its declared share (`s1_range.load_range`, each session's [k_lo, k_hi]; NY AM and NY PM
 take NY's), w = 1 the reference and w = 2 the second reading.
 
 **Why an account sits idle** (`IDLE_REASONS`). On a day with n trades, 5 - n account-days are idle. The day's offer
 groups not traded each carry one reason (`category`): `day_out` (an FOMC statement day or a calendar void), `news` (a
-+-5 window), `bls` (a BLS day's window to 07:35 CT), `closed` (08:30-08:59 CT, every day), `stand_aside` (no stop
++-5 or Tier 1 window), `bls` (a BLS day's window to 07:35 CT; library reading), `closed` (08:30-08:59 CT, every day;
+library reading), `stand_aside` (no stop
 inside the caps that day), `order`, `position`, `gap` (the chain's state at its live minute), `unfilled` (placed, never
 filled), `other` (a source's own void, an order with no working stretch left), and `accounts_full` (every account has
 traded). **The rule, declared:** the idle account-days b = min(5 - n, u) that the day's u untaken groups (all but
@@ -61,7 +72,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime
 from typing import Any, Callable, Iterable, Mapping, Sequence
 from zoneinfo import ZoneInfo
@@ -69,6 +80,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 from extended import components as C
+from extended import firm_terms as FT
 from extended import trigger_sides as TS
 from extended import triggers as T
 from extended import walker as W
@@ -85,6 +97,11 @@ ACCOUNTS = 5
 ACCOUNT_IDS = tuple(f"acct{k}" for k in range(1, ACCOUNTS + 1))
 GAP_MINUTES = T.GAP_MINUTES
 NEWS_BEFORE, NEWS_AFTER = 5, 5
+#: the news rule's two readings (the docstring): the operator's ruling first, the library's for comparison
+READINGS = ("operator", "library")
+#: Topstep's Tier 1 window (help centre 13613539), read from the record as it stands on master f203e48
+TIER1_KEY = "tier1_news_window_bounds"
+TIER1_ARTICLE = "13613539"
 #: the practice round's three schedules (lever table T2's sessions)
 SCHEDULES: dict[str, tuple[str, ...]] = {
     "ny_am": ("ny_am",),
@@ -205,9 +222,15 @@ class NewsCalendar:
         return news_windows(self.releases.get(_day(d), ()))
 
 
-def news_windows(releases: Iterable[tuple[int, str]]) -> tuple[T.Window, ...]:
-    """A `news` window over the bars stamped `NEWS_BEFORE` minutes before to `NEWS_AFTER` minutes after each release."""
-    return tuple(T.release_window(int(s), NEWS_BEFORE, NEWS_AFTER, src, "news") for s, src in sorted(set(releases)))
+def news_windows(releases: Iterable[tuple]) -> tuple[T.Window, ...]:
+    """A `news` window over the bars stamped `before` minutes before to `after` minutes after each release, given as
+    (slot, source) -- `NEWS_BEFORE` and `NEWS_AFTER` -- or (slot, source, before, after)."""
+    out = set()
+    for r in releases:
+        s, src = int(r[0]), str(r[1])
+        b, a = (int(r[2]), int(r[3])) if len(r) > 2 else (NEWS_BEFORE, NEWS_AFTER)
+        out.add((s, src, b, a))
+    return tuple(T.release_window(s, b, a, src, "news") for s, src, b, a in sorted(out))
 
 
 def news_calendar(*, bls: Iterable[Any], gdp: Iterable[Mapping[str, str]], minutes: Iterable[Mapping[str, str]]
@@ -228,6 +251,107 @@ def news_calendar(*, bls: Iterable[Any], gdp: Iterable[Mapping[str, str]], minut
     for r in minutes:
         add(_day(r["release_date"]), r["time_et"], "fomc_minutes")
     return NewsCalendar({d: tuple(sorted(v)) for d, v in by.items()})
+
+
+def _clock12(h: str, m: str, ampm: str) -> tuple[int, int]:
+    hh = int(h) % 12 + (12 if ampm.upper() == "PM" else 0)
+    return hh, int(m)
+
+
+def tier1_bounds() -> dict[str, Any]:
+    """Topstep's Tier 1 window from the record `tier1_news_window_bounds` (13613539), parsed fail-loud from its text
+    as it stands (status `changed`: read for this exploratory probe under the operator's ruling, cited by its key and
+    article): the minutes before and after the release, and the CT announcement times of the CPI / NFP / PPI release,
+    the FOMC rate decision and the FOMC press conference, as trading-day slots."""
+    e = FT.record_entry(TIER1_KEY)
+    v = e["value"]
+    if TIER1_ARTICLE not in str(e.get("article_id", "")):
+        raise SupplyRefused(f"REFUSED ({TASK}): {TIER1_KEY} no longer cites {TIER1_ARTICLE}")
+    m = FT.parse(r"from (\d+) minutes before the release to (\d+) minutes after", v, TIER1_KEY)
+    a = FT.parse(r"for the (\d{1,2}):(\d\d) (AM|PM) CPI, NFP/Unemployment Rate and PPI", v, TIER1_KEY)
+    d = FT.parse(r"for the (\d{1,2}):(\d\d) (AM|PM) FOMC rate decision", v, TIER1_KEY)
+    p = FT.parse(r"for the (\d{1,2}):(\d\d) (AM|PM) FOMC press conference", v, TIER1_KEY)
+    return {"before": int(m.group(1)), "after": int(m.group(2)),
+            "cpi_nfp_ppi": W.slot(*_clock12(*a.groups())), "fomc_decision": W.slot(*_clock12(*d.groups())),
+            "fomc_press": W.slot(*_clock12(*p.groups())), "key": TIER1_KEY, "article": str(e.get("article_id")),
+            "status": str(e.get("status")), "date_read": str(e.get("date_read"))}
+
+
+def tier1_releases(*, bls: Iterable[Any], fomc: Iterable[Any], tier1: Mapping[str, Any]
+                   ) -> dict[date, set[tuple[int, str, int, int]]]:
+    """The Tier 1 windows inside the search years: 07:30 CT on every BLS 08:30 ET day (CPI, NFP and PPI are among
+    them; the whole BLS calendar is the conservative superset), the FOMC rate decision and press conference on every
+    scheduled statement day (`day_calendar.Sources.fomc`); each (slot, source, before, after)."""
+    by: dict[date, set[tuple[int, str, int, int]]] = {}
+    b, a = int(tier1["before"]), int(tier1["after"])
+    for d in map(_day, bls):
+        if SEARCH_START <= d <= SEARCH_END:
+            by.setdefault(d, set()).add((int(tier1["cpi_nfp_ppi"]), "tier1_cpi_nfp_ppi", b, a))
+    for d in map(_day, fomc):
+        if SEARCH_START <= d <= SEARCH_END:
+            by.setdefault(d, set()).update({(int(tier1["fomc_decision"]), "tier1_fomc_decision", b, a),
+                                            (int(tier1["fomc_press"]), "tier1_fomc_press", b, a)})
+    return by
+
+
+def operator_calendar(*, bls: Iterable[Any], gdp: Iterable[Mapping[str, str]], minutes: Iterable[Mapping[str, str]],
+                      fomc: Iterable[Any], tier1: Mapping[str, Any]) -> NewsCalendar:
+    """The operator reading's releases: every scheduled release +-5 (`news_calendar`'s three, and the FOMC statement at
+    the Tier 1 record's rate-decision time on each scheduled statement day) and the Tier 1 windows (`tier1_releases`)."""
+    bls, fomc = list(bls), list(fomc)
+    base = news_calendar(bls=bls, gdp=gdp, minutes=minutes)
+    by: dict[date, set] = {d: {(s, src, NEWS_BEFORE, NEWS_AFTER) for s, src, *_ in v} for d, v in base.releases.items()}
+    for d in map(_day, fomc):
+        if SEARCH_START <= d <= SEARCH_END:
+            by.setdefault(d, set()).add((int(tier1["fomc_decision"]), "fomc_statement", NEWS_BEFORE, NEWS_AFTER))
+    for d, v in tier1_releases(bls=bls, fomc=fomc, tier1=tier1).items():
+        by.setdefault(d, set()).update(v)
+    return NewsCalendar({d: tuple(sorted(v)) for d, v in by.items()})
+
+
+@dataclass(frozen=True)
+class OperatorContext(T.DayContext):
+    """The operator reading's day (the docstring): its windows are exactly its news windows -- no closed window, no
+    BLS-day window -- and it is never an FOMC day out whole (`fomc` False); a calendar void (an early close, a data
+    defect, an overnight void for a source reading overnight bars) still voids the day."""
+
+    def all_windows(self) -> tuple[T.Window, ...]:
+        return tuple(sorted(self.windows, key=lambda w: (w.first, w.last)))
+
+
+def operator_context(ctx: T.DayContext, windows: Sequence[T.Window]) -> OperatorContext:
+    """The library context `ctx` read under the operator's ruling, with `windows` its news windows."""
+    kw = {f.name: getattr(ctx, f.name) for f in fields(T.DayContext)}
+    kw.update(bls=False, fomc=False, windows=tuple(windows))
+    return OperatorContext(**kw)
+
+
+def execute_held(offer: T.Offer, side: int, hist: T.History, i: int, ctx: T.DayContext, stop_ticks: int, rr: float,
+                 *, rules: W.Rules = T.JOURNEY) -> T.Execution:
+    """The operator reading's execution: the working stretches as the library cuts them (`triggers.segments`: no fill
+    inside a window, a ticket re-written after a news window), each stretch one `triggers.execute` of the offer at that
+    stretch under no window at all -- so a position, once filled, is walked to the base walk's end and **held through
+    any window** -- until a stretch fills or voids. The result carries every stretch as an attempt (its busy time
+    as `Execution.busy_until` reads them) and the original offer."""
+    segs = T.segments(offer, ctx)
+    if not segs:
+        raise T.TriggerRefused("an offer with no working stretch is not traded (admit refuses it)")
+    bare = OperatorContext(**{**{f.name: getattr(ctx, f.name) for f in fields(T.DayContext)}, "windows": (),
+                              "bls": False, "fomc": False})
+    attempts = []
+    ex = None
+    for lv, last in segs:
+        one = replace(offer, live=int(lv), alert=min(int(offer.alert), int(lv)),
+                      expires=None if last is None else int(last), rewrite=False)
+        ex = T.execute(one, side, hist, i, bare, stop_ticks, rr, rules=rules)
+        attempts.append(ex.trade)
+        if ex.trade.fill.status in ("filled", "void"):
+            break
+    return T.Execution(offer, int(side), ex.order_kind, ex.trade, ex.rules, tuple(attempts),
+                       tuple(r for r in [ex.rules] * len(attempts)), rules, -1)
+
+
+EXECUTORS = {"library": T.execute, "operator": execute_held}
 
 
 # ------------------------------------------------------------------------------------------------ the day's offers
@@ -359,12 +483,14 @@ def _worse(e: T.Execution) -> tuple:
 
 def pack_day(groups: Sequence[Group], hist: T.History, i: int, contexts: Mapping[str, T.DayContext], rr: float, *,
              side_of: Callable[[str, T.Offer], int], accounts: int | None = ACCOUNTS, rules: W.Rules = T.JOURNEY,
-             cache: dict | None = None, day_ctx: T.DayContext | None = None) -> DayPack:
+             cache: dict | None = None, day_ctx: T.DayContext | None = None, reading: str = "library") -> DayPack:
     """The day's packing (the module docstring): `components.schedule_day`'s chain over `groups` (already in order),
     the side `side_of(source, offer)`, at most `accounts` trades (None: no cap). `cache`, when given, keeps each
     execution by (offer, side, stop, w) for the day, so the schedules and mixes share one walk of an offer.
     `day_ctx` is the day-wide context (a source reading nothing), whose void or FOMC flag excuses a day whose bars end
-    before the walk's end (`schedule_day`'s m-3 guard); without it, every source's context must be void."""
+    before the walk's end (`schedule_day`'s m-3 guard); without it, every source's context must be void. `reading`
+    picks the execution (`EXECUTORS`): `library` (`triggers.execute`) or `operator` (`execute_held`)."""
+    execute = EXECUTORS[reading]
     if not (rules is T.JOURNEY or rules == T.JOURNEY):
         raise SupplyRefused("the probe walks under the library's base walk (triggers.JOURNEY) only")
     day = hist.days[i]
@@ -396,10 +522,10 @@ def pack_day(groups: Sequence[Group], hist: T.History, i: int, contexts: Mapping
         exs = []
         for o in g.offers:
             side = int(side_of(g.source, o))
-            key = (o.source, int(o.decision), int(o.sub), o.tag, side, int(g.stop), float(rr))
+            key = (reading, o.source, int(o.decision), int(o.sub), o.tag, side, int(g.stop), float(rr))
             ex = cache.get(key) if cache is not None else None
             if ex is None:
-                ex = T.execute(o, side, hist, i, ctx, int(g.stop), float(rr), rules=rules)
+                ex = execute(o, side, hist, i, ctx, int(g.stop), float(rr), rules=rules)
                 if cache is not None:
                     cache[key] = ex
             exs.append(ex)
@@ -529,14 +655,16 @@ def measures(t: Tally) -> dict[str, float]:
     return out
 
 
-COLUMNS = ("section", "schedule", "bracket", "sources", "period", "measure", "unit", "value")
+COLUMNS = ("section", "schedule", "bracket", "sources", "news_rule", "period", "measure", "unit", "value")
+#: measures read for the library reading only (the operator reading holds every position through a window)
+LIBRARY_ONLY = ("flatten_window_share",)
 
 
 def bracket_label(w: float) -> str:
     return f"k_mid_w{float(w):g}"
 
 
-def rows_for(schedule: str, w: float, mix: str, by_year: Mapping[int, Tally]) -> list[dict[str, Any]]:
+def rows_for(schedule: str, w: float, mix: str, reading: str, by_year: Mapping[int, Tally]) -> list[dict[str, Any]]:
     """The file's rows for one (schedule, w, mix): each year's and the whole span's measures, long format (one value
     column; the period a label, never a number, so the licence guard's pair rule finds no numeric partner)."""
     units = dict(MEASURES)
@@ -548,8 +676,10 @@ def rows_for(schedule: str, w: float, mix: str, by_year: Mapping[int, Tally]) ->
     out = []
     for label, t in periods:
         for m, v in measures(t).items():
+            if reading != "library" and m in LIBRARY_ONLY:
+                continue
             out.append({"section": "supply", "schedule": schedule, "bracket": bracket_label(w), "sources": mix,
-                        "period": label, "measure": m, "unit": units[m], "value": float(v)})
+                        "news_rule": reading, "period": label, "measure": m, "unit": units[m], "value": float(v)})
     return out
 
 
@@ -557,12 +687,15 @@ def probe(hist: T.History, *, trigs: Mapping[str, Any],
           contexts_of: Callable[[int], tuple[T.DayContext, Mapping[str, T.DayContext]]],
           sessions_of: Callable[[int], Mapping[str, tuple[int, int]]],
           stops_of: Callable[[int], Mapping[str, tuple[int | None, str]]],
+          operator_windows_of: Callable[[int], Sequence[T.Window]] | None = None,
           progress: Callable[[int, str], None] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The whole reading over `hist` (search-year days only): for every day, every (schedule, w, mix) of `configs`,
-    the groups, the packing at the trigger's side, the routing (one `longest_waiting` router a configuration, kept
-    across days) and the tally by year; then the file's rows. `contexts_of(i)` gives (the day-wide context, each
-    source's); `sessions_of(i)` the lever sessions; `stops_of(i)` each lever session's (stop, stand-aside reason).
-    Returns (rows, checks): the checks count the days, the trades routed and the executions walked."""
+    """The whole reading over `hist` (search-year days only): for every day, every (schedule, w, mix, news reading) of
+    `configs`, the groups, the packing at the trigger's side, the routing (one `longest_waiting` router a
+    configuration, kept across days) and the tally by year; then the file's rows. `contexts_of(i)` gives the library
+    reading's (day-wide context, each source's), its news windows in them; `operator_windows_of(i)` the operator
+    reading's windows (None: the library contexts' own news windows), from which its contexts are made
+    (`operator_context`); `sessions_of(i)` the lever sessions; `stops_of(i)` each lever session's (stop, stand-aside
+    reason). Returns (rows, checks): the checks count the days, the trades routed and the executions walked."""
     check_days(hist.days)
     side_of = trigger_side_of(trigs)
     cfgs = configs()
@@ -571,18 +704,22 @@ def probe(hist: T.History, *, trigs: Mapping[str, Any],
     walked = routed_n = 0
     for i, d in enumerate(hist.days):
         day_ctx, ctxs = contexts_of(i)
+        ow = tuple(operator_windows_of(i)) if operator_windows_of is not None else tuple(day_ctx.windows)
+        by_reading = {"library": (day_ctx, ctxs),
+                      "operator": (operator_context(day_ctx, ow), {s: operator_context(c, ow) for s, c in ctxs.items()})}
         sess, st = sessions_of(i), stops_of(i)
         cache: dict = {}
         offers: dict[str, list[T.Offer]] = {}
-        groups: dict[tuple[str, str], list[Group]] = {}
+        groups: dict[tuple[str, str, str], list[Group]] = {}
         year = _day(d).year
         for c in cfgs:
-            schedule, w, mix = c
-            if (schedule, mix) not in groups:
-                groups[(schedule, mix)] = day_groups(hist, i, trigs, ctxs, sess, st, schedule=schedule, mix=mix,
-                                                     offers=offers)
-            pack = pack_day(groups[(schedule, mix)], hist, i, ctxs, w, side_of=side_of, cache=cache,
-                            day_ctx=day_ctx)
+            schedule, w, mix, reading = c
+            dctx, rctx = by_reading[reading]
+            if (schedule, mix, reading) not in groups:
+                groups[(schedule, mix, reading)] = day_groups(hist, i, trigs, rctx, sess, st, schedule=schedule,
+                                                              mix=mix, offers=offers)
+            pack = pack_day(groups[(schedule, mix, reading)], hist, i, rctx, w, side_of=side_of, cache=cache,
+                            day_ctx=dctx, reading=reading)
             routed = route_day(routers[c], pack)
             routed_n += len(routed)
             tallies[c].setdefault(year, Tally()).add(pack, routed)
@@ -593,9 +730,9 @@ def probe(hist: T.History, *, trigs: Mapping[str, Any],
     return rows, {"days": len(hist.days), "trades_routed": routed_n, "executions_walked": walked}
 
 
-def configs() -> list[tuple[str, float, str]]:
-    """Every (schedule, w, mix) the probe reads: 3 x 2 x 2."""
-    return [(s, w, m) for s in SCHEDULES for w in W_READINGS for m in MIXES]
+def configs() -> list[tuple[str, float, str, str]]:
+    """Every (schedule, w, mix, news reading) the probe reads: 3 x 2 x 2 x 2."""
+    return [(s, w, m, r) for s in SCHEDULES for w in W_READINGS for m in MIXES for r in READINGS]
 
 
 def new_router() -> Any:
@@ -611,7 +748,9 @@ def route_day(router: Any, pack: DayPack) -> list[Any]:
 
 
 __all__ = ["TASK", "RESULT", "SCRIPT", "FIRM", "SEARCH_START", "SEARCH_END", "HELD_OUT_START", "ACCOUNTS",
-           "ACCOUNT_IDS", "GAP_MINUTES", "NEWS_BEFORE", "NEWS_AFTER", "SCHEDULES", "MIXES", "RL3_SESSIONS",
+           "ACCOUNT_IDS", "GAP_MINUTES", "NEWS_BEFORE", "NEWS_AFTER", "READINGS", "TIER1_KEY", "TIER1_ARTICLE",
+           "tier1_bounds", "tier1_releases", "operator_calendar", "OperatorContext", "operator_context", "execute_held",
+           "EXECUTORS", "LIBRARY_ONLY", "SCHEDULES", "MIXES", "RL3_SESSIONS",
            "RL3_KIND", "RL3_CUTOFF", "SIDE_RULES", "W_READINGS", "S1_SESSION", "CATEGORIES", "IDLE_REASONS",
            "SupplyRefused", "HeldOutRefused", "check_span", "check_days", "triggers", "side_rule", "trigger_side_of",
            "k_reference", "caps_alone", "NewsCalendar", "news_windows", "news_calendar", "Group", "session_of",
