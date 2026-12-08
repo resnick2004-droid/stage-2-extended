@@ -17,13 +17,9 @@ tests/test_reader_q194c.py	fb143114140847ab395726a588b1c107b40a22d006d380babcdaa
 tests/test_reader_q194d.py	a10568109237e3bc2bc615abfa2fca47bb1f284776ecda148ffa2e2cd8ae5fe9	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
 tests/test_reader_q194e.py	325f61cbe7746320ff7605c54570fdd79744ea2f473818f84a4de071e4d842bd	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
 tests/test_reader_q194f.py	c99693caf548fc0dab02501efdf00d0425e2ae452c949dd757909c97ee7829cb	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
-tests/test_records_tier.py	9fcc2caab57349c83d2e1cb6cfbc4b40799b0fb9d95b384d9c076a6870e2b498	every record it names is written into a throwaway repository; it reads the hooks
 tests/test_results_no_price_levels.py	805e1fd3c7130494db9d576799d74416985c0226c39b411d404bb5892209a5b4	the price-level check reads tracked CSV and TSV files only; its docs/ path is docs/y.csv in a throwaway repository
-tests/test_run_clean.py	9a57d6adb20e3974d5d8479de363815148ad5723ed1a24fd05a258df9a59cf1a	its git ls-tree reads a toy repository (tmp)
-tests/test_run_clean_supply.py	89477e64eed32a8e9d40bfc2385f0c1a5ab49741d2c027d65ecb9a16083c00aa	its .rglob walks a toy repository's clean checkouts (tmp)
 tests/test_seed_derivation_guard.py	9b839156af448e327096045629f1ac7dbbacbd12d392593367967923d526329b	its .rglob reads *.py under tests/, extended/, scripts/ and identity/ only
 tests/test_studio_export.py	20098c7c8a152dc1065c945f085c59afcc558535b64802754f1d49320eb442f7	its .rglob walks the Campaign Studio folder outside this repository and temporary folders
-tests/test_survey.py	81edf62dbabde530578b206dee5fc9b1ba10bc48cdd8f1ad9ba687b2f132d4c0	every DECISIONS.md it writes is a synthetic root's (tests/survey_world.py, tmp); this tree is read only for code (the entry script, scripts/worktrees.py)
 tests/test_survey_seeds.py	626a4015623285e5742e48d36d369c6c6dbbf65f06fc34eb1b02388f6da6e0fa	its .rglob reads *.py under extended/, tests/, scripts/ and identity/ only
 tests/test_vendor_extend.py	96a29d2b8ef16e5ade6985a3b95dc26df7eccb5a19eb92555652326cde2fb1d9	its .rglob walks a snapshot built in a temporary tree (V.DEST patched)
 tests/test_vendor_integrity.py	51b51580e6ec98c3fe8a897dfdfc2880ca7e7a295891b05a77c05c32a0ffa18c	its git ls-files lists vendor/stage2/data only; it reads the vendored manifests, no record

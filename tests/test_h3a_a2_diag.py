@@ -131,6 +131,8 @@ def test_the_state_counts_are_the_programs_own(traced, walk_history) -> None:
 def test_the_diagnostic_stop_refuses_at_its_first_sample_and_names_the_stage(walk_history) -> None:
     """A positive control of the stop: at 1 MB the first sample (the first simulated start) refuses, recorded as
     `a2_history` records a memory refusal (no rows), the stage printed as aborted and the history's line naming where."""
+    if not np.isfinite(DIAG._READ()):     # Q-266: the stop reads the working set, Windows' psapi; NaN elsewhere
+        pytest.skip("psapi is Windows': the diagnostic's memory stop has no reading here")
     lines: list[dict] = []
     before = _originals()
     rec, trace = DIAG.diagnose(_task(walk_history, cap=1.0), abort_mb=1.0, emit=lines.append, trace_malloc=False)
