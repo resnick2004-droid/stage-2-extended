@@ -17,7 +17,6 @@ tests/test_reader_q194c.py	fb143114140847ab395726a588b1c107b40a22d006d380babcdaa
 tests/test_reader_q194d.py	a10568109237e3bc2bc615abfa2fca47bb1f284776ecda148ffa2e2cd8ae5fe9	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
 tests/test_reader_q194e.py	325f61cbe7746320ff7605c54570fdd79744ea2f473818f84a4de071e4d842bd	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
 tests/test_reader_q194f.py	c99693caf548fc0dab02501efdf00d0425e2ae452c949dd757909c97ee7829cb	its DECISIONS.md is the synthetic held-out tree's (test_reader_heldout's fixture, tmp)
-tests/test_records_tier.py	9fcc2caab57349c83d2e1cb6cfbc4b40799b0fb9d95b384d9c076a6870e2b498	every record it names is written into a throwaway repository; it reads the hooks
 tests/test_results_no_price_levels.py	805e1fd3c7130494db9d576799d74416985c0226c39b411d404bb5892209a5b4	the price-level check reads tracked CSV and TSV files only; its docs/ path is docs/y.csv in a throwaway repository
 tests/test_run_clean.py	9a57d6adb20e3974d5d8479de363815148ad5723ed1a24fd05a258df9a59cf1a	its git ls-tree reads a toy repository (tmp)
 tests/test_run_clean_supply.py	89477e64eed32a8e9d40bfc2385f0c1a5ab49741d2c027d65ecb9a16083c00aa	its .rglob walks a toy repository's clean checkouts (tmp)

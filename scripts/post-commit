@@ -9,7 +9,8 @@
 # hook cannot refuse (the commit exists); `python scripts/check_verdicts.py <range>` lists such commits for the merge
 # checklist. A merge commit is exempt here when every parent's tree has a verdict. Q-240: a records verdict
 # (`tier=records base=<tree>`, the records tier) covers a commit only when it has one parent whose tree is that base;
-# a full verdict covers any commit of its tree.
+# a full verdict covers any commit of its tree. Q-285: a draft verdict (`tier=draft base=<tree>`, the draft tier) too,
+# exactly as a records verdict.
 #
 # (2) The push (E-004: "push after every commit"). Pushes the branch just committed to the private remote `origin`, in
 # the background, so every commit leaves this machine -- `master` from the lead, `wt/<name>` from a worker's worktree.
@@ -40,6 +41,12 @@ records_verdict() {
         '$1 == t && NF >= 4 && index($4, "tier=records base=" b " ") == 1 { ok = 1 } END { exit ok ? 0 : 1 }' \
         "$verdicts" 2>/dev/null
 }
+# Q-285: a draft verdict for the tree whose base is the given parent tree
+draft_verdict() {
+    [ -n "$1" ] && [ -n "$2" ] && awk -F'\t' -v t="$1" -v b="$2" \
+        '$1 == t && NF >= 4 && index($4, "tier=draft base=" b " ") == 1 { ok = 1 } END { exit ok ? 0 : 1 }' \
+        "$verdicts" 2>/dev/null
+}
 
 sha=$(git rev-parse HEAD 2>/dev/null) || sha=
 if [ -n "$sha" ]; then
@@ -55,6 +62,8 @@ if [ -n "$sha" ]; then
         covered=1
     elif [ "$nparents" -eq 1 ] && records_verdict "$tree" "$(git rev-parse "$parents^{tree}" 2>/dev/null)"; then
         covered=1                                           # a records-only commit over its parent (Q-240)
+    elif [ "$nparents" -eq 1 ] && draft_verdict "$tree" "$(git rev-parse "$parents^{tree}" 2>/dev/null)"; then
+        covered=1                                           # a draft-tier commit over its parent (Q-285)
     else
         all=1
         for p in $parents; do

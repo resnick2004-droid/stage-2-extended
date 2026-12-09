@@ -1,0 +1,12 @@
+# Q-285: the draft tier's declared ties -- <prereg/DRAFT_*.md> TAB <tests/test_*.py>, one a line (scripts/draft_tier.py).
+# A commit staging only drafts and their tests runs the draft tier only when every staged draft has a line here and every
+# staged test is tied to a staged draft. The hook reads this file from HEAD, so a line takes effect only after a commit
+# that ran the full tier (this file is not a draft-tier path). tests/test_draft_tier.py checks every line.
+prereg/DRAFT_F-13_topstep_survey.md	tests/test_f13_draft.py
+prereg/DRAFT_F-BON_overnight_side.md	tests/test_bon_draft.py
+prereg/DRAFT_F-B_multifeature.md	tests/test_family_b_b2.py
+prereg/DRAFT_F-B_multifeature.md	tests/test_family_b_opening_range.py
+prereg/DRAFT_F-B_multifeature.md	tests/test_family_b_side_rule.py
+prereg/DRAFT_F-RL3_resting_levels.md	tests/test_rl3_draft.py
+prereg/DRAFT_F-R_resolution.md	tests/test_family_r_band_exit.py
+prereg/DRAFT_H3_three_way_deciding.md	tests/test_h3d_draft.py

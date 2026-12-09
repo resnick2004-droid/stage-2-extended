@@ -7,7 +7,9 @@
 # worktree), the data against vendor/DATA_MANIFEST_stage2.sha256 (E-002) --, (2) the licence check on the commit's own
 # index -- `python scripts/check_price_levels.py --index`: no tracked or staged CSV outside vendor/ holds or reveals an
 # NQ price level (Q-131) -- and (3) the suite's FAST tier (-m "not slow and not heavy"), or, for a commit that touches
-# only the records, only its tests marked `records` (THE RECORDS TIER, Q-240, below). A commit that breaks either is
+# only the records, only its tests marked `records` (THE RECORDS TIER, Q-240, below), or, for a commit that touches only
+# draft declarations and their declared tests, the draft tier's selection (THE DRAFT TIER, Q-285, below). A commit
+# that breaks either is
 # refused: a broken foundation committed is a broken foundation someone later trusts. The fast tier runs one at a time on the machine (Q-155): through
 # `scripts/fasttier_lock.py run`, which takes the machine-wide lock %LOCALAPPDATA%\stage2-extended-fasttier.lock (waiting
 # for a live holder, taking over a dead or 2-hour-old one), waits until 1.5 GB of physical memory is free, and fails the
@@ -363,14 +365,165 @@ EOF_RAW
     return 0
 }
 
+# ------------------------------------------------------------------------------------------------ the draft tier (Q-285)
+# THE DRAFT TIER (Q-285, E-374 (5)). A commit whose staged diff touches only draft declarations and their own declared
+# tests runs, after the two checks above, only `scripts/draft_tier.py`'s selection -- the guards (declarations, seed
+# guard, identity tokens, trace and git scans, the heavy and records marker guards, the licence check's test, vendor
+# integrity, the declaration lint, the ties' check, every reader test), the preflight's targets (its declared list and
+# every whole-tree seed-block scan), the staged drafts' declared tests, the staged tests, and every test module whose
+# reach names a staged draft or test or reads drafts generally -- never the whole fast tier. Decided HERE, as the
+# records tier is; draft only when every one of these holds, and full otherwise:
+#   * the tree holds scripts/draft_tier.py (the selection); no merge or sequencer operation is in progress;
+#   * HEAD exists and its tree holds the ties file tests/draft_ties.txt (`<prereg/DRAFT_*.md> TAB <tests/test_*.py>`
+#     a line): the tie from a draft to its test is DECLARED, read from HEAD, never guessed from names, and a line takes
+#     effect only after a commit that ran the full tier (the ties file is not a draft-tier path);
+#   * the commit's index differs from HEAD's tree by at least one path, each an addition (A) or modification (M) of a
+#     regular, non-executable file (100644), each either a draft `prereg/DRAFT_<name>.md` or a test
+#     `tests/test_<name>.py` (no subfolder; letters, digits, `.`, `_`, `-` only), at least one of them a draft;
+#   * every staged draft has a declared test, and every staged test is declared for a staged draft;
+#   * HEAD's tree has a verdict, and the work tree is exactly the commit's index (checked again after the run).
+# Its verdict line carries `tier=draft base=<HEAD's tree>`; commit-msg, post-commit and scripts/check_verdicts.py accept
+# it exactly as a records verdict (one parent whose tree is the base, never a merge), and check_verdicts.py's merge gate
+# sends a branch holding one to the full fast tier at its merge: a draft-tier commit defers the full tier to the merge.
+DRAFT_TIES=tests/draft_ties.txt
+SEQUENCER_STATES="MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply"
+is_draft_path() {
+    case "$1" in
+        \"* | *[!A-Za-z0-9._/-]* | prereg/DRAFT_*/*) return 1 ;;
+        prereg/DRAFT_*.md) return 0 ;;
+    esac
+    return 1
+}
+is_draft_test_path() {
+    case "$1" in
+        \"* | *[!A-Za-z0-9._/-]* | tests/test_*/*) return 1 ;;
+        tests/test_*.py) return 0 ;;
+    esac
+    return 1
+}
+# the declared ties, `<draft> TAB <test>` a line, from HEAD's tree (comments and blank lines dropped, CR removed)
+head_ties() {
+    _tb=$(index_git cat-file blob "HEAD:$DRAFT_TIES" 2>/dev/null) || return 1
+    printf '%s\n' "$_tb" | tr -d '\r' | sed -e '/^#/d' -e '/^[[:space:]]*$/d'
+}
+# $1 the ties, $2 a draft, $3 a test (empty: any test)
+is_tied() {
+    printf '%s\n' "$1" | awk -F'\t' -v d="$2" -v t="$3" \
+        '$1 == d && NF == 2 && (t == "" || $2 == t) { ok = 1 } END { exit ok ? 0 : 1 }'
+}
+base_verified() {
+    [ -n "$1" ] && grep -q "^$1$TAB" "$COMMON/fasttier-verdicts.log" 2>/dev/null
+}
+draft_only() {
+    DRAFT_FILES=
+    DRAFT_TESTS=
+    if [ ! -f scripts/draft_tier.py ]; then
+        DRAFT_WHY="no scripts/draft_tier.py in this tree"
+        return 1
+    fi
+    for _st in $SEQUENCER_STATES; do
+        if [ -e "$GITDIR/$_st" ]; then
+            DRAFT_WHY="$_st is present: a merge or sequencer commit runs the full tier"
+            return 1
+        fi
+    done
+    HEAD_TREE=$(index_git rev-parse -q --verify 'HEAD^{tree}' 2>/dev/null) || HEAD_TREE=
+    if [ -z "$HEAD_TREE" ]; then
+        DRAFT_WHY="no HEAD (a first commit)"
+        return 1
+    fi
+    _ties=$(head_ties) || {
+        DRAFT_WHY="HEAD holds no $DRAFT_TIES: no draft's test is declared"
+        return 1
+    }
+    _raw=$(index_git diff-index --cached --raw --no-renames --no-abbrev HEAD --) || {
+        DRAFT_WHY="git diff-index failed"
+        return 1
+    }
+    if [ -z "$_raw" ]; then
+        DRAFT_WHY="nothing staged against HEAD"
+        return 1
+    fi
+    while IFS= read -r _ln; do
+        [ -n "$_ln" ] || continue
+        _meta=${_ln%%"$TAB"*}
+        _path=${_ln#*"$TAB"}
+        # shellcheck disable=SC2086
+        set -- $_meta
+        _om=${1#:}
+        _nm=${2:-}
+        _status=${5:-}
+        case "$_status" in
+            M) _want_old=100644 ;;
+            A) _want_old=000000 ;;
+            *)
+                DRAFT_WHY="status $_status of $_path: only an added or modified draft or test is the draft tier's"
+                return 1
+                ;;
+        esac
+        if [ "$_nm" != 100644 ] || [ "$_om" != "$_want_old" ]; then
+            DRAFT_WHY="mode $_om -> $_nm of $_path: only a regular, non-executable file is the draft tier's"
+            return 1
+        fi
+        if is_draft_path "$_path"; then
+            DRAFT_FILES="$DRAFT_FILES $_path"
+        elif is_draft_test_path "$_path"; then
+            DRAFT_TESTS="$DRAFT_TESTS $_path"
+        else
+            DRAFT_WHY="$_path is neither a prereg/DRAFT_<name>.md declaration nor a tests/test_<name>.py file"
+            return 1
+        fi
+    done <<EOF_DRAFT_RAW
+$_raw
+EOF_DRAFT_RAW
+    # (a test staged without a draft fails the tie rule below: it is declared for no staged draft)
+    for _d in $DRAFT_FILES; do
+        if ! is_tied "$_ties" "$_d" ""; then
+            DRAFT_WHY="$_d has no declared test in HEAD's $DRAFT_TIES"
+            return 1
+        fi
+    done
+    for _t in $DRAFT_TESTS; do
+        _ok=0
+        for _d in $DRAFT_FILES; do
+            if is_tied "$_ties" "$_d" "$_t"; then
+                _ok=1
+            fi
+        done
+        if [ "$_ok" -ne 1 ]; then
+            DRAFT_WHY="$_t is not a declared test of a staged draft in HEAD's $DRAFT_TIES"
+            return 1
+        fi
+    done
+    if ! base_verified "$HEAD_TREE"; then
+        DRAFT_WHY="HEAD's tree $HEAD_TREE has no verdict: the code under these drafts was never passed"
+        return 1
+    fi
+    if ! worktree_is_index; then
+        DRAFT_WHY=$WT_WHY
+        return 1
+    fi
+    DRAFT_WHY="every staged path is a draft or its declared test, HEAD's tree has a verdict, the work tree is the commit's index"
+    return 0
+}
+
 TIER=full
 TIER_WHY=
+DRAFT_WHY=
+DRAFT_FILES=
+DRAFT_TESTS=
 HEAD_TREE=
 WT_WHY=
 if records_only; then
     TIER=records
+elif draft_only; then
+    TIER=draft
+    TIER_WHY=$DRAFT_WHY
 fi
 echo "--- the tier: $TIER ($TIER_WHY) ---"
+if [ "$TIER" = full ]; then
+    echo "--- not the draft tier: $DRAFT_WHY ---"
+fi
 
 if [ "$TIER" = records ]; then
     echo "--- the records tier: -m \"records and ($FAST_TIER)\" (one at a time on the machine: scripts/fasttier_lock.py) ---"
@@ -405,6 +558,41 @@ if [ "$TIER" = records ]; then
         refuse "the records tier passed but its verdict could not be recorded in $COMMON/fasttier-verdicts.log; the commit is refused."
     echo "pre-commit: OK (the records tier: a records-only commit over a tree with a verdict)"
     echo "pre-commit: verdict recorded for tree $TREE (tier=records base=$HEAD_TREE; $SUMMARY) in $COMMON/fasttier-verdicts.log; full output $RT_OUT"
+    exit 0
+fi
+
+if [ "$TIER" = draft ]; then
+    echo "--- the draft tier: the drafts' declared tests, their readers and the guards (scripts/draft_tier.py; one at a time on the machine: scripts/fasttier_lock.py) ---"
+    if [ ! -f scripts/fasttier_lock.py ]; then
+        echo "pre-commit: scripts/fasttier_lock.py is missing from this tree; merge master (Q-155) and commit again." >&2
+        exit 1
+    fi
+    DT_OUT="$GITDIR/fasttier-draft.log"
+    rm -f "$DT_OUT"
+    S2X_FASTTIER_TEE=$DT_OUT
+    export S2X_FASTTIER_TEE
+    STAGE="the draft tier"
+    set +e
+    # shellcheck disable=SC2086
+    run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/draft_tier.py --run -m "$FAST_TIER" $DRAFT_FILES $DRAFT_TESTS
+    DT_RC=$?
+    set -e
+    unset S2X_FASTTIER_TEE
+    STAGE="the verdict"
+    check_index "the draft tier (exit $DT_RC)"
+    worktree_is_index ||
+        refuse "REFUSED -- the work tree changed while the draft tier ran: $WT_WHY." \
+            "The tests read files this commit does not record; commit or remove them and commit again. No verdict is recorded."
+    if [ "$DT_RC" -ne 0 ]; then
+        refuse "the draft tier FAILED (exit $DT_RC; a refused selection exits 4, an empty one 5); the commit is refused. Its output: $DT_OUT"
+    fi
+    DSUMMARY=$(grep -E '[0-9]+ passed' "$DT_OUT" 2>/dev/null | tail -n 1 | tr -d '\r' | tr '\t' ' ') || DSUMMARY=
+    [ -n "$DSUMMARY" ] || DSUMMARY="-"
+    NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    printf '%s\t%s\t%s\ttier=draft base=%s %s\n' "$TREE" "$NOW" "$REPO_ROOT" "$HEAD_TREE" "$DSUMMARY" >> "$COMMON/fasttier-verdicts.log" ||
+        refuse "the draft tier passed but its verdict could not be recorded in $COMMON/fasttier-verdicts.log; the commit is refused."
+    echo "pre-commit: OK (the draft tier: drafts and their declared tests over a tree with a verdict)"
+    echo "pre-commit: verdict recorded for tree $TREE (tier=draft base=$HEAD_TREE; $DSUMMARY) in $COMMON/fasttier-verdicts.log; full output $DT_OUT"
     exit 0
 fi
 

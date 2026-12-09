@@ -42,7 +42,7 @@ SCRIPTS = ROOT / "scripts"
 HOOKS = ("pre-commit", "commit-msg", "post-commit")
 
 needs_sh = pytest.mark.skipif(GIT_SH is None, reason="git's own sh (git var GIT_SHELL_PATH) not found")
-pytestmark = needs_sh
+pytestmark = [needs_sh, pytest.mark.records]
 
 STUB_LOCK = r'''"""A stand-in for scripts/fasttier_lock.py: no lock, no pytest. Logs which run it was given and exits.
 
