@@ -53,6 +53,8 @@ import survey_world as W   # noqa: E402  (tests/ is on sys.path under pytest's r
 W42, APPLY = W.load_w42(patch_shas=False)
 from extended import survey as SV  # noqa: E402
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -656,10 +658,15 @@ def sc_check_level(eng, tmp, roots):
 
 def _junction(link: Path, target: Path) -> bool:
     """A real directory junction (`mklink /J`) to synthetic files in a temporary folder; False where none can be
-    made."""
-    if os.name != "nt":
-        return False
+    made. Off Windows a symbolic link, as `scripts/worktrees.py` links the stores there (Q-266: the Mac's first parity
+    run had this return False, so `data_junction` failed there without exercising the guard)."""
     link.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except OSError:
+            return False
+        return os.path.islink(link)
     r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, text=True,
                        timeout=60)
     return r.returncode == 0 and os.path.isjunction(link)
@@ -816,7 +823,8 @@ def sc_data_layout(eng, tmp, roots):
     is_wt = (REPO / ".git").is_file()
     for s in stores:
         probe = f"{s}/q186b_no_such_file.csv"
-        has_store = os.path.isjunction(REPO / s) if is_wt else (REPO / s).is_dir()
+        # a checkout's store is a link to the data: a junction, or off Windows a symbolic link (Q-266)
+        has_store = (os.path.isjunction(REPO / s) or os.path.islink(REPO / s)) if is_wt else (REPO / s).is_dir()
         ok = ok and has_store and not os.path.lexists(REPO / probe) and \
             SV.data_path_problem(probe, REPO) is None
     return ok
@@ -1106,7 +1114,11 @@ def sc_lock(eng, tmp, roots):
 def sc_localappdata(eng, tmp, roots):
     """Q-186b F-4: the `LOCALAPPDATA` variable must be the Windows known folder (read through ctypes; on this machine
     they agree) and the runs folder must lie in it: another variable, an unset one, an unreadable known folder, or
-    another runs folder each refuse."""
+    another runs folder each refuse. Off Windows (Q-266) the known folder cannot be read, so the guard refuses every
+    pinned run there, the variable whatever it is."""
+    if sys.platform != "win32":
+        return SV.known_local_appdata() is None and "cannot be read" in str(SV.localappdata_problem()) and \
+            "cannot be read" in str(SV.localappdata_problem(env={"LOCALAPPDATA": str(tmp)}))
     k = SV.known_local_appdata()
     if k is None or SV.localappdata_problem() is not None:
         return False
@@ -1164,11 +1176,14 @@ def sc_fixture_extended(eng, tmp, roots):
 def sc_known_folder(eng, tmp, roots):
     """Q-186c: the known folder is read from Windows, not from the `LOCALAPPDATA` variable -- with the variable
     changed in this process, `known_local_appdata()` is unchanged and `localappdata_problem()` refuses (restored after;
-    `test_the_known_folder_in_a_process_of_its_own` does the same in a child)."""
-    real = SV.known_local_appdata()
+    `test_the_known_folder_in_a_process_of_its_own` does the same in a child). Off Windows (Q-266): with the
+    variable set, the known folder is still unread and the guard still refuses."""
+    real = SV.known_local_appdata() if sys.platform == "win32" else None
     old = os.environ.get("LOCALAPPDATA")
     os.environ["LOCALAPPDATA"] = str(tmp / "fake_local")
     try:
+        if sys.platform != "win32":
+            return SV.known_local_appdata() is None and "cannot be read" in str(SV.localappdata_problem())
         return real is not None and SV.known_local_appdata() == real and SV.localappdata_problem() is not None
     finally:
         if old is None:
@@ -1621,6 +1636,11 @@ MUTANTS = {
 }
 
 
+#: the scenarios of the Windows known folder (`SHGetKnownFolderPath`): off Windows each holds the guard's refusal
+#: instead, and their mutants (of code reached only on Windows) are not run there (Q-266)
+WINDOWS_KNOWN_FOLDER = frozenset({"localappdata", "known_folder"})
+
+
 def _killed(eng, tmp, roots, scenario: str, expected: tuple[str, ...]) -> bool:
     """Killed: the scenario's verdict is wrong, or the expected refusal is raised -- never any other exception."""
     classes = tuple(getattr(eng.SS, n, None) or getattr(SV, n) for n in expected)
@@ -1633,6 +1653,8 @@ def _killed(eng, tmp, roots, scenario: str, expected: tuple[str, ...]) -> bool:
 @pytest.mark.parametrize("mutant", sorted(MUTANTS))
 def test_a_mutation_of_each_step_is_killed(eng, tmp_path, roots, monkeypatch, mutant):
     mod, fn, how, scenario, expected = MUTANTS[mutant]
+    if scenario in WINDOWS_KNOWN_FOLDER and sys.platform != "win32":
+        pytest.skip("the Windows known folder's checks: off Windows the guard refuses before them (Q-266)")
     monkeypatch.setattr(mod, fn, how(getattr(mod, fn)))
     assert _killed(eng, tmp_path, roots, scenario, expected), f"the mutant {mutant} survived"
 
@@ -2265,8 +2287,22 @@ def test_the_known_folder_in_a_process_of_its_own(tmp_path):
     r = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=180, env=env)
     assert r.returncode == 0, r.stderr[-2000:]
     known, problem = json.loads(r.stdout.strip().splitlines()[-1])
+    if sys.platform != "win32":                    # Q-266: no known folder to read; the guard refuses all the same
+        assert known == "None" and problem is not None and "cannot be read" in problem, (known, problem)
+        return
     assert known == str(SV.known_local_appdata()) and known != str(tmp_path)
     assert problem is not None and "not the Windows known folder" in problem
+
+
+def test_off_windows_the_known_folder_scenarios_hold_the_refusal(eng, tmp_path, roots, monkeypatch):
+    """Q-266, simulated here (the Mac's next parity run is the real check): with the platform darwin and the known
+    folder unread (as `known_local_appdata` returns off Windows), the two scenarios hold the guard's refusal; a known
+    folder read there (the planted defect: a pinned run admitted off Windows) fails both."""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(SV, "known_local_appdata", lambda: None)
+    assert sc_localappdata(eng, tmp_path / "a", roots) and sc_known_folder(eng, tmp_path / "b", roots)
+    monkeypatch.setattr(SV, "known_local_appdata", lambda: Path(os.environ.get("LOCALAPPDATA", str(tmp_path))))
+    assert not sc_localappdata(eng, tmp_path / "c", roots) and not sc_known_folder(eng, tmp_path / "d", roots)
 
 
 # ------------------------------------------------------------------------------------------------ Q-215: the binding

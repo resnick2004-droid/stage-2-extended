@@ -46,6 +46,8 @@ from pathlib import Path
 
 import pytest
 
+from hook_file import install_hook
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 HOOK_NAMES = ("pre-commit", "commit-msg", "post-commit")
@@ -165,7 +167,7 @@ def install_hooks(repo: Path) -> None:
     for name in HOOK_NAMES:
         src = SCRIPTS / name
         if src.is_file():                       # the old hooks had no commit-msg
-            shutil.copyfile(src, hooks / name)
+            install_hook(hooks / name, src=src)    # Q-266: executable, as git needs off Windows
 
 
 @pytest.fixture()
