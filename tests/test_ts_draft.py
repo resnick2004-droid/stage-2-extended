@@ -23,9 +23,9 @@ exposure and its power arithmetic, read from the text alone.
 * **The rules the red team's reads asked for are in the text:** the exposed set never holds, the screen ranks and
   confirms nothing, the short list's rule, Student's t, the once rule and the run-1 manifest checks, the separate
   ledgered recompute, the calibration's centring, mutations and streams, the reference design's blob ids.
-* **The never lines:** LF text; no seed-shaped literal; no dollar figure; no `Judged-block reads:` line and no
-  design-search marker or heading (the screen is never a member search); every held-out or confirmation-window date
-  sits in a sentence that refuses or never reads it.
+* **The never lines:** LF text; no seed-shaped literal but the pinned block, which no other declaration holds; no
+  dollar figure; no `Judged-block reads:` line and no design-search marker or heading (the screen is never a member
+  search); every held-out or confirmation-window date sits in a sentence that refuses or never reads it.
 
 Text only: no bar, no engine, no outcome.
 """
@@ -38,8 +38,16 @@ from statistics import NormalDist
 
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 ROOT = Path(__file__).resolve().parents[1]
-DRAFT = ROOT / "prereg" / "DRAFT_F-TS_trigger_screen.md"
+DRAFT = ROOT / "prereg" / "F-14_trigger_screen.md"
+
+#: the seed block the gatekeeper wrote at the pin (section 14), by arithmetic: no literal of it in this file
+_PREFIX = 2026 * 1000 + 773
+SEED_BLOCK = (_PREFIX * 10 + 1,)
+#: the files besides the declaration that may hold a literal of the block (none yet)
+DECLARED_USES: tuple[str, ...] = ()
 
 #: the declared parameters of section 10
 LEVEL, POWER, DELTA, SIGMA = 0.025, 0.80, 0.04, 1.0
@@ -589,8 +597,13 @@ def test_the_never_lines():
 
     t = _text()
     assert "\r\n" not in t
-    # no seed-shaped literal (the house's seeds are 20YYxxxx blocks; an article id is a citation, not a seed)
-    assert not re.search(r"\b20\d{6}\b", t), re.findall(r"\b20\d{6}\b", t)
+    # the seed-shaped literals (the house's seeds are 20YYxxxx blocks; an article id is a citation, not a seed) are
+    # exactly the block the gatekeeper wrote at the pin, and no other declaration holds it
+    assert set(re.findall(r"\b20\d{6}\b", t)) == {str(s) for s in SEED_BLOCK}
+    lit = re.compile(r"\b(?:" + "|".join(str(s) for s in SEED_BLOCK) + r")\b")
+    others = [f.relative_to(ROOT).as_posix() for f in sorted((ROOT / "prereg").glob("*.md"))
+              if f != DRAFT and lit.search(f.read_text(encoding="utf-8"))]
+    assert others == [], others
     assert not re.search(r"\b\d{6,7}\b", t), re.findall(r"\b\d{6,7}\b", t)
     assert not re.search(r"\$\s?\d", t)
     assert not RD.declared_purposes(t)

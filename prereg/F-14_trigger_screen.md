@@ -1,13 +1,13 @@
-# F-XX: the trigger screen on NQ's search years (family TS, Q-280) -- draft
+# F-14: the trigger screen on NQ's search years (family TS, Q-280)
 
-**Status: a draft, fourth text (Q-280, 2026-12-07: the red team's read, its re-read and its fix check answered,
-`docs/reviews/Q280_REDTEAM_2026-12-07.md`, `docs/reviews/Q280_REREAD_REDTEAM_2026-12-07.md` and
-`docs/reviews/Q280_FIXCHECK_REDTEAM_2026-12-07.md` when the lead files them). Nothing of it is built, run or read.** No
-bar has been read for it, no offer counted, no level computed and no outcome of any trade computed. It is pinned, if
-ever, by the sha256 of its LF text in a decision row; nothing declared is edited after that, and a change is a new
-family under a new row. The id `F-XX` is the gatekeeper's to replace at the pin. **It spends no k**: it never reads a
-session from 2024-01-02 on, which the reader refuses it (E-204; the held-out test's declaration takes NQ's one k, k = 13
-the next).
+**Status: declared before anything of it is built or read (Q-280: the fourth text, its read's minors t-1 to t-6
+answered at ec9b92b).** It was reviewed as `prereg/DRAFT_F-TS_trigger_screen.md`:
+`docs/reviews/Q280_REDTEAM_2026-12-07.md`, `docs/reviews/Q280_REREAD_REDTEAM_2026-12-07.md`,
+`docs/reviews/Q280_FIXCHECK_REDTEAM_2026-12-07.md` and `docs/reviews/Q280_TEXT4_REDTEAM_2026-12-08.md` (E-376 (2),
+E-378 (2)). No bar has been read for it, no offer counted, no level computed and no outcome of any trade computed.
+It is pinned by the sha256 of its LF text in its decision row; nothing declared is edited after that, and a change
+is a new family under a new row. **It spends no k**: it never reads a session from 2024-01-02 on, which the reader
+refuses it (E-204; the held-out test's declaration takes NQ's one k, k = 13 the next).
 
 **Its brief and the rulings it answers.** Q-280's brief (the lead's, 2026-12-07), then the lead's messages of the same
 day carrying the operator's rulings, then the lead's rulings on the red team's read, each answered here:
@@ -217,7 +217,7 @@ form). This screen adds nothing to the ledger.
 | the news windows | section 5: Topstep's Tier 1 window, five minutes either side of every other scheduled release of the named calendars, and the closed window 08:30-08:59 |
 | **conduct tier 1** | no hedging (one position at a time, so never two opposite positions); no simulator-fill exploitation (no breakeven move, lever S7 dropped; fills by the repository's rules); no maximum size into major news (one contract unit per trade, never inside a window); no trade copied across accounts (each trade on one account); nothing that conceals a pattern |
 | conduct tier 2 modelled and off; tier 3 priced, 0 % denial in any verdict | the screen reads trades, no account outcome; tiers 2 and 3 belong to the survey |
-| firm rules only from the verified ledger or a row verifying them | every rule read by its key; `tier1_news_window_bounds` is loaded only once it is in the record under its row (section 18) |
+| firm rules only from the verified ledger or a row verifying them | every rule read by its key; `tier1_news_window_bounds`, whose status is `changed`, is read only through `extended.tier1_window.load()` under its adoption row (E-376 (1), the key in `ADOPTED_CHANGED`), never by `firm_terms.record_value`, which refuses it (section 18) |
 | no automated or API order entry | every trigger is a hand-executable alert or a ticket placed by hand ahead of time: a time, a level, a side and an order type |
 
 ## 4. Data, years and the confirmation window (dates, fixed now)
@@ -291,7 +291,9 @@ Every variant is traded the same way; only its offers, its entry and its bracket
 - **The windows** (`triggers.Window`, kind `news`, by `triggers.release_window`): no entry and no fill on the bars
   stamped from 5 minutes before to 5 minutes after each release below. **(a) Topstep's Tier 1 releases** (CPI, NFP and
   PPI at 07:30 CT; the FOMC decision at 13:00 CT and its press conference at 13:30 CT), the key
-  `tier1_news_window_bounds` (wt/wt-firms 8e979fe; article 13613539, read 2026-12-06). The record's sentence is on
+  `tier1_news_window_bounds` (wt/wt-firms 8e979fe; article 13613539, read 2026-12-06; structured and adopted with
+  status `changed` under E-376 (1)), read only through `extended.tier1_window.load()`, which checks every field
+  against the record's quote. The record's sentence is on
   the Minis line, NQ's; **MNQ's line was not read, and the screen treats MNQ as under the same window** (the
   conservative reading). **(b) Every other scheduled release** of the calendars this repository holds, the lead's
   default of the same five minutes either side:
@@ -703,8 +705,9 @@ decides; variants not frozen have no ranking-year column.
 The screen's readings draw nothing: the real path, no redraw, no bootstrap (its standard errors are closed-form). **Two
 roles**, one block: **the build's synthetic tests** (the positive control's driftless and drifted bars, the
 shift-invariance test's random walk) and **the calibration** (section 17's worlds W1 to W3, W1's pilot, W2's pilot, the
-null-mean pilot and their replicates). The integer is a fresh block the gatekeeper writes at the pin, found nowhere else
-(the house search over every tree, ref and the vendored snapshot, written beside); every stream is a child
+null-mean pilot and their replicates). The integer is a fresh block the gatekeeper wrote at the pin (the table below),
+found nowhere else (the house search over every tree, ref and the vendored snapshot, its record in the pinning row);
+every stream is a child
 `default_rng([seed, stream, i])` (E-171), all of one length, i the replicate or test case. **The streams, fixed now:**
 stream 1 the build's synthetic tests; stream 2 W1's pilot (which sets W1's drift spread, apart from every replicate);
 streams 3, 4 and 5 the replicates of W1, W2 and W3; **stream 6 the null-mean pilot** (section 17: each world's and
@@ -713,7 +716,11 @@ cell on its own disjoint index range, i = c R_0 + j**, c the cell's index in the
 w = 1, W2 at w = 2, W3 at w = 1 (c = 0 to 4) and j = 0 to R_0 - 1, so no two cells share a draw; **stream 7 W2's pilot**
 (section 17: the week drift's spread s_W for W2 and W3, step s drawing i = s R_P + j, apart from every replicate); the
 key lengths are unchanged, every key `[seed, stream, i]`; no other stream is drawn, and no role uses `[seed, stream]`
-alone. A failed calibration stays on record; no stream is changed to pass it. No seed value is written in this draft.
+alone. A failed calibration stays on record; no stream is changed to pass it.
+
+| seed | its role |
+|---|---|
+| 20267731 | the screen's one block: the build's synthetic tests (stream 1) and the calibration (streams 2 to 7), every key `[20267731, stream, i]` |
 
 ## 15. The cost and the machine (E-333's gate, before any plan)
 
@@ -942,7 +949,8 @@ never rerun until it passes.
    matters only if the full survey's declaration credits it (the operator-intent audit, item 2, option (i)). That is
    the survey's declaration, under the operator's choice.
 5. **`tier1_news_window_bounds`** is in `config/rules_extended.yaml` on master since E-373 (from wt/wt-firms
-   8e979fe), loaded by its key; MNQ's line is unread (section 5).
+   8e979fe), structured and adopted with status `changed` under E-376 (1), and read only through
+   `extended.tier1_window.load()` (the key in its `ADOPTED_CHANGED`); MNQ's line is unread (section 5).
 6. **The news data item** (section 5): the non-BLS 10:00 ET releases and EIA's weekly release times, from official
    calendars under a decision row, before any bar is read.
 7. **The membership event.** The full survey that takes these triggers must be Topstep's one member search of the NQ
