@@ -100,6 +100,29 @@ def lf_sha256(text: str) -> str:
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
+_PIN_ROW = re.compile(r"`" + re.escape(DECLARATION_REL) + r"` sha256 `([0-9a-f]{64})`")
+
+
+def check_pin(text: str, repo: Path | str | None = None) -> None:
+    """The declaration read is the pinned one (the red team's m-6): its LF sha256 is E-381's pin (`DECLARATION_SHA256`),
+    and every pin row of `DECISIONS.md` that names this file carries that same sha256 (a row pinning another refuses;
+    before the pin row is in the log the constant governs alone)."""
+    if lf_sha256(text) != DECLARATION_SHA256:
+        raise ScreenRefused(f"REFUSED: {DECLARATION_REL} does not hash to its pin (E-381)")
+    log = Path(repo or ROOT) / "DECISIONS.md"
+    if log.is_file():
+        other = sorted({h for h in _PIN_ROW.findall(log.read_text(encoding="utf-8")) if h != DECLARATION_SHA256})
+        if other:
+            raise ScreenRefused(f"REFUSED: DECISIONS.md pins {DECLARATION_REL} at another sha256 {other[0][:12]}...")
+
+
+def pinned_text(repo: Path | str | None = None) -> str:
+    """The declaration's text, refused unless it is the pinned one (`check_pin`)."""
+    text = declaration_text(repo)
+    check_pin(text, repo)
+    return text
+
+
 def _section(text: str, head: str) -> str:
     i = text.index(head)
     j = text.find("\n## ", i + 1)
@@ -117,10 +140,7 @@ def _block_from(text: str) -> int:
 
 def seed_block(repo: Path | str | None = None) -> int:
     """The screen's one block, read from section 14 of the pinned declaration (never typed in code)."""
-    text = declaration_text(repo)
-    if lf_sha256(text) != DECLARATION_SHA256:
-        raise ScreenRefused("REFUSED: prereg/F-14_trigger_screen.md does not hash to its pin (E-381)")
-    return _block_from(text)
+    return _block_from(pinned_text(repo))
 
 
 def key(stream: int, i: int, block: int | None = None) -> list[int]:
@@ -210,7 +230,7 @@ _AXIS = re.compile(r"(?P<name>[A-Za-z]+) \{(?P<levels>[^}]*)\}")
 def declared_grid(text: str | None = None) -> tuple[tuple[str, tuple[tuple[str, tuple[str, ...]], ...]], ...]:
     """Section 6.9's table, parsed from the declaration: each category's axes and levels as written, checked against
     the row's own settings and variants counts and its exposed column (every variant exposed)."""
-    t = declaration_text() if text is None else text
+    t = pinned_text() if text is None else text
     sec = t[t.index("### 6.9 The table"):t.index("## 7.")]
     out = []
     for m in _ROW.finditer(sec):
@@ -229,8 +249,12 @@ def declared_grid(text: str | None = None) -> tuple[tuple[str, tuple[tuple[str, 
 
 def check_count(ids: Sequence[str], exposure: Sequence[bool] | None = None, *, text: str | None = None) -> None:
     """Refuse a run whose variant list is not section 6's grids crossed with the six brackets, id for id, in order, each
-    exposed (section 17's count guard): the reference recomputed from the declaration's table."""
-    ref = variants(declared_grid(text))
+    exposed (section 17's count guard): the reference recomputed from the declaration's table -- the declaration first
+    checked against its pin (`check_pin`, the red team's m-6), a text passed in included."""
+    t = pinned_text() if text is None else text
+    if text is not None:
+        check_pin(t)
+    ref = variants(declared_grid(t))
     want = [v.id for v in ref]
     got = list(ids)
     if len(got) != len(set(got)):
@@ -251,4 +275,4 @@ __all__ = ["TASK", "STAGED_BRACKET", "STAGED_TOP", "DECLARATION_REL", "DECLARATI
            "K3_SHARE", "ONE_SIDED", "ACCOUNTS", "WS", "K_NAMES", "STREAMS", "STREAM_TESTS", "STREAM_W1_PILOT",
            "STREAM_W1", "STREAM_W2", "STREAM_W3", "STREAM_NULL_MEAN", "STREAM_W2_PILOT", "NULL_MEAN_CELLS",
            "ScreenRefused", "seed_block", "key", "rng", "GRID", "CATEGORIES", "Variant", "variant_id", "settings",
-           "variants", "order_of", "declared_grid", "check_count"]
+           "variants", "order_of", "declared_grid", "check_count", "check_pin", "pinned_text"]

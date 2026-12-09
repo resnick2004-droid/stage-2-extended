@@ -4,8 +4,8 @@ ts_calibration.py`, F-14 section 17), at a small R only -- the R = 2,000 record 
 What is held:
 * the worlds' shapes: W1's 500 sessions, its two-state regime (the stressed sigma twice the calm), its one coin a
   session; W2's 104 weeks of five sessions, one trade a session, one coin a week; W3's 10 weeks; every world's bars on
-  the tick grid; the bracket of 20 ticks at w = 1 and 2; the keys `[block, stream, i]` of section 14 (a world replicate
-  of stream 3 differs from stream 5's at the same i, and is the same twice);
+  the tick grid; the bracket of 20 ticks at w = 1 and 2; the keys `[block, stream, i]` of section 14 (a world drawn
+  twice at one key is the same, at another i it differs; the stream enters the key);
 * the one-way random-effects share against its hand formula on a balanced table;
 * the pass line's band edges by hand; the verdict refuses when a mutation passes (a planted defect) or when the
   declared statistic fails;
@@ -16,8 +16,15 @@ What is held:
 * a whole calibration at R = 3 runs end to end and writes its table (no verdict read at that R);
 * **the positive control's power half**: a drift in the trigger's direction gives LB > 0.
 
-Seeds: section 14's streams only; the tests' own draws on stream 1 (the positive control, i fixed here); a small
-calibration draws streams 3 to 6 at their own indices, as the clean run will -- never a stream not declared.
+Seeds: stream 1 only (section 14's tests' stream), never a production stream. Each test case has its own disjoint
+index range on stream 1 (the red team's m-5):
+* 1000 to 1006: the worlds of the shape and mutation tests (W1 1000, W2 1001, W3 1006), the positive control (1002,
+  its planted and null halves paired on one draw), the key test (1004, 1005);
+* 100 000 x (k + 1) + i: the small calibrations, every role k of `CAL.ROLES` on its own base (`TEST_ROLES`; the last
+  base 600 000, and i stays below 100 000);
+* 900 000 + j: the pool's pilot units compared at one and two processes.
+The other modules' stream-1 cases lie outside these: tests/test_ts_sources.py 0 and 10 000 to about 46 000,
+tests/test_ts_runner.py 2000 and 2001, scripts/ts_screen.py's measurement 3000 and 3100 up.
 """
 from __future__ import annotations
 
@@ -34,8 +41,11 @@ from extended import ts_screen as TSS
 from extended import ts_stats as ST
 from extended import walker as W
 
+pytestmark = pytest.mark.records  # reads DECISIONS.md: every draw keys on the block, read after its pin check (m-6)
+
 FEE = 1.2                                   # a stand-in fee for the tests (the clean run reads Stage 2's: stage2_fee)
-I_W1, I_W2, I_POS, I_POS0 = 1000, 1001, 1002, 1003
+I_W1, I_W2, I_POS, I_W3 = 1000, 1001, 1002, 1006
+I_POOL = 900_000
 # Every calibration role on stream 1 (the tests'), at disjoint bases above the indices above and the runner tests'.
 TEST_ROLES = {r: (TSS.STREAM_TESTS, 100_000 * (k + 1)) for k, r in enumerate(CAL.ROLES)}
 
@@ -52,7 +62,7 @@ def w2():
 
 def test_world_shapes(w1, w2):
     assert len(w1.dates) == CAL.W1_SESSIONS and len(w2.dates) == 5 * CAL.W2_WEEKS
-    w3 = CAL.make_world("W3", TSS.rng(TSS.STREAM_TESTS, I_W2), s_w=0.8)
+    w3 = CAL.make_world("W3", TSS.rng(TSS.STREAM_TESTS, I_W3), s_w=0.8)
     assert len(w3.dates) == 5 * CAL.W3_WEEKS
     assert set(np.unique(w1.sides)) == {-1, 1} and set(np.unique(w2.sides)) == {-1, 1}
     assert (w2.sides.reshape(-1, 5) == w2.sides.reshape(-1, 5)[:, :1]).all()      # one coin a week
@@ -169,8 +179,8 @@ def test_the_calibration_is_byte_identical_at_one_and_two_workers():
     assert frames[1] == frames[2]
     assert len(peaks[2]) == 2 and all(math.isfinite(v) and v > 0 for v in peaks[2].values())
     with CAL.TP.Pool(2) as pool:
-        a = [CAL._pilot_unit(None, ("W2", TSS.STREAM_TESTS, 500_000 + j, j, 0.3, FEE, None)) for j in range(3)]
-        b = pool.map(CAL._pilot_unit, [("W2", TSS.STREAM_TESTS, 500_000 + j, j, 0.3, FEE, None) for j in range(3)])
+        a = [CAL._pilot_unit(None, ("W2", TSS.STREAM_TESTS, I_POOL + j, j, 0.3, FEE, None)) for j in range(3)]
+        b = pool.map(CAL._pilot_unit, [("W2", TSS.STREAM_TESTS, I_POOL + j, j, 0.3, FEE, None) for j in range(3)])
     assert all(np.array_equal(x[0], y[0]) and x[1] == y[1] for x, y in zip(a, b))       # the pilot's units too
 
 

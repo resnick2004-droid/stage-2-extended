@@ -227,9 +227,17 @@ def check_fields(recomputed: Mapping[str, Any], freeze: Mapping[str, Any], run1_
 # ------------------------------------------------------------------------------------------------ the list's guard
 
 
-def check_list(frame: pd.DataFrame) -> list[str]:
-    """The short list in run 2's result file equals section 9's ranking rule applied to that file's pick rows."""
+def check_list(frame: pd.DataFrame, freeze: Mapping[str, Any] | None = None) -> list[str]:
+    """The short list in run 2's result file equals section 9's ranking rule applied to that file's pick rows; with
+    the freeze file given, those pick rows are its picks, id for id, in its order (the red team's m-1: a dropped pick
+    would otherwise never show)."""
     picks = frame[frame["section"] == "pick"]
+    if freeze is not None:
+        have = [str(v) for v in picks["variant"]]
+        want_picks = [str(p["variant"]) for p in freeze["picks"]]
+        if have != want_picks:
+            raise FreezeRefused(f"REFUSED (the list's guard): the file's pick rows {have} are not the freeze file's "
+                                f"picks {want_picks}")
     listed = frame[frame["section"] == "list"].sort_values("rank", kind="stable")
     rows = []
     for r in picks.to_dict("records"):

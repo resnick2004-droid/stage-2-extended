@@ -2,11 +2,14 @@
 only -- never a real bar.
 
 What is held, each written before its source's code (section 17's list):
-* **shift-invariance per source** (feature-rules section 2; F-14 section 6's guard): every bar stamped at or after a
-  cut replaced by a seeded random walk, and separately deleted, leaves every offer of the day whose alert is at or
-  before the cut unchanged (its alert, live slot, level, tag, entry, void) -- on a roll day, the first day after a DST
-  change and an ordinary day, at the session's first minutes and later; each source fires somewhere (not vacuous); a
-  leaky source (reading the mark after its alert) is caught (a positive control);
+* **shift-invariance per source** (feature-rules section 2; F-14 section 6's guard; the red team's B-1): every bar
+  stamped at or after a cut replaced by a seeded random walk, and separately deleted, leaves every offer of the day
+  whose alert is at or before the cut unchanged (its alert, live slot, level, tag, entry, void). The cuts are **every
+  offer's own alert and decision (a ticket's publish moment) on every day of the series**, plus fixed clock cuts on a
+  roll day, the first day after a DST change and an ordinary day (the session's first minutes and later, with and
+  without a news window); each source compares offers, at cuts at its own alerts (not vacuous); **a planted one-bar
+  look-ahead per bar-scanning source** (pdhl, vwap beyond and reject, sweep pd and on, gap, ext, vsurge, and the p14
+  and rl3 wrappers: `leaky_bars`) fails under replace and under delete, beside the five-minute `LeakyExt`;
 * **a hand-computed day per category** (its alert, level, side, entry and live slot), the expected values computed
   here by hand from the bars, not by the source;
 * **a `market` entry refused below L = 5** and **a `ticket` refused when published less than five minutes before it
@@ -44,8 +47,9 @@ P = 13000.0
 TK = T.TICK
 CUT_DAYS = ("2021-03-12", "2021-03-15", "2021-03-24")          # the roll (NQH1 -> NQM1), after DST, ordinary
 CUT_TIMES = ((8, 29), (8, 30), (9, 0), (9, 6), (9, 31), (10, 17), (12, 0), (13, 0))
-#: case indices on stream 1 (section 14): the series, then one replacement walk per cut
-I_SERIES, I_CUTS = 0, 100
+#: case indices on stream 1 (section 14): the series (0), then one replacement walk per (day, slot) cut,
+#: I_CUTS + day x 1441 + slot (10 000 to about 46 000; the other modules' stream-1 cases lie outside it)
+I_SERIES, I_CUTS = 0, 10_000
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -96,37 +100,96 @@ NEWS = (T.Window(W.slot(9, 25), W.slot(9, 35), "news", "test"),)
 
 
 # ------------------------------------------------------------------------------------------------ shift-invariance
+#
+# The red team's B-1 (Q294_BUILD_REDTEAM_2026-12-09): the cuts are every offer's own alert and decision (a ticket's
+# publish moment) on every day of the series -- each source's own offers', so a source that reads one bar past its
+# alert sees that bar replaced or deleted at its own cut -- plus the fixed clock cuts on the three cut days (the
+# session's first minutes, the roll, DST), with and without a news window there. Each cut is built once and every
+# source is compared at it (the offers with alert at or before the cut, unchanged). The series is cut after the day
+# read (a causal source's day depends on no later day: a stronger delete). Planted one-bar look-aheads, one per
+# bar-scanning source, must fail under both replace and delete.
 
 
-def _invariance(data, bars, cal, src, which: str) -> int:
-    """For every cut, the offers with alert <= cut are unchanged; returns how many such offers were compared."""
-    compared = 0
-    case = I_CUTS
-    for d in CUT_DAYS:
-        i = data.hist.days.index(d)
-        for hh, mm in CUT_TIMES:
-            cut = sb.ts_of(d, hh, mm)
-            s = W.slot(hh, mm)
-            for windows in ((), NEWS):
-                ctx = ctx_of(data, i, windows=windows)
-                base = [okey(o) for o in src.offers(data, i, ctx) if o.alert <= s]
+def hhmm(slot: int) -> tuple[int, int]:
+    m = (int(slot) + 17 * 60) % (24 * 60)
+    return m // 60, m % 60
+
+
+def cut_case(i: int, slot: int) -> int:
+    """The replacement walk's case index on stream 1: one a (day, slot), disjoint from every other case here."""
+    return I_CUTS + int(i) * T.DAY_SLOTS + int(slot)
+
+
+def honest_build(cal):
+    return lambda b: SRC.ScreenData.from_bars(b, cal)
+
+
+def leaky_bars(bars: pd.DataFrame) -> pd.DataFrame:
+    """A planted one-bar look-ahead for every reading at once (hist, volume, the library's marks): each bar restamped a
+    minute earlier, so the bar stamped a - 1 -- the last one a source may read at alert a -- is the real bar stamped a,
+    still open at a. A bar the restamp moves into another trading day (the session's first) is dropped."""
+    b = bars.copy()
+    b["ts"] = b["ts"] - 60
+    shifted = (pd.to_datetime(b["ts"], unit="s", utc=True).dt.tz_convert(sb.CHICAGO).dt.tz_localize(None)
+               + pd.Timedelta(hours=7))
+    keep = shifted.dt.strftime("%Y-%m-%d").to_numpy() == bars["day"].astype(str).to_numpy()
+    return b[keep].reset_index(drop=True)
+
+
+def leaky_build(cal):
+    return lambda b: SRC.ScreenData.from_bars(leaky_bars(b), cal)
+
+
+def _check_cuts(bars, cal, srcs: dict, which: str, build, *, days=None) -> dict[str, list[int]]:
+    """Every cut of every day (the block comment above); returns, per source, [offers compared, cuts at its own
+    alert or decision that compared at least one offer]. Raises AssertionError at the first changed offer."""
+    data = build(bars)
+    counts = {n: [0, 0] for n in srcs}
+    dstr = bars["day"].astype(str)
+    for i, d in enumerate(data.hist.days):
+        if days is not None and d not in days:
+            continue
+        upto = bars[dstr <= d].reset_index(drop=True)
+        fixed = {W.slot(hh, mm) for hh, mm in CUT_TIMES} if d in CUT_DAYS else set()
+        for windows in (((), NEWS) if d in CUT_DAYS else ((),)):
+            ctx = ctx_of(data, i, windows=windows)
+            base = {n: src.offers(data, i, ctx) for n, src in srcs.items()}
+            own = {n: {s for o in offs for s in (int(o.alert), int(o.decision))} for n, offs in base.items()}
+            for s in sorted(set().union(*own.values()) | fixed):
+                if not 0 < s < T.DAY_SLOTS - 1:
+                    continue
+                cut = sb.ts_of(d, *hhmm(s))
                 if which == "replace":
-                    alt = sb.replace_from(bars, cut, seed=TSS.key(TSS.STREAM_TESTS, case))
+                    alt = sb.replace_from(upto, cut, seed=TSS.key(TSS.STREAM_TESTS, cut_case(i, s)))
                 else:
-                    alt = bars[bars["ts"] < cut].reset_index(drop=True)
-                case += 1
-                d2 = SRC.ScreenData.from_bars(alt, cal)
+                    alt = upto[upto["ts"] < cut].reset_index(drop=True)
+                d2 = build(alt)
                 j = d2.hist.days.index(d)
-                got = [okey(o) for o in src.offers(d2, j, ctx_of(d2, j, windows=windows)) if o.alert <= s]
-                assert got == base, (d, hh, mm, which)
-                compared += len(base)
-    return compared
+                ctx2 = ctx_of(d2, j, windows=windows)
+                for n, src in srcs.items():
+                    want = [okey(o) for o in base[n] if o.alert <= s]
+                    got = [okey(o) for o in src.offers(d2, j, ctx2) if o.alert <= s]
+                    assert got == want, (n, d, hhmm(s), which, windows != ())
+                    counts[n][0] += len(want)
+                    counts[n][1] += int(s in own[n] and bool(want))
+    return counts
+
+
+def _invariance(data, bars, cal, src, which: str, *, build=None):
+    """The harness for one source (the red team's probe calls it so) or a dict of sources: the cuts above at every
+    offer's own alert on every day; returns the offers compared (an int for one source, a dict for several)."""
+    one = not isinstance(src, dict)
+    srcs = {"src": src} if one else src
+    counts = _check_cuts(bars, cal, srcs, which, build or honest_build(cal))
+    return counts["src"][0] if one else counts
 
 
 @pytest.mark.parametrize("which", ["replace", "delete"])
 def test_shift_invariance_every_source(data, bars, cal, which):
-    for name, src in sources(data).items():
-        _invariance(data, bars, cal, src, which)
+    """Every source unchanged at every cut, and none vacuous: each compares offers, and at cuts at its own alerts."""
+    counts = _invariance(data, bars, cal, sources(data), which)
+    for name, (compared, own_cuts) in counts.items():
+        assert compared > 0 and own_cuts > 0, (name, compared, own_cuts)
 
 
 def test_every_source_fires_somewhere(data):
@@ -141,7 +204,7 @@ def test_every_source_fires_somewhere(data):
 
 
 class LeakyExt(SRC.Ext):
-    """A positive control: reads the mark after its alert (one bar too far)."""
+    """A positive control: reads the mark after its alert (one mark too far)."""
 
     def offers(self, data, i, ctx):
         f = dict(data.feats)
@@ -155,6 +218,47 @@ def test_the_harness_catches_a_leaky_source(data, bars, cal):
     xq, _ = thresholds(data)
     with pytest.raises(AssertionError):
         _invariance(data, bars, cal, LeakyExt(xq), "replace")
+
+
+@pytest.mark.parametrize("which", ["replace", "delete"])
+@pytest.mark.parametrize("name", ["pdhl", "vwap_s_beyond", "vwap_d_reject", "sweep_pd", "sweep_on", "gap", "ext",
+                                  "vsurge", "p14", "rl3"])
+def test_a_one_bar_look_ahead_is_caught(data, bars, cal, name, which):
+    """The red team's B-1 remedy 3: each bar-scanning source (and the p14 and rl3 wrappers) given a one-bar look-ahead
+    (`leaky_bars`: at alert a it reads the bar stamped a) fails the harness, under replace and under delete."""
+    src = gap_control(bars, cal) if name == "gap" else sources(data)[name]
+    with pytest.raises(AssertionError):
+        _check_cuts(bars, cal, {name: src}, which, leaky_build(cal))
+
+
+def gap_control(bars, cal) -> SRC.Gap:
+    """The gap's control threshold. Its offer reads the last close stamped <= 08:29 only through the gap's sign and
+    whether |gap| >= g, so a one-bar leak (the 08:30 close read instead) shows only where it moves |gap| across g or
+    flips its sign -- under `delete` the leaked bar is merely absent and the 08:29 close stands in. The control's g is
+    set halfway between the leaky |gap| with and without the 08:30 bar on the day the leak moves it most (a
+    constructed control, as a hand day is); any source reading that bar then changes its offer at the 08:30 cut."""
+    build = leaky_build(cal)
+    full = build(bars)
+    k = full.mark_index(T.RTH_OPEN)
+    dstr = bars["day"].astype(str)
+    best = (0.0, None)
+    for i, d in enumerate(full.hist.days):
+        upto = bars[dstr <= d]
+        cut = build(upto[upto["ts"] < sb.ts_of(d, 8, 30)].reset_index(drop=True))
+        a, b = abs(float(full.feats["gap"][i, k])), abs(float(cut.feats["gap"][cut.hist.days.index(d), k]))
+        if math.isfinite(a) and math.isfinite(b) and abs(a - b) > best[0]:
+            best = (abs(a - b), 0.5 * (a + b))
+    assert best[1] is not None and best[0] > 0, "no day where the leaked 08:30 bar moves the gap"
+    return SRC.Gap(best[1])
+
+
+def test_the_leaky_bars_are_one_bar_ahead(bars):
+    """The control's own check: the restamped series reads at index a (bar stamped a - 1) the real bar stamped a."""
+    h = T.History.from_bars(bars)
+    lk = T.History.from_bars(leaky_bars(bars))
+    i = h.days.index("2021-03-24")
+    a = W.slot(10, 0)
+    assert lk.c[i, a] == h.c[i, a + 1] and lk.c[i, a] != h.c[i, a]
 
 
 # ------------------------------------------------------------------------------------------------ hand-built days
@@ -428,3 +532,11 @@ def test_a_rank_grant_admits_2022_and_nothing_admits_2024():
         TR.check_session("2024-01-02", g)
     with pytest.raises(TR.TSReadRefused):
         replace(g, purpose=TSS.TS_RANK, run="forged")                       # a grant cannot be made by hand
+
+
+def test_the_gap_controls_threshold_passes_honestly(bars, cal):
+    """The constructed threshold is not what fails: the honest gap at that g passes every cut, under both modes."""
+    g = gap_control(bars, cal)
+    for which in ("replace", "delete"):
+        counts = _check_cuts(bars, cal, {"gap": g}, which, honest_build(cal))
+        assert counts["gap"][0] > 0

@@ -64,13 +64,29 @@ def test_count_guard():
     with pytest.raises(TSS.ScreenRefused):
         TSS.check_count(ids, [True] * 371 + [False])
     text = TSS.declaration_text()
-    planted = text.replace("| 2 x 3 x 2 x 2 | 24 | 144 | 144 |", "| 2 x 3 x 2 x 2 | 24 | 140 | 140 |")
-    assert planted != text
-    with pytest.raises(TSS.ScreenRefused):
-        TSS.check_count(ids, text=planted)
-    planted = text.replace("b {1, 2, 3}; event", "b {1, 2}; event")
-    with pytest.raises(TSS.ScreenRefused):
-        TSS.check_count(ids, text=planted)
+    TSS.check_count(ids, text=text)
+    for planted in (text.replace("| 2 x 3 x 2 x 2 | 24 | 144 | 144 |", "| 2 x 3 x 2 x 2 | 24 | 140 | 140 |"),
+                    text.replace("b {1, 2, 3}; event", "b {1, 2}; event")):
+        assert planted != text
+        with pytest.raises(TSS.ScreenRefused, match="does not hash to its pin"):       # m-6: the pin, first
+            TSS.check_count(ids, text=planted)
+        with pytest.raises(TSS.ScreenRefused, match="miscounts"):                       # the table's own count
+            TSS.declared_grid(planted)
+
+
+def test_the_count_checks_the_declarations_pin_row(tmp_path):
+    """The red team's m-6: a DECISIONS.md row pinning the declaration at another sha256 refuses; the pinned
+    sha256's row, or none yet, passes."""
+    text = TSS.declaration_text()
+    (tmp_path / "prereg").mkdir()
+    (tmp_path / TSS.DECLARATION_REL).write_bytes(text.replace("\r\n", "\n").encode("utf-8"))
+    TSS.pinned_text(tmp_path)                                                           # no log yet: the constant
+    log = tmp_path / "DECISIONS.md"
+    log.write_text(f"| E-1 | `{TSS.DECLARATION_REL}` sha256 `{TSS.DECLARATION_SHA256}` |\n", encoding="utf-8")
+    TSS.pinned_text(tmp_path)
+    log.write_text(f"| E-1 | `{TSS.DECLARATION_REL}` sha256 `{'0' * 64}` |\n", encoding="utf-8")
+    with pytest.raises(TSS.ScreenRefused, match="another sha256"):
+        TSS.pinned_text(tmp_path)
 
 
 # ------------------------------------------------------------------------------------------------ fakes
@@ -366,6 +382,65 @@ def test_run2_refuses_a_variant_not_frozen(run1_out, choice_bars, rank_bars, tmp
     extra = next(v.id for v in TSS.variants() if v.id not in frozen)
     with pytest.raises(RN.RunRefused, match="not named in the freeze file"):
         run2(repo, choice_bars, rank_bars, variants=frozen + [extra])
+
+
+def test_run2_refuses_a_subset_or_reorder_of_the_picks(run1_out, choice_bars, rank_bars, tmp_path):
+    """The red team's m-1: a frozen pick dropped (or the picks reordered) before the ranking read refuses, and the
+    list's guard refuses a run 2 file whose pick rows are not the freeze file's."""
+    repo = make_tree(tmp_path, run1_out)
+    freeze = FZ.read_freeze(repo / F_REL)
+    frozen = [p["variant"] for p in freeze["picks"]]
+    assert len(frozen) >= 2, "the synthetic run froze fewer than two picks: the reorder below would be untested"
+    for asked in (frozen[:-1], frozen[::-1]):
+        with pytest.raises(RN.RunRefused, match="every frozen pick"):
+            run2(repo, choice_bars, rank_bars, variants=asked)
+    frame, want, ids = _list_frame()
+    pick_ids = list(frame.loc[frame["section"] == "pick", "variant"])
+    fz = {"picks": [{"variant": v} for v in pick_ids]}
+    assert FZ.check_list(frame, fz) == want
+    for bad in ({"picks": [{"variant": v} for v in pick_ids[:-1]]}, {"picks": [{"variant": v} for v in pick_ids[::-1]]}):
+        with pytest.raises(FZ.FreezeRefused, match="pick rows"):
+            FZ.check_list(frame, bad)
+
+
+def _edit_pick(field: str):
+    """A forgery of one pick's own copy of a stage A field, stage_a untouched; the manifest's freeze sha256 and the
+    row (make_tree) re-pinned consistently -- the red team's B-2."""
+    def edit(repo: Path) -> None:
+        p = repo / F_REL
+        fz = json.loads(p.read_text(encoding="utf-8"))
+        pk = fz["picks"][0]
+        if field == "cutoff":
+            ticket = [q for q in fz["picks"] if q["cutoff"] is not None]
+            pk = ticket[0] if ticket else pk
+            pk["cutoff"] = T.RL3_CUTOFFS[0] if pk["cutoff"] != T.RL3_CUTOFFS[0] else T.RL3_CUTOFFS[1]
+        else:
+            s = next(k for k, x in pk["k_values"].items() if x is not None)
+            pk["k_values"][s] = float(pk["k_values"][s]) * 0.5
+        p.write_bytes(FZ.freeze_bytes(fz)[0])
+        m = repo / M1_REL
+        js = json.loads(m.read_text(encoding="utf-8"))
+        js["parameters"]["freeze_sha256"] = FZ.sha256_lf(p.read_bytes())
+        m.write_bytes((json.dumps(js, sort_keys=True, indent=1) + "\n").encode("utf-8"))
+    return edit
+
+
+@pytest.mark.parametrize("field", ["cutoff", "k_values"])
+def test_run2_refuses_a_picks_own_field_edited(run1_out, choice_bars, rank_bars, tmp_path, field):
+    """The red team's B-2: a pick's own cutoff or k edited (stage_a untouched; freeze, manifest and row consistent)
+    passes (a) to (d), the picks' ids and stage A's fields, and is refused by the per-pick recompute -- before any
+    ranking-year read (the ledger holds no ts_rank line)."""
+    repo = make_tree(tmp_path, run1_out, edit=_edit_pick(field))
+    door = make_door(choice_bars, rank_bars)
+    with pytest.raises(FZ.FreezeRefused, match=r"16 \(e\).*does not equal its recomputation"):
+        run2(repo, choice_bars, rank_bars, door=door)
+    assert not [x for x in door.ledger() if x["purpose"] == TSS.TS_RANK]
+
+
+def test_pick_records_come_from_stage_a(run1_out):
+    """Run 1's frozen picks are `pick_record` of its stage A, field for field (what run 2 recomputes)."""
+    fz = FZ.read_freeze(run1_out[0]["freeze"])
+    RN.check_pick_fields(fz, fz["stage_a"])
 
 
 def test_run2_refuses_a_trade_session_outside_the_ranking_years():

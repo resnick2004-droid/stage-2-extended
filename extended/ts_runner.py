@@ -543,14 +543,7 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
     frame = pd.DataFrame(rows)
     picks = ST.choose(frame.to_dict("records"))
     by_id = {v.id: v for v in vs}
-    frozen = []
-    for p in picks:
-        v = by_id[p["variant"]]
-        frozen.append({"variant": v.id, "category": v.category, "exposed": True, "axes": dict(v.axes), "k_name": v.k,
-                       "w": v.w, "k_values": {s: sa["k_values"][k_key(s, v.k, v.w)] for s in SESSIONS},
-                       "cutoff": sa["cutoffs"].get(v.id),
-                       "threshold": (sa["x_q"][v.axis("q")] if v.category == "ext" else
-                                     sa["v_q"][v.axis("q")] if v.category == "vsurge" else None)})
+    frozen = [pick_record(by_id[p["variant"]], sa) for p in picks]
     payload = {"declaration": TSS.DECLARATION_REL, "declaration_sha256": TSS.DECLARATION_SHA256, "run": run,
                "picks": frozen, "stage_a": sa}
     fb, fsha = FZ.freeze_bytes(payload)
@@ -558,6 +551,11 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
               "stage_a": json.loads(json.dumps(FZ._canon(sa), sort_keys=True)), "variants": len(vs),
               "mode": "staged" if staged else "full", "variants_read": len(read),
               "picks": [p["variant"] for p in frozen], "run": run}
+    if staged:                                          # the red team's m-8: booked for RL3's cutoff, never read
+        cut_only = [v.id for v in vs if needs_cutoff(v) and v.id not in stage_of]
+        params.update({"booked_for_cutoff_only": len(cut_only), "booked_for_cutoff_only_ids": cut_only,
+                       "booked_for_cutoff_only_note": "every bracket of an rl3 or pdhl-ticket setting is booked for "
+                       "stage A's cutoff search (section 5); these were booked in memory and neither written nor read"})
     FZ.check_run1_file(frame, params)
     res_path, man_path = writer(frame, RUN1_NAME, params)
     fp = Path(out_dir) / FREEZE_NAME
@@ -572,6 +570,32 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
 # ------------------------------------------------------------------------------------------------ run 2
 
 
+def pick_record(v: TSS.Variant, sa: Mapping[str, Any]) -> dict[str, Any]:
+    """A pick's record in the freeze file, every per-pick field made from stage A and the variant id alone: run 1
+    writes it, run 2 recomputes it from its own stage A and refuses a difference (`check_pick_fields`)."""
+    return {"variant": v.id, "category": v.category, "exposed": True, "axes": dict(v.axes), "k_name": v.k,
+            "w": v.w, "k_values": {s: sa["k_values"][k_key(s, v.k, v.w)] for s in SESSIONS},
+            "cutoff": sa["cutoffs"].get(v.id),
+            "threshold": (sa["x_q"][v.axis("q")] if v.category == "ext" else
+                          sa["v_q"][v.axis("q")] if v.category == "vsurge" else None)}
+
+
+def check_pick_fields(freeze: Mapping[str, Any], sa: Mapping[str, Any]) -> None:
+    """16 (e) for the per-pick copies (the red team's B-2): every field of every pick in the freeze file -- its
+    cutoff, its k values, its threshold, k name, w, axes, category and exposure -- equals the record the recomputed
+    stage A and the variant id give (`pick_record`), compared as canonical JSON."""
+    by_id = {v.id: v for v in TSS.variants()}
+    for p in freeze["picks"]:
+        v = by_id.get(str(p.get("variant")))
+        if v is None:
+            raise FZ.FreezeRefused(f"REFUSED (16 (e)): the freeze file names a pick {p.get('variant')!r} off the grid")
+        want = json.dumps(FZ._canon(pick_record(v, sa)), sort_keys=True)
+        got = json.dumps(FZ._canon(dict(p)), sort_keys=True)
+        if got != want:
+            raise FZ.FreezeRefused(f"REFUSED (16 (e)): the freeze file's pick {v.id} does not equal its recomputation "
+                                   "from stage A (its cutoff, k values, threshold or another per-pick field)")
+
+
 def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
          read_params: Callable[[Path], Mapping[str, Any]], *, run: str, freeze_rel: str, run1_rel: str,
          manifest_rel: str, variants: Sequence[str] | None = None,
@@ -582,7 +606,7 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     freeze = FZ.read_freeze(repo / freeze_rel)
     params = read_params(repo / manifest_rel)
     FZ.check_manifest_sha(params, pins[freeze_rel])                                  # (d)
-    run1 = pd.read_csv(repo / run1_rel)
+    run1 = pd.read_csv(repo / run1_rel, float_precision="round_trip")      # the red team's m-2
     FZ.check_run1_file(run1, params)                                                 # (e), the reads
     FZ.check_picks(FZ.run1_rows(run1), freeze)                                       # (e), the picks
     by_id = {v.id: v for v in TSS.variants()}
@@ -591,6 +615,9 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     stray = [x for x in asked if x not in frozen]
     if stray:
         raise RunRefused(f"REFUSED (16): variants not named in the freeze file: {stray}")
+    if asked != list(frozen):                           # the red team's m-1: no pick dropped, none reordered
+        raise RunRefused(f"REFUSED (16): run 2 ranks every frozen pick, in the freeze file's order; asked {asked}, "
+                         f"frozen {list(frozen)}")
     # (e), the ledgered ts_choose recompute, finished before any ranking-year bar
     gc = door.choose(declaration=TSS.DECLARATION_REL, run=run, role="recompute",
                      what="F-14 run 2 (e): stage A recomputed on the choice years")
@@ -599,6 +626,7 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     env_c = Env(data_c, providers.trail_table(bars_c), providers, providers.caps())
     sa, _ = stage_a(env_c, gc, workers=workers)
     FZ.check_fields(sa, freeze, params)
+    check_pick_fields(freeze, sa)                                                    # (e), every pick's own fields
     door.finish(gc)
     del bars_c, data_c, env_c
     if not asked:
@@ -617,8 +645,8 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     for x in asked:
         v = by_id[x]
         p = frozen[x]
-        b = build(v, freeze["stage_a"], gr, cutoff=p.get("cutoff"))
-        kv = {k_key(s, v.k, v.w): p["k_values"].get(s) for s in SESSIONS}
+        b = build(v, sa, gr, cutoff=sa["cutoffs"].get(v.id))         # the recomputed stage A, never p's copies
+        kv = {k_key(s, v.k, v.w): sa["k_values"][k_key(s, v.k, v.w)] for s in SESSIONS}
         res = book_variant(env, v, b, _Cached(b.trigger), days, kv, check_trade_session)
         row = summary(v, res["trades"], TSS.RANK_YEARS)
         rows.append({"section": "pick", **row})
@@ -628,7 +656,7 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     frame = pd.DataFrame(rows)
     if "rank" not in frame.columns:                     # no pick passed on the ranking years: an empty short list
         frame["rank"] = np.nan
-    FZ.check_list(frame)
+    FZ.check_list(frame, freeze)
     rp, mp = writer(frame, RUN2_NAME, {"prereg_id": TSS.DECLARATION_ID, "n_list": TSS.N_LIST, "run": run,
                                        "freeze_sha256": pins[freeze_rel], "short_list": [r["variant"] for r in short]})
     door.finish(gr)                                     # a completed run's line; a crash leaves only its start
@@ -637,5 +665,5 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
 
 __all__ = ["TASK", "SESSIONS", "REFERENCE_BLOBS", "RunRefused", "NotBuilt", "Providers", "check_reference_blobs",
            "production_providers", "windows_for", "session_of", "Built", "build", "needs_cutoff", "k_key", "Env",
-           "book_variant", "summary", "n_req", "stage_a_static", "rl3_cutoffs", "stage_a", "setting_units", "book_units", "check_trade_session",
+           "book_variant", "summary", "n_req", "pick_record", "check_pick_fields", "stage_a_static", "rl3_cutoffs", "stage_a", "setting_units", "book_units", "check_trade_session",
            "run1", "run2"]
