@@ -987,10 +987,12 @@ class DesignRunner:
 
     def real_path(self, schedule: Mapping[str, Any], protocol: Any, trades_hash: str) -> Any:
         """Q-247: the design's real path alone (`survey_reading.real_output`), what `design_run`'s deferral runs -- a
-        parallel or resumed run (`survey_parallel`) rebuilds the deferral in the survey's own process with it."""
+        parallel or resumed run (`survey_parallel`) rebuilds the deferral in the survey's own process with it. Q-290
+        (F-13 text 3's head item 14 (i)): on the real path's own protocol, the design arm's cut at 2021-12-31."""
         from extended import survey_reading as RD
+        from extended import survey_text3 as T3
 
-        return RD.real_output(self, schedule, protocol, trades_hash)
+        return RD.real_output(self, schedule, T3.real_protocol(protocol), trades_hash)
 
     def prune_report(self, schedule: Mapping[str, Any], protocol: Any) -> Any:
         """Q-247 item 3: the zero-edge ceiling prune's report (`survey_reading.prune_report`), no campaign."""

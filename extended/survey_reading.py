@@ -573,7 +573,11 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
     """The real path's two readings (`REAL_OUTCOMES`) on the same units, through the route's accounting at the
     design's own causal threshold and levers, the deciding `off` arm."""
     from extended import survey_route as SR
+    from extended import survey_text3 as T3
 
+    facts = T3.real_facts(prep.facts, prep.dates)        # Q-290 (ii): the table restricted to the real path's years
+    T3.check_real_facts(facts, prep.dates)
+    T3.check_real_horizons(starts, prep.dates)            # Q-290 (iii): each start read to the real block's end
     seed, part = world.coin()
     cal = calendar_set(prep.dates)
     RN.check_sizing(prep.args["draws"]["sizing"], world.tick_value)
@@ -584,7 +588,7 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
     for reading, outcome in REAL_OUTCOMES.items():
         per = []
         for st in starts:
-            rec, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, st.index, list(seeds),
+            rec, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, facts, st.index, list(seeds),
                                        st.horizon, dates=list(prep.dates), levers=prep.job.levers, seed=seed,
                                        part=part, history=0, block_sessions=len(prep.dates), calendar=cal,
                                        arm=RN.ARMS[RN.POINT], keep_paths=True, min_rpc=float(prep.job.min_rpc),
@@ -693,7 +697,9 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
     del prep                            # a deferred real path holds the schedule, never the prepared table (memory)
 
     def thunk() -> Mapping[str, Mapping[str, Any]]:
-        return real_output(runner, schedule, protocol, h)
+        from extended import survey_text3 as T3
+
+        return real_output(runner, schedule, T3.real_protocol(protocol), h)     # Q-290 (i): its own protocol
 
     real: Any = SCR.Deferred(thunk) if deferred else thunk()
     return SV.RunOutput(starts=tuple(s.date for s in starts), arms={SV.DESIGN_ARM: arm}, real_path=real,
@@ -707,10 +713,15 @@ def real_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, trades_
                 ) -> Mapping[str, Mapping[str, Any]]:
     """The design's real path on the protocol's starts and seeds (`survey.AS_TRADED`, `survey.REFLECTED`): what a
     deferred real path runs, and `DesignRunner.real_path` (Q-247: a parallel or resumed run rebuilds the deferral in
-    its own process) -- refused unless the design's table is the one its arm read (`trades_hash`)."""
+    its own process) -- refused unless the design's table is the one its arm read (`trades_hash`). **Q-290 (F-13
+    text 3's head item 14 (i)):** `protocol` is the real path's own (`survey_text3.real_protocol` of the design arm's,
+    block to 2021-12-31); a block ending after 2021-12-31 refuses (`survey_text3.check_real_protocol`), never filtered
+    afterwards."""
     from extended import survey as SV
+    from extended import survey_text3 as T3
 
     check_protocol(protocol)
+    T3.check_real_protocol(protocol)
     w = runner.world
     again = prepared(runner, schedule)                  # the kept preparation, or the same one rebuilt
     if SCR.table_hash(again.table) != trades_hash:
@@ -839,10 +850,19 @@ def h4_runner(root: Path | None = None) -> Any:
     return load_script(Path(root or ROOT) / "scripts" / "h4_rebaseline.py", H4_RUNNER_MODULE)
 
 
+def registered_calendar(baseline: str) -> Mapping[str, Any]:
+    """A baseline job's calendar as `load_world` builds it today (H4's `build_bundle`): its registered one -- the BLS
+    07:35 CT window and the FOMC-day refusal baked into its facts. **Q-290**: moving the four baselines' survey arms onto
+    the operator's news rule (item 15 (b) for the baselines, with item 14 (vii)'s job diff naming the calendar) is not
+    built, so `news_rule.check_one_calendar` refuses the real world here until it is."""
+    return {"rule": "registered", "baseline": str(baseline)}
+
+
 def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> World:
     """**Heavy**: the real world on the search years -- the bars inside `extended.search_cut` (as
     `identity/screen_identity.py` reads them), the void calendar, the day kinds, the fee by stop and the stop band (as
-    H4's runner reads them), no news window reaching Topstep's accounts (F-13 section 4), the major-news floor's
+    H4's runner reads them), the operator's news rule (`news_rule.load`, Q-290: every declared calendar's releases and
+    Topstep's Tier 1 window, refused until item 15 (c)'s calendars land and the baselines read it), the major-news floor's
     calendar (`survey_parts.load_news`: the vendored BLS and FOMC files, and BEA's derived calendar once declared), and
     the four registered baselines' jobs built exactly as H4 builds them (`scripts/h4_rebaseline.py` `build_bundle`,
     each inside its own search cut, I-1's sub-hash verified). The base job's bankroll is the registered jobs' one
@@ -905,7 +925,12 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> Worl
     data = {rel: raw_sha(root / rel) for rel in (HA.H4_SEARCH_CALENDAR_REL, HA.H4_REG_CONSTANTS_REL)}
     from extended import survey_parts as SP
 
-    w = World(hist=hist, cal=cal, day_kinds=kinds, news_windows=lambda i: (), fee_for_stop=fee, tick_value=tv,
+    from extended import news_rule as NR
+
+    rule = NR.load(days)            # Q-290 (item 15 (b)): the operator's news rule; refuses until 15 (c)'s calendars land
+    NR.check_one_calendar({"design": rule.key, **{b: registered_calendar(b) for b in jobs}})     # item 14 (vi)
+    w = World(hist=hist, cal=cal, day_kinds=kinds, news_windows=rule.news_windows(days), fee_for_stop=fee,
+              tick_value=tv,
               market_entry_ticks=float(cfg["slip_ticks"]), band=band, base=base, baselines=jobs, data=data,
               coin_role=coin_role, news=SP.load_news())
     check_world(w, coin_role)
@@ -919,4 +944,4 @@ __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES",
            "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
            "real_output", "check_evaluator", "prune_report", "H4_RUNNER_MODULE", "load_script", "h4_runner",
-           "raw_sha", "load_world"]
+           "raw_sha", "registered_calendar", "load_world"]

@@ -243,9 +243,9 @@ def test_the_reading_module_reaches_the_engine_only_through_its_doors():
     ("\n        run = RN.run_unit(prep, st.index,", "\n        run = SRP.simulate(prep, st.index,"),
     ("\n            run = RN.run_unit(prep, st.index,", "\n            run = SRP.simulate(prep, st.index,"),  # m-4
     ("                                       outcome=outcome)", "                                       outcome=\"vendored\")"),
-    ("    from extended import survey_route as SR\n\n    seed, part = world.coin()",
-     "    from extended import survey_route as SR\n    from extended import design_trades as DT\n\n"
-     "    seed, part = world.coin()"),
+    ("    from extended import survey_text3 as T3\n\n    facts = T3.real_facts(",          # Q-290: (ii)'s restriction
+     "    from extended import survey_text3 as T3\n    from extended import design_trades as DT\n\n"
+     "    facts = T3.real_facts("),
 ], ids=["baseline-around-the-replay", "design-around-the-route", "stress-news-around-the-route", "vendored-outcome",
         "facts-around-the-route"])
 def test_a_planted_bypass_fails_the_scan(old, new):

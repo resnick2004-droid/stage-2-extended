@@ -294,6 +294,7 @@ def _legacy(filled: dict, rounds: int = 1) -> dict:
     for k in PROTOCOL_STRIDE_KEYS:
         leg["protocol"].pop(k)
     leg["rounds"].update({k: 0 for k in SV.ROUND_KEYS}, count=rounds)
+    leg["survey"]["method"] = "sobol"                      # Q-290: the method `grid` exactly when the grid key is in
     return leg
 
 
@@ -304,12 +305,30 @@ def test_the_spec_loads_once_filled_and_is_refused_unfilled(text: str) -> None:
     with pytest.raises(SV.SpecRefused):
         SV.load_spec(text)                                 # the placeholders refuse (the refusal intended)
     filled = _filled(s)
-    # Q-279: text 3's keys are the head's item 14, owed: today's load_spec refuses the filled block on its keys
-    with pytest.raises(SV.SpecRefused, match="survey-spec keys are exactly"):
-        SV.load_spec(f"```survey-spec\n{json.dumps(filled)}\n```\n")
+    # Q-290 (the head's item 14, built in part): load_spec reads text 3's grid form -- the filled block loads
+    grid = SV.load_spec(f"```survey-spec\n{json.dumps(filled)}\n```\n")
+    assert grid.method == "grid" and grid.survey_n == 81 and grid.stop_after == "screen" and grid.round_kw == {}
+    assert (grid.start_stride, grid.start_offset) == (filled["protocol"]["start_stride"],
+                                                      filled["protocol"]["start_offset"])
     items = _head_items(text)
-    assert "**status: owed**" in items[14] and "today's `survey.load_spec` refuses the block on its `grid` key" in \
-        _flat(items[14])
+    assert "**status: owed**, built in part (Q-290" in items[14] and "`survey.load_spec` reads the block's grid form" \
+        in _flat(items[14])
+    for mutate, match in ((lambda f: f["rounds"].update(count=1), "count is 0"),           # planted: a round after it
+                          (lambda f: f["rounds"].update(proposer=0), "exactly"),
+                          (lambda f: f["survey"].update(method="sobol"), "grid"),
+                          (lambda f: f.pop("screen"), "screen"),
+                          (lambda f: f["screen"].update(roles=["survey", "round-1"]), "survey"),
+                          (lambda f: f["protocol"].pop("start_offset"), "both"),
+                          (lambda f: f["grid"].update(stop_after="deciding"), "stop"),
+                          (lambda f: f["survey"].update(n=80, max_proposals=80), "product")):
+        off = copy.deepcopy(filled)
+        mutate(off)
+        with pytest.raises(SV.SpecRefused, match=match):
+            SV.load_spec(f"```survey-spec\n{json.dumps(off)}\n```\n")
+    nogrid = _legacy(filled)                               # planted: the protocol's stride with no grid is refused
+    nogrid["protocol"].update({k: filled["protocol"][k] for k in PROTOCOL_STRIDE_KEYS})
+    with pytest.raises(SV.SpecRefused, match="stride"):
+        SV.load_spec(f"```survey-spec\n{json.dumps(nogrid)}\n```\n")
     # and with text 3's keys taken out, its zero rounds still refuse the screen's roles (the item's other half)
     with pytest.raises(SV.SpecRefused, match="fewer than every round"):
         SV.load_spec(f"```survey-spec\n{json.dumps(_legacy(filled, rounds=0))}\n```\n")
@@ -343,7 +362,7 @@ def test_the_spec_loads_once_filled_and_is_refused_unfilled(text: str) -> None:
     assert SV.W42_RULE == "W42-R2", "Q-215's merge rebound the survey to W42-R2 (6289f87)"
     assert filled["objective"]["rule_id"] == SV.W42_RULE
     got = SV.load_spec(f"```survey-spec\n{json.dumps(leg, indent=2)}\n```\n")
-    assert got.survey_n == 81 and got.method == "grid" and got.candidates == 2 and got.z == 2.0
+    assert got.survey_n == 81 and got.method == "sobol" and got.candidates == 2 and got.z == 2.0
     placeholders = [m for m in re.findall(r'"<\.\.\.>[^"]*"', text)]
     assert len(placeholders) >= 12, "the build's and W42-R1's values are left visibly blank"
 
@@ -630,7 +649,9 @@ def test_the_w42_placeholders_stand_until_w42r1_is_applied(text: str) -> None:
     s = _spec(text)
     assert s["objective"]["values_row"].startswith("<...>") and "Q-189" in s["objective"]["values_row"]
     assert str(s["no_harm"]["margin"]).startswith("<...>") and str(s["no_harm"]["margin_row"]).startswith("<...>")
-    assert "<...> (**the H3-D placeholder**, awaiting H3-D's declaration" in _flat(_section(text, 9))
+    s9 = _flat(_section(text, 9))                         # Q-290 (a): text 3 runs no three-way gate
+    assert "**H3-D's, by its declaration** (`prereg/H3_three_way_deciding.md`) -- **not read by this text**: text 3 "         "runs no three-way gate, so the replicate count is not read by it" in s9
+    assert "**the H3-D placeholder**" not in s9
 
 
 def test_the_lint_is_clean_and_its_pin_errors_are_the_placeholders(text: str) -> None:
@@ -964,7 +985,8 @@ def test_the_minors_of_both_reads(text: str) -> None:
         _section(text, 4))
     assert "the plateau's power against a spike of twice delta\\* at these 16 indices" in _flat(_section(text, 7))
     assert "H4 read only through W42-R2's output" in _flat(_section(text, 9))
-    assert "**the H3-D placeholder**" in _head(text)
+    assert "**not read by text 3**, which runs no three-way gate (section 9)" in _head(text)    # Q-290 (a)
+    assert "**the H3-D placeholder**" not in _head(text)
     for gone in ("the lead's ruling, Q-214", "the lead's ruling on Q-214", "on this text's first read (Q-214)"):
         assert gone not in f, gone
 
@@ -2309,7 +2331,8 @@ def test_q279_the_operators_rulings_of_2026_12_07(text: str) -> None:
     assert "max_total_accounts: a cap on live accounts of both kinds together" in src, "the joint cap is native"
     assert "no two positions at once across accounts, the operator's own rule of 2026-12-07" in s4
     for x in ("**the operator's news ruling of 2026-12-07**", "13613539", "18515544", "**no high-range filter**",
-              "<...> TIER1_WINDOW: the bounds of the key `tier1_news_window_bounds`",
+              "the named placeholder `TIER1_WINDOW`, filled by no value here: the bounds of the key "
+              "`tier1_news_window_bounds`",
               "07:35:00 included", "the prohibition of maximum size into major news stays"):
         assert x in s4, x
     assert "tier1_news_window_bounds" not in json.dumps(_spec(text)), "the window is read from the key, not the block"

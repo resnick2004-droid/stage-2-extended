@@ -134,6 +134,27 @@ def unresolved_key(dates: Sequence[str], flat: Sequence[bool], years: Sequence[s
     return float(max(shares))
 
 
+def unresolved_split(dates: Sequence[str], flat: Sequence[bool], years: Sequence[str], line: float, *,
+                     reported: Sequence[str] = ("2020", "2021")) -> dict[str, Any]:
+    """Q-290 (F-13 text 3's head item 14 (v')): the gate's resolution key split at source -- what a call may return,
+    journal or report: the pooled share over every trade, the shares of the `reported` years (2020 and 2021; a year
+    with no trade None), and **one pass/fail bit** for the per-year line (every search year's share at or below
+    `line`). `unresolved_key`'s value -- the maximum over the overall and every year's share -- is computed here only to
+    set the bit and never returned (the gate keeps it inside); no 2022 or 2023 share leaves."""
+    f = np.asarray(flat, dtype=bool)
+    got = _years(dates)
+    if len(f) != len(got):
+        raise ScreenRefused("the flatten flags and the dates differ in length")
+    pooled = float(f.mean()) if len(f) else 0.0
+    ok = unresolved_key(dates, flat, years) <= float(line)
+    out: dict[str, Any] = {"unresolved_pooled": pooled}
+    for y in reported:
+        m = got == str(y)
+        out[f"unresolved_{y}"] = float(f[m].mean()) if m.any() else None
+    out["unresolved_years_ok"] = bool(ok)
+    return out
+
+
 def stop_band_key(stops: Sequence[int], lo: float, hi: float) -> int:
     """`stop_band`: the scheduled trades whose stop (ticks) lies outside the band [lo, hi], both edges inside. Since
     Q-264 the route stands a day aside outside its design's band (`survey_route.limits`: D-212 (1) at the design's S3
@@ -388,6 +409,6 @@ class BaselineCache:
         return got
 
 
-__all__ = ["TASK", "TABLE_KEYS", "PATH_KEYS", "ScreenRefused", "supply_key", "unresolved_key", "stop_band_key",
+__all__ = ["TASK", "TABLE_KEYS", "PATH_KEYS", "ScreenRefused", "supply_key", "unresolved_key", "unresolved_split", "stop_band_key",
            "pair_share_key", "route_table_keys", "table_hash", "search_years", "TableReport", "route_report",
            "table_view", "table_problems", "first_refused", "Deferred", "LazyArms", "units_of", "ScreenStats", "BaselineCache"]

@@ -113,16 +113,20 @@ def test_the_sizes_are_the_drafts_block():
     b = PI.block()
     sz = PI.sizes(b)
     assert sz["survey"] == b["survey"]["n"] and sz["batch"] == b["rounds"].get("batch", 0)   # Q-279: text 3, no rounds
-    assert sz["screen_rounds"] == len(b["screen"]["roles"]) - 1 and sz["k_max"] == SP.K_MAX_DECLARED
+    assert sz["screen_rounds"] == len(b["screen"]["roles"]) - 1
+    from extended import survey_grid as SG                    # Q-290: under the grid, the grid's k (6 + 2) and stop
+    assert sz["k_max"] == SG.k_max(SG.check_grid(b["grid"], n=b["survey"]["n"], max_proposals=b["survey"]["n"]))         and sz["k_max"] != SP.K_MAX_DECLARED and sz["stop_after"] == "screen"
+    S, O = b["protocol"]["start_stride"], b["protocol"]["start_offset"]       # Q-290: the declared protocol's stride
+    assert (sz["deciding_stride"], sz["deciding_offset"]) == (S, O)
     prot = PI.protocols(b)
     assert tuple(prot["screen"].seeds) == SVS.screen_range(sz["screen_seeds"])
     assert tuple(prot["deciding"].seeds) == SVS.index_range("deciding")
     assert tuple(b["plateau"]["seeds"]) == SVS.plateau_range() and sz["plateau_seeds"] == len(SVS.plateau_range())
-    assert prot["screen"].starts == (b["screen"]["start_stride"], 0) and prot["deciding"].starts == (1, 0)
-    assert PI.protocols(b, 4)["deciding"].starts == (4, 0)
+    assert prot["screen"].starts == (b["screen"]["start_stride"], 0) and prot["deciding"].starts == (S, O)
+    assert PI.protocols(b, 4)["deciding"].starts == (4 * S, O)
     # Q-273 part 2 (B-1): the re-read size, the finalists' re-read seeds, on the deciding size's stride
     assert tuple(prot["reread"].seeds) == SVS.index_range("reread") and len(prot["reread"].seeds) == sz["reread_seeds"]
-    assert prot["reread"].starts == (1, 0) and PI.protocols(b, 4)["reread"].starts == (4, 0)
+    assert prot["reread"].starts == (S, O) and PI.protocols(b, 4)["reread"].starts == (4 * S, O)
     assert PI.SIZES == ("screen", "deciding", "reread") and set(prot) == set(PI.SIZES)
 
 
@@ -780,7 +784,8 @@ def test_the_thinned_screen_and_the_deciding_stride_read_every_kth_declared_star
     d = PI.protocols(b)
     t = PI.protocols(b, 32, 4)
     assert t["screen"].starts == (d["screen"].starts[0] * 4, d["screen"].starts[1])
-    assert t["deciding"].starts == (32, 0) and d["deciding"].starts == (1, 0)
+    S, O = b["protocol"]["start_stride"], b["protocol"]["start_offset"]       # Q-290: on the declared stride
+    assert t["deciding"].starts == (32 * S, O) and d["deciding"].starts == (S, O)
     assert t["screen"].seeds == d["screen"].seeds and t["deciding"].seeds == d["deciding"].seeds
     days = [f"2021-01-{i:02d}" for i in range(1, 32)] + [f"2021-02-{i:02d}" for i in range(1, 29)]
     from extended import search_space as SS
@@ -1264,7 +1269,8 @@ def test_the_plan_states_each_sizes_units_and_the_reread_multiplier(tmp_path, ca
             s = pl["sizes"][size]
             assert s["units"] == s["seeds"] * s["starts"] and s["seeds"] == len(prot[size].seeds)
         assert pl["reread_over_deciding"] == sz["reread_seeds"] / sz["deciding_seeds"]
-        assert pl["sizes"]["reread"]["starts"] == pl["sizes"]["deciding"]["starts"] == 1000 // stride + 1
+        S = b["protocol"]["start_stride"]                      # Q-290: the run's stride on the declared one
+        assert pl["sizes"]["reread"]["starts"] == pl["sizes"]["deciding"]["starts"] == 1000 // (stride * S) + 1
         assert pl["units"] == sum(s["units"] for s in pl["sizes"].values())
     rn = Runner(passing={0})
     lines = []

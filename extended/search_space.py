@@ -889,10 +889,13 @@ class CellLedger:
     def begin(self, role: str, seed: int, *, protocol: "Protocol | None" = None,
               reread_seeds: Sequence[int] | None = None, measures: Sequence[str] = (),
               declaration_sha256: str | None = None, screen: "Screen | None" = None,
-              plateau_seeds: Sequence[int] | None = None, **meta: Any) -> RolePen:
+              plateau_seeds: Sequence[int] | None = None, strided: bool = False, **meta: Any) -> RolePen:
         """Open `role` under `seed`, once (the module docstring), and return its pen: a role begun before is refused,
         and a round needs the one before it (the survey before round one). The survey, and only the survey, declares
-        the protocol, checked against the declaration's sha256."""
+        the protocol, checked against the declaration's sha256. **Q-290** (F-13 text 3's head item 14): `strided`
+        admits a declared protocol with a start stride -- the deciding size, the re-read and the plateau all on it,
+        bound in the protocol's sha256 (`_starts_record`) -- for a grid's declaration only (`survey.draw_survey`);
+        without it a stride stays the screen's alone."""
         if not isinstance(seed, (int, np.integer)) or isinstance(seed, bool):
             raise LedgerRefused("a role's seed is an explicit integer")
         if not role:
@@ -914,7 +917,7 @@ class CellLedger:
             ms = tuple(measures)
             if len(set(ms)) != len(ms) or protocol.measure in ms or not all(isinstance(x, str) and x for x in ms):
                 raise LedgerRefused(f"the limit measures are distinct names other than {protocol.measure!r}")
-            if protocol.starts != (1, 0):
+            if protocol.starts != (1, 0) and not strided:
                 raise LedgerRefused("the declared protocol reads every start; a stride is the screen's alone")
             if screen is not None:
                 if type(screen) is not Screen:

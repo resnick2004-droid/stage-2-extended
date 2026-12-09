@@ -384,14 +384,22 @@ def sizes(b: Mapping[str, Any]) -> dict[str, Any]:
 
     rounds, scr = b["rounds"], b["screen"]
     screen_rounds = sum(1 for r in scr["roles"] if str(r).startswith("round-"))
-    # Q-279: text 3 declares no rounds (`rounds` holds its count, zero, and its seed only), so no batch; the pilot's
-    # reading of text 3's grid, its stop after the screen and its protocol stride is the draft's head item 14, owed
-    return {"survey": int(b["survey"]["n"]), "rounds": int(rounds["count"]), "batch": int(rounds.get("batch", 0)),
-            "screen_rounds": screen_rounds, "promote": int(scr["promote"]),
-            "screen_seeds": len(scr["seeds"]), "screen_stride": int(scr["start_stride"]),
-            "deciding_seeds": len(b["protocol"]["seeds"]), "candidates": int(b["finalists"]["candidates"]),
-            "twins": int(b["finalists"]["candidates"]), "reread_seeds": len(b["finalists"]["reread_seeds"]),
-            "plateau_seeds": len(b["plateau"]["seeds"]), "k_max": int(SP.K_MAX_DECLARED)}
+    out = {"survey": int(b["survey"]["n"]), "rounds": int(rounds["count"]), "batch": int(rounds.get("batch", 0)),
+           "screen_rounds": screen_rounds, "promote": int(scr["promote"]),
+           "screen_seeds": len(scr["seeds"]), "screen_stride": int(scr["start_stride"]),
+           "deciding_seeds": len(b["protocol"]["seeds"]), "candidates": int(b["finalists"]["candidates"]),
+           "twins": int(b["finalists"]["candidates"]), "reread_seeds": len(b["finalists"]["reread_seeds"]),
+           "plateau_seeds": len(b["plateau"]["seeds"]), "k_max": int(SP.K_MAX_DECLARED), "stop_after": None,
+           "deciding_stride": 1, "deciding_offset": 0}
+    if "grid" in b:                     # Q-290 (text 3's head item 14): the grid's cells, its stop, the protocol stride
+        from extended import survey_grid as SG
+
+        g = SG.pilot_sizes(b)
+        if g["grid_cells"] != out["survey"]:
+            raise PilotRefused(f"the grid's {g['grid_cells']} cells are not the survey's n {out['survey']}")
+        out.update(stop_after=g["stop_after"], deciding_stride=g["deciding_stride"],
+                   deciding_offset=g["deciding_offset"], k_max=g["k_max_grid"])
+    return out
 
 
 def protocols(b: Mapping[str, Any], deciding_stride: int = 1, screen_thin: int = 1) -> dict[str, Any]:
@@ -408,13 +416,15 @@ def protocols(b: Mapping[str, Any], deciding_stride: int = 1, screen_thin: int =
     p = b["protocol"]
     blocks = tuple(tuple(str(x) for x in bl) for bl in p["blocks"])
     scr = b["screen"]
+    base = int(p.get("start_stride", 1))                 # Q-290: text 3's declared stride, the pilot's on top of it
+    off = int(p.get("start_offset", 0))
     return {"screen": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in scr["seeds"]), int(p["horizon"]),
                                   start_stride=int(scr["start_stride"]) * int(screen_thin),
                                   start_offset=int(scr["start_offset"])),
             "deciding": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in p["seeds"]), int(p["horizon"]),
-                                    start_stride=int(deciding_stride)),
+                                    start_stride=base * int(deciding_stride), start_offset=off),
             "reread": SS.Protocol(p["measure"], blocks, tuple(int(s) for s in b["finalists"]["reread_seeds"]),
-                                  int(p["horizon"]), start_stride=int(deciding_stride))}
+                                  int(p["horizon"]), start_stride=base * int(deciding_stride), start_offset=off)}
 
 
 #: Q-275 (n-4): the prefix of the line stating the pilot's own units by size, printed before the first measured run
@@ -701,6 +711,8 @@ def project(rows: Sequence[Mapping[str, Any]], sz: Mapping[str, Any], *, screen_
         "plateau": (n_pl * (table + u_pl * d_d) + u_pl * b_d, n_pl),          # Q-273 (1): no real path
         "stress": (sz["candidates"] * stress_arms * u_dec * d_d, sz["candidates"]),
     }
+    if sz.get("stop_after") == "screen":                # Q-290 (text 3): the screen stage only -- every later phase 0
+        phases = {ph: ((v if ph == "screen" else (0.0, 0))) for ph, v in phases.items()}
     if any(int(w) < 1 for w in workers):
         raise PilotRefused(f"a worker count is at least 1, got {list(workers)}")
     out = []

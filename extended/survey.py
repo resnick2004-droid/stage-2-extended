@@ -215,6 +215,11 @@ PLATEAU_OPTIONAL = ("seeds",)
 #: Q-234 item 3 (F-13 section 6, the two reading sizes): the survey-spec block's optional `screen` key -- the screen's
 #: seeds and start stride and offset, the roles read at it (the survey and the first rounds), and the promotion's count
 SCREEN_KEYS = ("seeds", "start_stride", "start_offset", "roles", "promote")
+#: Q-290 (F-13 text 3's head item 14): the survey-spec block's optional `grid` key (`survey_grid`), read when the
+#: survey's method is `grid` -- and only then; under it the rounds hold their count (zero) and seed only, and the
+#: protocol may carry the deciding size's `start_stride` and `start_offset` (`PROTOCOL_STRIDE`)
+GRID = "grid"
+PROTOCOL_STRIDE = ("start_stride", "start_offset")
 SCREEN = "screen"
 DECIDING = "deciding"
 #: the Topstep survey's runner part (F-13): a declaration naming it is held to `survey_seeds`' block at load -- its
@@ -721,6 +726,16 @@ class Spec:
     screen: Mapping[str, Any] | None = None
     #: Q-247 item 2: the plateau's own seeds (a subset of the re-read seeds), or None (the plateau reads the re-read's)
     plateau_seeds: tuple[int, ...] | None = None
+    #: Q-290 (text 3): the grid (`survey_grid.Grid`) under the method `grid`, else None; the deciding size's start
+    #: stride and offset (1 and 0, every start, unless the protocol declares them)
+    grid: Any = None
+    start_stride: int = 1
+    start_offset: int = 0
+
+    @property
+    def stop_after(self) -> str | None:
+        """Q-290: the stage the run ends after (`survey_grid.STOP_AFTER`), or None (the whole pipeline)."""
+        return None if self.grid is None else self.grid.stop_after
 
 
 def _block(raw: bytes) -> dict[str, Any]:
@@ -739,14 +754,22 @@ def _block(raw: bytes) -> dict[str, Any]:
 def load_spec(raw: bytes | str) -> Spec:
     """The one survey-spec block of a declaration's bytes (the module docstring), or `SpecRefused`."""
     s = _block(raw.encode("utf-8") if isinstance(raw, str) else raw)
-    if set(s) not in (set(SPEC_KEYS), set(SPEC_KEYS) | {SCREEN}):
-        raise SpecRefused(f"the survey-spec keys are exactly {sorted(SPEC_KEYS)}, with the optional {SCREEN!r} (Q-234), "
-                          f"got {sorted(s)}")
+    if set(s) - {SCREEN, GRID} != set(SPEC_KEYS) or not set(SPEC_KEYS) <= set(s):
+        raise SpecRefused(f"the survey-spec keys are exactly {sorted(SPEC_KEYS)}, with the optional {SCREEN!r} (Q-234) "
+                          f"and {GRID!r} (Q-290), got {sorted(s)}")
+    gridded = isinstance(s.get("survey"), dict) and s["survey"].get("method") == GRID
+    if gridded != (GRID in s):                      # Q-290: the grid key under the method `grid`, and only there
+        raise SpecRefused(f"the survey's method is {GRID!r} exactly when the block carries its {GRID!r} key (Q-290), "
+                          f"got the method {s.get('survey', {}).get('method')!r} with the key "
+                          f"{'present' if GRID in s else 'absent'}")
     for k, want in SPEC_KEYS.items():
-        opt = set(PLATEAU_OPTIONAL) if k == "plateau" else set()
-        if want is not None and (not isinstance(s[k], dict) or not set(want) <= set(s[k]) <= set(want) | opt):
+        opt = set(PLATEAU_OPTIONAL) if k == "plateau" else set(PROTOCOL_STRIDE) if k == "protocol" else set()
+        need = set(want or ())
+        if k == "rounds" and gridded:               # Q-290: a grid proposes nothing -- its count and seed only
+            need = {"count", "seed"}
+        if want is not None and (not isinstance(s[k], dict) or not need <= set(s[k]) <= need | opt):
             got = sorted(s[k]) if isinstance(s[k], dict) else type(s[k]).__name__
-            raise SpecRefused(f"survey-spec {k} holds exactly {sorted(want)}, got {got}")
+            raise SpecRefused(f"survey-spec {k} holds exactly {sorted(need)}, got {got}")
     pid = s["prereg_id"]
     if not isinstance(pid, str) or not re.fullmatch(r"F-\d+", pid):
         raise SpecRefused(f"a search is declared as a family F-NN, got {pid!r}")
@@ -803,11 +826,34 @@ def load_spec(raw: bytes | str) -> Spec:
         raise SpecRefused("the space declares its built digest (M-4)")
     if not isinstance(parts["engine"], dict) or set(parts["engine"]) != {"id", "sha256"}:
         raise SpecRefused("the engine is bound by {id, sha256}")
+    grid, stride, offset = None, 1, 0
+    if gridded:                                     # Q-290 (text 3's head item 14): the grid, its zero rounds, the stride
+        from extended import survey_grid as SG
+
+        try:
+            grid = SG.check_grid(s[GRID], n=sv["n"], max_proposals=sv["max_proposals"], method=sv["method"])
+        except SG.GridRefused as e:
+            raise SpecRefused(f"the survey's grid is off its declared form (Q-290): {e}") from e
+        if _int(rd["count"], "the rounds' count") != 0:
+            raise SpecRefused(f"a grid runs no rounds: the rounds' count is 0, got {rd['count']!r}")
+        if grid.stop_after == SG.SCREEN_STOP and s.get(SCREEN) is None:
+            raise SpecRefused("a grid that stops after the screen declares its screen")
+    if any(k in pr for k in PROTOCOL_STRIDE):
+        if not all(k in pr for k in PROTOCOL_STRIDE):
+            raise SpecRefused(f"the protocol declares both {list(PROTOCOL_STRIDE)} or neither")
+        stride = _int(pr["start_stride"], "the protocol's start stride")
+        offset = _int(pr["start_offset"], "the protocol's start offset")
+        if stride < 1 or not 0 <= offset < stride:
+            raise SpecRefused(f"the protocol's start stride is at least one and its offset below it, got {stride}, "
+                              f"{offset}")
+        if not gridded:
+            raise SpecRefused("a protocol stride is declared by a grid's text only (Q-290); Q-234's deciding size "
+                              "reads every start")
     out = Spec(raw=s, prereg_id=pid, survey_n=_int(sv["n"], "the survey size"), method=str(sv["method"]),
                survey_seed=_int(sv["seed"], "the survey seed"),
                max_proposals=_int(sv["max_proposals"], "max_proposals"),
                rounds=_int(rd["count"], "the rounds' count"), round_seed=_int(rd["seed"], "the rounds' seed"),
-               round_kw={k: rd[k] for k in ROUND_KEYS}, measure=str(pr["measure"]),
+               round_kw={k: rd.get(k) for k in ROUND_KEYS} if not gridded else {}, measure=str(pr["measure"]),
                blocks=tuple((str(b[0]), str(b[1])) for b in pr["blocks"]), seeds=seeds,
                horizon=_int(pr["horizon"], "the horizon"), protocol_sha256=pr["sha256"], baselines=BASELINES,
                baseline_seed=_int(bl["seed"], "the baselines' seed"),
@@ -815,16 +861,21 @@ def load_spec(raw: bytes | str) -> Spec:
                no_harm_margin=margin, margin_row=nh["margin_row"], values_row=ob["values_row"],
                plateau_rule=dict(rule), plateau_seed=_int(pl["seed"], "the plateau seed"), plateau_seeds=plateau_seeds,
                plateau_box_seed=None if pl["box_seed"] is None else _int(pl["box_seed"], "the box seed"),
-               parts=dict(parts), screen=_screen_spec(s.get(SCREEN), seeds, reread, _int(rd["count"], "the rounds")))
+               parts=dict(parts), screen=_screen_spec(s.get(SCREEN), seeds, reread, _int(rd["count"], "the rounds"),
+                                                      stop_after=None if grid is None else grid.stop_after),
+               grid=grid, start_stride=stride, start_offset=offset)
     if out.rounds < 0 or out.candidates < 1 or out.survey_n < 1:
         raise SpecRefused("the rounds a count, the survey and the candidates at least one")
     return out
 
 
-def _screen_spec(sc: Any, seeds: Sequence[int], reread: Sequence[int], rounds: int) -> Mapping[str, Any] | None:
+def _screen_spec(sc: Any, seeds: Sequence[int], reread: Sequence[int], rounds: int, *,
+                 stop_after: str | None = None) -> Mapping[str, Any] | None:
     """Q-234 item 3: the screen key checked -- its own seeds (disjoint from the deciding and the re-read seeds), a
     start stride of at least one and an offset below it, its roles the survey and the first rounds in order (fewer
-    than every round, so a deciding round follows), and at least one cell promoted."""
+    than every round, so a deciding round follows), and at least one cell promoted. **Q-290** (text 3): a grid that
+    stops after the screen (`stop_after` `screen`) reads the survey alone at it with zero rounds -- its roles exactly
+    `["survey"]` -- and nothing follows."""
     if sc is None:
         return None
     if not isinstance(sc, dict) or set(sc) != set(SCREEN_KEYS):
@@ -836,6 +887,15 @@ def _screen_spec(sc: Any, seeds: Sequence[int], reread: Sequence[int], rounds: i
     if stride < 1 or not 0 <= offset < stride:
         raise SpecRefused(f"the screen's start stride is at least one and its offset below it, got {stride}, {offset}")
     roles = sc["roles"]
+    if stop_after is not None:                          # Q-290: the screen is the run's last stage
+        if roles != ["survey"] or rounds != 0:
+            raise SpecRefused(f"a grid that stops after the {stop_after} reads the survey alone at it with zero rounds: "
+                              f"its roles ['survey'], got {roles!r} with {rounds} rounds")
+        promote = _int(sc["promote"], "the promotion's count")
+        if promote < 1:
+            raise SpecRefused("the promotion re-reads at least one cell")
+        return MappingProxyType({"seeds": ss, "start_stride": stride, "start_offset": offset, "roles": tuple(roles),
+                                 "promote": promote})
     want = ["survey"] + [f"round-{i}" for i in range(1, len(roles) if isinstance(roles, list) else 0)]
     if not isinstance(roles, list) or roles != want or len(roles) - 1 >= rounds:
         raise SpecRefused(f"the screen's roles are the survey and the first rounds in order, fewer than every round "
@@ -1536,6 +1596,17 @@ def _deferred(out: RunOutput) -> bool:
     return isinstance(out.real_path, SCR.LazyArms) and not out.real_path.computed
 
 
+def real_sl(ctx: "Context", starts: Sequence[str]) -> np.ndarray:
+    """The real path's sessions left on its starts: the run's own under texts 1 and 2; **Q-290 (F-13 text 3's head item
+    14 (iii))** under a grid, the starts on or before 2021-12-31 counted to that block's end on the pinned calendar
+    (`survey_text3.real_sessions_left`) -- the real path's own protocol, never the design arm's."""
+    if getattr(ctx.spec, "grid", None) is None:
+        return sessions_left(ctx, starts)
+    from extended import survey_text3 as T3
+
+    return T3.real_sessions_left(ctx.calendar, T3.real_starts(starts))
+
+
 def _real_check(ctx: "Context", out: RunOutput, protocol: Any) -> Callable[[Mapping[str, Any]], None]:
     """Q-223: the checks `_check_output` makes of an eager real path, made of a lazy one when it runs: both readings,
     every key, one start-by-seed matrix each on the run's starts and seeds, every value valid. Holds the run's starts
@@ -1543,7 +1614,7 @@ def _real_check(ctx: "Context", out: RunOutput, protocol: Any) -> Callable[[Mapp
     starts = tuple(out.starts)
 
     def check(real: Mapping[str, Mapping[str, Any]]) -> None:
-        sl = sessions_left(ctx, starts)
+        sl = real_sl(ctx, starts)
         _real_keys(real, set(ctx.W.REQUIRED))
         shapes = {np.asarray(x).shape for arm in real.values() for x in arm.values()}
         if shapes != {(len(sl), len(protocol.seeds))}:
@@ -1597,11 +1668,17 @@ def _check_output(ctx: Context, out: Any, protocol: Any) -> np.ndarray:
     if not lazy:
         _check_real_path(out, need)
     real = [] if lazy else list(out.real_path.values())
-    shapes = {np.asarray(x).shape for arm in list(out.arms.values()) + real
+    own = getattr(ctx.spec, "grid", None) is not None              # Q-290 (iii): text 3's real path on its own starts
+    shapes = {np.asarray(x).shape for arm in list(out.arms.values()) + ([] if own else real)
               for x in arm.values()}
     if shapes != {(len(sl), len(protocol.seeds))}:
         raise SurveyRefused(f"every arm on the same {len(sl)} starts and one column a seed (paired), got "
                             f"{sorted(shapes)}")
+    if own and real:
+        rsl = real_sl(ctx, out.starts)
+        if {np.asarray(x).shape for arm in real for x in arm.values()} != {(len(rsl), len(protocol.seeds))}:
+            raise SurveyRefused(f"the real path on its own {len(rsl)} starts to 2021-12-31 and one column a seed "
+                                "(F-13 text 3's head item 14 (iii))")
     declared, got = dict(ctx.spec.parts["runner"]["data"]), dict(out.data)
     if got != declared:                                     # Q-186 M-1: equal key for key, both ways
         extra = sorted(k for k in got if k not in declared or declared[k] != got[k])
@@ -1610,9 +1687,12 @@ def _check_output(ctx: Context, out: Any, protocol: Any) -> np.ndarray:
                             f"declaration does not bind {extra[:3]}; it did not report declared data {missing[:3]}")
     if not isinstance(out.positions, Mapping):
         raise SurveyRefused("the positions are reported per (start, seed) path (n-a)")
-    for name, arm in [(a, out.arms[a]) for a in (DESIGN_ARM,) + ctx.spec.baselines] + \
-            ([] if lazy else [(f"real path {k}", v) for k, v in out.real_path.items()]):
+    for name, arm in [(a, out.arms[a]) for a in (DESIGN_ARM,) + ctx.spec.baselines]:
         validate_values(ctx, name, arm, sl)
+    if not lazy:
+        rsl = real_sl(ctx, out.starts) if own else sl
+        for k, v in out.real_path.items():
+            validate_values(ctx, f"real path {k}", v, rsl)
     return sl
 
 
@@ -2118,13 +2198,56 @@ def read_all(ctx: Context, designs: Sequence[Mapping[str, Any]], role: str) -> N
 
 def draw_survey(ctx: Context) -> list[dict[str, Any]]:
     """Step 2: the space-filling survey, every cell counted under ``survey``, whose `begin` checks the protocol, the
-    re-read seeds and the limit measures against the declaration's protocol sha256 (Q-192)."""
+    re-read seeds and the limit measures against the declaration's protocol sha256 (Q-192). **Q-290** (text 3): under
+    a grid, its cells in the declared order (`survey_grid.enumerate_grid`), each checked by `Space.check` and recorded
+    through the survey role's pen -- a refused cell recorded and never replaced -- the declared protocol's stride
+    admitted (`CellLedger.begin`'s `strided`)."""
     s = ctx.spec
     kw = {"screen": ctx.screen_obj} if ctx.screen_obj is not None else {}
+    if s.grid is not None:
+        from extended import survey_grid as SG
+
+        pen = ctx.ledger.begin("survey", s.survey_seed, protocol=ctx.protocol, reread_seeds=s.reread_seeds,
+                               measures=ctx.limit_names, declaration_sha256=s.protocol_sha256, strided=True, **kw,
+                               **({"plateau_seeds": s.plateau_seeds} if s.plateau_seeds is not None else {}))
+        try:
+            got = SG.enumerate_grid(ctx.space, s.grid, pen)
+        except SG.GridRefused as e:
+            raise PartRefused(f"REFUSED: the grid cannot be placed on the built space (Q-290): {e}") from e
+        finally:
+            pen.close()
+        return [d for _, d in got]
     return ctx.E.SS.Sampler(ctx.space, seed=s.survey_seed, method=s.method).survey(
         s.survey_n, ledger=ctx.ledger, protocol=ctx.protocol, reread_seeds=s.reread_seeds,
         measures=ctx.limit_names, declaration_sha256=s.protocol_sha256, max_proposals=s.max_proposals, **kw,
         **({"plateau_seeds": s.plateau_seeds} if s.plateau_seeds is not None else {}))
+
+
+def screen_end(ctx: Context, params: dict[str, Any], journal: Any = None) -> None:
+    """Q-290 (F-13 text 3, the screen stage only; sections 10 (b), (b'), (c)): after the grid's and the baselines'
+    screen readings, the map -- every screen reading's zero-edge composite and its real-path composite, the real path
+    on its own protocol (block to 2021-12-31, `survey_text3.real_protocol`) and its own starts (`real_sl`) -- in the
+    declared order (`survey_text3.map_order`); the baselines' real path read once on that protocol
+    (`survey_text3.baseline_real_output`, which refuses until the runner offers it); then the report scan over the map
+    and the checkpoint journal's records (`survey_text3.scan_report`, `scan_journal`), before anything is written."""
+    from extended import survey_text3 as T3
+
+    rp = T3.real_protocol(ctx.ledger.current)
+    base_real = T3.baseline_real_output(ctx.runner, rp)
+    rows = []
+    for cid, got in ctx.screen_selection.items():
+        out, sl = got["out"], got["sl"]
+        rsl = real_sl(ctx, out.starts)
+        rows.append({"id": cid, "composite": float(np.mean(composite(ctx, out.arms[DESIGN_ARM], sl))),
+                     "real_composite": float(np.mean(composite(ctx, out.real_path[AS_TRADED], rsl))),
+                     "real_starts": int(len(rsl))})
+    ordered = T3.map_order(rows)
+    T3.scan_report(ordered, "the map")
+    if journal is not None:
+        T3.scan_journal(T3.journal_records(journal.folder))
+    ctx.screen_map = ordered
+    params["screen_map"] = {"cells": len(ordered), "order": [r["id"] for r in ordered],
+                            "baselines_real": sorted(base_real) if isinstance(base_real, Mapping) else None}
 
 
 def check_engine_rereads(ctx: Context) -> None:
@@ -2254,7 +2377,10 @@ def limits_inside(ctx: Context, reread: Mapping[str, Any], selection: Mapping[st
 
 def no_harm(ctx: Context, out: RunOutput, sl: np.ndarray) -> tuple[bool, dict[str, Any]]:
     """O-4's floor: the trigger's own sides, and the as-traded composite no worse than the coin-side as-walked
-    (`REFLECTED`) composite by more than the declaration's no-harm margin (point estimates, CHARTER 3.8 (c))."""
+    (`REFLECTED`) composite by more than the declaration's no-harm margin (point estimates, CHARTER 3.8 (c)). Q-290:
+    under a grid (text 3) both sides on the real path's own starts (`real_sl`, section 10 (b'))."""
+    if getattr(ctx.spec, "grid", None) is not None:
+        sl = real_sl(ctx, out.starts)
     d = float(np.mean(composite(ctx, out.real_path[AS_TRADED], sl) - composite(ctx, out.real_path[REFLECTED], sl)))
     held = out.side_source == TRIGGER and d >= -ctx.spec.no_harm_margin
     return held, {"no_harm": {"side_source": out.side_source, "as_traded_minus_reflected": d,
@@ -2539,6 +2665,12 @@ def emit(ctx: Context, finalists: Sequence[Mapping[str, Any]], *, params: Mappin
     fits = [_digest(r.fit) for r in ctx.rounds] + [_digest(f) for r in ctx.rounds for f in r.limit_fits.values()]
     common = _common(ctx, dict(params, fit_sha256=fits, counts=ctx.ledger.counts()), results_dir)
     rd = pd.DataFrame(ctx.rows, columns=["role", "id", "measure", "value", "se", "per_seed", "refused", "design"])
+    if ctx.spec.grid is not None:                           # Q-290 (v): every report scanned before it is written
+        from extended import survey_text3 as T3
+
+        T3.scan_report(rd.to_dict("records"), "the readings")
+        T3.scan_report(_records_frame(ctx).to_dict("records"), "the candidates")
+        T3.scan_report(rows, "the variants rows")
     rpath, _ = write(rd, f"{name}_readings", description=f"{ctx.spec.prereg_id}: every reading of the survey, its "
                      "rounds, the re-reads, the baselines and the plateau checks (search years only)", **common)
     cpath, _ = write(_records_frame(ctx), f"{name}_candidates", description=f"{ctx.spec.prereg_id}: every "
@@ -2775,7 +2907,9 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
     if space_digest(parts["space"]) != spec.parts["space"]["digest"]:
         raise PartRefused("REFUSED: the built space's digest is not the declared one (M-4)")
     check_levers(parts["space"])
-    protocol = E.SS.Protocol(spec.measure, spec.blocks, spec.seeds, spec.horizon)       # refuses held-out blocks
+    protocol = E.SS.Protocol(spec.measure, spec.blocks, spec.seeds, spec.horizon,        # refuses held-out blocks
+                             **({"start_stride": spec.start_stride, "start_offset": spec.start_offset}
+                                if spec.grid is not None else {}))                         # Q-290: text 3's stride
     limit_names = tuple(lim["name"] for lim in obj.limits)
     screen_obj = None if spec.screen is None else E.SS.Screen(**dict(spec.screen))     # Q-234 item 3
     if E.SS.protocol_sha256(protocol, spec.reread_seeds, limit_names,
@@ -2809,12 +2943,19 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
                   writer, variants_writer, fixture)
     ctx.screen_obj = screen_obj
     check_bea_declared(ctx)                                 # the red team's m-2: before any reading or once record
+    if spec.grid is not None and not fixture:               # Q-290 (ix): the ledger gate, before the once record
+        from extended import survey_text3 as T3
+
+        params_gate = T3.check_ledger_gate(_decisions(), spec.prereg_id, sha)
+        print(f"survey-ledger-gate: the round's start row cites {params_gate}", flush=True)
     params = {"declaration_sha256": sha, "pin_row": pin_row, **process, "protocol_sha256": spec.protocol_sha256,
               "spec": spec.raw, "bindings": bound, "space_digest": spec.parts["space"]["digest"],
               "objective": {"values_sha256": obj.values_sha256, "values_row": spec.values_row,
                             "inactivity_guards": obj.guards},
               "no_harm": {"margin": spec.no_harm_margin, "margin_row": spec.margin_row},
-              "round_spec": asdict(E.P.RoundSpec(**spec.round_kw)), "task": TASK}
+              "round_spec": asdict(E.P.RoundSpec(**spec.round_kw)) if spec.grid is None else None, "task": TASK}
+    if spec.grid is not None:                               # Q-290: the grid and its stop, in the result's parameters
+        params["grid"] = {"cells": spec.grid.n, "stop_after": spec.grid.stop_after, "joint_cap": spec.grid.joint_cap}
     once_line = None
     from datetime import datetime, timezone
     if resuming:                                            # Q-247 item 5: the run recorded once, resumed
@@ -2855,8 +2996,12 @@ def run_survey(declaration: Path | str, *, results_dir: Path | str, name: str, p
         record_baselines(ctx)
         read_all(ctx, designs, "survey")
         _checkpoint(ctx, "survey")
-        run_rounds(ctx)
-        finalists = choose_finalists(ctx)
+        if spec.stop_after is not None:                     # Q-290 (text 3): the screen stage only -- no rounds, no
+            finalists = []                                  # promotion, no candidate, no finalist
+            screen_end(ctx, params, journal)
+        else:
+            run_rounds(ctx)
+            finalists = choose_finalists(ctx)
         _emitting(ckpt, journal, params)                    # m-5: an emit begun is never resumed
         em = emit(ctx, finalists, params=params, results_dir=out_dir, name=name)
     except SPL.WorkerCrashed as exc:                        # Q-247 fix round, the lead's ruling: a dead worker is a
@@ -2893,7 +3038,7 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
     return out
 
 
-__all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
+__all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "GRID", "PROTOCOL_STRIDE", "real_sl", "screen_end", "SAVINGS", "saves", "table_report", "table_refusal",
            "PRUNE", "PRUNE_ROLES", "NO_FLOOR_ROLES", "PLATEAU_OPTIONAL", "prunes", "prune_report", "prune_why", "prune_audit",
            "checkpoint_header", "resume_once_problems",
            "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
