@@ -21,6 +21,7 @@ copied byte-exact from Stage 2 commit a5708aa; sha256 in E-005). They are not ed
 | Part 5's "Briefs to workers" and "Silence" | **amended in place (E-333, the operator's directive of 2026-12-01):** the compute-first design gate (step 0): the multiplier arithmetic before any plan, declaration or build; above 48 wall-clock hours brute force, redesign the method (pilot-and-scale, striding, analytical bounds, batching) before drafting or escalating; escalate only a real trade-off left after the shortcuts are exhausted; infrastructure bottlenecks likewise |
 | Part 3, 6.3 C, "A candidate" and the Part 3 row above | **amended in place (E-221, the lead's rulings by the operator's delegation):** inside each limit at its point estimate, which governs, the one-sided check beside it (the lead's O-5 ruling); the held-out years spent once by one joint fixed-sequence test of every firm's finalists (O-1); the limits, bankroll budgets, weights and size that matters the lead's, from H4's search-year results by a rule declared before H4 is read (O-3, Wave 4.2) |
 
+| Part 5 (the loop, reporting, the queue) | **amended (E-384, the operator's master reset of 2026-12-09):** Part 7 below -- the survey shelved, commit speed P0, the infrastructure freeze, the queue holding only active rows, `ROADMAP.md` the only progress format, the circuit breakers |
 ---
 
 ## Part 1. Hard limits (never crossed, whatever a result suggests)
@@ -175,3 +176,27 @@ composite by the calibrated coin-seed test at its k's level (the history-level f
 leg's conditions met, the floors holding (the zero-edge gate, the fill and supply stress and the as-traded floors,
 read on the real path (CHARTER 3.8), among them). It is then registered with the gatekeeper, audited, and waits for
 confirmation data (a purchase: the operator's).
+
+## Part 7. The operator's master reset (E-384, 2026-12-09)
+**The operator's master reset (E-384, 2026-12-09), standing until the operator changes it:**
+1. **F-13's 81-cell survey is shelved** (its rows closed). Kept: the benchmark re-run and the limits (Q-188e, Q-189),
+   the eleven news calendars (E-383), the supply probe (Q-281). 2024-2026 stays sealed for the final combined
+   family (F-14's triggers + rotation and sizing + per-phase R:R + the $1,000 daily loss limit); its grid spends no
+   compute on low-dollar risk zones already known to underperform.
+2. **Commit speed is P0** (Q-293): the records form gate; frozen-study tests moved to a path-triggered / full-run
+   tier; no integrity, seed, reader, held-out or active-code test removed from every commit. Mac test parity
+   (Q-266, Q-266c) halted; the Mac runs only heavy backtest partitions when needed.
+3. **Infrastructure freeze** from Q-293's merge until real trigger results land: no new refactor, cleanup, tooling or
+   helper item. All effort on: `run.lock` kept busy (Q-281, Q-188e, then Q-189); F-14 (build, calibration, screen);
+   per-phase R:R (Q-203c) and the daily loss limit (Q-282).
+4. **`TASK_QUEUE.md` holds only active critical-path rows** (done and shelved rows archived by
+   `scripts/archive_queue.py`). Model routing (G-10): lead, red team, auditor and strategy math on the strongest model;
+   mechanical helpers (test fixes, log watching, lookups, calibration plumbing) on a cheaper one.
+5. **`ROADMAP.md` is the single progress board:** columns Milestone | Owner | State (DONE / CODING / REVIEW /
+   BLOCKED BY X / QUEUED) | Remaining Gates. No percentages, no calendar dates for unbuilt code or reviews. Every
+   progress update to the operator is `ROADMAP.md` verbatim plus what holds `run.lock`; no other format.
+6. **Circuit breakers:** (a) no build or fix past 2 rounds and no item spawning more than 2 child items -- a third
+   stops the thread and goes to the operator as a 3-line "simplify vs drop"; (b) the 72-hour result clock: 72 hours
+   with no completed trading, baseline or probe reading (G-7) freezes every non-critical background task and the
+   operator hears the single blocker; (c) the commit-speed alarm: a pre-commit run over 45 minutes, or a records-only
+   commit over 10 minutes, is flagged at once as a blocking infrastructure bug.

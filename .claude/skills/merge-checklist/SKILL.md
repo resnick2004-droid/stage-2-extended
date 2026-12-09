@@ -71,7 +71,10 @@ the tests marked `records`, so the safety net is this run, never assumed).
   docs/**/*.md) and its code is its parent's. A records verdict never counts for a commit that touches code or for a
   merge (the hooks and this script refuse it there). "The tip's verdict" in the E-274 shortcut is a `full` verdict on
   the tip's own commit, with no `records` commit anywhere in the range: `--merge-gate` decides it, and any `records`
-  commit in `master..wt/<name>` means the fast tier runs at the merge
+  commit in `master..wt/<name>` means the fast tier runs at the merge. **Q-285:** a `draft` commit (only
+  `prereg/DRAFT_*.md` files and their tests declared in HEAD's `tests/draft_ties.txt`) ran only
+  `scripts/draft_tier.py`'s selection; it is read as a records commit is, and `--merge-gate` sends its branch to the
+  fast tier too. A new tie line takes effect only after a commit that ran the full tier
 - [ ] **the identities hold** on the branch (E-002's gate rows at 4 paths in the suite; U1's start rows once Q-05
       lands); a branch that touches anything the engine or a walker uses runs them again
 - [ ] **the reader holds against the real log** (E-273): on the merge result, before it is committed,

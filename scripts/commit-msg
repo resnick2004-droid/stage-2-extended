@@ -9,7 +9,8 @@
 # <git-common-dir>/fasttier-verdicts.log only after the fast tier returned 0. So a pending marker naming this commit's
 # tree, with no verdict for that tree, means the pre-commit was killed: the commit is refused.
 #
-# A records verdict (Q-240, the records tier) covers only a commit whose parent's tree is its base, outside a merge.
+# A records verdict (Q-240, the records tier) covers only a commit whose parent's tree is its base, outside a merge;
+# so does a draft verdict (Q-285, the draft tier: `tier=draft base=<tree>`).
 #
 # Narrow on purpose: a commit whose pre-commit did not run for this tree (a merge, which runs pre-merge-commit instead;
 # a marker left by another tree's attempt) is not judged here -- the post-commit hook and scripts/check_verdicts.py
@@ -46,6 +47,7 @@ if [ -n "$tree" ] && awk -F'\t' -v t="$tree" -v b="$head_tree" -v seq="$seq" '
     $1 == t && NF >= 4 {
         if ($4 !~ /^tier=/) ok = 1
         else if (seq == 0 && b != "" && index($4, "tier=records base=" b " ") == 1) ok = 1
+        else if (seq == 0 && b != "" && index($4, "tier=draft base=" b " ") == 1) ok = 1     # Q-285
     }
     END { exit ok ? 0 : 1 }' "$common/fasttier-verdicts.log" 2>/dev/null; then
     exit 0                                                  # the tree has a verdict that covers this commit

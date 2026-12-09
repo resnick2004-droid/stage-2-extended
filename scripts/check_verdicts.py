@@ -26,6 +26,12 @@ for a merge, nor for a commit that touches code. `--tiers` prints every commit's
 may be skipped at the merge -- only when the tip's own commit has a FULL verdict and no commit of the range is
 records-tier or unclean; otherwise 1, and the merge runs the fast tier (a records commit ran only the marked tests).
 
+**The draft tier** (Q-285). A line marked `tier=draft base=<tree>` is a DRAFT verdict: the hook found the commit's
+staged diff to touch only draft declarations (`prereg/DRAFT_*.md`) and their declared tests (`scripts/pre-commit`, THE
+DRAFT TIER), over a base tree that had a verdict, and ran only `scripts/draft_tier.py`'s selection. It is read exactly
+as a records verdict -- clean only for a commit with one parent whose tree is its base (tier `draft`), never for a
+merge -- and the merge gate sends a range holding one to the fast tier, as it does a records commit.
+
 Exit 0 when every commit in the range is clean, 1 when any is listed, 2 when the range or the repository cannot be
 read. Prints one line per listed commit: `<sha> <subject>` and, indented, why.
 """
@@ -54,16 +60,21 @@ def _git(args: list[str], cwd: Path | None = None) -> str:
 
 #: Q-240: the mark a records verdict's pass line begins with, followed by its base tree and a space
 RECORDS_MARK = "tier=records base="
+#: Q-285: the mark a draft verdict's pass line begins with (the draft tier), read exactly as RECORDS_MARK
+DRAFT_MARK = "tier=draft base="
+#: the scoped tiers, each by its mark
+SCOPED = {"records": RECORDS_MARK, "draft": DRAFT_MARK}
 
 
-def read_verdicts(log: Path) -> tuple[set[str], dict[str, set[str]]]:
-    """(the trees with a FULL verdict, {tree: the base trees of its RECORDS verdicts}). A line is `<tree>\\t<time>\\t
-    <worktree>\\t<pass line>`; a pass line marked `tier=` is scoped -- only `tier=records base=<tree> ` is read, any
-    other mark counts for nothing. `NO VERDICT` lines are not verdicts."""
+def read_scoped(log: Path) -> tuple[set[str], dict[str, dict[str, set[str]]]]:
+    """(the trees with a FULL verdict, {tier: {tree: the base trees of its verdicts of that tier}} for each SCOPED
+    tier). A line is `<tree>\\t<time>\\t<worktree>\\t<pass line>`; a pass line marked `tier=` is scoped -- only
+    `tier=records base=<tree> ` and `tier=draft base=<tree> ` are read, any other mark counts for nothing.
+    `NO VERDICT` lines are not verdicts."""
     full: set[str] = set()
-    records: dict[str, set[str]] = {}
+    scoped: dict[str, dict[str, set[str]]] = {k: {} for k in SCOPED}
     if not log.is_file():
-        return full, records
+        return full, scoped
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         fields = line.split("\t")
         if len(fields) < 4 or not _HEX.match(fields[0]):
@@ -71,11 +82,19 @@ def read_verdicts(log: Path) -> tuple[set[str], dict[str, set[str]]]:
         tree, mark = fields[0], fields[3]
         if not mark.startswith("tier="):
             full.add(tree)
-        elif mark.startswith(RECORDS_MARK):
-            base = mark[len(RECORDS_MARK):].split(" ", 1)[0]
-            if _HEX.match(base):
-                records.setdefault(tree, set()).add(base)
-    return full, records
+            continue
+        for tier, prefix in SCOPED.items():
+            if mark.startswith(prefix):
+                base = mark[len(prefix):].split(" ", 1)[0]
+                if _HEX.match(base):
+                    scoped[tier].setdefault(tree, set()).add(base)
+    return full, scoped
+
+
+def read_verdicts(log: Path) -> tuple[set[str], dict[str, set[str]]]:
+    """(the trees with a FULL verdict, {tree: the base trees of its RECORDS verdicts}) -- `read_scoped`'s records part."""
+    full, scoped = read_scoped(log)
+    return full, scoped["records"]
 
 
 def verdict_trees(log: Path) -> set[str]:
@@ -84,12 +103,13 @@ def verdict_trees(log: Path) -> set[str]:
 
 
 def classify(rev_args: list[str], cwd: Path | None = None, log: Path | None = None) -> list[tuple[str, str, str, str]]:
-    """Every commit in the range, oldest first: (sha, subject, tier, why) -- tier `full`, `records` or `merge` for a
+    """Every commit in the range, oldest first: (sha, subject, tier, why) -- tier `full`, `records`, `draft` or `merge` for a
     clean commit, `none` for one that is not (why says what is missing)."""
     if log is None:
         common = Path(_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd).strip())
         log = common / LOG_NAME
-    full, records = read_verdicts(log)
+    full, scoped = read_scoped(log)
+    records, drafts = scoped["records"], scoped["draft"]
     out = _git(["rev-list", "--topo-order", "--reverse", "--format=%H %T %P%x09%s", *rev_args, "--"], cwd)
     rows = []
     for line in out.splitlines():
@@ -100,8 +120,8 @@ def classify(rev_args: list[str], cwd: Path | None = None, log: Path | None = No
         rows.append((sha, tree, parents, subject))
     in_range = {r[0] for r in rows}
     parent_tree: dict[str, str] = {}
-    want = sorted({ps[0] for _, t, ps, _ in rows if len(ps) == 1 and t not in full and t in records})
-    if want:                                            # the trees of the parents a records verdict could name
+    want = sorted({ps[0] for _, t, ps, _ in rows if len(ps) == 1 and t not in full and (t in records or t in drafts)})
+    if want:                                            # the trees of the parents a records or draft verdict could name
         trees = _git(["rev-parse", *[f"{p}^{{tree}}" for p in want]], cwd).split()
         parent_tree = dict(zip(want, trees))
     clean: dict[str, bool] = {}
@@ -115,6 +135,10 @@ def classify(rev_args: list[str], cwd: Path | None = None, log: Path | None = No
             clean[sha] = True
             result.append((sha, subject, "records", ""))
             continue
+        if len(parents) == 1 and parent_tree.get(parents[0]) in drafts.get(tree, ()):     # Q-285
+            clean[sha] = True
+            result.append((sha, subject, "draft", ""))
+            continue
         if len(parents) >= 2:
             bad = [p for p in parents if p in in_range and not clean.get(p, False)]
             if not bad:
@@ -125,6 +149,9 @@ def classify(rev_args: list[str], cwd: Path | None = None, log: Path | None = No
         elif tree in records:
             why = (f"its tree {tree[:12]} has only a records verdict over another base: its diff from its parent was "
                    "never classed records-only")
+        elif tree in drafts:
+            why = (f"its tree {tree[:12]} has only a draft verdict over another base: its diff from its parent was "
+                   "never classed draft-only")
         else:
             why = f"no verdict for its tree {tree[:12]}"
         clean[sha] = False
@@ -144,6 +171,10 @@ def merge_gate(rows: list[tuple[str, str, str, str]], tip: str) -> tuple[bool, s
     rec = [sha for sha, t in tiers.items() if t == "records"]
     if rec:
         return False, f"{len(rec)} records-tier commit(s) in the range (first {rec[0][:10]}): they ran only the marked tests"
+    drf = [sha for sha, t in tiers.items() if t == "draft"]
+    if drf:
+        return False, (f"{len(drf)} draft-tier commit(s) in the range (first {drf[0][:10]}): they ran only the draft "
+                       "tier's selection")
     bad = [sha for sha, t in tiers.items() if t == "none"]
     if bad:
         return False, f"{len(bad)} commit(s) without a verdict (first {bad[0][:10]})"
@@ -159,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("revs", nargs="+", help="a rev-list range, e.g. master..wt/wt-levels")
     ap.add_argument("--log", type=Path, default=None, help=f"the verdict log (default <git-common-dir>/{LOG_NAME})")
-    ap.add_argument("--tiers", action="store_true", help="print every commit's tier (full, records, merge, none)")
+    ap.add_argument("--tiers", action="store_true", help="print every commit's tier (full, records, draft, merge, none)")
     ap.add_argument("--merge-gate", action="store_true",
                     help="for one range `<base>..<branch>`: exit 0 only when the merge may skip the fast part "
                          "(the tip has a full verdict, no commit is records-tier or unclean), else 1")
@@ -186,8 +217,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{sha} {subject}")
         print(f"    {why}")
     n_rec = sum(1 for r in rows if r[2] == "records")
+    n_drf = sum(1 for r in rows if r[2] == "draft")
     print(f"# {len(listed)} commit(s) without a fast-tier verdict in {' '.join(a.revs)}; "
-          f"{n_rec} covered by a records verdict (a records-only diff over its parent; never a code commit)")
+          f"{n_rec} covered by a records verdict (a records-only diff over its parent; never a code commit); "
+          f"{n_drf} by a draft verdict (drafts and their declared tests over its parent)")
     return 1 if listed else 0
 
 

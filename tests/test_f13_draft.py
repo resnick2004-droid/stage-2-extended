@@ -1488,8 +1488,9 @@ def test_e329_items_9_and_10_owed_with_their_owners(text: str) -> None:
     assert "it is H3-D's, built under H3-D's declaration" in items[9] and "E-326 (2)" in items[9]
     assert "**status: owed** (E-324 (3)): the merged code does not build it" in items[10]
     assert "Q-198 (E-255)" in items[10]
-    queue = (ROOT / "TASK_QUEUE.md").read_text(encoding="utf-8")
-    assert re.search(r"^\| Q-198 \| The sizing experiment", queue, re.M), "Q-198 is the queued m-8 experiment"
+    # the row stays on record: in the queue, or in its archive once closed (E-384's master reset closed Q-198)
+    queue = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("TASK_QUEUE.md", "docs/archive/TASK_QUEUE_ARCHIVE.md"))
+    assert re.search(r"^\| Q-198 \| The sizing experiment", queue, re.M), "Q-198 is the m-8 experiment's row"
 
 
 def test_e329_the_scripts_the_reading_call_loads_by_path_are_on_the_line(text: str) -> None:

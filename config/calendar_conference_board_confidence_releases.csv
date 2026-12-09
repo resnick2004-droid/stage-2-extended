@@ -1,0 +1,43 @@
+# config/calendar_conference_board_confidence_releases.csv -- Q-291 (F-13 head item 15 (c)): the Conference Board's Consumer Confidence Index release days (PARTIAL: October 2022 on)
+# inside the search years, 2020-01-02 to 2023-12-29 ONLY (nothing from 2024-01-02 on, nothing from 2026-07-17):
+# 12 releases, 2022-10-25 to 2023-12-20. Read 2026-12-08 from the publisher's own pages named below; loaded by no runner;
+# verified for loading under its own decision row (not yet).
+#
+# SOURCE. The Conference Board's consumer-confidence press-release pages,
+# https://www.conference-board.org/topics/consumer-confidence/press/CCI-<Mon>-<year> (read 2026-12-08); each prints its publication date
+# (datePublished), the sentence "The Conference Board publishes the Consumer Confidence Index at 10 a.m. ET on the last Tuesday of every
+# month" and "The next release is <weekday>, <date> at 10 AM ET"; each row after the first equals the previous release page's next-release date
+# (the December 2022 page's own text reads "Wednesday, January 31", a weekday error: 2023-01-31 is a Tuesday, and the January 2023
+# page is dated 2023-01-31). Release days off the last Tuesday are the Conference Board's own (2022-11-29 and 2022-12-21, 2023-12-20).
+# COVERAGE IS PARTIAL. Only the pages from October 2022 on answer at the CCI-<Mon>-<year> addresses; the earlier addresses return the
+# current page, and the older press-release pages (conference-board.org/press/pressdetail.cfm?pressId=<n>) and PDFs answer a bot-check
+# page (not completed). So January 2020 to September 2022 (33 months), and June to September 2023's own pages, are NOT in this file.
+# The row 2023-06-27 is the date the May 2023 page announces for the next release (a schedule, not a read release page).
+#
+# COLUMNS.
+#   release_date  the day of the release (YYYY-MM-DD)
+#   time_et       the release time, Eastern (HH:MM, 24-hour), or the word unstated
+#   time_ct       the same instant in Chicago, or unstated
+#   reference     what the release covers, as the source prints it
+#   time_basis    where time_et comes from: release_page (the release's own page or file prints the time on that date),
+#                 listing (the publisher's dated calendar lists the time), standard_stated (the publisher's STANDARD
+#                 release time, stated on a page read on the accessed date -- not a statement dated to that release),
+#                 unstated (no official page read states it; never guessed)
+#   source_url    the page the date was read from
+#   accessed      the day the pages were read
+#
+# Read with extended.calendar_releases.read_calendar(slug) (or release_days), or pandas.read_csv(path, comment="#",
+# dtype=str, keep_default_na=False). Pinned by sha256 (LF) under a decision row and never edited: a change is a new file.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2022-10-25,10:00,09:00,CCI 2022 Oct,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Oct-2022,2026-12-08
+2022-11-29,10:00,09:00,CCI 2022 Nov,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Nov-2022,2026-12-08
+2022-12-21,10:00,09:00,CCI 2022 Dec,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Dec-2022,2026-12-08
+2023-01-31,10:00,09:00,CCI 2023 Jan,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Jan-2023,2026-12-08
+2023-02-28,10:00,09:00,CCI 2023 Feb,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Feb-2023,2026-12-08
+2023-03-28,10:00,09:00,CCI 2023 Mar,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Mar-2023,2026-12-08
+2023-04-25,10:00,09:00,CCI 2023 Apr,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Apr-2023,2026-12-08
+2023-05-30,10:00,09:00,CCI 2023 May,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-May-2023,2026-12-08
+2023-06-27,10:00,09:00,CCI 2023 Jun (scheduled: next-release notice on the May 2023 release page),release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-May-2023,2026-12-08
+2023-10-31,10:00,09:00,CCI 2023 Oct,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Oct-2023,2026-12-08
+2023-11-28,10:00,09:00,CCI 2023 Nov,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Nov-2023,2026-12-08
+2023-12-20,10:00,09:00,CCI 2023 Dec,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Dec-2023,2026-12-08

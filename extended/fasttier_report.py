@@ -15,7 +15,13 @@ xdist passes the command line on, and does nothing):
 - `outcomes`: node id -> one of passed, failed, error, skipped, xfailed, xpassed (`outcome_of`), over every report a
   test produced (setup, call, teardown);
 - `collect_errors`: the node ids of collectors that failed to collect;
+- `memory_failed`: the node ids with a failed report whose text carries a memory-exhaustion signature
+  (`memory_failure`, Q-283): the runner names those apart from an isolation defect when they pass serially;
 - `exitstatus`: the session's exit status.
+
+**An expected failure by presence** (Q-277, E-369 (4)): pytest sets `report.wasxfail` to the xfail's reason, `""` for
+`@pytest.mark.xfail` with no reason and `pytest.xfail()` with no message, so a report is an expected failure when it
+HAS the attribute (as pytest's own `pytest_report_teststatus` reads it), never by the reason's truth.
 """
 from __future__ import annotations
 
@@ -29,6 +35,16 @@ OPTION = "--s2x-report"
 #: the outcomes `outcome_of` returns; the two that fail a run are BAD
 OUTCOMES = ("passed", "failed", "error", "skipped", "xfailed", "xpassed")
 BAD = ("failed", "error")
+
+#: Q-283: the texts a failure shows when the machine ran out of memory, not when the test is wrong -- Python's and numpy's
+#: MemoryError (`_ArrayMemoryError` prints "Unable to allocate"), Windows' commit limit (`[WinError 1455] The paging
+#: file is too small`), and a child's exit 3221225773 = 0xC000012D (STATUS_COMMITMENT_LIMIT, git's in E-371's run)
+MEMORY_SIGNATURES = ("MemoryError", "Unable to allocate", "WinError 1455", "paging file is too small", "3221225773")
+
+
+def memory_failure(text: str) -> bool:
+    """Whether a failure's text carries a memory-exhaustion signature (MEMORY_SIGNATURES)."""
+    return any(s in (text or "") for s in MEMORY_SIGNATURES)
 
 
 def outcome_of(reports: list[tuple[str, str, bool]]) -> str:
@@ -69,6 +85,7 @@ class Recorder:
         self.reports: dict[str, list[tuple[str, str, bool]]] = {}
         self.order: list[str] = []
         self.collect_errors: list[str] = []
+        self.memory_failed: list[str] = []
 
     def pytest_collection_finish(self, session) -> None:
         self.collected = [item.nodeid for item in session.items]
@@ -86,7 +103,10 @@ class Recorder:
         if report.nodeid not in self.reports:
             self.reports[report.nodeid] = []
             self.order.append(report.nodeid)
-        self.reports[report.nodeid].append((report.when, report.outcome, bool(getattr(report, "wasxfail", False))))
+        # Q-277: by presence -- an xfail with no reason has wasxfail == "" (falsy), and is still an xfail
+        self.reports[report.nodeid].append((report.when, report.outcome, hasattr(report, "wasxfail")))
+        if report.failed and report.nodeid not in self.memory_failed                 and memory_failure(getattr(report, "longreprtext", "") or ""):
+            self.memory_failed.append(report.nodeid)
 
     @pytest.hookimpl(trylast=True)
     def pytest_sessionfinish(self, session, exitstatus) -> None:
@@ -100,6 +120,7 @@ class Recorder:
             "workers_agree": all(v == lists[0] for v in lists) if lists else None,
             "outcomes": {nid: outcome_of(self.reports[nid]) for nid in self.order},
             "collect_errors": self.collect_errors,
+            "memory_failed": self.memory_failed,
             "exitstatus": int(exitstatus),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)

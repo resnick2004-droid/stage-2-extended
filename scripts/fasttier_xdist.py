@@ -29,7 +29,10 @@ only spread over n processes.
       run could have changed. Its collection must be exactly those tests.
    The run passes only if every test passed (or skipped, xfailed) in parallel or in the serial rerun. A test that
    failed in parallel and passed serially is an **ISOLATION DEFECT**: it passes the commit, and it is named in the
-   verdict line, never hidden. Any other exit (an interrupted run, a usage or internal error, a collection error, a
+   verdict line, never hidden -- unless its parallel failure carried a memory-exhaustion signature (the plugin's
+   `memory_failed`, Q-283: E-371's nine "defects" were the machine's exhausted memory, not shared state): such a test is
+   named apart, as MEMORY, passed only serially after a memory failure in parallel. The rule is the same for both: it
+   passes the commit only by passing serially. Any other exit (an interrupted run, a usage or internal error, a collection error, a
    test still failing serially) fails.
 4. **The verdict line**, printed last (the hook's verdict keeps the last line holding "<k> passed"): the selection's
    count, the passed count over both runs, n, and every test that needed the serial rerun.
@@ -197,7 +200,8 @@ class Verdict:
     selected: int = 0
     passed: int = 0
     rerun: list[str] = field(default_factory=list)          # failed in parallel, rerun serially
-    defects: list[str] = field(default_factory=list)        # failed in parallel, passed serially
+    defects: list[str] = field(default_factory=list)        # failed in parallel, passed serially (no memory signature)
+    memory: list[str] = field(default_factory=list)         # Q-283: failed in parallel on exhausted memory, passed serially
     still_failing: list[str] = field(default_factory=list)  # failed serially too
     problems: list[str] = field(default_factory=list)
 
@@ -284,7 +288,9 @@ def judge(expected: list[str], parallel: dict | None, rerun: dict | None, n: int
         return v
     ro = rerun["outcomes"]
     v.still_failing = [nid for nid in v.rerun if ro[nid] in BAD]
-    v.defects = [nid for nid in v.rerun if ro[nid] not in BAD]
+    mem = set(parallel.get("memory_failed") or [])
+    v.defects = [nid for nid in v.rerun if ro[nid] not in BAD and nid not in mem]
+    v.memory = [nid for nid in v.rerun if ro[nid] not in BAD and nid in mem]
     final = {nid: (ro[nid] if nid in ro else po[nid]) for nid in expected}
     counts = _counts(final, expected)
     v.passed = counts.get("passed", 0)
@@ -295,9 +301,15 @@ def judge(expected: list[str], parallel: dict | None, rerun: dict | None, n: int
                   + ("" if v.still_failing else f"; the serial rerun exited {rerun.get('exitstatus')}"))
         return v
     v.code = EXIT_PASS
+    named = []
+    if v.memory:
+        named.append(f"MEMORY, failed in parallel on exhausted memory and passed serially (not an isolation defect): "
+                     f"{_names(v.memory)}")
+    if v.defects:
+        named.append(f"ISOLATION DEFECT, passed only serially, to fix: {_names(v.defects)}")
     v.line = (f"fast tier: {v.passed} passed of {len(expected)} selected ({_summary(counts)}; the serial "
-              f"collection's {len(expected)}, matched; {tag}; serial rerun of {len(v.rerun)}: ISOLATION DEFECT, "
-              f"passed only serially, to fix: {_names(v.defects)}; {seconds:.0f} s)")
+              f"collection's {len(expected)}, matched; {tag}; serial rerun of {len(v.rerun)}: {'; '.join(named)}; "
+              f"{seconds:.0f} s)")
     return v
 
 
