@@ -320,3 +320,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-07: the narrowed survey's text 3 merged unpinned with all ten review minors answered (Q-279, E-377); one small edit before the pin.
 - 2026-12-08: the supply probe merged with the operator's news rule (Q-281, E-378), its run next; the trigger screen's fourth text passed its review with minors (escalation closed); the Mac-PC comparison read, Mac-only failures being fixed.
 - 2026-12-08: the Mac's parity failures diagnosed and fixed by cause (Q-266, E-379), one real last-digit difference ruled; the second parity run assigned on both machines.
+- 2026-12-08: F-13's pin refused on its preconditions (E-380); the path mapped and opened in parallel (the survey's build, the calendars, H4's remainder on the PC); the operator briefed under E-326; parity-1's failure acknowledged.
