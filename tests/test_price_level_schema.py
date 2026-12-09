@@ -173,8 +173,11 @@ def test_every_h4b_name_form_is_declared(file):
     "results/h4_units_naive_coin_pc.csv", "results/h4_sigma_drops_p16.csv", "vendor/results/h4_units_p14.csv",
     "results/h4_units_naive_coin_p6.csv/x.csv", "results/h4_supply.csv", "results/h4_w42_input.csv"])
 def test_planted_an_h4b_table_under_any_other_name_is_refused(file):
-    """The pattern is anchored to H4-B's exact naming: the same content under another name is classed for nothing."""
-    assert PS.schema_for(file) is None
+    """The pattern is anchored to H4-B's exact naming: the same content under another name is classed for nothing.
+    (`results/h4_w42_input.csv` is H4-C's since Q-188d: an H4-B units table under it holds columns H4-C does not
+    declare, so H4-C's schema is not applied and nothing is classed either.)"""
+    hit = PS.schema_for(file)
+    assert hit is None or (file == "results/h4_w42_input.csv" and hit == (PS.H4C, "w42"))
     header, rows = h4b_table("units")
     found, classed, notes, refused = scan(file, header, rows)
     assert classed == [] and refused and len(refused) == len(found)
@@ -332,12 +335,13 @@ def test_no_pair_is_classed_by_its_columns_classes_alone():
 
 
 def test_the_pair_list_is_reviewed_entries_by_meaning():
-    """Every entry names H4-B, a kind, an exact label of two distinct numeric columns the kind declares, and a reason
-    naming both columns; m is 1 or 100 only."""
+    """Every entry names H4-B or H4-C (Q-188d), a kind, an exact label of two distinct numeric columns the kind
+    declares, and a reason naming both columns; m is 1 or 100 only."""
     listed = pl.load_pairs()
-    assert set(listed) == {("H4-B", "units"), ("H4-B", "trades"), ("H4-B", "readings")}
+    assert set(listed) == {("H4-B", "units"), ("H4-B", "trades"), ("H4-B", "readings"), ("H4-C", "w42")}
+    schemas = {s.name: s for s in PS.SCHEMAS}
     for (name, kind), entries in listed.items():
-        decl = PS.H4B.kinds[kind]
+        decl = schemas[name].kinds[kind]
         assert entries
         for label, why in entries.items():
             a, b = pl.pair_columns(label)
