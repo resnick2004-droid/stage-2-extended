@@ -12,6 +12,8 @@ from scipy.stats import binom
 from extended import h3a_report as R
 from extended import three_way_stats as ST
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 
 def _make_clean_54(n: int = 2000) -> list[R.SizeCount]:

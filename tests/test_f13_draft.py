@@ -1710,6 +1710,10 @@ DATA_BESIDE = {
     "results/h4_(?P<kind>units|trades|readings)_(?:": "the licence guard's name pattern for H4-B's result files "
                                                       "(`extended/price_levels.py`, Q-243): it matches the names of "
                                                       "files the guard scans, and is no reading's input",
+    # Q-188d: `price_levels.H4C`'s anchored name pattern for H4-C's collection result, likewise never opened
+    r"results/h4_(?P<kind>w42)_input\.csv": "the licence guard's name pattern for H4-C's result file "
+                                            "(`extended/price_levels.py`, Q-188d): it matches the name of a file the "
+                                            "guard scans, and is no reading's input",
     # Q-247 item 7 (the Q-246 fix check's f-3): the widened scan's hits, f-strings and `tests/` paths
     "tests/price_level_allowlist.csv": "the licence guard's reviewed allowlist (`price_levels.ALLOWLIST_REL`, opened by "
                                        "`load_allowlist`): a review record the guard reads, no reading's input",

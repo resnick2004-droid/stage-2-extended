@@ -41,7 +41,8 @@ matches no finding is **stale** and the test fails on it, so the list cannot out
 finding is not a price-class column for the timestamp rule.
 
 **Declared column classes** (Q-243, the section of that name below): a file whose writer declares every column's
-meaning (H4-B's `results/h4_units_*`, `h4_trades_*`, `h4_readings_*`, by an anchored name) has each finding of the
+meaning (H4-B's `results/h4_units_*`, `h4_trades_*`, `h4_readings_*`, and H4-C's `results/h4_w42_input.csv` (Q-188d),
+by an anchored name) has each finding of the
 rules above judged by the declared class of its columns -- a count, day or index whose cells are whole numbers, a 0/1
 flag, a share in [0, 1], dollars of the user's own cash, ticks -- and **classed** (accepted, with the reason) only under
 that section's conditions: every column declared and satisfying its class on the sample, no undeclared column in the
@@ -397,7 +398,8 @@ def apply_allowlist(findings: Sequence[Finding], allow: Sequence[Allow]) -> tupl
 # these holds; otherwise it stands, and the allow-list (`tests/price_level_allowlist.csv`) is the only way past it:
 #
 # 1. **The file is the writer's.** Its repository path fullmatches the schema's anchored pattern (H4-B: `results/`, then
-#    `h4_units_`, `h4_trades_` or `h4_readings_`, a declared baseline, an optional part tag `_p<k>`, `.csv`); its header
+#    `h4_units_`, `h4_trades_` or `h4_readings_`, a declared baseline, an optional part tag `_p<k>`, `.csv`; H4-C:
+#    `results/h4_w42_input.csv` exactly, its kind `w42`); its header
 #    holds the kind's identifying columns, no column twice, and **no column the schema does not declare** -- one
 #    undeclared column (a writer that changed, or a planted column) and nothing in the file is classed.
 # 2. **Every column of the finding is declared and its sampled cells satisfy its class** (the validators below): a 0/1
@@ -425,7 +427,9 @@ def apply_allowlist(findings: Sequence[Finding], allow: Sequence[Allow]) -> tupl
 #    the same window, and equal to it on the rows the event's censored flag is 1. H4-B trades (the redraw,
 #    `extended/three_way_baseline.py` `_law`): `p = L_ticks / (L_ticks + G)` on every row `p` is logged (a race);
 #    `G <= target_ticks(R, stop_ticks) = floor(R x stop_ticks + 1e-9)` (equal unless the need caps it); and
-#    `L_ticks <= stop_ticks` (`L = min(stop_ticks x d, room - e - xs)`).
+#    `L_ticks <= stop_ticks` (`L = min(stop_ticks x d, room - e - xs)`). H4-C (`results/h4_w42_input.csv`, Q-188d:
+#    the units' cells copied, `H4C`): the cash spent to the first pass and to the first payout are each at most
+#    `peak_oop_12_months` on every row both are numbers.
 #
 # **Where a false pass could still enter** (said so the schema is not over-trusted):
 #    - **a leak under exactly a listed pair passes**, as it would under an allow-list entry: the list says which column
@@ -497,7 +501,9 @@ class Identity:
     - `bounded` (column, bound, flag): column at most bound on every row both are numbers, equal to it where flag is 1;
     - `race_p` (p, L_ticks, G): `p = L_ticks / (L_ticks + G)` on every row where p is a number;
     - `target` (G, R, stop_ticks): `G <= floor(R x stop_ticks + 1e-9)` on every row where G is a number;
-    - `at_most` (column, bound): column at most bound on every row where column is a number."""
+    - `at_most` (column, bound): column at most bound on every row where column is a number;
+    - `both_at_most` (column, bound): column at most bound on every row where both are numbers (a bound over a
+      longer window, blank where the unit's window is shorter -- H4-C, Q-188d)."""
     check: str
     columns: tuple[str, ...]
 
@@ -506,7 +512,8 @@ class Identity:
         return {"bounded": lambda: f"{c[0]} at most {c[1]} on every row, equal to it where {c[2]} is 1",
                 "race_p": lambda: f"{c[0]} = {c[1]} / ({c[1]} + {c[2]}) on every row {c[0]} is logged",
                 "target": lambda: f"{c[0]} at most floor({c[1]} x {c[2]} + 1e-9), the target in ticks",
-                "at_most": lambda: f"{c[0]} at most {c[1]} on every row"}[self.check]()
+                "at_most": lambda: f"{c[0]} at most {c[1]} on every row",
+                "both_at_most": lambda: f"{c[0]} at most {c[1]} on every row both are numbers"}[self.check]()
 
 
 # ----------------------------------------------------------------------------------------------- H4-B's declaration
@@ -610,7 +617,37 @@ H4B = Schema(
     },
 )
 
-SCHEMAS: tuple[Schema, ...] = (H4B,)
+# ----------------------------------------------------------------------------------------------- H4-C's declaration
+
+#: H4-C's one collection result (`results/h4_w42_input.csv`; Q-188d): `scripts/h4_collect.py` `collect_from_units`
+#: copies each baseline's cells of `wave42.REQUIRED`'s measures from `results/h4_units_<baseline>.csv` cell for cell
+#: (`mats[k][si, ci] = v`, the units row's own column `k`), and `extended/h4_collect.py` `rows_from_readings` writes
+#: them after its `ID_COLUMNS`. Each measure keeps its H4-B units class (`H4B_UNITS`): the same writer's value. The
+#: names are literal (this module imports neither file: its import closure is F-13's deciding files); a test pins
+#: them to `extended.h4_collect.COLUMNS`.
+_H4C_MEASURES = ("accounts_max", "cash_to_first_pass", "first_pass_days", "first_payout_days", "net_month_1",
+                 "net_month_2", "net_month_3", "orders_max", "peak_month_1", "peak_month_2", "peak_month_3",
+                 "peak_oop_12_months", "share_months_positive", "spent_before_first_payout", "taken_mean")
+H4C_W42: dict[str, str] = {"baseline": "text", "start": "text", "seed": "index",
+                           **{c: H4B_UNITS[c] for c in _H4C_MEASURES}}
+
+H4C = Schema(
+    name="H4-C",
+    writer="scripts/h4_collect.py collect_from_units, extended/h4_collect.py rows_from_readings (H4-C; Q-188d)",
+    pattern=re.compile(r"results/h4_(?P<kind>w42)_input\.csv"),
+    kinds={"w42": H4C_W42},
+    required={"w42": ("baseline", "start", "seed")},
+    identities={
+        # the units' `bounded` identity without its 126-close bound (not collected): the cash spent to an event by
+        # close 126 (`spent_to_event(rel, ., 126)`, `max(0, -min rel[0 .. k - 1])` with k at most 127) is at most the
+        # peak out-of-pocket over closes 0 .. 252 (`peak_oop(rel, 252)`) wherever the unit has both (the 252-close
+        # peak is blank on a unit with fewer than 252 sessions left)
+        "w42": (Identity("both_at_most", ("cash_to_first_pass", "peak_oop_12_months")),
+                Identity("both_at_most", ("spent_before_first_payout", "peak_oop_12_months"))),
+    },
+)
+
+SCHEMAS: tuple[Schema, ...] = (H4B, H4C)
 
 
 # ------------------------------------------------------------------------------------------------------ the checks
@@ -674,6 +711,11 @@ def identity_holds(ident: Identity, cols: Mapping[str, Sequence[str]]) -> bool:
             if v[0] is None:
                 continue
             if v[1] is None or v[0] > v[1] + BOUND_TOL * max(1.0, abs(v[1])):
+                return False
+        elif ident.check == "both_at_most":
+            if v[0] is None or v[1] is None:
+                continue
+            if v[0] > v[1] + BOUND_TOL * max(1.0, abs(v[1])):
                 return False
         else:
             raise ValueError(f"no identity check {ident.check!r}")

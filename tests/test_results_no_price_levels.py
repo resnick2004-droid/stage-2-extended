@@ -23,6 +23,8 @@ import pytest
 from extended import price_levels as pl
 from extended.lock_guard import main_root
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 ROOT = Path(__file__).resolve().parent.parent
 Q121 = "results/q121_vol_descriptive_a1.csv"

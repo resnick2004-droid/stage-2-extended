@@ -40,6 +40,8 @@ import pytest
 from extended import search_calendar as SCAL
 from extended import studio_export as SE
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ROOT / "vendor" / "stage2"
