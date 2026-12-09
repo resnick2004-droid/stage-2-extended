@@ -1,0 +1,75 @@
+# config/calendar_census_new_residential_construction_releases.csv -- Q-291 (F-13 head item 15 (c)): the Census Bureau's New Residential Construction (Building Permits, Housing Starts, and Housing Completions) release days
+# inside the search years, 2020-01-02 to 2023-12-29 ONLY (nothing from 2024-01-02 on, nothing from 2026-07-17):
+# 48 releases, 2020-01-17 to 2023-12-19. Read 2026-12-08 from the publisher's own pages named below; loaded by no runner;
+# verified for loading under its own decision row (not yet).
+#
+# SOURCE. The Census Bureau's Economic Indicator Release Schedule, list view, one page a year, read 2026-12-08:
+# https://www.census.gov/economic-indicators/calendar-listview-2020.html (and -2021, -2022, -2023). Each row of the listing
+# gives the indicator, "Release Date", "Time" and "Period Covered"; this file takes the rows titled "New Residential Construction"
+# (the listing's own wording). time_et is the listing's Time column (times seen in this file: 08:30).
+# The listing is the schedule as the Census Bureau's page shows it on the read date, one page per year; it is not a contemporaneous
+# 2020-2023 copy, so a date moved after the fact would show moved.
+#
+# COLUMNS.
+#   release_date  the day of the release (YYYY-MM-DD)
+#   time_et       the release time, Eastern (HH:MM, 24-hour), or the word unstated
+#   time_ct       the same instant in Chicago, or unstated
+#   reference     what the release covers, as the source prints it
+#   time_basis    where time_et comes from: release_page (the release's own page or file prints the time on that date),
+#                 listing (the publisher's dated calendar lists the time), standard_stated (the publisher's STANDARD
+#                 release time, stated on a page read on the accessed date -- not a statement dated to that release),
+#                 unstated (no official page read states it; never guessed)
+#   source_url    the page the date was read from
+#   accessed      the day the pages were read
+#
+# Read with extended.calendar_releases.read_calendar(slug) (or release_days), or pandas.read_csv(path, comment="#",
+# dtype=str, keep_default_na=False). Pinned by sha256 (LF) under a decision row and never edited: a change is a new file.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2020-01-17,08:30,07:30,December 2019,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-02-19,08:30,07:30,January 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-03-18,08:30,07:30,February 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-04-16,08:30,07:30,March 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-05-19,08:30,07:30,April 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-06-17,08:30,07:30,May 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-07-17,08:30,07:30,June 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-08-18,08:30,07:30,July 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-09-17,08:30,07:30,August 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-10-20,08:30,07:30,September 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-11-18,08:30,07:30,October 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2020-12-17,08:30,07:30,November 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2020.html,2026-12-08
+2021-01-21,08:30,07:30,December 2020,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-02-18,08:30,07:30,January 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-03-17,08:30,07:30,February 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-04-16,08:30,07:30,March 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-05-18,08:30,07:30,April 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-06-16,08:30,07:30,May 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-07-20,08:30,07:30,June 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-08-18,08:30,07:30,July 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-09-21,08:30,07:30,August 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-10-19,08:30,07:30,September 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-11-17,08:30,07:30,October 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2021-12-16,08:30,07:30,November 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2021.html,2026-12-08
+2022-01-19,08:30,07:30,December 2021,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-02-17,08:30,07:30,January 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-03-17,08:30,07:30,February 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-04-19,08:30,07:30,March 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-05-18,08:30,07:30,April 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-06-16,08:30,07:30,May 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-07-19,08:30,07:30,June 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-08-16,08:30,07:30,July 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-09-20,08:30,07:30,August 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-10-19,08:30,07:30,September 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-11-17,08:30,07:30,October 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2022-12-20,08:30,07:30,November 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2022.html,2026-12-08
+2023-01-19,08:30,07:30,December 2022,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-02-16,08:30,07:30,January 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-03-16,08:30,07:30,February 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-04-18,08:30,07:30,March 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-05-17,08:30,07:30,April 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-06-20,08:30,07:30,May 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-07-19,08:30,07:30,June 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-08-16,08:30,07:30,July 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-09-19,08:30,07:30,August 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-10-18,08:30,07:30,September 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-11-17,08:30,07:30,October 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08
+2023-12-19,08:30,07:30,November 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2023.html,2026-12-08

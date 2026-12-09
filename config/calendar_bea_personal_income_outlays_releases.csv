@@ -1,0 +1,75 @@
+# config/calendar_bea_personal_income_outlays_releases.csv -- Q-291 (F-13 head item 15 (c)): the Bureau of Economic Analysis' Personal Income and Outlays release days
+# inside the search years, 2020-01-02 to 2023-12-29 ONLY (nothing from 2024-01-02 on, nothing from 2026-07-17):
+# 48 releases, 2020-01-31 to 2023-12-22. Read 2026-12-08 from the publisher's own pages named below; loaded by no runner;
+# verified for loading under its own decision row (not yet).
+#
+# SOURCE. BEA's news-release archive https://www.bea.gov/news/archive?title=<title>&page=<n> (read 2026-12-08; pages 0-n until 2019), whose
+# rows give the release page and its Published timestamp; then EVERY release page (https://www.bea.gov/news/<year>/<slug>, all read 2026-12-08) prints
+# "EMBARGOED ... RELEASE AT <time>, <weekday>, <date>": the printed date equals the archive's date in every row, and the printed time
+# is the time_et here (release_page). Time seen in this file: 08:30, 10:00 ET.
+# The BEA news archive's own timestamp for 2021-11-24 reads 10:00 but that release's page prints 8:30 a.m. EST; the page governs
+# (an archive stamp that disagrees with the page was resolved to the page). The page-printed time of 2020-11-25 is 10:00.
+#
+# COLUMNS.
+#   release_date  the day of the release (YYYY-MM-DD)
+#   time_et       the release time, Eastern (HH:MM, 24-hour), or the word unstated
+#   time_ct       the same instant in Chicago, or unstated
+#   reference     what the release covers, as the source prints it
+#   time_basis    where time_et comes from: release_page (the release's own page or file prints the time on that date),
+#                 listing (the publisher's dated calendar lists the time), standard_stated (the publisher's STANDARD
+#                 release time, stated on a page read on the accessed date -- not a statement dated to that release),
+#                 unstated (no official page read states it; never guessed)
+#   source_url    the page the date was read from
+#   accessed      the day the pages were read
+#
+# Read with extended.calendar_releases.read_calendar(slug) (or release_days), or pandas.read_csv(path, comment="#",
+# dtype=str, keep_default_na=False). Pinned by sha256 (LF) under a decision row and never edited: a change is a new file.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2020-01-31,08:30,07:30,December 2019,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-december-2019,2026-12-08
+2020-02-28,08:30,07:30,January 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-january-2020,2026-12-08
+2020-03-27,08:30,07:30,February 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-february-2020,2026-12-08
+2020-04-30,08:30,07:30,March 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-march-2020,2026-12-08
+2020-05-29,08:30,07:30,April 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-april-2020,2026-12-08
+2020-06-26,08:30,07:30,May 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-may-2020,2026-12-08
+2020-07-31,08:30,07:30,June 2020 and Annual Update,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-june-2020-and-annual-update,2026-12-08
+2020-08-28,08:30,07:30,July 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-july-2020,2026-12-08
+2020-10-01,08:30,07:30,August 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-august-2020,2026-12-08
+2020-10-30,08:30,07:30,September 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-september-2020,2026-12-08
+2020-11-25,10:00,09:00,October 2020,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-october-2020,2026-12-08
+2020-12-23,08:30,07:30,November 2020	,release_page,https://www.bea.gov/news/2020/personal-income-and-outlays-november-2020,2026-12-08
+2021-01-29,08:30,07:30,December 2020	,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-december-2020,2026-12-08
+2021-02-26,08:30,07:30,January 2021	,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-january-2021,2026-12-08
+2021-03-26,08:30,07:30,February 2021,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-february-2021,2026-12-08
+2021-04-30,08:30,07:30,March 2021	,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-march-2021,2026-12-08
+2021-05-28,08:30,07:30,April 2021	,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-april-2021,2026-12-08
+2021-06-25,08:30,07:30,May 2021	,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-may-2021,2026-12-08
+2021-07-30,08:30,07:30,June 2021 and Annual Update,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-june-2021-and-annual-update,2026-12-08
+2021-08-27,08:30,07:30,July 2021,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-july-2021,2026-12-08
+2021-10-01,08:30,07:30,August 2021,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-august-2021,2026-12-08
+2021-10-29,08:30,07:30,September 2021,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-september-2021,2026-12-08
+2021-11-24,08:30,07:30,October 2021,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-october-2021,2026-12-08
+2021-12-23,08:30,07:30,November 2021,release_page,https://www.bea.gov/news/2021/personal-income-and-outlays-november-2021,2026-12-08
+2022-01-28,08:30,07:30,December 2021,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-december-2021,2026-12-08
+2022-02-25,08:30,07:30,January 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-january-2022,2026-12-08
+2022-03-31,08:30,07:30,February 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-february-2022,2026-12-08
+2022-04-29,08:30,07:30,March 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-march-2022,2026-12-08
+2022-05-27,08:30,07:30,April 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-april-2022,2026-12-08
+2022-06-30,08:30,07:30,May 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-may-2022,2026-12-08
+2022-07-29,08:30,07:30,June 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-june-2022,2026-12-08
+2022-08-26,08:30,07:30,July 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-july-2022,2026-12-08
+2022-09-30,08:30,07:30,August 2022 and Annual Update,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-august-2022-and-annual-update,2026-12-08
+2022-10-28,08:30,07:30,September 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-september-2022,2026-12-08
+2022-12-01,08:30,07:30,October 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-october-2022,2026-12-08
+2022-12-23,08:30,07:30,November 2022,release_page,https://www.bea.gov/news/2022/personal-income-and-outlays-november-2022,2026-12-08
+2023-01-27,08:30,07:30,December 2022,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-december-2022,2026-12-08
+2023-02-24,08:30,07:30,January 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-january-2023,2026-12-08
+2023-03-31,08:30,07:30,February 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-february-2023,2026-12-08
+2023-04-28,08:30,07:30,March 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-march-2023,2026-12-08
+2023-05-26,08:30,07:30,April 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-april-2023,2026-12-08
+2023-06-30,08:30,07:30,May 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-may-2023,2026-12-08
+2023-07-28,08:30,07:30,June 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-june-2023,2026-12-08
+2023-08-31,08:30,07:30,July 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-july-2023,2026-12-08
+2023-09-29,08:30,07:30,August 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-august-2023,2026-12-08
+2023-10-27,08:30,07:30,September 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-september-2023,2026-12-08
+2023-11-30,08:30,07:30,October 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-october-2023,2026-12-08
+2023-12-22,08:30,07:30,November 2023,release_page,https://www.bea.gov/news/2023/personal-income-and-outlays-november-2023,2026-12-08

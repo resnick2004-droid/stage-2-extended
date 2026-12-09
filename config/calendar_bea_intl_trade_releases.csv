@@ -1,0 +1,76 @@
+# config/calendar_bea_intl_trade_releases.csv -- Q-291 (F-13 head item 15 (c)): the BEA/Census joint U.S. International Trade in Goods and Services release days (BEA's news-release series)
+# inside the search years, 2020-01-02 to 2023-12-29 ONLY (nothing from 2024-01-02 on, nothing from 2026-07-17):
+# 48 releases, 2020-01-07 to 2023-12-06. Read 2026-12-08 from the publisher's own pages named below; loaded by no runner;
+# verified for loading under its own decision row (not yet).
+#
+# SOURCE. BEA's news-release archive https://www.bea.gov/news/archive?title=<title>&page=<n> (read 2026-12-08; pages 0-n until 2019), whose
+# rows give the release page and its Published timestamp; then EVERY release page (https://www.bea.gov/news/<year>/<slug>, all read 2026-12-08) prints
+# "EMBARGOED ... RELEASE AT <time>, <weekday>, <date>": the printed date equals the archive's date in every row, and the printed time
+# is the time_et here (release_page). Time seen in this file: 08:30 ET.
+# The Census Bureau's listing of the same release (calendar-listview-2020..2023.html, read 2026-12-08) gives the same 48 monthly dates at
+# 8:30 AM. The archive also lists four 'Annual Revision' releases (2020-06-04, 2021-06-08, 2022-06-07, 2023-06-07) and a 'December and
+# Annual' title (2023-02-07): each falls on a day that also carries a monthly release and is not a separate row.
+#
+# COLUMNS.
+#   release_date  the day of the release (YYYY-MM-DD)
+#   time_et       the release time, Eastern (HH:MM, 24-hour), or the word unstated
+#   time_ct       the same instant in Chicago, or unstated
+#   reference     what the release covers, as the source prints it
+#   time_basis    where time_et comes from: release_page (the release's own page or file prints the time on that date),
+#                 listing (the publisher's dated calendar lists the time), standard_stated (the publisher's STANDARD
+#                 release time, stated on a page read on the accessed date -- not a statement dated to that release),
+#                 unstated (no official page read states it; never guessed)
+#   source_url    the page the date was read from
+#   accessed      the day the pages were read
+#
+# Read with extended.calendar_releases.read_calendar(slug) (or release_days), or pandas.read_csv(path, comment="#",
+# dtype=str, keep_default_na=False). Pinned by sha256 (LF) under a decision row and never edited: a change is a new file.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2020-01-07,08:30,07:30,November 2019,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-november-2019,2026-12-08
+2020-02-05,08:30,07:30,December 2019,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-december-2019,2026-12-08
+2020-03-06,08:30,07:30,January 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-january-2020,2026-12-08
+2020-04-02,08:30,07:30,February 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-february-2020,2026-12-08
+2020-05-05,08:30,07:30,March 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-march-2020,2026-12-08
+2020-06-04,08:30,07:30,April 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-april-2020,2026-12-08
+2020-07-02,08:30,07:30,May 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-may-2020,2026-12-08
+2020-08-05,08:30,07:30,June 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-june-2020,2026-12-08
+2020-09-03,08:30,07:30,July 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-july-2020,2026-12-08
+2020-10-06,08:30,07:30,August 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-august-2020,2026-12-08
+2020-11-04,08:30,07:30,September 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-september-2020,2026-12-08
+2020-12-04,08:30,07:30,October 2020,release_page,https://www.bea.gov/news/2020/us-international-trade-goods-and-services-october-2020,2026-12-08
+2021-01-07,08:30,07:30,November 2020,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-november-2020,2026-12-08
+2021-02-05,08:30,07:30,December 2020,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-december-2020,2026-12-08
+2021-03-05,08:30,07:30,January 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-january-2021,2026-12-08
+2021-04-07,08:30,07:30,February 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-february-2021,2026-12-08
+2021-05-04,08:30,07:30,March 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-march-2021,2026-12-08
+2021-06-08,08:30,07:30,April 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-april-2021,2026-12-08
+2021-07-02,08:30,07:30,May 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-may-2021,2026-12-08
+2021-08-05,08:30,07:30,June 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-june-2021,2026-12-08
+2021-09-02,08:30,07:30,July 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-july-2021,2026-12-08
+2021-10-05,08:30,07:30,August 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-august-2021,2026-12-08
+2021-11-04,08:30,07:30,September 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-september-2021,2026-12-08
+2021-12-07,08:30,07:30,October 2021,release_page,https://www.bea.gov/news/2021/us-international-trade-goods-and-services-october-2021,2026-12-08
+2022-01-06,08:30,07:30,November 2021,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-november-2021,2026-12-08
+2022-02-08,08:30,07:30,December 2021,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-december-2021,2026-12-08
+2022-03-08,08:30,07:30,January 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-january-2022,2026-12-08
+2022-04-05,08:30,07:30,February 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-february-2022,2026-12-08
+2022-05-04,08:30,07:30,March 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-march-2022,2026-12-08
+2022-06-07,08:30,07:30,April 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-april-2022,2026-12-08
+2022-07-07,08:30,07:30,May 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-may-2022,2026-12-08
+2022-08-04,08:30,07:30,June 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-june-2022,2026-12-08
+2022-09-07,08:30,07:30,July 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-july-2022,2026-12-08
+2022-10-05,08:30,07:30,August 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-august-2022,2026-12-08
+2022-11-03,08:30,07:30,September 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-september-2022,2026-12-08
+2022-12-06,08:30,07:30,October 2022,release_page,https://www.bea.gov/news/2022/us-international-trade-goods-and-services-october-2022,2026-12-08
+2023-01-05,08:30,07:30,November 2022,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-november-2022,2026-12-08
+2023-02-07,08:30,07:30,December and Annual 2022,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-december-and-annual-2022,2026-12-08
+2023-03-08,08:30,07:30,January 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-january-2023,2026-12-08
+2023-04-05,08:30,07:30,February 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-february-2023,2026-12-08
+2023-05-04,08:30,07:30,March 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-march-2023,2026-12-08
+2023-06-07,08:30,07:30,April 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-april-2023,2026-12-08
+2023-07-06,08:30,07:30,May 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-may-2023,2026-12-08
+2023-08-08,08:30,07:30,June 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-june-2023,2026-12-08
+2023-09-06,08:30,07:30,July 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-july-2023,2026-12-08
+2023-10-05,08:30,07:30,August 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-august-2023,2026-12-08
+2023-11-07,08:30,07:30,September 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-september-2023,2026-12-08
+2023-12-06,08:30,07:30,October 2023,release_page,https://www.bea.gov/news/2023/us-international-trade-goods-and-services-october-2023,2026-12-08
