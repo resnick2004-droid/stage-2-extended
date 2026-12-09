@@ -964,16 +964,21 @@ def test_the_thread_count_is_read_back_and_forced_in_a_child(tmp_path):
             f"spec = importlib.util.spec_from_file_location('q126c_child', r'{ENTRY}')\n"
             "m = importlib.util.module_from_spec(spec); sys.modules['q126c_child'] = m; spec.loader.exec_module(m)\n"
             "v = m._versions(); print(json.dumps({'env': v['blas_threads'], 'live': v['blas_threads_live'], "
-            "'problems': m.thread_problems()}))\n")
+            "'blas': v['blas'], 'problems': m.thread_problems()}))\n")
     env = {**_env(), "OMP_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "2", "MKL_NUM_THREADS": "2"}
     r = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True, text=True, timeout=600,
                        env=env)
     assert r.returncode == 0, r.stderr[-2000:]
     got = json.loads(r.stdout.strip().splitlines()[-1])
     assert got["env"] == {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
-    assert got["live"] == 1 and got["problems"] == []
+    assert got["problems"] == []
     load_ = load()
     assert load_.thread_problems({k: "1" for k in load_.BLAS_VARS}, live=2)            # a live count of 2 refuses
+    if got["live"] is None and "openblas" not in str(got["blas"]).lower():
+        # Q-266: the Mac's numpy may be built on Accelerate (no OpenBLAS library to ask); an OpenBLAS numpy whose
+        # count cannot be read still fails below
+        pytest.skip(f"numpy's BLAS here is {got['blas']!r}, not OpenBLAS: no thread count to read back")
+    assert got["live"] == 1
 
 
 def test_the_part_and_work_options_are_the_drivers(C, tmp_path, monkeypatch, capsys):

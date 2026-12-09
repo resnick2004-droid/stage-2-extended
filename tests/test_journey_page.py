@@ -19,6 +19,7 @@ file, which does not exist yet -- and returns the problems it found; the test as
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -31,6 +32,11 @@ pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "tests" / "journey_cases.py"
+#: the cases that draw charts need matplotlib; a machine without it (the Mac: not among config/mac_packages.txt's
+#: pins, Q-266) skips them (`tests/test_report.py`'s `no_matplotlib` case holds the tables-only page)
+HAS_MATPLOTLIB = importlib.util.find_spec("matplotlib") is not None
+needs_matplotlib = pytest.mark.skipif(not HAS_MATPLOTLIB,
+                                      reason="matplotlib is not installed here, so the page draws no charts (Q-266)")
 
 
 def run_case(case: str, tmp_path: Path, timeout: int = 900) -> dict:
@@ -42,6 +48,7 @@ def run_case(case: str, tmp_path: Path, timeout: int = 900) -> dict:
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+@needs_matplotlib
 def test_the_page_on_a_synthetic_readings_file(tmp_path):
     out = run_case("page", tmp_path)
     assert out["problems"] == [], json.dumps(out, indent=1)[:8000]
@@ -49,6 +56,7 @@ def test_the_page_on_a_synthetic_readings_file(tmp_path):
     assert sorted(out["journey_synth_charts"]) == ["net_months.png", "responses.png"]
 
 
+@needs_matplotlib
 def test_the_money_section_on_a_synthetic_money_file(tmp_path):
     """Q-86: the money section from `results/user_spend.csv` (made by `extended.user_spend`'s own code from the same toy
     events as the readings pair): shown after the designs' sections, every number traced to the money file, refused

@@ -246,7 +246,9 @@ def _allowed(rel: str) -> bool:
 
 
 def _git_hits(repo: Path) -> set[str]:
-    out = _git("grep", "-IlwE", _BLOCK_RE, cwd=repo, check=False).stdout
+    # Q-266: no `\b` for git -- macOS git reads -E with the system regex, where `\b` is no word boundary, and the scan
+    # found nothing there; `-w` is git's own word rule, the same on every platform
+    out = _git("grep", "-IlwE", f"({_BLOCK_CORE})", cwd=repo, check=False).stdout
     from extended import seed_literal as SL  # Q-218: a hit only where a literal is not part of a decimal number
     return {line.strip() for line in out.splitlines() if line.strip()
             and SL.file_holds(Path(repo) / line.strip(), _BLOCK_CORE, word=True)}

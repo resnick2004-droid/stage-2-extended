@@ -411,10 +411,13 @@ def test_the_inherited_roles_exist_where_cited() -> None:
 
 _BLOCK_RE = r"\b(" + "|".join(str(s) for s in range(_PREFIX * 10, _PREFIX * 10 + 10)) + r")\b"
 _BLOCK_BYTES = re.compile(_BLOCK_RE.encode("ascii"))
+#: the same alternation for git, without `\b` (Q-266): macOS git reads -E with the system regex, where `\b` is no word
+#: boundary, so the scan found nothing there; `-w` is git's own word rule, the same on every platform
+_BLOCK_GIT_RE = _BLOCK_RE.replace(r"\b", "")
 
 
 def _git_hits(repo: Path) -> set[str]:
-    out = _git("grep", "-IlwE", _BLOCK_RE, cwd=repo, check=False).stdout
+    out = _git("grep", "-IlwE", _BLOCK_GIT_RE, cwd=repo, check=False).stdout
     return {line.strip() for line in out.splitlines() if line.strip()}
 
 
