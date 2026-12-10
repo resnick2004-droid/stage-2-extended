@@ -88,22 +88,38 @@ def build(folder: Path, *, sorted_trades: bool = False) -> dict[str, Any]:
     return {"dates": dates}
 
 
-def collection(folder: Path, dates: list[str]) -> dict[str, Any]:
-    """H4-C's collection as the frozen adapter reads it (stubbed): each baseline's deciding-arm matrix of every required
-    measure from its units, the units files' sha256 and the starts in the sidecar."""
-    from extended import wave42 as W42
+def _harness_writer(df: pd.DataFrame, name: str, *, results_dir: Path, parameters: dict[str, Any], **_: Any) -> tuple[Path, Path]:
+    """The collector's `writer` seam: writes the frame and a sidecar of the registered shape (`sha256`, `parameters`)
+    without the vendored writer (which wants a clean checkout and a seed)."""
+    path = Path(results_dir) / f"{name}.csv"
+    df.to_csv(path, index=False)
+    man = {"result_file": path.name, "sha256": MM.sha256_file(path), "parameters": parameters}
+    side = Path(f"{path}.manifest.json")
+    side.write_text(json.dumps(man), encoding="utf-8")
+    return path, side
 
-    readings, shas = {}, {}
-    for b in BASES:
-        up = folder / f"h4_units_{b}.csv"
-        u = pd.read_csv(up)
-        off = u[(u["arm"] == W42.ARM) & (u["reading"] == W42.READING)].sort_values(["start", "seed"], kind="stable")
-        readings[b] = {k: off.pivot(index="start", columns="seed", values=k).loc[dates].to_numpy(dtype=float)
-                       for k in W42.REQUIRED}
-        shas[b] = MM.sha256_file(up)
-    w = folder / W42.COLLECTION_RESULT
-    _write_with_manifest(w, "x\ncollection\n", {"starts": list(dates), "units_files_sha256": shas})
-    return readings
+
+def collection(folder: Path, dates: list[str]) -> None:
+    """H4-C's collection as H4-C writes it: `scripts.h4_collect.collect_from_units` over four baselines' units (the two
+    audited baselines' own; `naive_coin` and `p16` are copies of p14's with the baseline renamed, deleted after, since
+    the real adapter wants all four), then verified through the REAL `extended.h4_collect.w42_readings` (its own
+    round trip inside the collector). Nothing stubbed in the adapter (Q-188e)."""
+    from extended import wave42 as W42
+    from scripts import h4_collect as H4C
+
+    up14 = folder / "h4_units_p14.csv"
+    for extra in ("naive_coin", "p16"):
+        u = pd.read_csv(up14)
+        u["baseline"] = extra
+        ep = folder / f"h4_units_{extra}.csv"
+        u.to_csv(ep, index=False)
+        Path(f"{ep}.manifest.json").write_text(json.dumps({"result_file": ep.name, "sha256": MM.sha256_file(ep),
+                                                           "parameters": {}}), encoding="utf-8")
+    H4C.collect_from_units(folder, calendar_dates=list(dates), expected_j=N_SEEDS, writer=_harness_writer)
+    for extra in ("naive_coin", "p16"):
+        (folder / f"h4_units_{extra}.csv").unlink()
+        Path(f"{folder / f'h4_units_{extra}.csv'}.manifest.json").unlink()
+    assert (folder / W42.COLLECTION_RESULT).is_file()
 
 
 # --------------------------------------------------------------------------------------------- planted defects
@@ -151,7 +167,22 @@ def d_units_sha(folder: Path, readings: dict, ctx: dict) -> None:
 
 
 def d_parity(folder: Path, readings: dict, ctx: dict) -> None:
-    readings["p15"]["taken_mean"] = readings["p15"]["taken_mean"] + 1.0
+    """One cell of p15's taken_mean differs in h4_w42_input.csv from the units file: the file is rewritten the way the
+    collector writes it (rows, the sha256 and the readings digest re-bound in the sidecar), so the adapter accepts it
+    and the parity check alone must refuse."""
+    from extended import h4_collect as HC
+    from extended import wave42 as W42
+
+    w = folder / W42.COLLECTION_RESULT
+    side = Path(f"{w}.manifest.json")
+    man = json.loads(side.read_text(encoding="utf-8"))
+    rd = HC.w42_readings(w, man)
+    rd["p15"].values["taken_mean"][2, 1] += 1.0
+    cols, rows = HC.rows_from_readings(rd)
+    pd.DataFrame(rows, columns=list(cols)).to_csv(w, index=False)
+    man["sha256"] = MM.sha256_file(w)
+    man["parameters"]["readings_sha256"] = W42.readings_digest(rd)
+    side.write_text(json.dumps(man), encoding="utf-8")
 
 
 def d_summary_length(folder: Path, readings: dict, ctx: dict) -> None:
@@ -198,6 +229,10 @@ def d_recomputed_overlap(folder: Path, readings: dict, ctx: dict) -> None:
     ctx["plant"] = ("overlap", 7)                    # the 8th unit's recomputed count 1
 
 
+def d_starts(folder: Path, readings: dict, ctx: dict) -> None:
+    ctx["plant"] = ("starts", 0)                     # the REAL adapter's p14 reading comes back on shifted start days
+
+
 def d_oracle(folder: Path, readings: dict, ctx: dict) -> None:
     ctx["plant"] = ("oracle", 11)                    # the 12th race row refused by the oracle
 
@@ -210,7 +245,7 @@ IDENTITY = {"plain": (d_none, False), "sorted_trades": (d_none, True)}
 _TEMPLATES: dict[Path, dict[str, Any]] = {}
 REFUSALS = {"no_probe": d_no_probe, "probe_sha": d_probe_sha, "as_traded_sha": d_as_traded_sha,
             "not_sealed": d_not_sealed, "units_sha": d_units_sha, "parity": d_parity,
-            "summary_length": d_summary_length, "summary_value": d_summary_value,
+            "starts": d_starts, "summary_length": d_summary_length, "summary_value": d_summary_value,
             "runner_overlap": d_runner_overlap, "overlap_blank": d_overlap_blank,
             "recomputed_overlap": d_recomputed_overlap, "oracle": d_oracle, "price": d_price}
 
@@ -218,7 +253,6 @@ REFUSALS = {"no_probe": d_no_probe, "probe_sha": d_probe_sha, "as_traded_sha": d
 def run_one(name: str, defect: Callable, impl: str, work: Path, *, sorted_trades: bool = False,
             chunk: int | None = None) -> dict[str, Any]:
     from extended import h4_audit as HA
-    from extended import h4_collect as HC
     from scripts import h4_rebaseline as H4R
 
     folder = work / f"{name}_{impl}_{chunk or 'default'}"
@@ -232,11 +266,14 @@ def run_one(name: str, defect: Callable, impl: str, work: Path, *, sorted_trades
     shutil.copytree(tpl, folder)
     info = _TEMPLATES[tpl]
     MM.stub_merge_inputs(info["dates"])
-    readings = collection(folder, info["dates"])
+    collection(folder, info["dates"])
+    readings: dict[str, Any] = {}
     ctx: dict[str, Any] = {}
     defect(folder, readings, ctx)
     rec: dict[str, list[Any]] = {"summary": [], "overlap": [], "oracle": [], "price": []}
-    saved = {"bl": H4R.BASELINES, "w42": HC.w42_readings, "ov": HA.count_strict_overlaps,
+    from extended import h4_collect as HC
+
+    saved = {"hc": HC.w42_readings, "bl": H4R.BASELINES, "ov": HA.count_strict_overlaps,
              "orc": HA.verify_race_trade_row, "price": H4R.check_h4_price_levels,
              "summ": H4R.summarise_baseline_readings, "chunk": H4R.AUDIT_READ_ROWS}
     plant = ctx.get("plant")
@@ -263,8 +300,15 @@ def run_one(name: str, defect: Callable, impl: str, work: Path, *, sorted_trades
         rec["summary"].append(hashlib.sha256(out.to_csv(index=False).encode("utf-8")).hexdigest())
         return out
 
+    if plant == ("starts", 0):                       # wraps the real adapter; every other case reads it unwrapped
+        def shifted(csv_path: Any, sidecar: Any) -> Any:
+            import dataclasses
+
+            out = saved["hc"](csv_path, sidecar)
+            out["p14"] = dataclasses.replace(out["p14"], starts=tuple(reversed(out["p14"].starts)))
+            return out
+        HC.w42_readings = shifted                                         # type: ignore[assignment]
     H4R.BASELINES = BASES                                                 # type: ignore[assignment]
-    HC.w42_readings = lambda csv_path, sidecar: readings                  # type: ignore[assignment]
     HA.count_strict_overlaps = ov_rec                                     # type: ignore[assignment]
     HA.verify_race_trade_row = orc_rec                                    # type: ignore[assignment]
     H4R.check_h4_price_levels = price_rec                                 # type: ignore[assignment]
@@ -282,8 +326,8 @@ def run_one(name: str, defect: Callable, impl: str, work: Path, *, sorted_trades
         out["refused"] = isinstance(exc, HA.H4AuditRefused)
         out["msg"] = str(exc)[:400].replace(str(folder), "<folder>")
     finally:
+        HC.w42_readings = saved["hc"]                                     # type: ignore[assignment]
         H4R.BASELINES = saved["bl"]                                       # type: ignore[assignment]
-        HC.w42_readings = saved["w42"]                                    # type: ignore[assignment]
         HA.count_strict_overlaps = saved["ov"]                            # type: ignore[assignment]
         HA.verify_race_trade_row = saved["orc"]                           # type: ignore[assignment]
         H4R.check_h4_price_levels = saved["price"]                        # type: ignore[assignment]
@@ -340,6 +384,38 @@ def replay_inputs(work: Path) -> dict[str, Any]:
             "n_wanted": len(wanted), "dates": len(info["dates"])}
 
 
+def price_real(work: Path) -> dict[str, Any]:
+    """The price-level scan the audit ends with, REAL (not the recorder), on the synthetic folder's h4_*.csv files
+    (the audit's own inputs, the collection through the real collector): it must pass them, and refuse a planted
+    price-like column (a positive control)."""
+    from scripts import h4_rebaseline as H4R
+
+    folder = work / "price_real"
+    if folder.exists():
+        shutil.rmtree(folder)
+    info = build(folder)
+    MM.stub_merge_inputs(info["dates"])
+    collection(folder, info["dates"])
+    # only the collector's own file is scanned for the pass: the synthetic merged units/readings/trades are patterned
+    # values whose coincident ratios the real scan (rightly) flags, and the allowlist is the real files' (Q-188d)
+    scan = work / "price_real_scan"
+    if scan.exists():
+        shutil.rmtree(scan)
+    scan.mkdir()
+    shutil.copy(folder / "h4_w42_input.csv", scan / "h4_w42_input.csv")
+    out: dict[str, Any] = {"names": H4R.check_h4_price_levels(scan)}
+    folder = scan
+    bad = folder / "h4_planted.csv"
+    bad.write_text("open,high,low,close" + chr(10) + "21000.25,21010.5,20990.75,21005.0" + chr(10), encoding="utf-8")
+    try:
+        H4R.check_h4_price_levels(folder)
+        out["planted_refused"] = False
+    except Exception as exc:                                                # noqa: BLE001 -- recorded
+        out["planted_refused"] = type(exc).__name__ == "H4AuditRefused"
+    shutil.rmtree(folder, ignore_errors=True)
+    return out
+
+
 def main(argv: list[str]) -> int:
     out_path, work = Path(argv[0]), Path(argv[1])
     work.mkdir(parents=True, exist_ok=True)
@@ -352,6 +428,7 @@ def main(argv: list[str]) -> int:
         for impl in ("whole", "stream"):
             rows.append(run_one(name, defect, impl, work, chunk=SMALL_CHUNK if impl == "stream" else None))
     rows.append({"case": "replay_inputs", "impl": "both", "chunk": None, **replay_inputs(work)})
+    rows.append({"case": "price_real", "impl": "both", "chunk": None, **price_real(work)})
     out_path.write_text(json.dumps(rows, indent=1, default=str), encoding="utf-8")
     return 0
 

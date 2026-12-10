@@ -3309,9 +3309,12 @@ def _run_h4_audit_whole(
 
         # m-3: full value parity between h4_w42_input.csv (`readings[bname]`) and h4_units_<bname>.csv (off/martingale)
         off_u = udf[(udf["arm"] == W42.ARM) & (udf["reading"] == W42.READING)].sort_values(["start", "seed"], kind="stable")
+        reading_b = readings[bname]                  # a `wave42.BaselineReading`: matrices are `.values[key][s, c]`
+        if tuple(str(d) for d in reading_b.starts) != cal_dates:
+            raise HA.H4AuditRefused(f"REFUSED (Q-188e): h4_w42_input starts for {bname} are not the calendar the audit pivots on")
         for req_k in W42.REQUIRED:
             piv_u = off_u.pivot(index="start", columns="seed", values=req_k).loc[list(cal_dates)].to_numpy(dtype=float)
-            arr_w = np.asarray(readings[bname][req_k], dtype=float)
+            arr_w = np.asarray(reading_b.values[req_k], dtype=float)
             if piv_u.shape != arr_w.shape or not np.allclose(piv_u, arr_w, atol=1e-9, rtol=1e-9, equal_nan=True):
                 raise HA.H4AuditRefused(f"REFUSED (m-3): h4_w42_input mismatch vs h4_units_{bname} on {req_k}")
 
@@ -3709,9 +3712,12 @@ def run_h4_audit(
         # m-3: full value parity between h4_w42_input.csv (`readings[bname]`) and h4_units_<bname>.csv (off/martingale)
         off_raw, arms_seen = _audit_off_units(up)
         off_u = off_raw.sort_values(["start", "seed"], kind="stable")
+        reading_b = readings[bname]                  # a `wave42.BaselineReading`: matrices are `.values[key][s, c]`
+        if tuple(str(d) for d in reading_b.starts) != cal_dates:
+            raise HA.H4AuditRefused(f"REFUSED (Q-188e): h4_w42_input starts for {bname} are not the calendar the audit pivots on")
         for req_k in W42.REQUIRED:
             piv_u = off_u.pivot(index="start", columns="seed", values=req_k).loc[list(cal_dates)].to_numpy(dtype=float)
-            arr_w = np.asarray(readings[bname][req_k], dtype=float)
+            arr_w = np.asarray(reading_b.values[req_k], dtype=float)
             if piv_u.shape != arr_w.shape or not np.allclose(piv_u, arr_w, atol=1e-9, rtol=1e-9, equal_nan=True):
                 raise HA.H4AuditRefused(f"REFUSED (m-3): h4_w42_input mismatch vs h4_units_{bname} on {req_k}")
         del off_raw, off_u

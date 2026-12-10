@@ -250,7 +250,9 @@ def test_h4b_preflight_changes_no_part():
         node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
         return ast.get_source_segment(text, node)
 
-    for name in ("run_h4_b", "build_bundle", "merge_h4_b_parts", "run_h4_audit"):
+    # `run_h4_audit` left this list at Q-188e: its first real run found it read the adapter's BaselineReading wrongly,
+    # and the fix changed it on purpose (its own tests: tests/test_h4_audit_stream.py)
+    for name in ("run_h4_b", "build_bundle", "merge_h4_b_parts"):
         assert fn(src, name) == fn(old.stdout, name), name
     main = fn(src, "main")
     assert main.index("if args.preflight:") < main.index('if args.part == "H4-0":')
