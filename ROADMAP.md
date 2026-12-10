@@ -10,8 +10,8 @@ the same commit as the change it reports; every progress update is this file ver
 |---|---|---|---|
 | News-day release calendars, 2020-2023 (11 publishers; ISM and early Conference Board by the conservative block) | lead | DONE | -- |
 | Supply probe: how often five accounts at one position and one trade a day sit idle | lead (PC) | DONE (E-386; exploratory, deciding nothing; an input to the combined survey) | -- |
-| Benchmark re-run remainder: the coin's and P-16's classification, the check, the last part, four audits | lead (PC) | REVIEW (E-392: the four audits passed; the independent auditor's note running) | auditor's note -> close |
-| Limits, budgets and weights applied from the benchmarks | lead | BLOCKED BY the benchmark re-run | 1 clean apply run -> 1 row |
+| Benchmark re-run remainder: the coin's and P-16's classification, the check, the last part, four audits | lead (PC) | DONE (E-393: the deciding readings audited clean; two side readings defective and not cited, your 'simplify') | -- |
+| Limits, budgets and weights applied from the benchmarks | lead | DONE (E-397: applied once, audited clean, pinned; caveats printed beside every limit) | -- |
 
 ## Stage 2 -- Execution model: triggers, per-phase R:R, the daily loss limit, the combined survey
 
@@ -21,7 +21,7 @@ the same commit as the change it reports; every progress update is this file ver
 | Trigger screen build | worker (wt-features) | DONE (E-390: the red team's fix check passed; merged) | -- |
 | Trigger screen news windows: the 2 series section 5 names with no calendar yet (pending home sales; EIA natural gas storage) | lead | DONE (E-387: no free official dates exist; both series blocked conservatively, built with the reader purposes) | -- |
 | Trigger screen's reader purposes (the shared reader stays frozen until the limits are applied) | worker | BLOCKED BY the limits applied | build -> 1 review -> merge |
-| Trigger screen calibration on synthetic data (W1-W3) | lead (PC) | QUEUED (next on run.lock, after this merge) | the build times one replicate first (E-333) -> 1 clean run at the E-320 (4) worker count -> record |
+| Trigger screen calibration on synthetic data (W1-W3) | lead (PC) | BLOCKED BY the 1:1 redeclaration (E-395: the 2:1 failure is in the design, not the code; your ruling: screen at 1:1 only) | redeclare -> 1 review -> pin -> small build change -> 1 new clean run -> record |
 | Trigger screen run on 2020-2023 | lead (PC) | BLOCKED BY the calibration and the reader purposes | run 1 on 2020-2021 (timed first; ~26 h at 2 workers is the declaration's pessimistic bound; above 48 h the declared staged fallback runs) -> freeze row -> run 2 on 2022-2023 (under 1 h, declared) -> short list, which goes straight into the combined survey as an input (no pre-2020 exam, E-385) |
 | Per-phase reward-to-risk (a w for the evaluation, the funded first trade, the funded rest) | worker (wt-levels) | QUEUED (after the commit-speed fix) | build -> 1 review -> merge |
 | The $1,000 daily loss limit election modelled | worker (wt-levels) | QUEUED (after per-phase R:R) | build -> 1 review -> merge |

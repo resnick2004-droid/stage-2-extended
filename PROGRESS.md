@@ -326,3 +326,6 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-09: Q-281's supply probe collected (E-386); the merge's test clash fixed in the merge; Q-188e's classification chain waiting for memory, then run.lock.
 - 2026-12-09: Q-294c's two calendar gaps ruled by conservative blocks (E-387); the F-14 build's fix round 1 under way; Q-188d merged (E-388): no price level in H4's held files; the four H4 audits next.
 - 2026-12-09: drive C: full, work stopped until space returned (E-391); the H4 audit's type bug fixed and merged (E-389); F-14's trigger-screen build merged after the red team's PASS (E-390); H4's four audits HOLD (E-392), the auditor's note running; Q-293 resumed.
+- 2026-12-10: the auditor's note on H4: deciding readings clean, two beside-readings defective and not cited (E-393, the operator's 'simplify'); Q-188 closed; Q-189 running; F-14's calibration did not pass its mean check at w = 2, kept on record, fix round 2 diagnosing (E-394).
+- 2026-12-10: F-14's calibration failure traced to its declaration (a drift premium at uneven brackets); the operator ruled a new family screening at w = 1 only (E-395); drafting it next.
+- 2026-12-10: W42-R2 applied once and audited clean; the limits, budgets, weights and delta* pinned (E-397); Stage 1 complete.

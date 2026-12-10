@@ -1,0 +1,74 @@
+{
+  "columns": [
+    "key",
+    "value_json"
+  ],
+  "description": "W42-R2's values (W42-R1's, with the floor on the median 12-month net cash), applied once to H4's collection and H4-B's units files (docs/plans/WAVE42_SETTING_RULE_R2.md)",
+  "exploratory": false,
+  "git_commit": "b115878925bebae55764a5224753fdad6c337aa2",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "fee_source": "vendor/stage2/config/rules.yaml:subscription_fee",
+    "fee_unit": 49.0,
+    "fee_via": "extended.levers_terms.standard_prices",
+    "h4_collection": "h4_w42_input.csv",
+    "h4_result_sha256": "3710eacbc73c852f52bc635d2ffc3af2a80f097a51d753a21938fb781470021e",
+    "h4_seeds": 128,
+    "h4_sidecar_sha256": "6bbdb111756e40437998b6c204df385d96f5491312696d6af30d525c89e28f72",
+    "h4_starts": 1034,
+    "held_out_calendar": "q82_judged_sessions.csv",
+    "held_out_calendar_sha256": "59a698623d951772c1ea19439200762026855eb696e859a544597041e0ffbdea",
+    "held_out_sessions": 657,
+    "input_sha256": "7a7128df42c9ee8e759e68b709a9dd57def7fd5543de64ad1513530b5cd12026",
+    "ledger_sha256": "3d12794500e7e6e0d0f1a1d1eec2a4bfe855d230daed8fd0fcf19964f6781a5c",
+    "parent_pinned_commit": "5e6da6e8c99e6cf2284af19781c2116549cb28e4",
+    "parent_row": "E-283",
+    "parent_rule_id": "W42-R1",
+    "parent_sha256": {
+      "config/w42_r1_pin.json": "ae7f6044c382c316c9005acba73c7b54ab5768dfa4a78f1a19f83d021fb56dc4",
+      "docs/plans/WAVE42_SETTING_RULE.md": "2179ff4a366d7ba61ecd425674dab8fd361d80a1713d4b8630943c5683662441",
+      "extended/wave42.py": "dc6d84c69bcff7210eb5564b613e488c95f72cbe8e783796190c364ad5b723e2",
+      "scripts/wave42_apply.py": "b817eada1f00115253ed7e02b7f9eed40b4afa17c5166da6e775296369b1cc77"
+    },
+    "pinned_commit": "5ae351d600f5f970814b92818e9c3e7695eea8e5",
+    "power_target": 0.8,
+    "r2_readings_sha256": "f4c2c71ab1252c79d6439eabce863c54d09de80f02eeac4830e84ad0fbaafa4d",
+    "readings_sha256": "83c8d624fd04509697780d650518fee43e49ddb446380ec1d27b56a7cbbd3142",
+    "rule_id": "W42-R2",
+    "rule_module_sha256": "ad5d15aff85378bbb746af24c7235728ff1dd2de718a36693969e8665d86da3e",
+    "rule_text_sha256": "2bf1a19e63e42da6a6b4160248fa662f7636b1458632bd8d2bd3278820b9a047",
+    "script_sha256": "c83b7a4ccf3e9e20ee3d53ec121f48e160785aeae8af8d47d0efb42cba97ae75",
+    "search_calendar": "search_calendar.csv",
+    "search_calendar_file_sha256": "dfd75dadb697349eea547fc88c1bb18b50828a2e60ac6496366e0e5f4da9a3ba",
+    "search_calendar_sha256": "5f46bcad48df1fcbe47d16130cd9f9d3d56277774221cab5c4166a9819e374f8",
+    "test_starts": {
+      "126": 532,
+      "252": 406,
+      "63": 595
+    },
+    "units_files_sha256": {
+      "naive_coin": "5102e249af78839d26fb8e39f68ca2f8db56a519d9a79d8a93b3e774cd83fffb",
+      "p14": "f85513a5db6285a11d9b1f7d85104274d362b8c86f9933dd0e4d8f5728f6e1f2",
+      "p15": "5d8b44a25a5db82f74659d86d3694ad3d4d1606cd28a59fd6bab17288c6eb3db",
+      "p16": "6e41d618d4700393b4cc52f8e3b5cd0e6516b953f60e8ef4df1c5dbd68bec06f"
+    },
+    "values_sha256": "8aab4ff9c791e2eb8f95447d7ced93695414fadec66d3fb378ebb7a21ebb51b7"
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\w42-r2",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "w42-r2"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "w42_r2_values.csv",
+  "rows": 21,
+  "script": "scripts/wave42_r2_apply.py",
+  "seed": null,
+  "sha256": "9781e165e1e5840d7d5e8806dda962ec67c2df7ee2e25ede466aa92dbea8afb5",
+  "timestamp": "2026-12-10T14:53:04+00:00",
+  "variant_count": null
+}
