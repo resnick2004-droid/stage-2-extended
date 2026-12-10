@@ -49,7 +49,6 @@ from extended import walker as W  # noqa: E402
 import survey_route_policies as PL  # noqa: E402
 import survey_route_world as RW  # noqa: E402  (tests/ is on sys.path under pytest's rootdir)
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 
 # ------------------------------------------------------------------------------------------------ fixtures

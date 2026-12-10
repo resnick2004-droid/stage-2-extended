@@ -45,7 +45,6 @@ from extended import plateau as PL  # noqa: E402
 from extended import search_space as SS  # noqa: E402
 from extended import survey_parts as SP  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 #: the draft's section 7 rule, every field but the steps and the tolerance (computed below from the loaded space)
 DECLARED = dict(radius=1, margin=0.0, side="worse", min_share=1.0, min_neighbours=4, min_per_lever=1,

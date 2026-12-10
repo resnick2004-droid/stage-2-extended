@@ -47,7 +47,6 @@ from extended import triggers as T
 from extended import walker as W
 
 #: reads a record through package code: P-14's overnight events need H2's row in DECISIONS.md (`triggers.H2_ROW`)
-pytestmark = pytest.mark.records
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED_SERIES, SEED_COIN, SEED_SHIFT = 20261281, 20261282, 20261283

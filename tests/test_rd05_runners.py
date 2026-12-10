@@ -21,7 +21,6 @@ import modes_rules as SR  # noqa: E402
 from extended import modes_rules as R  # noqa: E402
 from extended import modes_terms as M  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 TOYS = M.seed("build_toys")
 

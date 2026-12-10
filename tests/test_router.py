@@ -38,7 +38,6 @@ from extended import synthetic_bars as sb
 from extended import triggers as T
 from extended import walker as W
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 SEED_SERIES, SEED_COIN, SEED_SHIFT = 20261527, 20261528, 20261529
 P = 13000.0

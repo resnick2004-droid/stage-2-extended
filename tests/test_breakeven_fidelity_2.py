@@ -60,7 +60,6 @@ from extended import breakeven_readings as BR  # noqa: E402
 from extended import git_scan as GS  # noqa: E402
 from extended import seed_literal as SL  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 CHECKS = ROOT / "tests" / "breakeven2_checks.py"
 SCRIPT = ROOT / "scripts" / "breakeven_fidelity_2.py"

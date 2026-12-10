@@ -26,7 +26,6 @@ from extended import reader as RDR  # noqa: E402
 from extended import three_way_seeds as S  # noqa: E402
 from extended import walker as W  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 SCRIPT = ROOT / "scripts" / "early_look.py"
 DECLARED_USES = ("scripts/early_look.py",)        # every other file takes the block by role (`EL.issue`)
