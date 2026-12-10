@@ -325,3 +325,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-09: the operator's master reset logged (E-384): the F-13 survey shelved, commit speed P0 (Q-293 dispatched), the infrastructure freeze and circuit breakers in CLAUDE.md and DIRECTIVE.md, `ROADMAP.md` the progress board, the queue archived.
 - 2026-12-09: Q-281's supply probe collected (E-386); the merge's test clash fixed in the merge; Q-188e's classification chain waiting for memory, then run.lock.
 - 2026-12-09: Q-294c's two calendar gaps ruled by conservative blocks (E-387); the F-14 build's fix round 1 under way; Q-188d merged (E-388): no price level in H4's held files; the four H4 audits next.
+- 2026-12-09: drive C: full, work stopped until space returned (E-391); the H4 audit's type bug fixed and merged (E-389); F-14's trigger-screen build merged after the red team's PASS (E-390); H4's four audits HOLD (E-392), the auditor's note running; Q-293 resumed.

@@ -10,7 +10,7 @@ the same commit as the change it reports; every progress update is this file ver
 |---|---|---|---|
 | News-day release calendars, 2020-2023 (11 publishers; ISM and early Conference Board by the conservative block) | lead | DONE | -- |
 | Supply probe: how often five accounts at one position and one trade a day sit idle | lead (PC) | DONE (E-386; exploratory, deciding nothing; an input to the combined survey) | -- |
-| Benchmark re-run remainder: the coin's and P-16's classification, the check, the last part, four audits | lead (PC) | CODING (E-388: the price-level check cleared; the four audits next, one at a time under run.lock) | 4 audits -> auditor's note -> close |
+| Benchmark re-run remainder: the coin's and P-16's classification, the check, the last part, four audits | lead (PC) | REVIEW (E-392: the four audits passed; the independent auditor's note running) | auditor's note -> close |
 | Limits, budgets and weights applied from the benchmarks | lead | BLOCKED BY the benchmark re-run | 1 clean apply run -> 1 row |
 
 ## Stage 2 -- Execution model: triggers, per-phase R:R, the daily loss limit, the combined survey
@@ -18,10 +18,10 @@ the same commit as the change it reports; every progress update is this file ver
 | Milestone | Owner | State | Remaining Gates |
 |---|---|---|---|
 | Trigger screen design (6 new trigger types + p14 + rl3; 372 variants) | lead | DONE (locked) | -- |
-| Trigger screen build | worker (wt-features) | CODING (fix round 1 of 2: the red team's BLOCK, two guards to tighten -- a look-ahead test that could not fail for one source; run 2's per-pick fields not recomputed) | fix -> the red team's fix check -> merge |
+| Trigger screen build | worker (wt-features) | DONE (E-390: the red team's fix check passed; merged) | -- |
 | Trigger screen news windows: the 2 series section 5 names with no calendar yet (pending home sales; EIA natural gas storage) | lead | DONE (E-387: no free official dates exist; both series blocked conservatively, built with the reader purposes) | -- |
 | Trigger screen's reader purposes (the shared reader stays frozen until the limits are applied) | worker | BLOCKED BY the limits applied | build -> 1 review -> merge |
-| Trigger screen calibration on synthetic data (W1-W3) | lead (PC) | BLOCKED BY the build | the build times one replicate first (E-333) -> 1 clean run at the E-320 (4) worker count -> record |
+| Trigger screen calibration on synthetic data (W1-W3) | lead (PC) | QUEUED (next on run.lock, after this merge) | the build times one replicate first (E-333) -> 1 clean run at the E-320 (4) worker count -> record |
 | Trigger screen run on 2020-2023 | lead (PC) | BLOCKED BY the calibration and the reader purposes | run 1 on 2020-2021 (timed first; ~26 h at 2 workers is the declaration's pessimistic bound; above 48 h the declared staged fallback runs) -> freeze row -> run 2 on 2022-2023 (under 1 h, declared) -> short list, which goes straight into the combined survey as an input (no pre-2020 exam, E-385) |
 | Per-phase reward-to-risk (a w for the evaluation, the funded first trade, the funded rest) | worker (wt-levels) | QUEUED (after the commit-speed fix) | build -> 1 review -> merge |
 | The $1,000 daily loss limit election modelled | worker (wt-levels) | QUEUED (after per-phase R:R) | build -> 1 review -> merge |
@@ -39,5 +39,5 @@ the same commit as the change it reports; every progress update is this file ver
 
 | Milestone | Owner | State | Remaining Gates |
 |---|---|---|---|
-| Commit-speed fix: records form gate, frozen-study tests to a path-triggered tier, parallel test measurement | worker (wt-verify) | CODING | build -> merge -> hooks reinstalled -> measured times recorded |
+| Commit-speed fix: records form gate, frozen-study tests to a path-triggered tier, parallel test measurement | worker (wt-verify) | CODING (built, uncommitted; its timing re-measure was lost to the full disk, E-391, and is rerunning) | re-measure -> merge -> hooks reinstalled -> measured times recorded |
 | After it: the infrastructure freeze (no new tooling, cleanup or refactor item until real trigger results land) | lead | QUEUED | starts at the commit-speed fix's merge |
