@@ -1,8 +1,8 @@
 # F-15: the trigger screen on NQ's search years, read at w = 1 only (family TS, Q-296) -- draft
 
-**Status: a draft (Q-296, 2026-12-10; revision round 1 of the red team's and the challenger's reads, the lead's
-rulings of 2026-12-10), written on the text of `prereg/F-14_trigger_screen.md` (pinned by E-381) and changed where
-reading every bracket at w = 1 requires it (E-395 (3)) and where the lead's rulings on this draft's reviews require it;
+**Status: a draft (Q-296, 2026-12-10; revision round 1 of the red team's and the challenger's reads, and revision
+round 2 of the red team's re-read's minors, each by the lead's rulings of 2026-12-10), written on the text of
+`prereg/F-14_trigger_screen.md` (pinned by E-381) and changed where reading every bracket at w = 1 requires it (E-395 (3)) and where the lead's rulings on this draft's reviews require it;
 every change is listed in "Changes from F-14" below, with its reason. Nothing of it is built, run or read.** No bar has been read for it, no offer counted, no
 level computed and no outcome of any trade computed. It is pinned, if ever, by the sha256 of its LF text in a decision
 row; nothing declared is edited after that, and a change is a new family under a new row. **It spends no k**: it never
@@ -57,7 +57,8 @@ as trigger edge at w = 1.5 and 2 (E-395 (2)). The operator ruled: a new family t
      so stream 6 draws i = c R_0 + j over 3 x 2,000 = 6,000 indices (F-14: 5 x 2,000 = 10,000); **streams 8** (F-14:
      7; stream 8 W4's replicates); the declared statistic's pass-line checks: W1 and W2 at w = 1 x (2 rate levels + 1
      mean check) + W4's mean check = 3 + 3 + 1 = **7 checks** (F-14: 4 x 3 = 12); the mutations' reads: (i) and (iv)
-     in W1, (ii) in W2, (iii) in W3, (v) in W4, each at w = 1 = **5** (F-14: 2 + 1 + 1 + 2 = 6).
+     in W1, (ii) in W2, (iii) in W3, (v) and (vi) in W4, each at w = 1 = 2 + 1 + 1 + 2 = **6** (F-14: 2 + 1 + 1 + 2 =
+     6; this draft's revision round 1: 5, before mutation (vi) of change 16).
    *Reason:* the counts follow the bracket set (change 1).
 3. **Section 9's null-mean argument restated for G = L, under any drift law** (sections 9, 10, 17). F-14's argument
    held only for a driftless price; this file's **pair argument** shows, on bars and with the walker's own rules, that a
@@ -80,7 +81,8 @@ as trigger edge at w = 1.5 and 2 (E-395 (2)). The operator ruled: a new family t
    three of change 2. **Kept unchanged:** the worlds W1 to W3 and their laws, W1's pilot rule (read at w = 1 already),
    s_W's rule (stream 7, read at w = 1 already), the streams 1 to 7 and their roles, R = R_0 = 2,000, R_P = 200, the
    bands, the four mutations (i) to (iv) and their worlds (now applied to e_bal, change 11; W4, stream 8 and mutation
-   (v) are added by change 11). The words "synthetic driftless worlds" are corrected to what the worlds
+   (v) are added by change 11, W4's flip and mutation (vi) by change 16). The words "synthetic driftless worlds" are
+   corrected to what the worlds
    are -- mean-zero drifts and a fair-coin side -- which changes no world; W2's and W3's side, one fair coin a week (the
    build's reading of F-14, accepted under E-387 (2)), is written as declared, since section 9 (b) rests on it.
    *Reason:* change 1; nothing else is forced.
@@ -95,7 +97,7 @@ as trigger edge at w = 1.5 and 2 (E-395 (2)). The operator ruled: a new family t
    replicates); run 1's workers are set from a real-bar peak** (the red team's m-5). *Reason:* the brief's item 4.
 8. **The build change this pin implies** (new section 17a): the constants and functions that restrict the bracket set
    and point the build at this file, **and, widening E-395 (3)'s "bracket set only" by the lead's ruling on B-1**, the
-   e_bal statistic, its supply line, W4, mutation (v), the list's categories, the gap rebook and the reporting items,
+   e_bal statistic, its supply line, W4, mutations (v) and (vi), the list's categories, the gap rebook and the reporting items,
    each listed; the result names tied to this file (`ts15_screen_*`, the red team's m-3); Q-294b's items still before
    run 1 (m-4). *Reason:* the brief's item 5; the lead's rulings of 2026-12-10.
 9. **Rulings on record since F-14's pin, carried as they bind F-14** (sections 5, 12, 13, 18): E-383's and E-387 (1)'s
@@ -114,9 +116,10 @@ as trigger edge at w = 1.5 and 2 (E-395 (2)). The operator ruled: a new family t
     ranking and the list, its SE the clustered linearisation (influence values u_d, the larger of the session and week
     forms), score (e_bal - SE) / 2, LB = e_bal - t\* SE, eligibility e_bal > 0; **K1 gains a per-side line** (at least
     50 of each side in each choice and ranking year); the pooled e_bar is reported beside. The calibration's declared
-    statistic becomes e_bal in every world; **W4** is added (500 sessions, the calm sigma, a constant drift of +0.2
-    ticks a minute, a side long with probability 0.7 a session independent of the path, stream 8, read uncentred by the
-    mean check); **mutation (v)**, the pooled e_bar in place of e_bal, must fail W4's mean check. Counts in change 2.
+    statistic becomes e_bal in every world; **W4** is added (500 sessions, the calm sigma, a drift of +0.2 ticks a
+    minute and a side long with probability 0.7 a session in 2020, flipped at the year boundary to -0.2 and 0.3 in 2021
+    (change 16), the side independent of the path, stream 8, read uncentred by the mean check); **mutation (v)**, the
+    pooled e_bar in place of e_bal, must fail W4's mean check (and mutation (vi), change 16). Counts in change 2.
     *Reason:* B-1 (blocking: false pass); the challenger's Q2 item 2, subsumed.
 12. **The list's categories** (sections 0, 7, 8, 9, 13): only the six new categories take list places; `p14`'s and
     `rl3`'s picks are read, reported with the place the rule would give them, never listed, since both enter the
@@ -141,6 +144,33 @@ as trigger edge at w = 1.5 and 2 (E-395 (2)). The operator ruled: a new family t
     17a); the pessimistic bound governs (m-5; section 15); H4's as-traded P-14 reading in the ledger (m-6; sections 2,
     18); the eight-digit block and the search's exclusions (m-7; sections 14, 18); "the LF sha256 of this file, as its
     pinning row carries it" and change 4's wording (m-8; section 17a, change 4). *Reason:* the lead's ruling 3.
+16. **The red team's re-read minors n-1 to n-5 and its note** (revision round 2; the lead's rulings of 2026-12-10, the
+    brief `docs/briefs/Q-296-rev2_2026-12-10.md`). No deciding rule changes; nothing is read.
+    - **n-1, the holding-time drift channel** (sections 0, 9 (f), 12, 17a item 5, 18 item 12): e_bal balances the
+      sides' counts, not their exposure, so drift entering through a difference between the sides in time held per
+      unit of stop is not cancelled by it; one sentence names it in section 0 and in 9 (f), section 0's "a side lean"
+      becomes "a lean in the number of long and short trades", and three beside columns are declared per pick, side
+      and year -- the mean minutes held, the mean minutes held over the stop, and the year's drift -- shown beside,
+      never deciding. No sizing from bars is added. *Reason:* n-1 (a channel unnamed; the lead's ruling: apply).
+    - **n-2, W4 flips at the year boundary; mutation (vi)** (sections 7, 9 (d) 2 and (f), 17, 17a item 7, 18 item 20,
+      19): W4's drift and lean are +0.2 ticks a minute and 0.7 in 2020 and -0.2 and 0.3 in 2021, so the declared
+      per-year e_bal and a balance over the whole half differ there; **mutation (vi)**, e_bal balanced over the half
+      instead of year by year, must fail W4's mean check; e_bal's hand-computed test takes a long share that differs
+      between its two years and duplicates one side in one year. Counts: the mutations' reads 5 -> 6 (change 2,
+      section 17, 17a item 7); no other count moves (the pass-line checks stay 7, W4's cells, replicates and stream
+      unchanged). *Reason:* n-2 (a half-level build error passed every check; the lead's ruling: the "better and free"
+      option).
+    - **n-3, wording** (sections 0 and 9 (d)): "exactly zero" in section 0 becomes "at or below zero on bars"; 9 (d)'s
+      heading drops "and bounded". *Reason:* n-3 (m-8's residue).
+    - **n-4, the calibration gate before run 1** (section 17a's "Still before run 1"): run 1 refuses unless this
+      file's calibration record verifies by its manifest, records passed, prereg F-15 and this file's seed block; a test
+      on a planted failed record. Declared only; built in the build round. *Reason:* n-4 (the gate existed in words
+      only, and the rename moves its target).
+    - **n-5, a note on the linearised SE** (section 9): approximate when one side's trades fall in few clusters; it
+      affects the ranking score only, slightly. No method change. *Reason:* n-5.
+    - **The note on run 2's `p14` and `rl3` rows** (section 9's ranking rule): the combined survey's declaration is
+      pinned before this file's run 2 reads them, or it states that it is not, and why. *Reason:* the red team's note
+      (search-year selection, the survey's to count).
 
 **What did not change:** the hypothesis and its categories (section 1); the exposure rule, the ledger and the empty
 confirmable set (section 2, with H4's reading added to its list); the contract fit and conduct (section 3); the years
@@ -149,7 +179,7 @@ gap rebook is a reading beside, change 14); every category's settings (section 6
 ISO week, the larger deciding), the choice and ranking rules' shape (one pick a category on the choice years, ranked
 once on the ranking years by the one-standard-error lower bound) and r0 (section 9) -- **the statistic itself changes**
 (change 11); the kill lines but for K1's per-side line (section 11); the reported items (section 12, with E-390's and
-the beside items of changes 3, 4, 11 and 14); what a fail means (section 13); the run order, freeze and refusals
+the beside items of changes 3, 4, 11, 14 and 16); what a fail means (section 13); the run order, freeze and refusals
 (section 16), with this file's id and names; the reader purposes `ts_choose` and `ts_rank` (Q-294b).
 
 **F-14's brief and the rulings it answered, carried here as written** (ruling 4's "brackets" are this file's two,
@@ -219,11 +249,14 @@ most one trade a day on each of five accounts.
 **Why one to one only.** F-14, this screen's first text, also read targets at one and a half and two times the stop.
 Its own check on made-up prices showed that a wider target earns on average from any trend that lasts a session or a
 week, even when the side is a coin toss: the trend carries the winners further than it carries the losers. At one to
-one that trend-persistence effect is exactly zero, whatever the trend (section 9 shows why). One drift effect remains
+one that trend-persistence effect is at or below zero on bars, whatever the trend (section 9 shows why). One drift effect remains
 at any target: a trigger whose trades lean to one side earns from the market's net move in the year it leans with it
 (more longs in a rising year). So the screen does not judge a trigger by its average over all its trades; it judges
 the average of its long trades' result and its short trades' result, weighted equally, year by year (the side-balanced
-mean, section 9 (f)), which a side lean riding the market's net move cannot lift. Which reward-to-risk the user trades
+mean, section 9 (f)), which a lean in the number of long and short trades riding a year's net move cannot lift. It
+does not cancel the drift entering through a difference between the sides in time held per unit of stop (long trades
+held longer, for their stop, than short ones, or the reverse, earn the year's net move in proportion to that
+difference); that channel is shown beside each pick, never deciding (section 12). Which reward-to-risk the user trades
 is decided later, by the journey's own rules (per-phase R:R). **What one to one cannot see, by design:** a trigger that
 only says "today will trend" and carries no side would earn at wider targets even with a coin for its side, and shows
 nothing here; seeing it needs a paired long-against-short baseline at each target, which the operator did not choose
@@ -684,7 +717,7 @@ reading an outcome, at stage A, by counting each setting's admitted offers on th
 | the list's categories | which picks can take a list place | fixed | the six new ones (`pdhl`, `vwap`, `sweep`, `gap`, `ext`, `vsurge`); `p14` and `rl3` read and reported, never listed | E-385 (2) (both enter the combined survey as declared there); the challenger's Q3 item 2, the lead's ruling |
 | the gap rebook and its flag | a stop exit on a bar that opened beyond the stop, booked at that open (beside); a listed pick whose e_bal falls to zero or below under it flagged | fixed | section 12; section 9's ranking rule | the lead's ruling of 2026-12-10 (`walker.py`'s stop booking) |
 | the calibration's worlds and R | the check of the deciding statistic | fixed | section 17's W1 to W4, each at w = 1, R = 2,000 replicates each | B-2 of the red team's read; r-1 to r-3 of its re-read; W4 B-1's ruling |
-| W4's drift and side lean | the world in which the pooled mean must fail | fixed | declared: a constant drift of +0.2 ticks a minute (a twentieth of `ts_calibration.SIGMA_CALM`, the calm state's 4 ticks a minute), the same in every session and minute; the side long with probability 0.7 a session, independent of the path | declared here (B-1's ruling: "sizes declared now"); the red team's scratch check read this size |
+| W4's drift and side lean | the world in which the pooled mean must fail | fixed | declared: a drift of +0.2 ticks a minute (a twentieth of `ts_calibration.SIGMA_CALM`, the calm state's 4 ticks a minute), the same in every session and minute of 2020, and -0.2 in every session and minute of 2021 (the year a session's trading date's); the side long with probability 0.7 a session in 2020 and 0.3 in 2021, independent of the path | declared here (B-1's ruling: "sizes declared now"; the flip, the re-read's n-2, the lead's ruling); the red team's re-read scratch check (case A) read these sizes |
 | the calibration's null mean mu0 | the centre of its rate checks | estimated, not searched | per world W1 to W3 at w = 1 on stream 6's pilot, R_0 = 2,000 world replicates a world; W4 is read uncentred and has none | FB-2 of the fix check |
 | r0 | the zero-edge value an excess is measured from | fixed | the least cost (section 9); no volatility | RB-2 of the re-read; the lead's ruling |
 | sigma's lookback (the beside reading only) | the volatility window of `walk_net` beside | fixed | 60 bars (`h4_coin_source.SIGMA_LOOKBACK_BARS`) | H4's convention |
@@ -789,7 +822,7 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
       (none is: r0 takes the least over `EXIT_TICKS`), or a cost charged in r0 and not in r -- mutation (iv)'s direction,
       which lifts every excess (section 17). With symmetric exit costs (a stop as cheap as a target) only the flatten's
       ticks would stay below zero; the stop's tick only widens the margin.
-    - (d) **Two residuals, named and bounded.**
+    - (d) **Two residuals, named: the first reported beside, the second checked net of the exit-cost offset.**
       1. *An unread flatten bar.* The bars ending 15:09 and 15:10 and a window's flatten bar are booked without being
          walked for the barriers: there the favoured side's flatten is not capped at its target, and a window flatten
          caps the adverse side at its stop. A pair's sum can then exceed zero only when such a bar lies wholly more than
@@ -809,7 +842,7 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
          exits later (by the trade through) and so takes fewer and later trades in the sessions the drift helps it,
          the side it hurts more and earlier ones. **It is checked net of the exit-cost offset, not bounded:** section
          17's one-sided mean checks read the uncentred e_bal through this book in W1 (up to five trades a session, its
-         session drift on) and in W4 (a constant drift, a side lean), and a positive mean beyond 2.576 replicate standard
+         session drift on) and in W4 (a drift and a side lean, each flipped at the year boundary), and a positive mean beyond 2.576 replicate standard
          errors fails the calibration, so the screen does not run; but the uncentred null mean sits below zero by the
          exit-cost offset, so a positive residual is seen only once it exceeds that offset -- the check bounds E[e] <= 0
          in those worlds, which is what validity needs, not the residual itself. The calibration record reports beside,
@@ -836,11 +869,19 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
       weigh alike whatever p, and by (b) (iii) their sum's null mean is at or below zero when the two sides' trades
       share one post-entry path law; taking it a year at a time keeps one year's drift and lean from carrying another,
       so no separate per-year sign line is added (the challenger's note 7); e_bal,y is reported per year (section 12).
-      **What it does not remove:** a drift that changes within a year in step with the lean, and a conditional drift
-      correlated with the side (longs firing after dips and shorts after rallies, in a regime whose rebounds pay) --
-      both survive e_bal; the per-side and per-year rows show them, and nothing in the statistic removes them. The
-      pooled e_bar is reported beside, deciding nothing. The calibration checks e_bal in W4, a world built so that the
-      pooled mean fails (section 17).
+      **What it does not remove:** a drift that changes within a year in step with the lean; a conditional drift
+      correlated with the side (longs firing after dips and shorts after rallies, in a regime whose rebounds pay); and
+      **a difference between the sides in time held per unit of stop** -- e_bal balances the sides' counts, not their
+      exposure, so a side whose trades are held longer, per unit of stop, than the other side's (a different post-entry
+      volatility or time to the flatten, as when a side is tied to the volatility state, which (b) (iii)'s "independent
+      of the path" excludes) earns the year's drift in proportion to that difference, about (mu_y / 2) (the long
+      trades' mean of tau / S less the short trades') in R a year, mu_y the year's drift in ticks a minute and tau a
+      trade's minutes held. All three survive e_bal; the per-side and per-year rows show the first two, and the third
+      is shown beside by its own columns (section 12: per pick, side and year, the mean minutes held, the mean minutes
+      held over the stop, and the year's drift), never deciding; nothing in the statistic removes them. The pooled
+      e_bar is reported beside, deciding nothing. The calibration checks e_bal in W4, a world built so that the pooled
+      mean fails and so that a balance over the whole half, not year by year, fails too (section 17, mutations (v) and
+      (vi)).
   - **What it costs.** The excess is understated by the expected exit costs above the least one (a stop's tick, a
     flatten's ticks and the adverse excursions, weighted by their shares) over the stop in ticks: a few thousandths of
     an R at the brackets' stops, a share of the size; the calibration reports it (section 17).
@@ -865,7 +906,12 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
   1 / (2 |Y|). **SE is the larger of SE_s and SE_w**, and its clusters G are that one's (D or G_w). **The effective
   count** n_eff = s^2 / SE^2, s^2 the variance of the excesses about their own (side, year) means: the number of
   independent trades the reading is worth -- the trade count for independent trades when every (side, year) holds the
-  same number, and less as the sides grow unequal (section 10). **Beside, deciding nothing:** the pooled e_bar = sum
+  same number, and less as the sides grow unequal (section 10). **A note (the red team's n-5):** the SE and the t
+  degrees of freedom are approximate when one side's trades in a year fall in few clusters (a side held in one week
+  adds nothing to SE_w, and G / (G - 1) does not count the four (side, year) means estimated), so the SE can understate
+  slightly there; it affects only the score (e_bal - SE) / 2 that ranks (at the choice and at the ranking), slightly,
+  and LB beside, and no method changes. **Beside,
+  deciding nothing:** the pooled e_bar = sum
   E_d / sum n_d (E_d and n_d the session's sum and count over both sides) with F-14's ratio-form SE, SE_s^2 = D /
   (D - 1) x sum (E_d - e_bar n_d)^2 / (sum n_d)^2 and SE_w likewise.
 - **The choice rule (stage B, choice years only).** In each category, among its variants passing K1 to K3 on the
@@ -888,7 +934,11 @@ No fitted value enters a grid. Nothing is chosen on 2022-2023 or later.
   hold in each ranking year (K1: at least 100 trades, and at least 50 of each side, in each of 2022 and 2023) and
   **e_bal > 0 on 2022-2023** (the mean of the two years' side-balanced means, (f)). `p14`'s and `rl3`'s picks are read,
   their rows and their place by the same rule reported beside, but they never take a list place: both enter the
-  combined survey as declared there (E-385 (2)), so a listed one would duplicate a survey trigger. The eligible picks
+  combined survey as declared there (E-385 (2)), so a listed one would duplicate a survey trigger. Their rows are
+  real-path, per-side, per-year readings of 2022-2023 that the combined survey could use when it fixes `p14`'s span or
+  `rl3`'s kinds -- search-year selection, the survey's to count, not held-out leakage -- so **the combined survey's
+  declaration is pinned before this file's run 2 reads them, or it states that it is not, and why** (the red team's
+  re-read note). The eligible picks
   are ranked by **(e_bal - SE) / (1 + w)** on 2022-2023, largest first (ties: more trades, then the lower id in section
   6's order), and the first **N_list = 4** are **the short list**. The rule's form is fixed now and reads only these statistics; no
   other figure and no judgement enters it. **Every pick, listed or not, is reported "exposed: not a confirmation": it
@@ -1008,7 +1058,14 @@ stand-aside days by reason; the share of resting fills whose fill bar touched th
 table by entry type and by bracket** on the choice years, so a trigger paired with a poor bracket is visible beside its
 best pairing. **For each pick: its excess per side (long, short) and per year** -- NQ fell through 2022 and rose
 through 2023, so a pick whose trades lean to one direction can earn from the market's net drift rather than the
-trigger; the one-sided p-value at its LB's level; its exposure label; and the walk's zero-edge value beside r0 (section
+trigger; **added by this file (section 9 (f), the red team's n-1), per pick, per side and per year:** the mean
+minutes held (from the fill to the exit), the mean minutes held over the stop in ticks, and the year's drift mu_y in
+ticks a minute (from the bars alone: over the year's sessions read, the summed change in ticks from the open of the
+08:30 CT bar to the close of the bar ending 15:10 CT, over the summed minutes of those spans; a difference, no price
+level, and no trade's outcome enters it), so that
+(mu_y / 2) (the long side's mean of minutes held over the stop less the short side's) can be read beside each
+e_bal,y -- the drift entering through the sides' exposure, which e_bal does not cancel; beside, never deciding; the
+one-sided p-value at its LB's level; its exposure label; and the walk's zero-edge value beside r0 (section
 9), so r0's understatement of its excess is visible; **added by this file (section 9 (d))**: its trades booked on an
 unread flatten bar (the bars ending 15:09 and 15:10, a window's flatten bar) that opened beyond the trade's target or
 stop, their count and their summed excess; **and the gap rebook** (the lead's ruling of 2026-12-10): the walker books a
@@ -1209,7 +1266,7 @@ never rerun until it passes.
   pooled e_bar), its LB = e_bal - t\* SE. Three synthetic worlds whose drifts have mean zero and whose side is a fair
   coin (F-14 called them "driftless"; they hold a session drift in W1 and a week and a session drift in W2 and W3,
   which is what E-395 (1) found at w = 2 -- the worlds are unchanged here, only the word) and **a fourth, W4, with a
-  constant drift of one sign and a side lean** (the lead's ruling on B-1), each walked through the screen's own book,
+  drift of one sign a year and a side lean that follows it** (the lead's ruling on B-1; the flip, n-2's), each walked through the screen's own book,
   walk, costs, r0 and statistic, R = 2,000 replicates a world, seeds by role (section 14). The calibration applies no
   K line; a replicate with no trade of one side in a year of its read has no e_bal: it is excluded from that world's
   rates and mean (the band read at the replicates kept), and the count excluded is reported -- the real screen's K1
@@ -1242,14 +1299,18 @@ never rerun until it passes.
     never retuned to pass, and a changed calibration is a new family.
   - **W3, few clusters, a mutation-detection world:** 10 weeks of five sessions, otherwise W2, at w = 1.
   - **W4, a drift with a side lean** (declared now, section 7): 500 weekday sessions from 2020-01-06, as W1's; the calm
-    sigma only (no regime); **a constant drift of +0.2 ticks a minute in every session and every minute** (a twentieth
-    of `ts_calibration.SIGMA_CALM`, the calm state's 4 ticks a minute, through the same four sub-steps a minute); W1's eight
-    market alerts and the five-account book; **its side drawn long with probability 0.7, one draw a session,
-    independent of the path**. Its replicates are stream 8's (section 14). The pooled e_bar's null mean here is first
-    order in drift times imbalance, positive at this size by the red team's scratch check (exploratory, no result
-    file) and by section 9 (f)'s argument; e_bal's is at or below zero by section 9 (b) (iii). **W4 is read uncentred
-    only:** it has no null-mean cell and no mu0; the declared statistic's mean check reads it, and its rates are
-    reported beside.
+    sigma only (no regime); **a drift of +0.2 ticks a minute in every session and every minute of 2020, and of -0.2 in
+    every session and minute of 2021** (the year a session's trading date's; 0.2 a twentieth of
+    `ts_calibration.SIGMA_CALM`, the calm state's 4 ticks a minute, through the same four sub-steps a minute); W1's eight
+    market alerts and the five-account book; **its side drawn long with probability 0.7 in 2020 and 0.3 in 2021, one
+    draw a session, independent of the path** -- the drift and the lean flip together at the year boundary (the red
+    team's n-2), so the lean follows each year's drift. Its replicates are stream 8's (section 14). The pooled e_bar's
+    null mean here is first order in drift times imbalance, positive at these sizes in both years; a side balance taken
+    over the whole half, not year by year, weighs each side's two years by its counts in them, so its long mean leans
+    to 2020's rise and its short mean to 2021's fall, and it is positive too -- both by the red team's re-read scratch
+    check (case A; exploratory, no result file) and by section 9 (f)'s argument; the declared per-year e_bal's is at or
+    below zero by section 9 (b) (iii), each year apart. **W4 is read uncentred only:** it has no null-mean cell and no
+    mu0; the declared statistic's mean check reads it, and its rates are reported beside.
 
   **The null mean, and the centred excess (the fix check's FB-2).** At w = 1 each world's null mean of e is at or
   below zero by section 9's pair argument, whatever the worlds' drifts, and r0's least-cost charge puts it below zero
@@ -1270,12 +1331,12 @@ never rerun until it passes.
   reported as conservative (section 9's pair argument and r0's least-cost charge put it there), with its size beside.
   **And in W4, the same one-sided mean check on the uncentred e_bal** (the drift-and-lean channel closed). **In W1 and
   W4 the mean check is also the declared check on the book's later trades** (section 9 (d) 2), net of the exit-cost
-  offset: it reads the uncentred e_bal through the five-account book with W1's session drift, or W4's constant drift,
-  on. The rate at 0.025 / 4, the lower tail, the declared statistic's rates in W3, its uncentred rates in W4, the pooled
+  offset: it reads the uncentred e_bal through the five-account book with W1's session drift, or W4's drift of one sign
+  a year, on. The rate at 0.025 / 4, the lower tail, the declared statistic's rates in W3, its uncentred rates in W4, the pooled
   e_bar's mean in every world, and W1's mean gross g / S for each session's first trade and for its later trades (the
   red team's m-1) are reported beside; a rate below the band's lower edge is reported as conservative (it costs power,
   not validity). **Named mutations must each fail it, each in its declared world and bracket** (mutations (i) to (iv)
-  applied to e_bal and its linearised SE):
+  applied to e_bal and its linearised SE; (v) and (vi) in place of e_bal; six mutations, six reads):
   - **the unclustered SE** -- the whole deciding SE replaced by the trade-level SE (each trade its own cluster, in
     place of max(SE_s, SE_w), not SE_s alone) -- in W1 at w = 1, the rate check;
   - **the week key shifted by -1 day** -- each session keyed one calendar day earlier, so a Monday falls in the
@@ -1287,7 +1348,12 @@ never rerun until it passes.
     rate check and the one-sided mean check;
   - **(v) the pooled e_bar in place of e_bal** -- F-14's statistic, one mean over all trades with its ratio-form SE --
     in W4 at w = 1, the one-sided mean check: under W4's drift and lean its mean is positive (section 9 (f)), so it
-    must fail where e_bal passes.
+    must fail where e_bal passes;
+  - **(vi) e_bal balanced over the half instead of year by year** -- (e_bar_L + e_bar_S) / 2, each side's mean taken
+    over all its trades of the half's two years at once, with the same linearised SE but one (side) mean a side in
+    place of one a (side, year) (the red team's n-2: the build error the per-year form exists to exclude) -- in W4 at
+    w = 1, the one-sided mean check: W4's drift and lean flip together at the year boundary, so its mean is positive
+    (W4 above), and it must fail where the declared per-year e_bal passes.
 
   **Why mutations (i) and (ii) now fail, by the declared argument** (`tests/test_ts_draft.py` computes it for F-14's
   text, without bars or seeds; the argument is read at w = 1 and carries to e_bal: its linearised SE is a clustered SE
@@ -1309,8 +1375,8 @@ never rerun until it passes.
     0.022 at Student's t with W2's about 103 degrees of freedom), above the same edges.
   Mutations (iii) and (iv) are unchanged by the centring: (iii) in W3's ten weeks swaps a t quantile on about 9 degrees
   of freedom for a smaller normal one; (iv) lifts every excess of both sides by the fee and the entry tick over the
-  stop, so e_bal by the same amount, which the uncentred mean check reads whatever mu0 is. (v) is read uncentred in W4
-  only, where it has no mu0 to hide behind.
+  stop, so e_bal by the same amount, which the uncentred mean check reads whatever mu0 is. (v) and (vi) are read
+  uncentred in W4 only, where they have no mu0 to hide behind.
 
   A mutation that passes means the calibration has no teeth and the build is not accepted. **If the declared statistic
   fails its pass line in W1, W2 or W4, the screen does not run**; the failure protocol diagnoses it, and nothing of the
@@ -1319,7 +1385,9 @@ never rerun until it passes.
 - **The positive control's power half** (kept): with a planted drift in the trigger's direction on synthetic bars, a
   variant's LB (on e_bal: the planted drift favours each side's trades in its own direction) is positive.
 - **e_bal's own tests, written before its code:** e_bal, its u_d and max(SE_s, SE_w) on a hand-computed two-year,
-  two-side example; its value unchanged when one side's trades are duplicated (the lean does not weigh); a variant with
+  two-side example whose long share differs between its two years, so that the per-year form and a balance over the
+  whole half differ on it (the red team's n-2); its value unchanged when one side's trades are duplicated in **one**
+  year (the lean does not weigh; a balance over the half would move); a variant with
   no trade of one side in a year killed by K1's per-side line and counted; the pooled e_bar beside equal to F-14's
   ratio form on the same trades.
 - **The gap rebook's tests** (section 12): a synthetic trade stopped on a bar opening beyond its stop books -S on the
@@ -1346,9 +1414,10 @@ never rerun until it passes.
 
 F-14's build (E-390: wt/wt-features 04e7ae6..5be1c24, merged at b115878) becomes this file's build by the changes
 below. E-395 (3) limited the build's change to the bracket set; **the lead's ruling on the red team's B-1 widens it**:
-the deciding statistic (e_bal), its supply line, W4 and mutation (v) are build items, and so are the lead's other
+the deciding statistic (e_bal), its supply line, W4 and mutations (v) and (vi) are build items, and so are the lead's other
 rulings of 2026-12-10 (the list's categories, the gap rebook) and the reporting items this file adds. Items 1 to 3 are
-the bracket set's; items 4 to 9 the rulings'. Nothing else in the code changes. The lead then runs this file's
+the bracket set's; items 4 to 9 the rulings'. Nothing else in the code changes but the calibration gate before run 1
+(below, "Still before run 1"; the red team's n-4). The lead then runs this file's
 calibration as a new clean run from the build's commit (E-395 (3)).
 
 1. **`extended/ts_screen.py`:**
@@ -1378,15 +1447,19 @@ calibration as a new clean run from the build's commit (E-395 (3)).
 5. **`extended/ts_runner.py`, the result columns:** per variant and per half, e_bal, e_bal,y a year, SE_s, SE_w, n_eff,
    the pooled e_bar and its SEs, the trades and the excess per side and per year, K1's per-side counts, the category;
    the gap rebook's count, share and e_bal (section 12) and the unread-flatten-bar count and summed excess (section 9
-   (d) 1), computed from the trades already walked at trade level (the exit kind, the exit bar's open, the fill and the
-   stop), **with the walker's default and its booking unchanged** (`extended/walker.py` is not edited; the identities
+   (d) 1); per pick, side and year, the mean minutes held, the mean minutes held over the stop and the year's drift
+   mu_y (section 12, the red team's n-1); each computed from the trades already walked at trade level (the exit kind,
+   the exit bar's open, the fill and exit times, the fill and the stop) or, for mu_y, from the year's bars alone,
+   **with the walker's default and its booking unchanged** (`extended/walker.py` is not edited; the identities
    rest on it); the reporting items of section 12 that Q-294b has not built.
 6. **`extended/ts_freeze.py`, the recompute:** `run1_rows`, `check_run1_file`, `check_picks` and `check_list` read the
    e_bal columns, the per-side counts and the category; `check_list` also recomputes the gap flags; the guards of
    section 17 (a `p14` pick ranked in, a pick listed on its pooled e_bar, a gap flag dropped).
-7. **`extended/ts_calibration.py`, the calibration:** W4's world (`make_world`, its drift and its side draw, stream 8,
-   its replicates through the same book); `statistics` reading e_bal and its linearised SE, with the empty-side
-   exclusion counted; mutation (v), the pooled e_bar, in `MUTATIONS` at `("W4", (1.0,))`, read by the mean check;
+7. **`extended/ts_calibration.py`, the calibration:** W4's world (`make_world`, its drift and its side draw, each
+   flipped at the year boundary, section 17; stream 8, its replicates through the same book); `statistics` reading
+   e_bal and its linearised SE, with the empty-side exclusion counted; mutations (v), the pooled e_bar, and (vi), e_bal
+   balanced over the half, in `MUTATIONS` at `("W4", (1.0,))`, each read by the mean check (the mutations' reads 6:
+   change 2);
    `verdict` passing the declared statistic in W1 and W2 (rates and mean) and W4 (mean), and failing every mutation
    where it is read; the record's beside columns (W1's first-trade and later-trade mean g / S, the pooled e_bar's mean,
    W4's rates, the excluded count).
@@ -1411,7 +1484,13 @@ cases, the reader door (`ts_reader`), `results.py` and every file frozen until Q
 **Still before run 1, as Q-294b's items (the red team's m-4):** the reader's purposes `ts_choose` and `ts_rank`
 (`ts_reader`'s production door refuses until they are added under their row), the news-window loader (`ts_runner._prod_context`
 raises `NotBuilt`), and production k\*(1) on the reference design's choice-year walks (`ts_runner._prod_ceilings` raises
-`NotBuilt`). The calibration (synthetic) does not wait for them; run 1 does.
+`NotBuilt`). The calibration (synthetic) does not wait for them; run 1 does. **And the calibration gate** (the red
+team's n-4; declared here, built in this file's build round beside items 1 to 9, the one code item outside them): run
+1 refuses unless `results/ts15_screen_calibration.csv` verifies by its manifest (`extended.results.verify_result`),
+its manifest records `passed` true (in its `parameters`), `prereg_id` F-15, and this file's seed block (its `seed`,
+section 14) -- section 11's stage 0 and section 16's refusal made code, so F-14's failed record under its own name
+(`results/ts_screen_calibration.csv`, E-394) can never stand in for it; its test, written before its code, plants a
+failed record (a verifying manifest with `passed` false) and is refused.
 
 ## 18. The pin's conditions and the open questions (the lead's)
 
@@ -1473,9 +1552,11 @@ raises `NotBuilt`), and production k\*(1) on the reference design's choice-year 
 11. **The later exam's declaration** (item 1 (d)): withdrawn by E-385 (1); no older data is read.
 12. **The side-balanced mean -- resolved by the lead's ruling on the red team's B-1** (2026-12-10): e_bal, per year
     and averaged over the half's years, decides the choice, the ranking and the list (section 9), with its linearised
-    SE, the per-side supply line (section 11), W4 and mutation (v) (section 17); the pooled e_bar is reported beside.
-    What e_bal does not remove (a drift changing within a year with the lean; a conditional drift correlated with the
-    side) is stated in section 9 (f) and shown by the per-side and per-year rows.
+    SE, the per-side supply line (section 11), W4 and mutations (v) and (vi) (section 17); the pooled e_bar is reported
+    beside. What e_bal does not remove (a drift changing within a year with the lean; a conditional drift correlated
+    with the side; a difference between the sides in time held per unit of stop, the red team's n-1) is stated in
+    section 9 (f) and shown beside by the per-side and per-year rows and, for the third, by its own columns (section
+    12), never deciding.
 13. **The book's later trades** (section 9 (d) 2): checked net of the exit-cost offset by the calibration's W1 and W4
     mean checks, not bounded by the pair argument; W1's first-trade and later-trade mean gross is reported beside (the
     red team's m-1, whose scratch check found the later trades' paired mean gross negative in four laws and the busy
@@ -1499,9 +1580,11 @@ raises `NotBuilt`), and production k\*(1) on the reference design's choice-year 
     result names are this file's (`ts15_screen_*`), so F-14's calibration record is never overwritten.
 19. **The per-side supply figure** (section 11): at least 50 of each side in each year, the challenger's example, taken
     as the safe default; the lead confirms it or sets another before the pin (a figure is pinned now, never after).
-20. **W4's sizes** (section 17): a drift of +0.2 ticks a minute and a long share of 0.7, declared here as the size the
-    red team's scratch check read; the lead confirms them before the pin. A larger drift or lean only widens mutation
-    (v)'s failure; a smaller one could let it pass, which is why the size the scratch check read is the one declared.
+20. **W4's sizes** (section 17): a drift of +0.2 ticks a minute and a long share of 0.7 in 2020, flipped to -0.2 and
+    0.3 in 2021 (the red team's n-2, the lead's ruling), declared here as the sizes the red team's re-read scratch
+    check read (its case A); the lead confirms them before the pin. A larger drift or lean only widens mutations (v)'s
+    and (vi)'s failures; a smaller one could let them pass, which is why the sizes the scratch check read are the ones
+    declared.
 21. **The gap flag** (sections 9 and 12, the lead's ruling of 2026-12-10): it flags, deciding no membership or order;
     whether a flagged trigger enters the combined survey is that survey's declaration's.
 
@@ -1516,6 +1599,11 @@ raises `NotBuilt`), and production k\*(1) on the reference design's choice-year 
   chosen after the red team's and the challenger's reads of this draft and the red team's synthetic scratch check
   (exploratory, no result file, no bar), by the lead's rulings of 2026-12-10. No market outcome of any trigger was
   read for them.
+- **W4's flip at the year boundary and mutation (vi), the exposure columns (minutes held, minutes held over the stop,
+  the year's drift), the calibration gate before run 1 and the note on the SE** were chosen after the red team's
+  re-read of this draft and its synthetic scratch checks (exploratory, no result file, no bar), by the lead's rulings
+  of 2026-12-10 (revision round 2, change 16). No market outcome of any trigger was read for them, and no sizing of the
+  exposure channel from bars was made.
 
 *(Nothing else. Anything added after a reading is exploratory, reported apart, `exploratory=True` in its manifest, and
 recorded in its own decision row -- never added to this file once pinned.)*
