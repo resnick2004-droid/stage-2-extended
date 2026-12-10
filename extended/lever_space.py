@@ -100,6 +100,13 @@ DECLARED: dict[str, Declared] = {
                         "counted variants"),
     "latency.reference": Declared(5, "E-202 (2)(c): the five-minute cell, reported beside every finalist"),
     "latency_free": Declared(("p16", "rl3"), "E-203 B-2 (P-16 scheduled); E-204 (RL3: alert 08:30, live 09:00)"),
+    "screen_sources": Declared(("pdhl", "vwap", "sweep", "gap", "ext", "vsurge"),
+                               "F-14 sections 6 and 17 (E-381): the trigger screen's new sources -- pdhl's market entry, "
+                               "the VWAP band, the failed sweep, the opening gap, the hour's extension, the volume "
+                               "surge; not survey sources (T1 unchanged) until a declaration carries one"),
+    "screen_latency_free": Declared(("gap",), "F-14 section 5: a scheduled order whose decision is known at least "
+                                    "five minutes before it is latency-free (the gap's 08:30 decision, live 09:00); "
+                                    "a market order chasing an alert takes the declared L"),
     "entry_types": Declared(("market", "limit"), "E-202 (2)(d); F-04 6.1 R-4; the triage: a coin-sided limit is "
                             "exact (F-04 5.3)"),
     "limit_window_min": Declared(30, "F-04 6.1: a limit works from its live time to 30 minutes later, a news "
@@ -960,7 +967,11 @@ def refusals() -> dict[str, str]:
 
 
 def latency_cells(source: str) -> tuple[int | None, ...]:
-    """T4's cells for a source: every declared L, counted (CHARTER 3.3 (g)); one latency-free cell for P-16 and RL3."""
+    """T4's cells for a source: every declared L, counted (CHARTER 3.3 (g)); one latency-free cell for P-16 and RL3.
+    The trigger screen's sources (F-14, `screen_sources`) on the same rule: the gap's scheduled order latency-free, the
+    others every declared L (the screen itself trades the reference L only, F-14 section 5)."""
+    if source in declared("screen_sources"):
+        return (None,) if source in declared("screen_latency_free") else tuple(declared("latency"))
     if source not in declared("sources"):
         raise ValueError(f"unknown source {source!r}")
     return (None,) if source in declared("latency_free") else tuple(declared("latency"))

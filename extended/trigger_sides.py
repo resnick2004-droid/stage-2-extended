@@ -20,6 +20,12 @@ one holds a side this function computed from the trigger's own information.
   a fade trades against the role (a sell at a resistance), a break with it (a buy above a resistance) --
   `triggers.order_for`'s own pairing, so the order is the library's (a fade limit at the level, a break stop one tick
   beyond).
+* **the trigger screen's six sources** (F-14 sections 6 and 17; `extended.ts_sources`) -- each offer's tag ends in the
+  sign of its event (`+` up, `-` down: a cross above the prior day's high, a close above the VWAP band, a sweep of a
+  high, a gap up, a positive extension, a surge on a rising five minutes), and each source's closed pair of rules
+  takes that sign or its opposite (`SIGNED_RULES`, the first of each pair with the event): `pdhl` (`break`, `fade`),
+  `vwap` (`continue`, `revert`), `sweep` (`follow`, `fade`), `gap` (`extend`, `fill`), `ext` (`continue`, `revert`),
+  `vsurge` (`with`, `against`); the tags each source may carry are `SCREEN_TAGS`.
 * `p16` -- none: P-16's marks carry no direction of their own; a P-16 side rule must be declared and built before a
   P-16 component can offer a playbook side.
 * `coin` -- never: the coin is the evaluation's device, not the playbook's.
@@ -36,7 +42,15 @@ from extended import triggers as T
 
 P14_RULES = ("with_breakout", "against_breakout")
 RL3_RULES = ("fade", "break")
-RULES: dict[str, tuple[str, ...]] = {"p14": P14_RULES, "rl3": RL3_RULES}
+#: the trigger screen's sources (F-14): (the rule with the event's sign, the rule against it)
+SIGNED_RULES: dict[str, tuple[str, str]] = {"pdhl": ("break", "fade"), "vwap": ("continue", "revert"),
+                                           "sweep": ("follow", "fade"), "gap": ("extend", "fill"),
+                                           "ext": ("continue", "revert"), "vsurge": ("with", "against")}
+#: the tags each screen source's offers carry (`extended.ts_sources`)
+SCREEN_TAGS: dict[str, tuple[str, ...]] = {"pdhl": ("pd_hi+", "pd_lo-"), "vwap": ("vwap_up+", "vwap_dn-"),
+                                          "sweep": ("sweep_hi+", "sweep_lo-"), "gap": ("gap+", "gap-"),
+                                          "ext": ("ext+", "ext-"), "vsurge": ("vsurge+", "vsurge-")}
+RULES: dict[str, tuple[str, ...]] = {"p14": P14_RULES, "rl3": RL3_RULES, **SIGNED_RULES}
 NO_SIDE = {
     "p16": "P-16's marks carry no direction of their own: no P-16 side rule is declared or built",
     "coin": "the coin is the evaluation's device, not the playbook's (CHARTER section three point five)",
@@ -103,6 +117,10 @@ def rl3_names(trigger: Any) -> tuple[str, ...]:
 def check_rule(trigger: Any, rule: Any) -> None:
     """Refuse a declared side rule outside the source's closed vocabulary (`RULES`)."""
     src = _source(trigger)
+    if src in SIGNED_RULES:
+        if not isinstance(rule, str) or rule not in SIGNED_RULES[src]:
+            raise SideRefused(f"{src}'s side rule is one of {SIGNED_RULES[src]}, got {rule!r}")
+        return
     if src == "p14":
         if not isinstance(rule, str) or rule not in P14_RULES:
             raise SideRefused(f"P-14's side rule is one of {P14_RULES}, got {rule!r}")
@@ -122,6 +140,12 @@ def trigger_side(trigger: Any, rule: Any, offer: T.Offer) -> TriggerSide:
     check_rule(trigger, rule)
     if not isinstance(offer, T.Offer) or offer.source != trigger.source:
         raise SideRefused("the offer is not the trigger's own")
+    if trigger.source in SIGNED_RULES:
+        if offer.tag not in SCREEN_TAGS[trigger.source]:
+            raise SideRefused(f"{trigger.source}'s offer tag is one of {SCREEN_TAGS[trigger.source]}, got {offer.tag!r}")
+        sign = 1 if offer.tag.endswith("+") else -1
+        side = sign if rule == SIGNED_RULES[trigger.source][0] else -sign
+        return _minted(trigger.source, rule, offer.tag, side, "")
     if trigger.source == "p14":
         stem = f"brk{int(trigger.k)}"
         if offer.tag not in (stem + "+", stem + "-"):
@@ -140,5 +164,5 @@ def trigger_side(trigger: Any, rule: Any, offer: T.Offer) -> TriggerSide:
     return _minted("rl3", how, offer.tag, side, how)
 
 
-__all__ = ["P14_RULES", "RL3_RULES", "RULES", "NO_SIDE", "PROVENANCE", "SideRefused", "TriggerSide",
+__all__ = ["P14_RULES", "RL3_RULES", "SIGNED_RULES", "SCREEN_TAGS", "RULES", "NO_SIDE", "PROVENANCE", "SideRefused", "TriggerSide",
            "is_trigger_side", "rl3_names", "check_rule", "trigger_side"]

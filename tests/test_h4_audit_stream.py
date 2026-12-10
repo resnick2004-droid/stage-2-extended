@@ -35,6 +35,7 @@ REFUSALS: dict[str, tuple[str, str]] = {
     "not_sealed": ("H4AuditRefused", r"^REFUSED \(m-3\): h4_as_traded manifest does not confirm"),
     "units_sha": ("H4AuditRefused", r"^REFUSED \(m-3\): h4_w42_input units_files_sha256\[p15\]="),
     "parity": ("H4AuditRefused", r"^REFUSED \(m-3\): h4_w42_input mismatch vs h4_units_p15 on taken_mean$"),
+    "starts": ("H4AuditRefused", r"^REFUSED \(Q-188e\): h4_w42_input starts for p14 are not the calendar"),
     "summary_length": ("H4AuditRefused", r"^auditor summary length mismatch for p14: \d+ != \d+$"),
     "summary_value": ("H4AuditRefused", r"^auditor summary mismatch for p15 column r1_p50$"),
     "runner_overlap": ("H4OverlapRefused", r"^auditor overlap mismatch on p15/.*recomputed=0, runner=1$"),
@@ -92,6 +93,26 @@ def test_every_check_refuses_in_both(cases: dict, case: str) -> None:
         assert re.search(pat, r["msg"]), (r["impl"], r["msg"])
     assert st["msg"] == whole["msg"]
     assert st["recorded"] == whole["recorded"] and st["recorded_n"] == whole["recorded_n"]   # as far, the same values
+
+
+def test_the_harness_reads_the_real_adapter(cases: dict) -> None:
+    """Q-188e: the audits read H4-C's own file through the REAL `HC.w42_readings` (a `BaselineReading` a baseline, its
+    matrices at `.values[key]`): no stub of the adapter in the harness, and a planted cell the adapter accepts (its
+    sha256 and digest re-bound) is refused by the parity check alone. On 537311e's code every case crashed here with
+    `TypeError: 'BaselineReading' object is not subscriptable`."""
+    src = (ROOT / "tests" / "h4_audit_cases.py").read_text(encoding="utf-8")
+    assert not re.search(r"w42_readings\s*=\s*lambda", src) and "scripts import h4_collect" in src
+    for impl, ch in (("whole", None), ("stream", 7)):
+        r = cases[("plain", impl, ch)]
+        assert r["ok"] and r["result"]["w42_baselines"] == ["naive_coin", "p14", "p15", "p16"], r.get("msg")
+    for impl, ch in (("whole", None), ("stream", 7)):
+        r = cases[("parity", impl, ch)]
+        assert r["exc"] == "H4AuditRefused" and "taken_mean" in r["msg"] and r["recorded_n"]["summary"] == 1   # p14 passed first
+
+
+def test_the_real_price_level_scan_passes_the_audits_inputs_and_refuses_a_planted_one(cases: dict) -> None:
+    r = cases[("price_real", "both", None)]
+    assert r["names"] == ["h4_w42_input.csv"] and r["planted_refused"] is True
 
 
 def test_the_replay_inputs_are_the_whole_frames(cases: dict) -> None:
