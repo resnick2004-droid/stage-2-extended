@@ -1,0 +1,238 @@
+# config/calendar_dol_ui_claims_releases.csv -- Q-291 (F-13 head item 15 (c)): the Labor Department's weekly unemployment insurance claims release days
+# inside the search years, 2020-01-02 to 2023-12-29 ONLY (nothing from 2024-01-02 on, nothing from 2026-07-17):
+# 209 releases, 2020-01-02 to 2023-12-28. Read 2026-12-08 from the publisher's own pages named below; loaded by no runner;
+# verified for loading under its own decision row (not yet).
+#
+# SOURCE. The Employment and Training Administration's UI Weekly Claims news releases, one PDF per release at
+# https://oui.doleta.gov/press/<year>/<mmddyy>.pdf (all 209 read 2026-12-08); the archive page
+# https://oui.doleta.gov/unemploy/archive.asp (read 2026-12-08) states the publication schedule: "published each week on Thursday morning at 8:30am
+# EST. Exceptions to this schedule occur when a Thursday falls on a Federal Holiday." Each release's own first page prints "EMBARGOED
+# UNTIL 8:30 A.M. (Eastern) <weekday>, <date>"; the printed date equals the file's date in every row, and the time is 8:30 in every row.
+# DATES. For each week from the week of 2019-12-30 to 2023-12-25 the Thursday's file was sought first, then Wednesday, Friday, Tuesday,
+# Monday; the Thursday exists in all but 6 weeks (2020-11-25, 2020-12-23, 2021-11-10, 2021-11-24, 2022-11-23, 2023-11-22), which are off-Thursday releases whose own PDF prints that day.
+# reference is the constant weekly_claims (the weekly release; no other DOL release is in this file).
+#
+# COLUMNS.
+#   release_date  the day of the release (YYYY-MM-DD)
+#   time_et       the release time, Eastern (HH:MM, 24-hour), or the word unstated
+#   time_ct       the same instant in Chicago, or unstated
+#   reference     what the release covers, as the source prints it
+#   time_basis    where time_et comes from: release_page (the release's own page or file prints the time on that date),
+#                 listing (the publisher's dated calendar lists the time), standard_stated (the publisher's STANDARD
+#                 release time, stated on a page read on the accessed date -- not a statement dated to that release),
+#                 unstated (no official page read states it; never guessed)
+#   source_url    the page the date was read from
+#   accessed      the day the pages were read
+#
+# Read with extended.calendar_releases.read_calendar(slug) (or release_days), or pandas.read_csv(path, comment="#",
+# dtype=str, keep_default_na=False). Pinned by sha256 (LF) under a decision row and never edited: a change is a new file.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2020-01-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/010220.pdf,2026-12-08
+2020-01-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/010920.pdf,2026-12-08
+2020-01-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/011620.pdf,2026-12-08
+2020-01-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/012320.pdf,2026-12-08
+2020-01-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/013020.pdf,2026-12-08
+2020-02-06,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/020620.pdf,2026-12-08
+2020-02-13,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/021320.pdf,2026-12-08
+2020-02-20,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/022020.pdf,2026-12-08
+2020-02-27,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/022720.pdf,2026-12-08
+2020-03-05,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/030520.pdf,2026-12-08
+2020-03-12,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/031220.pdf,2026-12-08
+2020-03-19,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/031920.pdf,2026-12-08
+2020-03-26,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/032620.pdf,2026-12-08
+2020-04-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/040220.pdf,2026-12-08
+2020-04-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/040920.pdf,2026-12-08
+2020-04-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/041620.pdf,2026-12-08
+2020-04-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/042320.pdf,2026-12-08
+2020-04-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/043020.pdf,2026-12-08
+2020-05-07,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/050720.pdf,2026-12-08
+2020-05-14,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/051420.pdf,2026-12-08
+2020-05-21,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/052120.pdf,2026-12-08
+2020-05-28,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/052820.pdf,2026-12-08
+2020-06-04,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/060420.pdf,2026-12-08
+2020-06-11,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/061120.pdf,2026-12-08
+2020-06-18,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/061820.pdf,2026-12-08
+2020-06-25,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/062520.pdf,2026-12-08
+2020-07-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/070220.pdf,2026-12-08
+2020-07-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/070920.pdf,2026-12-08
+2020-07-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/071620.pdf,2026-12-08
+2020-07-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/072320.pdf,2026-12-08
+2020-07-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/073020.pdf,2026-12-08
+2020-08-06,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/080620.pdf,2026-12-08
+2020-08-13,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/081320.pdf,2026-12-08
+2020-08-20,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/082020.pdf,2026-12-08
+2020-08-27,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/082720.pdf,2026-12-08
+2020-09-03,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/090320.pdf,2026-12-08
+2020-09-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/091020.pdf,2026-12-08
+2020-09-17,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/091720.pdf,2026-12-08
+2020-09-24,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/092420.pdf,2026-12-08
+2020-10-01,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/100120.pdf,2026-12-08
+2020-10-08,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/100820.pdf,2026-12-08
+2020-10-15,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/101520.pdf,2026-12-08
+2020-10-22,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/102220.pdf,2026-12-08
+2020-10-29,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/102920.pdf,2026-12-08
+2020-11-05,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/110520.pdf,2026-12-08
+2020-11-12,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/111220.pdf,2026-12-08
+2020-11-19,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/111920.pdf,2026-12-08
+2020-11-25,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/112520.pdf,2026-12-08
+2020-12-03,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/120320.pdf,2026-12-08
+2020-12-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/121020.pdf,2026-12-08
+2020-12-17,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/121720.pdf,2026-12-08
+2020-12-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/122320.pdf,2026-12-08
+2020-12-31,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2020/123120.pdf,2026-12-08
+2021-01-07,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/010721.pdf,2026-12-08
+2021-01-14,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/011421.pdf,2026-12-08
+2021-01-21,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/012121.pdf,2026-12-08
+2021-01-28,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/012821.pdf,2026-12-08
+2021-02-04,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/020421.pdf,2026-12-08
+2021-02-11,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/021121.pdf,2026-12-08
+2021-02-18,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/021821.pdf,2026-12-08
+2021-02-25,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/022521.pdf,2026-12-08
+2021-03-04,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/030421.pdf,2026-12-08
+2021-03-11,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/031121.pdf,2026-12-08
+2021-03-18,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/031821.pdf,2026-12-08
+2021-03-25,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/032521.pdf,2026-12-08
+2021-04-01,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/040121.pdf,2026-12-08
+2021-04-08,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/040821.pdf,2026-12-08
+2021-04-15,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/041521.pdf,2026-12-08
+2021-04-22,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/042221.pdf,2026-12-08
+2021-04-29,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/042921.pdf,2026-12-08
+2021-05-06,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/050621.pdf,2026-12-08
+2021-05-13,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/051321.pdf,2026-12-08
+2021-05-20,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/052021.pdf,2026-12-08
+2021-05-27,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/052721.pdf,2026-12-08
+2021-06-03,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/060321.pdf,2026-12-08
+2021-06-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/061021.pdf,2026-12-08
+2021-06-17,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/061721.pdf,2026-12-08
+2021-06-24,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/062421.pdf,2026-12-08
+2021-07-01,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/070121.pdf,2026-12-08
+2021-07-08,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/070821.pdf,2026-12-08
+2021-07-15,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/071521.pdf,2026-12-08
+2021-07-22,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/072221.pdf,2026-12-08
+2021-07-29,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/072921.pdf,2026-12-08
+2021-08-05,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/080521.pdf,2026-12-08
+2021-08-12,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/081221.pdf,2026-12-08
+2021-08-19,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/081921.pdf,2026-12-08
+2021-08-26,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/082621.pdf,2026-12-08
+2021-09-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/090221.pdf,2026-12-08
+2021-09-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/090921.pdf,2026-12-08
+2021-09-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/091621.pdf,2026-12-08
+2021-09-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/092321.pdf,2026-12-08
+2021-09-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/093021.pdf,2026-12-08
+2021-10-07,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/100721.pdf,2026-12-08
+2021-10-14,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/101421.pdf,2026-12-08
+2021-10-21,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/102121.pdf,2026-12-08
+2021-10-28,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/102821.pdf,2026-12-08
+2021-11-04,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/110421.pdf,2026-12-08
+2021-11-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/111021.pdf,2026-12-08
+2021-11-18,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/111821.pdf,2026-12-08
+2021-11-24,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/112421.pdf,2026-12-08
+2021-12-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/120221.pdf,2026-12-08
+2021-12-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/120921.pdf,2026-12-08
+2021-12-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/121621.pdf,2026-12-08
+2021-12-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/122321.pdf,2026-12-08
+2021-12-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2021/123021.pdf,2026-12-08
+2022-01-06,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/010622.pdf,2026-12-08
+2022-01-13,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/011322.pdf,2026-12-08
+2022-01-20,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/012022.pdf,2026-12-08
+2022-01-27,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/012722.pdf,2026-12-08
+2022-02-03,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/020322.pdf,2026-12-08
+2022-02-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/021022.pdf,2026-12-08
+2022-02-17,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/021722.pdf,2026-12-08
+2022-02-24,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/022422.pdf,2026-12-08
+2022-03-03,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/030322.pdf,2026-12-08
+2022-03-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/031022.pdf,2026-12-08
+2022-03-17,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/031722.pdf,2026-12-08
+2022-03-24,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/032422.pdf,2026-12-08
+2022-03-31,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/033122.pdf,2026-12-08
+2022-04-07,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/040722.pdf,2026-12-08
+2022-04-14,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/041422.pdf,2026-12-08
+2022-04-21,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/042122.pdf,2026-12-08
+2022-04-28,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/042822.pdf,2026-12-08
+2022-05-05,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/050522.pdf,2026-12-08
+2022-05-12,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/051222.pdf,2026-12-08
+2022-05-19,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/051922.pdf,2026-12-08
+2022-05-26,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/052622.pdf,2026-12-08
+2022-06-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/060222.pdf,2026-12-08
+2022-06-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/060922.pdf,2026-12-08
+2022-06-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/061622.pdf,2026-12-08
+2022-06-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/062322.pdf,2026-12-08
+2022-06-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/063022.pdf,2026-12-08
+2022-07-07,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/070722.pdf,2026-12-08
+2022-07-14,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/071422.pdf,2026-12-08
+2022-07-21,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/072122.pdf,2026-12-08
+2022-07-28,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/072822.pdf,2026-12-08
+2022-08-04,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/080422.pdf,2026-12-08
+2022-08-11,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/081122.pdf,2026-12-08
+2022-08-18,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/081822.pdf,2026-12-08
+2022-08-25,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/082522.pdf,2026-12-08
+2022-09-01,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/090122.pdf,2026-12-08
+2022-09-08,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/090822.pdf,2026-12-08
+2022-09-15,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/091522.pdf,2026-12-08
+2022-09-22,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/092222.pdf,2026-12-08
+2022-09-29,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/092922.pdf,2026-12-08
+2022-10-06,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/100622.pdf,2026-12-08
+2022-10-13,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/101322.pdf,2026-12-08
+2022-10-20,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/102022.pdf,2026-12-08
+2022-10-27,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/102722.pdf,2026-12-08
+2022-11-03,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/110322.pdf,2026-12-08
+2022-11-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/111022.pdf,2026-12-08
+2022-11-17,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/111722.pdf,2026-12-08
+2022-11-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/112322.pdf,2026-12-08
+2022-12-01,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/120122.pdf,2026-12-08
+2022-12-08,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/120822.pdf,2026-12-08
+2022-12-15,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/121522.pdf,2026-12-08
+2022-12-22,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/122222.pdf,2026-12-08
+2022-12-29,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2022/122922.pdf,2026-12-08
+2023-01-05,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/010523.pdf,2026-12-08
+2023-01-12,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/011223.pdf,2026-12-08
+2023-01-19,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/011923.pdf,2026-12-08
+2023-01-26,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/012623.pdf,2026-12-08
+2023-02-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/020223.pdf,2026-12-08
+2023-02-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/020923.pdf,2026-12-08
+2023-02-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/021623.pdf,2026-12-08
+2023-02-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/022323.pdf,2026-12-08
+2023-03-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/030223.pdf,2026-12-08
+2023-03-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/030923.pdf,2026-12-08
+2023-03-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/031623.pdf,2026-12-08
+2023-03-23,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/032323.pdf,2026-12-08
+2023-03-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/033023.pdf,2026-12-08
+2023-04-06,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/040623.pdf,2026-12-08
+2023-04-13,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/041323.pdf,2026-12-08
+2023-04-20,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/042023.pdf,2026-12-08
+2023-04-27,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/042723.pdf,2026-12-08
+2023-05-04,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/050423.pdf,2026-12-08
+2023-05-11,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/051123.pdf,2026-12-08
+2023-05-18,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/051823.pdf,2026-12-08
+2023-05-25,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/052523.pdf,2026-12-08
+2023-06-01,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/060123.pdf,2026-12-08
+2023-06-08,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/060823.pdf,2026-12-08
+2023-06-15,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/061523.pdf,2026-12-08
+2023-06-22,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/062223.pdf,2026-12-08
+2023-06-29,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/062923.pdf,2026-12-08
+2023-07-06,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/070623.pdf,2026-12-08
+2023-07-13,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/071323.pdf,2026-12-08
+2023-07-20,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/072023.pdf,2026-12-08
+2023-07-27,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/072723.pdf,2026-12-08
+2023-08-03,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/080323.pdf,2026-12-08
+2023-08-10,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/081023.pdf,2026-12-08
+2023-08-17,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/081723.pdf,2026-12-08
+2023-08-24,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/082423.pdf,2026-12-08
+2023-08-31,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/083123.pdf,2026-12-08
+2023-09-07,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/090723.pdf,2026-12-08
+2023-09-14,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/091423.pdf,2026-12-08
+2023-09-21,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/092123.pdf,2026-12-08
+2023-09-28,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/092823.pdf,2026-12-08
+2023-10-05,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/100523.pdf,2026-12-08
+2023-10-12,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/101223.pdf,2026-12-08
+2023-10-19,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/101923.pdf,2026-12-08
+2023-10-26,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/102623.pdf,2026-12-08
+2023-11-02,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/110223.pdf,2026-12-08
+2023-11-09,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/110923.pdf,2026-12-08
+2023-11-16,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/111623.pdf,2026-12-08
+2023-11-22,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/112223.pdf,2026-12-08
+2023-11-30,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/113023.pdf,2026-12-08
+2023-12-07,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/120723.pdf,2026-12-08
+2023-12-14,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/121423.pdf,2026-12-08
+2023-12-21,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/122123.pdf,2026-12-08
+2023-12-28,08:30,07:30,weekly_claims,release_page,https://oui.doleta.gov/press/2023/122823.pdf,2026-12-08

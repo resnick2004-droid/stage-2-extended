@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 
+from hook_file import install_hook
 from test_git_hook_verdicts import GIT, GIT_SH, LIMIT, clean_env
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -162,7 +163,7 @@ def make_repo(tmp: Path, hooks: Path | None = None, verified: bool = True, selec
     hk = common(r) / "hooks"
     hk.mkdir(exist_ok=True)
     for name in HOOKS:
-        shutil.copyfile(src / name, hk / name)
+        install_hook(hk / name, src=src / name)
     return r
 
 

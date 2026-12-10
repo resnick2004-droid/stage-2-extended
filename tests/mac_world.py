@@ -384,9 +384,11 @@ class World:
 
     def limit_push(self, size: int) -> None:
         """Q-258: origin refuses any pushed blob over `size` bytes, as GitHub refuses one over 100 MB (GH001)."""
+        from hook_file import install_hook        # beside this file (tests/)
+
         hook = self.origin / "hooks" / "pre-receive"
         hook.parent.mkdir(exist_ok=True)
-        hook.write_bytes(PRE_RECEIVE.encode())
+        install_hook(hook, data=PRE_RECEIVE.encode())       # Q-266: executable, as git needs off Windows
         (self.origin / "size_limit").write_text(f"{size}\n", encoding="utf-8")
 
     def branch_files(self, ref: str, repo: Path | None = None) -> dict[str, bytes]:

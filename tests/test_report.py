@@ -20,6 +20,7 @@ the problems it found; the test asserts there are none.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -32,6 +33,11 @@ pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "tests" / "report_cases.py"
+#: the cases that draw charts need matplotlib; a machine without it (the Mac: not among config/mac_packages.txt's
+#: pins, Q-266) skips them, and the tables-only page is the `no_matplotlib` case's, which runs everywhere
+HAS_MATPLOTLIB = importlib.util.find_spec("matplotlib") is not None
+needs_matplotlib = pytest.mark.skipif(not HAS_MATPLOTLIB,
+                                      reason="matplotlib is not installed here, so the page draws no charts (Q-266)")
 
 
 def run_case(case: str, tmp_path: Path) -> dict:
@@ -43,7 +49,9 @@ def run_case(case: str, tmp_path: Path) -> dict:
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
-@pytest.mark.parametrize("case", ["measures", "build", "build_monthly", "refusals", "stage2", "no_matplotlib", "memo"])
+@pytest.mark.parametrize("case", ["measures", pytest.param("build", marks=needs_matplotlib),
+                                  pytest.param("build_monthly", marks=needs_matplotlib), "refusals", "stage2",
+                                  "no_matplotlib", "memo"])
 def test_report_case(case, tmp_path):
     out = run_case(case, tmp_path)
     assert out["problems"] == [], json.dumps(out, indent=1)[:6000]

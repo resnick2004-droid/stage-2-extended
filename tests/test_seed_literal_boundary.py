@@ -289,3 +289,43 @@ def test_the_one_pass_occurrence_scans(tmp_path, monkeypatch, name):
     got = M._occurrences_of((seed, M.SEED_BLOCK[2]), list(files.values()))
     _check(_names(got[seed]))
     assert got[M.SEED_BLOCK[2]] == []
+
+
+# ------------------------------------------------------------------------------------------------ Q-266: one dialect
+#
+# The Mac's first parity run: H4's and F-13's `_git_hits` found no planted seed there (and so their scans of this tree
+# could not fail), because each handed git `\b(...)\b` under -E: git for Windows reads it with its own GNU regex,
+# macOS git with the system's POSIX one, where `\b` is no word boundary. `-w` already bounds the words, in git itself.
+# Every pattern these scans give git is plain POSIX ERE -- no backslash escape at all; the old pattern is refused.
+
+#: a GNU or Perl escape POSIX ERE does not define (`\b`, `\w`, `\s`, `\d`, `\<`, `\>`, ...); `\.`-style literals are fine
+_GNU_ESCAPE = __import__("re").compile(r"\\[bBwWsSdD<>`']")
+
+
+def _grep_patterns(mod, repo: Path) -> list[str]:
+    seen: list[list[str]] = []
+
+    class _Out:
+        stdout = ""
+
+    def record(*args, **kw):
+        seen.append(list(args))
+        return _Out()
+
+    real = mod._git
+    mod._git = record
+    try:
+        mod._git_hits(repo)
+    finally:
+        mod._git = real
+    return [a[a.index("-IlwE") + 1] for a in seen if a and a[0] == "grep"]
+
+
+@pytest.mark.parametrize("name", ["test_h4_draft", "test_f13_draft"])
+def test_the_git_patterns_are_posix_ere(tmp_path, name):
+    M = _load(name)
+    pats = _grep_patterns(M, tmp_path)
+    assert len(pats) == 1 and pats[0].startswith("(") and "|" in pats[0], pats
+    assert not _GNU_ESCAPE.search(pats[0]), pats                       # one dialect on every platform
+    assert _GNU_ESCAPE.search(M._BLOCK_RE)                              # the control: the old pattern is caught
+    assert pats[0] == M._BLOCK_RE.replace(r"\b", "")                   # the same alternation, unbounded by regex

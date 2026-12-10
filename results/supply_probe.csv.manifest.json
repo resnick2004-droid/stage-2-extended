@@ -1,0 +1,147 @@
+{
+  "columns": [
+    "section",
+    "schedule",
+    "bracket",
+    "sources",
+    "news_rule",
+    "period",
+    "measure",
+    "unit",
+    "value"
+  ],
+  "description": "Q-281 supply probe (exploratory, deciding nothing; no seed: nothing drawn, sides the triggers' own): trades a day and idle account-days by reason for five accounts under the operator's rules, the news rule read two ways (news_rule: operator, the primary, E-372 (6); library, for comparison), search years 2020-01-02 to 2023-12-29 only",
+  "exploratory": true,
+  "git_commit": "e36709559c1d12a16fa21025156dd6499a72f2b9",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "accounts": 5,
+    "band": "the caps alone (no design band: the probe sets no dollar risk)",
+    "caps": {
+      "cap_ticks": 4000,
+      "floor_ticks": 45
+    },
+    "configurations": 24,
+    "days": 1034,
+    "executions_walked": 11733,
+    "gap_minutes": 5,
+    "idle_rule": "supply_probe.idle_split",
+    "k_by_s1_session": {
+      "asia": 3.4043656189091984,
+      "evening": 7.221128627789818,
+      "london": 2.634581871802319,
+      "ny": 1.1273710111139714
+    },
+    "k_rule": "midpoint of S1's range [k_lo, k_hi] at its declared share",
+    "library_only_measures": [
+      "flatten_window_share"
+    ],
+    "mixes": {
+      "p14": [
+        "p14"
+      ],
+      "p14_rl3": [
+        "p14",
+        "rl3"
+      ]
+    },
+    "news_after_min": 5,
+    "news_before_min": 5,
+    "news_days": 311,
+    "news_readings": [
+      "operator",
+      "library"
+    ],
+    "news_sources": [
+      "bls_0830 (day_calendar.Sources.bls)",
+      "bea_gdp (config/calendar_bea_gdp_releases.csv)",
+      "fomc_minutes (config/calendar_fomc_minutes.csv)"
+    ],
+    "operator_news": {
+      "days": 332,
+      "rule": "E-372 (6) / E-374 (4): no entry in a Tier 1 window or within +-5 minutes of a scheduled release (BLS 08:30 ET, BEA GDP, FOMC statement, FOMC minutes); no BLS-day or closed window; no FOMC day out whole; positions held through a window",
+      "tier1": {
+        "adopted_by": "E-372 (6); E-373 (1)",
+        "after": 5,
+        "article": "13613539; 18515544",
+        "before": 5,
+        "cpi_nfp_ppi": 870,
+        "date_read": "2026-12-06",
+        "events": {
+          "cpi": "Consumer Price Index (CPI)",
+          "fomc_decision": "FOMC rate decision",
+          "fomc_press": "FOMC press conference",
+          "nfp": "Non Farm Payroll (NFP/Unemployment Rate)",
+          "ppi": "Producer Price Index (PPI)"
+        },
+        "fomc_decision": 1200,
+        "fomc_press": 1230,
+        "key": "tier1_news_window_bounds",
+        "status": "changed"
+      }
+    },
+    "p14": {
+      "entry": "market",
+      "latency": 5
+    },
+    "rl3": {
+      "cutoff_slot": 1290,
+      "kind": "pd",
+      "sessions": [
+        "ny_am"
+      ]
+    },
+    "routing": "longest_waiting",
+    "s1_git_commit": "15459135e8bb93aa105bf703a346931617eef35e",
+    "s1_sha256": "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6",
+    "s1_share": 0.95,
+    "schedules": {
+      "all_five": [
+        "evening",
+        "asia",
+        "london",
+        "ny_am",
+        "ny_pm"
+      ],
+      "ny_am": [
+        "ny_am"
+      ],
+      "ny_am_pm": [
+        "ny_am",
+        "ny_pm"
+      ]
+    },
+    "side_rules": {
+      "p14": "with_breakout",
+      "rl3": "fade"
+    },
+    "span": [
+      "2020-01-02",
+      "2023-12-29"
+    ],
+    "task": "Q-281",
+    "trades_routed": 25245,
+    "w_readings": [
+      1.0,
+      2.0
+    ],
+    "walk": "triggers.JOURNEY"
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q281-supply-probe",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q281-supply-probe"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "supply_probe.csv",
+  "rows": 3780,
+  "script": "scripts/supply_probe.py",
+  "seed": null,
+  "sha256": "a3d86ea32fd73541575894d8c23b6a84703ea7708660f6b76502f41ab49d5576",
+  "timestamp": "2026-12-09T12:16:03+00:00",
+  "variant_count": 24
+}

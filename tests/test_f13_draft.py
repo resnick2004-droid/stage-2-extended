@@ -411,10 +411,13 @@ def test_the_inherited_roles_exist_where_cited() -> None:
 
 _BLOCK_RE = r"\b(" + "|".join(str(s) for s in range(_PREFIX * 10, _PREFIX * 10 + 10)) + r")\b"
 _BLOCK_BYTES = re.compile(_BLOCK_RE.encode("ascii"))
+#: the same alternation for git, without `\b` (Q-266): macOS git reads -E with the system regex, where `\b` is no word
+#: boundary, so the scan found nothing there; `-w` is git's own word rule, the same on every platform
+_BLOCK_GIT_RE = _BLOCK_RE.replace(r"\b", "")
 
 
 def _git_hits(repo: Path) -> set[str]:
-    out = _git("grep", "-IlwE", _BLOCK_RE, cwd=repo, check=False).stdout
+    out = _git("grep", "-IlwE", _BLOCK_GIT_RE, cwd=repo, check=False).stdout
     return {line.strip() for line in out.splitlines() if line.strip()}
 
 
@@ -1485,8 +1488,9 @@ def test_e329_items_9_and_10_owed_with_their_owners(text: str) -> None:
     assert "it is H3-D's, built under H3-D's declaration" in items[9] and "E-326 (2)" in items[9]
     assert "**status: owed** (E-324 (3)): the merged code does not build it" in items[10]
     assert "Q-198 (E-255)" in items[10]
-    queue = (ROOT / "TASK_QUEUE.md").read_text(encoding="utf-8")
-    assert re.search(r"^\| Q-198 \| The sizing experiment", queue, re.M), "Q-198 is the queued m-8 experiment"
+    # the row stays on record: in the queue, or in its archive once closed (E-384's master reset closed Q-198)
+    queue = "".join((ROOT / f).read_text(encoding="utf-8") for f in ("TASK_QUEUE.md", "docs/archive/TASK_QUEUE_ARCHIVE.md"))
+    assert re.search(r"^\| Q-198 \| The sizing experiment", queue, re.M), "Q-198 is the m-8 experiment's row"
 
 
 def test_e329_the_scripts_the_reading_call_loads_by_path_are_on_the_line(text: str) -> None:
@@ -1707,6 +1711,10 @@ DATA_BESIDE = {
     "results/h4_(?P<kind>units|trades|readings)_(?:": "the licence guard's name pattern for H4-B's result files "
                                                       "(`extended/price_levels.py`, Q-243): it matches the names of "
                                                       "files the guard scans, and is no reading's input",
+    # Q-188d: `price_levels.H4C`'s anchored name pattern for H4-C's collection result, likewise never opened
+    r"results/h4_(?P<kind>w42)_input\.csv": "the licence guard's name pattern for H4-C's result file "
+                                            "(`extended/price_levels.py`, Q-188d): it matches the name of a file the "
+                                            "guard scans, and is no reading's input",
     # Q-247 item 7 (the Q-246 fix check's f-3): the widened scan's hits, f-strings and `tests/` paths
     "tests/price_level_allowlist.csv": "the licence guard's reviewed allowlist (`price_levels.ALLOWLIST_REL`, opened by "
                                        "`load_allowlist`): a review record the guard reads, no reading's input",

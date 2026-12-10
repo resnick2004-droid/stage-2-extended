@@ -71,15 +71,21 @@ def link(wt: Path, store: str) -> None:
     if os.name == "nt":
         subprocess.run(["cmd", "/c", "mklink", "/J", str(dst), str(src)], check=True, capture_output=True)
     else:
-        _exclude_store_links()
+        _exclude_store_links(wt)            # Q-266: the checkout's own repository, never one bound at import
         os.symlink(src, dst, target_is_directory=True)
 
 
-def _exclude_store_links(root: Path = ROOT) -> None:
+def _exclude_store_links(root: Path | None = None) -> None:
     """Q-229: off Windows a store is linked by a symbolic link, which git sees as a file, so `.gitignore`'s
     directory-only patterns (`vendor/stage2/data/bars/`) do not hide it and every checkout would read as untracked --
     at any commit, old ones included. The repository's own `info/exclude` (shared by every worktree, never committed)
-    gets each store's path without the trailing slash, once."""
+    gets each store's path without the trailing slash, once.
+
+    `root` is a tree of the repository (`link` passes the checkout it links into); None is `ROOT` read when called.
+    Q-266 (E-376 (3)): the default was `ROOT` bound when this module was imported, so a caller that re-pointed
+    `ROOT` (run_clean's tests, on a temporary repository) had the exclude written into the real repository's
+    `info/exclude` and its temporary checkout read as untracked -- every run_clean test on the Mac."""
+    root = ROOT if root is None else Path(root)
     common = Path(git("rev-parse", "--git-common-dir", cwd=root).strip())
     if not common.is_absolute():
         common = (root / common).resolve()
