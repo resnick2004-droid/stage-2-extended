@@ -26,7 +26,7 @@ pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records
 #: never carried), and a heavy-queue declaration (`H<n>_<name>`, H3's text on, the gatekeeper's pin condition)
 PIN = re.compile(r"`(prereg/(?:(?:F|RD)-\d+|H\d+_)[^`/]*\.md)` sha256 `([0-9a-f]{64})`")
 #: a declaration awaiting its pin row (its text final on a branch, its row the lead's): listed here until pinned
-AWAITING_PIN = ("prereg/H3_three_way.md",)
+AWAITING_PIN = ("prereg/H3_three_way.md", "prereg/F-15_trigger_screen_w1.md")
 
 #: pinned families whose judged-block line predates Q-194e's confinement, kept by name (their files are never edited)
 GRANDFATHERED_JUDGED_LINES = frozenset({"prereg/F-03_opening_timing.md"})

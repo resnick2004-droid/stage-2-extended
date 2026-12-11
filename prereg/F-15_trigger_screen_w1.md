@@ -1,10 +1,12 @@
-# F-15: the trigger screen on NQ's search years, read at w = 1 only (family TS, Q-296) -- draft
+# F-15: the trigger screen on NQ's search years, read at w = 1 only (family TS, Q-296)
 
-**Status: a draft (Q-296, 2026-12-10; revision round 1 of the red team's and the challenger's reads, and revision
-round 2 of the red team's re-read's minors, each by the lead's rulings of 2026-12-10), written on the text of
-`prereg/F-14_trigger_screen.md` (pinned by E-381) and changed where reading every bracket at w = 1 requires it (E-395 (3)) and where the lead's rulings on this draft's reviews require it;
-every change is listed in "Changes from F-14" below, with its reason. Nothing of it is built, run or read.** No bar has been read for it, no offer counted, no
-level computed and no outcome of any trade computed. It is pinned, if ever, by the sha256 of its LF text in a decision
+**Status: declared before anything of it is built or read (Q-296, 2026-12-10; revision round 1 of the red team's and
+the challenger's reads, and revision round 2 of the red team's re-read's minors, each by the lead's rulings of
+2026-12-10), written on the text of
+`prereg/F-14_trigger_screen.md` (pinned by E-381) and changed where reading every bracket at w = 1 requires it (E-395 (3)) and where the lead's rulings on its reviews require it;
+every change is listed in "Changes from F-14" below, with its reason.** It was reviewed as
+`prereg/DRAFT_F-15_trigger_screen_w1.md` (the challenger's brief, the red team's read and its full re-read, 2026-12-10). No bar has been read for it, no offer counted, no
+level computed and no outcome of any trade computed. It is pinned by the sha256 of its LF text in its decision
 row; nothing declared is edited after that, and a change is a new family under a new row. **It spends no k**: it never
 reads a session from 2024-01-02 on, which the reader refuses it (E-204; the held-out test's declaration takes NQ's one
 k, k = 13 the next). **F-14 stays pinned and on record and never runs** (E-395 (3)): its calibration did not pass
@@ -58,7 +60,7 @@ as trigger edge at w = 1.5 and 2 (E-395 (2)). The operator ruled: a new family t
      7; stream 8 W4's replicates); the declared statistic's pass-line checks: W1 and W2 at w = 1 x (2 rate levels + 1
      mean check) + W4's mean check = 3 + 3 + 1 = **7 checks** (F-14: 4 x 3 = 12); the mutations' reads: (i) and (iv)
      in W1, (ii) in W2, (iii) in W3, (v) and (vi) in W4, each at w = 1 = 2 + 1 + 1 + 2 = **6** (F-14: 2 + 1 + 1 + 2 =
-     6; this draft's revision round 1: 5, before mutation (vi) of change 16).
+     6; its draft's revision round 1: 5, before mutation (vi) of change 16).
    *Reason:* the counts follow the bracket set (change 1).
 3. **Section 9's null-mean argument restated for G = L, under any drift law** (sections 9, 10, 17). F-14's argument
    held only for a driftless price; this file's **pair argument** shows, on bars and with the walker's own rules, that a
@@ -106,7 +108,7 @@ as trigger edge at w = 1.5 and 2 (E-395 (2)). The operator ruled: a new family t
    enters the combined survey as declared inputs, labelled exposed, never credited, and the screen's variants are
    carried into that survey's count, here 124 -- supersedes F-14's later-exam clauses for this file too (sections 0,
    10, 13, 18 say where). *Reason:* the brief's item 6 ("everything else as F-14, including the reader purposes and
-   the news blocks"); a declaration cites the rulings in force when it is pinned.
+   the news blocks"); a declaration cites the rulings in force at its pin.
 10. **Section 19** records that the bracket set was chosen after F-14's synthetic calibration record was read (E-394,
     E-395), and the revision's choices after the reviews and the red team's synthetic scratch check; no market outcome
     was read. *Reason:* anything chosen after a look is labelled.
@@ -494,7 +496,7 @@ Every variant is traded the same way; only its offers, its entry and its bracket
   pinned by their git blob ids** (the fix check's f-1): `extended/resolution_range.py` at blob
   `b42f27ee9ac46f389676970187b4eae9d9f61118` and `scripts/f13_resolution_map.py` at blob
   `edc78302a8ba2e751913cf25f3fcf0fef31cd701`, the files as this text is written (master's E-374 commit aaaed2e and this
-  branch alike, and unchanged at b115878, this draft's base); a build whose files hash otherwise refuses stage A -- a resolution share, never read from
+  branch alike, and unchanged at b115878, its draft's base); a build whose files hash otherwise refuses stage A -- a resolution share, never read from
   `results/f13_resolution_map.csv`. The values are written in the freeze file (section 16), never typed here. **The
   target w = 1**: floor(1 x stop) whole ticks, the stop itself, so target and stop lie the same number of ticks from
   the fill (section 9 rests on it). **2 brackets** = 2 x 1. No breakeven move, no time stop, no partial exit.
@@ -1121,7 +1123,7 @@ The screen's readings draw nothing: the real path, no redraw, no bootstrap (its 
 roles**, one block: **the build's synthetic tests** (the positive control's driftless and drifted bars, the
 shift-invariance test's random walk) and **the calibration** (section 17's worlds W1 to W4, W1's pilot, W2's pilot, the
 null-mean pilot and their replicates). The integer is a fresh block **of eight digits** (the only form
-`ts_screen._block_from` reads) that the gatekeeper writes at the pin (the table below), found nowhere else (the house
+`ts_screen._block_from` reads) that the gatekeeper wrote at the pin (the table below), found nowhere else (the house
 search over every tree, ref and the vendored snapshot, its record in the pinning row), and excluding as well the red
 team's scratch keys of its F-15 review (`[424242017, k, j]`, k = 1 to 4 and 9, kept in no file outside that note) and
 the three-way seed module's blocks (`three_way_seeds.in_block`); **it is not F-14's block** (E-381): F-14's calibration has drawn that block's streams 2 to 7 and its record is on
@@ -1138,9 +1140,9 @@ its own disjoint index range, i = c R_0 + j**, c the cell's index in the order W
 unchanged, every key `[seed, stream, i]`; no other stream is drawn, and no role uses `[seed, stream]`
 alone. A failed calibration stays on record; no stream is changed to pass it.
 
-The seeds' table (one row: the block, then "the screen's one block: the build's synthetic tests (stream 1) and the
-calibration (streams 2 to 8), every key `[<block>, stream, i]`", the form `ts_screen.seed_block` reads) is written by
-the gatekeeper at the pin. No seed value is written in this draft.
+| seed | its role |
+|---|---|
+| 20262275 | the screen's one block: the build's synthetic tests (stream 1) and the calibration (streams 2 to 8), every key `[20262275, stream, i]` |
 
 ## 15. The cost and the machine (E-333's gate, before any plan)
 
@@ -1596,12 +1598,12 @@ failed record (a verifying manifest with `passed` false) and is refused.
   (section 14). That new calibration redraws, on a new block, a law whose w = 1 lines already passed on F-14's block
   (E-394) for F-14's pooled e_bar; with e_bal deciding, its W1 to W3 read a new statistic on that law, and W4 is new.
 - **The deciding statistic (e_bal), W4 and its sizes, the per-side line, the list's categories and the gap flag** were
-  chosen after the red team's and the challenger's reads of this draft and the red team's synthetic scratch check
+  chosen after the red team's and the challenger's reads of its draft and the red team's synthetic scratch check
   (exploratory, no result file, no bar), by the lead's rulings of 2026-12-10. No market outcome of any trigger was
   read for them.
 - **W4's flip at the year boundary and mutation (vi), the exposure columns (minutes held, minutes held over the stop,
   the year's drift), the calibration gate before run 1 and the note on the SE** were chosen after the red team's
-  re-read of this draft and its synthetic scratch checks (exploratory, no result file, no bar), by the lead's rulings
+  re-read of its draft and its synthetic scratch checks (exploratory, no result file, no bar), by the lead's rulings
   of 2026-12-10 (revision round 2, change 16). No market outcome of any trigger was read for them, and no sizing of the
   exposure channel from bars was made.
 
