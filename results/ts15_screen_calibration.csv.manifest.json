@@ -1,0 +1,108 @@
+{
+  "columns": [
+    "section",
+    "world",
+    "statistic",
+    "w",
+    "level",
+    "value",
+    "band_hi",
+    "band_lo",
+    "lower_tail",
+    "passes",
+    "R"
+  ],
+  "description": "",
+  "exploratory": false,
+  "git_commit": "6dde0df2807487f630629de9835a63e53931e7ff",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "R": 2000,
+    "R0": 2000,
+    "RP": 200,
+    "declaration_sha256": "984396bb6e69d9c30bc5c9b37467a78a1c2c9ec7a07e66fa07c9c2631d6a18d2",
+    "excluded": {
+      "W1|declared": 0,
+      "W1|r0_twice": 0,
+      "W1|unclustered": 0,
+      "W2|declared": 0,
+      "W2|week_shift": 0,
+      "W3|declared": 2,
+      "W3|normal_z": 2,
+      "W4|declared": 0,
+      "W4|half_balanced": 0,
+      "W4|pooled": 0
+    },
+    "fee": 0.37799999999999995,
+    "passed": true,
+    "peaks_mb": {
+      "12424": 192.41015625,
+      "7596": 191.0234375
+    },
+    "pilots": {
+      "W1": {
+        "share": 0.2967023611949462,
+        "spread": 1.0,
+        "steps": 2,
+        "trace": [
+          [
+            0,
+            2.0,
+            0.4908723539527191
+          ],
+          [
+            1,
+            1.0,
+            0.2967023611949462
+          ]
+        ],
+        "world": "W1"
+      },
+      "W2": {
+        "share": 0.4945245470208589,
+        "spread": 1.0,
+        "steps": 2,
+        "trace": [
+          [
+            0,
+            2.0,
+            0.7031826063831186
+          ],
+          [
+            1,
+            1.0,
+            0.4945245470208589
+          ]
+        ],
+        "world": "W2"
+      }
+    },
+    "seconds": 6234.549952999994,
+    "spreads": {
+      "W1": 1.0,
+      "W2": 1.0
+    },
+    "w4": {
+      "drift": 0.2,
+      "long": 0.7
+    },
+    "workers": 2
+  },
+  "prereg_id": "F-15",
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q296-calibration",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q296-calibration"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "ts15_screen_calibration.csv",
+  "rows": 85,
+  "script": "scripts/ts_screen.py",
+  "seed": 20262275,
+  "sha256": "ad62c28f0a85e3fb63374ee7fad2b6a4819e52f17ddf6b357b408d68f12124b4",
+  "timestamp": "2026-12-11T11:01:32+00:00",
+  "variant_count": null
+}

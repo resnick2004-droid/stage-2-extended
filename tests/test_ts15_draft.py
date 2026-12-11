@@ -378,7 +378,38 @@ def test_the_block_nowhere_else_tracked():
     assert r.returncode in (0, 1), r.stderr
     hits = {ln.strip() for ln in r.stdout.splitlines() if ln.strip()}
     assert "prereg/F-15_trigger_screen_w1.md" in hits                          # the scan finds the declaration
-    assert hits <= {"prereg/F-15_trigger_screen_w1.md", *DECLARED_USES}, sorted(hits)
+    # E-404: a result's manifest must record its seed (the results contract), so an F-15 result manifest may hold the
+    # block -- only as the value of its own `seed` field, with `prereg_id` F-15; a literal anywhere else in it still fails.
+    manifests = {h for h in hits if h.startswith("results/") and h.endswith(".manifest.json")}
+    for h in sorted(manifests):
+        assert _seed_only_in_manifest(ROOT / h, core), h
+    assert hits - manifests <= {"prereg/F-15_trigger_screen_w1.md", *DECLARED_USES}, sorted(hits)
+
+
+def _seed_only_in_manifest(path: Path, core: str) -> bool:
+    """True when the manifest is F-15's and the block appears only as its top-level `seed` value."""
+    import json
+
+    m = json.loads(path.read_text(encoding="utf-8"))
+    if m.get("prereg_id") != "F-15" or not re.fullmatch(f"({core})", str(m.get("seed"))):
+        return False
+    rest = dict(m)
+    rest.pop("seed")
+    return re.search(rf"\b({core})\b", json.dumps(rest)) is None
+
+
+def test_a_manifest_holding_the_block_outside_its_seed_field_is_refused(tmp_path):
+    core = "|".join(str(s) for s in SEED_BLOCK)
+    s0 = str(SEED_BLOCK[0])
+    ok = tmp_path / "ok.manifest.json"
+    ok.write_text('{"prereg_id": "F-15", "seed": ' + s0 + ', "parameters": {}}', encoding="utf-8")
+    assert _seed_only_in_manifest(ok, core)
+    for bad in ('{"prereg_id": "F-15", "seed": ' + s0 + ', "parameters": {"k": ' + s0 + '}}',
+                '{"prereg_id": "F-14", "seed": ' + s0 + '}',
+                '{"prereg_id": "F-15", "seed": 1, "note": "' + s0 + '"}'):
+        p = tmp_path / "bad.manifest.json"
+        p.write_text(bad, encoding="utf-8")
+        assert not _seed_only_in_manifest(p, core), bad
 
 
 def test_a_planted_second_literal_is_found():

@@ -116,3 +116,5 @@ results/h3a_a2_premises.csv,level,n,"n: the count of seed draws in the premise's
 results/ts_screen_calibration.csv,pair,100*w/level,"w (the bracket's reward-to-risk multiple, 1 or 2) over level (a test's significance level): extended/ts_calibration.py:373-380; F-14's calibration reads synthetic worlds only, never a bar (E-394)"
 docs/measurements/badprint/badprint_counts.csv,pair,100**_ticks/flagged,"a wick size in ticks (a difference of prices, never a level) over flagged (a count of bars): the bad-print diagnostic, docs/measurements/badprint/badprint_scan.py (E-398)"
 docs/measurements/badprint/badprint_counts.csv,pair,100*year/K,"year (a calendar year, 2020-2023) over K (the declared spike multiple, 10 or 20): the bad-print diagnostic, docs/measurements/badprint/badprint_scan.py (E-398)"
+
+results/ts15_screen_calibration.csv,pair,100*w/level,"w (the declared reward-to-risk, 1.0, F-15 section 2) over level (a declared test size, 0.05 or 0.01, F-15 section 17): two declared constants of a synthetic calibration, never a price (E-404)"

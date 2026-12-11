@@ -334,3 +334,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-11: F-15 pinned (E-400); Q-203c building in wt-levels (E-401).
 - 2026-12-11: Q-203c merged (per-phase w; red team stands with readings; five minors carried into Q-282); the F-15 build round running in wt-features; two commit-speed alarms recorded (E-402).
 - 2026-12-11: F-15's build merged (red team stands with readings; minors and four reporting items carried into Q-294b); the calibration clean run on run.lock (E-403).
+- 2026-12-11: F-15's calibration passed, audited holds with caveats (E-404); Q-294b building in wt-features; Q-282 building in wt-levels.
