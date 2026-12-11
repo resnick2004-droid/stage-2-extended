@@ -98,6 +98,21 @@ section). It needs A3 `one`; the protocol's funded leg carries the after's w. No
 nothing: the job, the route and the table are the one-w ones. The fast evaluator and the playbook refuse a per-phase
 design by name (no identity, no page line for it yet).
 
+**The job keys in the design (Q-203c's red team m-1; Q-282).** The per-phase w and A14 may ride in the design dict
+(`survey_parts.JOB_KEYS`), the survey's one channel for them, so every id and cache keyed on the design dict tells two
+designs apart that differ only there; `design_job` reads them (a keyword given as well must agree) and the route reads
+the design without them. A per-phase design needs the base's draws to hold each position to its own exit
+(`hold_to_own_exit` or `one_at_a_time`; m-6).
+
+**The DLL election (Q-282; `extended/dll_election.py`).** A14 `elected` (None or `none`: nothing added, master's job
+object for object): the verified entry `dll_offer_status` read (`dll_election.election_terms`), every evaluation and
+funded account of the path elected at the limit (`combine_account_cls`, and `funded_account_cls` over A18's class),
+the payout caps doubled on the path's rules (`dll_election.elected_rules`), the job's `dll_election` key (the replay
+wraps every account's draw in `dll_election.ElectedDraw`), and A17's funded goal at the doubled cap. A17 runs under the
+election (the Q-203b refusal replaced: its wrapper reads the elected account's own balance and cushion); under the
+Responsible Trading Program without the election it stays refused. The fast evaluator and the playbook refuse the
+election by name (no identity, no page line yet).
+
 **The stage-1 screen's evaluator (Q-238; E-326 (3), E-330).** `DesignRunner` carries the evaluator the declaration
 names (`EVALUATORS`; `survey_parts.make_runner`'s `evaluator` and `audit_spec`): `replay` -- `run_unit`, the route's
 replay above, **the default** -- or `fast`, which runs in `extended/survey_fast.py` (`run_units`: Q-237's vectorised
@@ -455,12 +470,15 @@ class DesignJob:
 
 
 def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, name: str = "survey",
-             phase_w: Any = None) -> tuple[dict[str, Any], Any, dict[str, str]]:
+             phase_w: Any = None, dll: Any = None) -> tuple[dict[str, Any], Any, dict[str, str]]:
     """(args, levers, provenance): the design's firm-path arguments on the base job (the module docstring).
-    `phase_w` (Q-203c) a w for each phase (`survey_route.phase_w_of`; None or one w for all: the one-w job unchanged)."""
+    `phase_w` (Q-203c) a w for each phase (`survey_route.phase_w_of`; None or one w for all: the one-w job unchanged).
+    `dll` (Q-282) A14, the DLL election (`dll_election.LEVELS`; None or `none`: the job unchanged)."""
+    from extended import dll_election as DE
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
+    from propedge.campaign.lockstep import CombineAccount, FundedAccount
     from propedge.campaign.protocols import Protocol
 
     for lever, cell in DECLARED_READINGS.items():
@@ -496,17 +514,30 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
         pw = SR.phase_w_of(phase_w, w)
     except SR.RouteRefused as e:
         raise RunnerRefused(str(e)) from e
+    holds = bool(base.draws.get("hold_to_own_exit")) or base.draws.get("one_at_a_time") is not None
+    if pw is not None and not holds:
+        raise RunnerRefused("REFUSED (Q-203c m-6): a per-phase w holds each position to its own exit -- a block's one "
+                            "exit_t is the evaluation's w's, so a funded trade at another w would close there "
+                            "(D-349, D-351): the base's draws need hold_to_own_exit or one_at_a_time (D-429)")
+    try:                                                         # Q-282: A14, the DLL election
+        a14 = DE.level(dll)
+        election = DE.election_terms(base.rules) if a14 == DE.ELECTED else None
+    except DE.ElectionRefused as e:
+        raise RunnerRefused(str(e)) from e
     a15, a17 = (SRP.one_cell(design.get(k, HELD_CELLS[k])) for k in WIRED)
     try:                                                         # Q-203b: A15 and A17 wired
         routing = routing_rule(a15, a5=a5)
         check_engine_rules()
         state = SRP.state_sizing(a17, a4=str(_lever(design, "A4")), a5=a5, tick_value=base.tick_value,
-                                rules=base.rules)
+                                rules=base.rules, election=election)
     except SRP.ReplayRefused as e:
         raise RunnerRefused(str(e)) from e
-    if state is not None and bool(getattr(base.conduct, "rtp", False)):
-        raise RunnerRefused("REFUSED (Q-203b): A17's room is the cushion at the trade; under the Responsible Trading "
-                            "Program a daily loss limit would bind the draw's barrier instead")
+    if state is not None and bool(getattr(base.conduct, "rtp", False)) and election is None:
+        raise RunnerRefused("REFUSED (Q-203b, Q-282): under the Responsible Trading Program a daily loss limit reaches "
+                            "the vendored accounts mid-path, unbound to A17's draw: A17 reads an account's cushion "
+                            "and balance under a daily loss limit only on the DLL election's accounts (A14 elected)")
+    if election is not None:                                     # Q-282: the elected classes, A18's inside
+        cls = DE.elected_class(FundedAccount if cls is None else cls, election.dll)
     tpd = _whole(trades_per_day, "trades_per_day", 1)
     params = dict(PROTOCOL_PARAMS)
     params["consistency_cap_exits"] = a3 == "cap"
@@ -517,7 +548,7 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
     except Exception as e:                                       # a tier-1 refusal of the protocol is a defect
         raise RunnerRefused(f"REFUSED: the design's protocol is refused: {e}") from e
     policy = policy_for(proto, a3) if pw is None else policy_for(proto, a3, pw, cls)
-    rules = base.rules
+    rules = base.rules if election is None else DE.elected_rules(base.rules, election)   # Q-282: the caps doubled
     path = dict(edge=0.0, rules=rules, initial_bankroll=float(base.initial_bankroll), max_concurrent_accounts=seats,
                 subscription=float(sub), billing_days=int(rules.billing_days), activation=float(act),
                 payout_lag_days=int(base.payout_lag_days), max_concurrent_combines=combines, max_total_accounts=None,
@@ -526,6 +557,8 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
                 record_trades=True, risk_policy=policy, purchase_budget=(budget, month_sessions()))
     if cls is not None:
         path["funded_account_cls"] = cls
+    if election is not None:                                     # Q-282: every evaluation bought carries the limit
+        path["combine_account_cls"] = DE.elected_class(CombineAccount, election.dll)
     draws = {"protocol": proto, **dict(base.draws), "sizing": base.sizing}
     if routing is not None:                                      # Q-203b: the base adds no keyword
         draws["routing_rule"] = routing
@@ -546,18 +579,41 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
         prov["S2"] = (f"per-phase w (Q-203c): the evaluation {pw.evaluation:g} (S2), the funded opening trade "
                       f"{pw.funded_open:g}, the funded trades after it {pw.funded_after:g} -- policy_for's balance "
                       "table, one trade an account a session")
+    if election is not None:                                     # Q-282: the base adds nothing
+        prov[DE.DESIGN_KEY] = f"elected (Q-282): {DE.TEXT} -- {election.source}"
     out = {"seed": int(base.seed), "draws": draws, "path": path}
     if state is not None:                                        # Q-203b: the base adds no key
         out["state_sizing"] = state
+    if election is not None:                                     # Q-282: the base adds no key
+        out["dll_election"] = election
     return out, lv, prov
+
+
+def _job_key(design: Mapping[str, Any], key: str, given: Any) -> Any:
+    """Q-203c m-1, Q-282: a job key's value -- the design's own (`survey_parts.JOB_KEYS`), or the keyword -- refused
+    when both are given and differ (the design dict is what the survey's caches and ids key on)."""
+    own = design.get(key)
+    if given is None:
+        return own
+    if own is not None and own != given:
+        raise RunnerRefused(f"REFUSED (m-1): the design carries {key} = {own!r} and the call {given!r}")
+    return given
 
 
 def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, side_rules: Mapping[str, Any],
                source_params: Mapping[str, Mapping[str, Any]], trades_per_day: int = 1,
-               phase_w: Any = None) -> DesignJob:
+               phase_w: Any = None, dll: Any = None) -> DesignJob:
     """The survey design's route (`survey_parts.expand` onto the route's space, then `survey_route.route`) and its job
     (`job_args`). `trades_per_day` is raised to the table's busiest day by `prepare`. `phase_w` (Q-203c) a w for each
-    phase, carried by the route and the job alike (None, or one w for all: the one-w job unchanged)."""
+    phase, carried by the route and the job alike (None, or one w for all: the one-w job unchanged). `dll` (Q-282)
+    A14, the DLL election (None or `none`: the job unchanged).
+
+    **The job keys in the design** (Q-203c's red team m-1): a design dict may carry each as a key of its own
+    (`survey_parts.JOB_KEYS`: `phase_w`, A14) -- the survey's only channel for them -- so every id and cache the survey
+    keys on the design dict (`search_space.design_id`: its table, prune and preparation caches) tells two designs that
+    differ only there apart. The route reads the design without them (`survey_parts.expand` drops them)."""
+    phase_w = _job_key(design, SP.PHASE_W_KEY, phase_w)
+    dll = _job_key(design, SP.DLL_KEY, dll)
     rd = SP.expand(rspace, design)
     rt = SR.route(rspace, rd, side_rules=side_rules, source_params=source_params, phase_w=phase_w)
     unused = sorted(k for k in rt.firm_levers if k not in RUNNER_MAP and k not in HELD_CELLS
@@ -568,7 +624,7 @@ def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, si
     if ws != [float(_lever(design, "S2"))]:
         raise RunnerRefused(f"REFUSED: the route's components read the w {ws}, not the design's one S2")
     args, lv, prov = job_args({**rt.firm_levers, "S2": design["S2"]}, base, trades_per_day=trades_per_day,
-                              phase_w=rt.phase_w)
+                              phase_w=rt.phase_w, dll=dll)
     return DesignJob(dict(design), rt, args, lv, prov, causal_min_rpc(rt, base.tick_value))
 
 
@@ -847,7 +903,8 @@ def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str]
                      fee_for_stop=fee_for_stop, tick_value=tick_value, market_entry_ticks=market_entry_ticks)
     if not len(table.trades):
         raise RunnerRefused("REFUSED: the design's route gives no trade on this history")
-    report = SR.check_policy_reads(checked, table)
+    fcls = job.args["path"].get("funded_account_cls")           # m-3: the probes at the path's own funded class
+    report = SR.check_policy_reads(checked, table, fcls)
     dates = tuple(str(d) for d in hist.days)
     facts = SR.facts(table, dates, tick_value=tick_value)
     blocks = _gate_blocks(table, dates, tick_value)

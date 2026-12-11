@@ -80,6 +80,9 @@ def run_units(prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], *
     if getattr(prep.table, "phase_w", None) is not None:
         raise RunnerRefused("REFUSED (Q-203c): the fast evaluator reads one w a design: a per-phase w has no identity "
                             "on the widened path")
+    if prep.args.get("dll_election") is not None:
+        raise RunnerRefused("REFUSED (Q-282): the fast evaluator runs no daily loss limit: the DLL election has no "
+                            "identity on the widened path")
     refuse_flip(prep.args["path"]["risk_policy"])
     if prep.policy_report is None:                   # `prepare` checked this very policy against the table (m2-7)
         raise RunnerRefused("REFUSED: the design was not prepared (its policy never checked against the table)")

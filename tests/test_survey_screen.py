@@ -29,6 +29,8 @@ import pytest
 
 from extended import survey_screen as SCR
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 import survey_world as W   # noqa: E402  (tests/ is on sys.path under pytest's rootdir)
 import survey_screen_world as SW   # noqa: E402
 

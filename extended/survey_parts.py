@@ -342,10 +342,21 @@ def slots_of(design: Mapping[str, Any]) -> dict[str, int]:
     return out
 
 
+#: Q-203c's red team m-1, Q-282: the design's job keys -- read by the runner (`survey_runner.design_job`), never by the
+#: route -- carried in the design dict so every id and cache keyed on it (`search_space.design_id`) tells two designs
+#: that differ only there apart: the per-phase w (a mapping of `survey_route.PHASE_NAMES`) and A14, the DLL election
+PHASE_W_KEY = "phase_w"
+DLL_KEY = "A14"
+JOB_KEYS = (PHASE_W_KEY, DLL_KEY)
+
+
 def expand(rspace: SS.Space, design: Mapping[str, Any]) -> dict[str, Any]:
     """The survey's design on the route's space, without the survey space's own check (`to_route`'s second half):
-    every on slot's S2 the design's one w, each held lever at its declared cell; the route's space must admit it."""
+    every on slot's S2 the design's one w, each held lever at its declared cell; the route's space must admit it. The
+    job keys (`JOB_KEYS`) are the runner's, not the route's: dropped here."""
     out = {k: v for k, v in design.items() if k != "S2"}
+    for k in JOB_KEYS:
+        out.pop(k, None)
     if "A18" in design and design["A18"] is None and "A18" in rspace.names():
         if design.get(CONDITIONAL["A18"][0]) == CONDITIONAL["A18"][1]:
             raise SR.RouteRefused("REFUSED (a defect of survey_parts.expand): A18 is None on a Standard-path design")

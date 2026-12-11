@@ -35,9 +35,11 @@ unchanged. Its inputs:
 * the room is **the cushion at the trade** -- the account's balance less its floor just before it, the value the
   engine passes the draw (`cushion`), so causal; the floor is the one in force at the session's start (Topstep's
   floors trail at the close, `lockstep.py` 515, 784, so it holds through the session) and the balance is that floor
-  plus the cushion. The cushion is the room only where no daily loss limit binds the draw's barrier: the job refuses
-  A17 under the Responsible Trading Program (`survey_runner.job_args`), the only source of a limit on Topstep's
-  accounts here (`lockstep.py` 385, 2088, 2149);
+  plus the cushion. The cushion is the room only where no daily loss limit binds the draw's barrier. **Under the DLL
+  election** (Q-282, below) the engine hands the draw the nearer of the two barriers, so the wrapper reads the
+  account's own balance and cushion instead (`bind_elected`: the elected account binds itself to its draw); A17 under
+  the Responsible Trading Program without the election stays refused (`survey_runner.job_args`: its limit reaches the
+  vendored accounts mid-path, unbound, `lockstep.py` 385, 2088, 2149);
 * the start room and the goal are the mode's (`modes_terms`, `modes_rules`): in the evaluation the room at the start
   (`start_room`) and the Combine's profit target; when funded the room at activation and `b*` (`modes_rules.b_star`,
   the payout path's), each checked against the engine's rules (`rules.profit_target`, `rules.mll`,
@@ -52,6 +54,19 @@ cushion. **On funded accounts nothing cuts it to the cushion**: the `target` rul
 trade may risk more than the cushion, as the base's own funded trades may; the race settles it at the floor net of the
 stop-side cost (E-237). Whether the funded leg is room-capped under A17 is Q-282's to rule (a declared change of the
 registered sizing), not this module's.
+
+**A17 under the DLL election (Q-282; `extended/dll_election.py`).** Each account's draw is wrapped once more, outside
+A17's (`dll_election.ElectedDraw`), and the elected account binds both to itself. The rule's inputs are the account's
+balance and its cushion to the floor at the trade (exact: the engine's own `B - F`), and the trade's dollar risk is at
+most min(the cushion, the day's room -- the limit less the day's realised loss), the binding room the engine hands the
+draw: on evaluations by the vendored room cap (D-313, which cuts to whole micros of the room it is handed, the binding
+one); on funded accounts **where the day's room binds** by the same cut, the funded kind room-capped for the call
+(`_day_cut`); where the floor's room binds on a funded account the registered sizing stands, as without the election
+(a funded account has no out-of-room end, so a cut to its cushion would leave one that can neither trade nor fail; the
+race settles it at the floor net of the stop-side cost, E-237). A trade the cut leaves at zero micros where the day's
+room binds ends the account's session (`ElectedDraw`), not the account. The funded goal b* is read at the doubled cap
+(`state_sizing(..., election=)`). The router asks `can_take` at the session's start, where the day's room is the whole
+limit.
 
 **One wrapper, two readers** (the lead's ruling): the same risk is applied when the draw is called (`__call__`, the
 cushion at the trade) and when the vendored router asks whether the account can take a trade (`can_take`, the D-318
@@ -125,6 +140,8 @@ A4_CONFIG = {"standard": "TS-S", "naf": "TS-N"}             # the evaluation's p
 A5_MODE = {"standard": "TS/std", "consistency": "TS/con"}   # the funded payout path (RD-05 2.2)
 KINDS = ("combine", "funded")
 TICK_TOL = 1e-9
+#: Q-282: the day's room binds where the account's cushion exceeds it by more (`dll_election.EPS`)
+DLL_EPS = 1e-9
 
 
 def one_cell(cell: Any) -> Any:
@@ -148,6 +165,7 @@ class StateSizing:
     tick_value: float
     terms: Mapping[str, StateTerms]
     firm: str = STATE_FIRM
+    elected: bool = False                     # Q-282: the terms are the DLL election's (b* at the doubled cap)
 
     def __post_init__(self) -> None:
         if self.rule not in LS.declared("state_rules") or self.rule == STATE_BASE:
@@ -173,10 +191,13 @@ class StateSizing:
         return StateSizedDraw(draw, self)
 
 
-def state_sizing(a17: Any, *, a4: str, a5: str, tick_value: float, rules: Any = None) -> StateSizing | None:
+def state_sizing(a17: Any, *, a4: str, a5: str, tick_value: float, rules: Any = None,
+                 election: Any = None) -> StateSizing | None:
     """A17's sizing for a job (None for `none`, the base: no wrapper). The terms are the modes' (`modes_terms`,
     `modes_rules`): the evaluation's profit target and start room at the price path `a4`, the funded path `a5`'s b*
-    and room at activation; with `rules` (the engine's), each checked against it."""
+    and room at activation; with `rules` (the engine's), each checked against it. Q-282: under the DLL election
+    (`election`, a `dll_election.Election`) the funded goal b* is read at the path's doubled cap -- the least balance
+    whose request reaches the cap the election allows."""
     a17 = one_cell(a17)
     if a17 not in LS.declared("state_rules"):
         raise ReplayRefused(f"REFUSED: A17 is one of {LS.declared('state_rules')} (E-261), got {a17!r}")
@@ -192,6 +213,10 @@ def state_sizing(a17: Any, *, a4: str, a5: str, tick_value: float, rules: Any = 
     if t.dll is not None or f.dll is not None:
         raise ReplayRefused("REFUSED: A17's room is the cushion at the trade; a mode with a daily loss limit "
                             "would race another barrier")
+    if election is not None:                             # Q-282: b* at the elected cap
+        import dataclasses as _dc
+
+        f = _dc.replace(f, cap=float(election.cap(a5)))
     terms = {"combine": StateTerms(float(t.target), float(MR.start_room(M.EVAL, t))),
              "funded": StateTerms(float(MR.b_star(f)["b_star"]), float(MR.start_room(M.FUNDED, f)))}
     if rules is not None:
@@ -200,7 +225,7 @@ def state_sizing(a17: Any, *, a4: str, a5: str, tick_value: float, rules: Any = 
         if any(abs(a - b) > 1e-9 for a, b in zip(got, want)):
             raise ReplayRefused(f"REFUSED: the engine's target, loss limit and funded start room {got} are not "
                                 f"the modes' {want}")
-    return StateSizing(a17, float(tick_value), terms)
+    return StateSizing(a17, float(tick_value), terms, elected=election is not None)
 
 
 def check_state_sizing(spec: Any) -> StateSizing | None:
@@ -208,6 +233,34 @@ def check_state_sizing(spec: Any) -> StateSizing | None:
     if spec is not None and not isinstance(spec, StateSizing):
         raise ReplayRefused(f"REFUSED: a job's state sizing is a StateSizing, got {type(spec).__name__}")
     return spec
+
+
+def check_election(args: Mapping[str, Any]) -> Any:
+    """Q-282: a job's DLL election (`dll_election`), None or an `Election` carried consistently -- the path's rules
+    with the doubled caps, its evaluation and funded classes elected at the election's limit, a state rule's terms the
+    election's -- and None exactly when none of them is; else refused."""
+    from extended import dll_election as DE
+
+    e = args.get("dll_election")
+    path = args.get("path", {})
+    classes = [path.get("combine_account_cls"), path.get("funded_account_cls")]
+    elected = [DE.is_elected(c) for c in classes]
+    st = args.get("state_sizing")
+    if e is None:
+        if any(elected) or (st is not None and getattr(st, "elected", False)):
+            raise ReplayRefused("REFUSED (Q-282): an elected account class or state rule on a job without the election")
+        return None
+    if not isinstance(e, DE.Election):
+        raise ReplayRefused(f"REFUSED (Q-282): a job's election is an Election, got {type(e).__name__}")
+    if not all(elected) or any(float(c.Q282_ELECTED_DLL) != e.dll for c in classes):
+        raise ReplayRefused("REFUSED (Q-282): the election's job carries an account class not elected at its limit")
+    rules = path.get("rules")
+    if rules is None or float(rules.std_cap) != e.std_cap or float(rules.cons_cap) != e.cons_cap:
+        raise ReplayRefused("REFUSED (Q-282): the election's job runs on rules without its doubled caps")
+    if st is not None and not getattr(st, "elected", False):
+        raise ReplayRefused("REFUSED (Q-282): the election's job carries a state rule whose terms are not the "
+                            "election's")
+    return e
 
 
 def state_level(spec: StateSizing | None) -> str:
@@ -228,6 +281,8 @@ class StateSizedDraw:
         object.__setattr__(self, "_inner", inner)
         object.__setattr__(self, "_spec", spec)
         object.__setattr__(self, "_floor", None)
+        object.__setattr__(self, "_acct", None)          # Q-282: the elected account (`bind_elected`)
+        object.__setattr__(self, "_dll", None)
         router, key = getattr(inner, "router", None), getattr(inner, "key", None)
         register = getattr(router, "register", None)
         if register is not None and key is not None:
@@ -250,6 +305,30 @@ class StateSizedDraw:
     def begin_session(self, balance: float, floor: float) -> None:
         object.__setattr__(self, "_floor", float(floor))
         object.__getattribute__(self, "_inner").begin_session(balance=balance, floor=floor)
+
+    def bind_elected(self, acct: Any, dll: float) -> None:
+        """Q-282: the DLL election's account (`dll_election.ElectedDraw.bind_account`): the rule reads its balance and
+        its cushion to the floor at the trade, and the funded leg is cut to the whole micros of the day's room where
+        that room binds (the module docstring's A17 under the election)."""
+        if not object.__getattribute__(self, "_spec").elected:
+            raise ReplayRefused("REFUSED (Q-282): an elected account under a state rule whose terms are not the "
+                                "election's (b* at the doubled cap)")
+        held = object.__getattribute__(self, "_acct")
+        if held is not None and held is not acct:
+            raise ReplayRefused("REFUSED (Q-282): one state-sized draw, one account: the draw is bound already")
+        object.__setattr__(self, "_acct", acct)
+        object.__setattr__(self, "_dll", float(dll))
+
+    def _day_cut(self, inner: Any, binds: bool) -> Any:
+        """Q-282: the funded leg's rule room-capped for the call where the day's room binds (the evaluation's is
+        already: D-313, `[combine]`); None where nothing changes. The rule to restore is returned."""
+        rule = inner.rule
+        if not binds or inner.kind != "funded" or rule.room_capped("funded"):
+            return None
+        import dataclasses as _dc
+
+        inner.rule = _dc.replace(rule, room_cap=tuple(sorted({*(rule.room_cap or ()), "funded"})))
+        return rule
 
     def _index(self, day: int, slot: int) -> tuple[int, int] | None:
         """(historical day, trade index) of the call, as the vendored draw finds them; None where it has no trade."""
@@ -281,6 +360,21 @@ class StateSizedDraw:
 
     def __call__(self, n: int, day: int, slot: int, cushion: Any, **kw: Any) -> Any:
         inner = object.__getattribute__(self, "_inner")
+        acct = object.__getattribute__(self, "_acct")
+        restore = None
+        if acct is not None and not kw.get("stretch") and self._index(day, slot) is not None:
+            # Q-282: the day's room cuts the trade where it is nearer than the floor (the funded leg's room cap for
+            # this call only, restored below)
+            room = float(np.asarray(cushion, dtype=float).ravel()[0])
+            restore = self._day_cut(inner, float(acct.B) - float(acct.F) > room + DLL_EPS)
+        try:
+            return self._sized(n, day, slot, cushion, **kw)
+        finally:
+            if restore is not None:
+                inner.rule = restore
+
+    def _sized(self, n: int, day: int, slot: int, cushion: Any, **kw: Any) -> Any:
+        inner = object.__getattribute__(self, "_inner")
         if kw.get("stretch"):
             raise ReplayRefused("REFUSED: A17 takes no D-368 second trade (no survey design uses it)")
         floor = object.__getattribute__(self, "_floor")
@@ -292,7 +386,11 @@ class StateSizedDraw:
         h, j = at
         room = float(np.asarray(cushion, dtype=float).ravel()[0])
         base = float(inner.target_risk)
-        risk = self._risk(h, j, floor + room, room)
+        acct = object.__getattribute__(self, "_acct")
+        if acct is None:
+            risk = self._risk(h, j, floor + room, room)
+        else:                                            # Q-282: the account's own state (the cut in __call__)
+            risk = self._risk(h, j, float(acct.B), float(acct.B) - float(acct.F))
         inner.target_risk = risk
         try:
             out = inner(n, day, slot, cushion, **kw)
@@ -311,11 +409,20 @@ class StateSizedDraw:
         inner = object.__getattribute__(self, "_inner")
         base = float(inner.target_risk)
         risk = self._risk(int(h), int(j), float(balance), float(balance) - float(floor))
+        restore, f = None, floor
+        dll = object.__getattribute__(self, "_dll")
+        if dll is not None:                              # Q-282: at the session's start the day's room is the limit
+            c = float(balance) - float(floor)
+            if c > dll + DLL_EPS:
+                f = float(balance) - dll
+                restore = self._day_cut(inner, True)
         inner.target_risk = risk
         try:
-            return bool(inner.can_take(h, j, balance, floor))
+            return bool(inner.can_take(h, j, balance, f))
         finally:
             inner.target_risk = base
+            if restore is not None:
+                inner.rule = restore
 
     def can_stretch(self, *a: Any, **k: Any) -> bool:
         raise ReplayRefused("REFUSED: A17 takes no D-368 second trade or collect phase")
@@ -325,8 +432,10 @@ class StateSizedDraw:
 
 
 def base_draw(draw: Any) -> Any:
-    """The vendored draw under any `StateSizedDraw`."""
-    while isinstance(draw, StateSizedDraw):
+    """The vendored draw under any `StateSizedDraw` (and, Q-282, any `dll_election.ElectedDraw`)."""
+    from extended import dll_election as DE
+
+    while isinstance(draw, (StateSizedDraw, DE.ElectedDraw)):
         draw = draw.wrapped_draw
     return draw
 
@@ -588,6 +697,17 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
                                                               counts, book)
         kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(state.wrap(ff(i, d))), unit, lane, outcome, log,
                                                              counts, book)
+    election = check_election(args)
+    if election is not None:                             # Q-282: the election's draw on every account's
+        from extended import dll_election as DE
+
+        def elect(draw):
+            return DE.ElectedDraw(draw if state is None else state.wrap(draw), election)
+
+        kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(elect(cf(i, d))), unit, lane, outcome, log, counts,
+                                                              book)
+        kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(elect(ff(i, d))), unit, lane, outcome, log, counts,
+                                                             book)
     LP.take_published()
     p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
                                   **kw, levers=lv)
@@ -625,6 +745,6 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
 
 __all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "STATE_FIRM", "STATE_BASE", "STATE_TEXT", "A4_CONFIG",
            "A5_MODE", "KINDS", "one_cell", "StateTerms", "StateSizing", "state_sizing", "check_state_sizing", "state_level",
-           "StateSizedDraw", "base_draw", "levers_of", "policy_rrs", "causal_offered",
+           "StateSizedDraw", "base_draw", "check_election", "DLL_EPS", "levers_of", "policy_rrs", "causal_offered",
            "check_offered", "check_shared", "VENDORED_D318", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate",
            "TIMED_SWITCHES", "window_draws", "check_vacuous", "draws_for_window"]

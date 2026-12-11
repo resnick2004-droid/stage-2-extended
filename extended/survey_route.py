@@ -1036,10 +1036,12 @@ def probe_states(start: float) -> list[tuple[str, dict[str, Any], str]]:
     return out
 
 
-def _check_phase_policy(policy: Any, rt_trades: RouteTrades, pw: PhaseW) -> dict[str, Any]:
+def _check_phase_policy(policy: Any, rt_trades: RouteTrades, pw: PhaseW, funded_cls: Any = None) -> dict[str, Any]:
     """Q-203c: the policy against the phases' w -- every trading leaf a strategy leaf asking for one of the phases' w,
     one trade an account a session (the opening is one trade), and its decision on every probe state (`probe_states`)
-    the w of that state's phase."""
+    the w of that state's phase. The probes stand at the start balance of the path's own funded class `funded_cls`
+    (A18's, or the election's; None the vendored account), the balance `survey_runner.policy_for` pivots its table on
+    (the Q-203c red team's m-3)."""
     reads = []
     for leaf, phases in _policy_leaves(policy):
         trading = not bool(getattr(leaf, "abandon", False)) and float(leaf.risk) > 0 and leaf.max_trades != 0
@@ -1061,7 +1063,7 @@ def _check_phase_policy(policy: Any, rt_trades: RouteTrades, pw: PhaseW) -> dict
         raise RouteRefused("REFUSED: no trading leaf of the policy reads the route's table: the design's trades would "
                            "never be taken")
     n = 0
-    for what, st, want in probe_states(funded_start_balance()):
+    for what, st, want in probe_states(funded_start_balance(funded_cls)):
         dec = policy.decide(st)
         if getattr(dec, "abandon", False) or str(getattr(dec, "source", "strategy")) != "strategy" \
                 or dec.rr is None or abs(float(dec.rr) - getattr(pw, want)) > RR_TOL:
@@ -1073,12 +1075,13 @@ def _check_phase_policy(policy: Any, rt_trades: RouteTrades, pw: PhaseW) -> dict
     return {"reads": reads, "flip_exempt": [], "w": pw.evaluation, "phase_w": pw.as_dict(), "probes": n}
 
 
-def check_policy_reads(policy: Any, rt_trades: RouteTrades) -> dict[str, Any]:
+def check_policy_reads(policy: Any, rt_trades: RouteTrades, funded_cls: Any = None) -> dict[str, Any]:
     """B-1 (b) and (c2): the policy's own leaves against each trade's own w (the module docstring). Returns the
-    leaves read and the flip leaves exempted; refuses otherwise. Q-203c: under a per-phase w, `_check_phase_policy`."""
+    leaves read and the flip leaves exempted; refuses otherwise. Q-203c: under a per-phase w, `_check_phase_policy`,
+    its probes at the start balance of the path's funded class `funded_cls` (None: the vendored account's)."""
     pw = getattr(rt_trades, "phase_w", None)
     if pw is not None:
-        return _check_phase_policy(policy, rt_trades, pw)
+        return _check_phase_policy(policy, rt_trades, pw, funded_cls)
     ws = own_ws(rt_trades)
     if len(ws) != 1:
         raise RouteRefused(f"REFUSED: the design's trades are read at the w {ws}: the own-w rule refuses a design whose "
@@ -1245,8 +1248,14 @@ def check_phase_rr(log: Sequence[Mapping[str, Any]], own: Mapping[tuple[int, int
         name = "evaluation" if acct[0] == "combine" else ("funded_open" if before == 0 else "funded_after")
         R = rec.get("R")
         if R is None or not abs(float(R) - want) <= RR_TOL:
+            why = ""
+            if name == "funded_after" and R is not None and abs(float(R) - pw.funded_open) <= RR_TOL:
+                why = (" -- the opening's w asked again after a booked trade: the policy knows the phase only from the "
+                       "balance, so a booked funded trade that netted exactly $0, trades that summed back to the start, "
+                       "or a net under half a cent under cents (risk_policy.account_state) leave the balance at the "
+                       "start; refused loud (m-5), never misread")
             raise RouteRefused(f"REFUSED (Q-203c): the engine read trade {key} on {acct} (after {before} booked) at R "
-                               f"{R!r}, not its phase's w ({name}, {want:g})")
+                               f"{R!r}, not its phase's w ({name}, {want:g}){why}")
         n[name] += 1
         if math.isfinite(float(rec.get("out", math.nan))):
             booked[acct] = before + 1
@@ -1269,7 +1278,11 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
     if levers is None and args.get("state_sizing") is not None:
         raise RouteRefused("REFUSED (Q-203b): A17's state rule is installed by the survey's replay (levers given); "
                            "the baseline mode's replay would drop it")
-    report = check_policy_reads(args["path"]["risk_policy"], rt_trades)
+    if levers is None and args.get("dll_election") is not None:
+        raise RouteRefused("REFUSED (Q-282): the DLL election's draw is installed by the survey's replay (levers "
+                           "given); the baseline mode's replay would drop it")
+    report = check_policy_reads(args["path"]["risk_policy"], rt_trades,
+                                funded_cls=args["path"].get("funded_account_cls"))
     own = own_rr(rt_trades, dates)
     tallies: list[dict[str, int]] = [dict() for _ in seed_indices]
 

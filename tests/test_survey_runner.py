@@ -196,7 +196,7 @@ def test_the_runner_reaches_the_engine_only_through_the_route():
     ("    facts = SR.facts(table, dates, tick_value=tick_value)",
      "    from extended import design_trades as DT\n    facts = DT.facts_for(table.trades, table.aux, dates)"),
     ("    rec, acct = SR.route_simulate(prep.table, prep.blocks,", "    acct = {}\n    rec = SRP.simulate(prep.blocks,"),
-    ("    report = SR.check_policy_reads(checked, table)", "    report = {}"),
+    ("    report = SR.check_policy_reads(checked, table, fcls)", "    report = {}"),
 ], ids=["facts-around-the-route", "engine-around-the-route", "policy-check-dropped"])
 def test_a_planted_bypass_fails_the_scan(old, new):
     src = RUNNER.read_text(encoding="utf-8")
