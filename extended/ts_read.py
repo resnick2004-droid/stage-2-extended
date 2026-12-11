@@ -15,7 +15,12 @@ reader's ledger):
   the clean run carries, under F-15 as pinned (its LF sha256 the pin rows carry and `ts_screen.DECLARATION_SHA256`); a
   `ts_rank` grant only with the freeze row (`ts_freeze.check_freeze_row`);
 * each grant and each finish is one line of the reader's ledger `results/read_ledger.jsonl` (`TSLedger`: the reader's
-  line with a `ts` field the door reads back), written before any bar, so a crash spends the read.
+  line with a `ts` field the door reads back), written before any bar, so a crash spends the read;
+* **the ranking read's once rule across checkouts** (the red team's B-1 on Q-294b): a clean run is a `git worktree` of
+  this repository, and its ledger copy is the commit's, so before the `ts_rank` line the door takes create-only
+  markers in the shared repository (`take_rank_markers`: `refs/s2x/ts-rank/<declaration id>` and
+  `refs/s2x/ts-rank/category/<category>`, one atomic `git update-ref --stdin` transaction of `create`s, which fails if
+  any exists). Every worktree and clean checkout sees them; nothing here deletes them.
 
 **What the freeze costs** (an interpretation, for the lead): the reader itself does not know these purposes, so a
 caller other than the door that names `ts_choose` reaches `read_bars` as any choice-block read would; the screen's
@@ -26,6 +31,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -166,5 +173,64 @@ class TSLedger:
                               "line") from None
 
 
-__all__ = ["TASK", "TS_CHOOSE", "TS_RANK", "TS_PURPOSES", "TS_SPANS", "TS_DECLARATION", "TS_LEDGER_KIND", "ts_span",
+# ------------------------------------------------------------------------------------------------ the markers (B-1)
+
+MARKER_ROOT = "refs/s2x/ts-rank"
+_SAFE = re.compile(r"[^A-Za-z0-9_.-]+")
+
+
+def norm_declaration(declaration: Any) -> str:
+    """A declaration's path in one form (the red team's m-10): forward slashes, lower case, no leading `./`."""
+    d = str(declaration).replace("\\", "/").strip()
+    while d.startswith("./"):
+        d = d[2:]
+    return d.lower()
+
+
+def declaration_key(declaration: Any) -> str:
+    """The marker's key of a declaration: its F- id (`F-15`) when its file name carries one, else its normalised stem."""
+    d = norm_declaration(declaration)
+    m = re.search(r"(?:^|/)(f-\d+)[_.]", d)
+    stem = m.group(1).upper() if m else Path(d).stem
+    return _SAFE.sub("_", stem) or "_"
+
+
+def rank_markers(declaration: Any, categories: Any) -> list[str]:
+    return ([f"{MARKER_ROOT}/{declaration_key(declaration)}"]
+            + [f"{MARKER_ROOT}/category/{_SAFE.sub('_', str(c)) or '_'}" for c in sorted(set(categories))])
+
+
+def _git(repo: Path, *a: str, stdin: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *a], cwd=str(repo), input=stdin, capture_output=True, text=True)
+
+
+def held_markers(repo: Path | str, declaration: Any, categories: Any) -> list[str]:
+    """The markers of `rank_markers` that exist in the repository `repo` belongs to."""
+    return [r for r in rank_markers(declaration, categories)
+            if _git(Path(repo), "show-ref", "--verify", "--quiet", r).returncode == 0]
+
+
+def take_rank_markers(repo: Path | str, declaration: Any, categories: Any) -> list[str]:
+    """Create every marker of `rank_markers` at HEAD in one transaction, refused (nothing created) if any exists: the
+    ranking read of the declaration and of each category is spent for every checkout of this repository."""
+    repo = Path(repo)
+    refs = rank_markers(declaration, categories)
+    held = held_markers(repo, declaration, categories)
+    if held:
+        raise JudgedBlockSealed(f"REFUSED (16 (f)): the ranking read is spent -- the repository holds {held} (a ts_rank "
+                                "read of this declaration or category was granted to a checkout of it: the once rule)")
+    head = _git(repo, "rev-parse", "--verify", "HEAD")
+    if head.returncode != 0:
+        raise JudgedBlockSealed("REFUSED (16 (f)): no HEAD to mark the ranking read at")
+    tx = "start\n" + "".join(f"create {r} {head.stdout.strip()}\n" for r in refs) + "prepare\ncommit\n"
+    r = subprocess.run(["git", "update-ref", "--stdin"], cwd=str(repo), input=tx.encode("utf-8"),
+                       capture_output=True)                     # bytes: no newline translation on Windows
+    if r.returncode != 0:
+        raise JudgedBlockSealed(f"REFUSED (16 (f)): the once-rule markers {refs} could not be created (one exists, or "
+                                f"git refused): {r.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return refs
+
+
+__all__ = ["TASK", "MARKER_ROOT", "norm_declaration", "declaration_key", "rank_markers", "held_markers",
+           "take_rank_markers", "TS_CHOOSE", "TS_RANK", "TS_PURPOSES", "TS_SPANS", "TS_DECLARATION", "TS_LEDGER_KIND", "ts_span",
            "ts_authorise", "TSLedger"]

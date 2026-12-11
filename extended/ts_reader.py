@@ -196,11 +196,13 @@ class LedgerDoor:
              what: str) -> Grant:
         """The once rule by declaration and by category (16 (f)); the run's recompute ledgered and finished first
         (16 (e)); the line written before any ranking-year bar, so a crash spends the read."""
+        from extended.ts_read import norm_declaration
+
         cats = tuple(sorted(set(categories)))
         for x in self._ledger:
             if x.get("purpose") != TSS.TS_RANK:
                 continue
-            if x.get("declaration") == declaration:
+            if norm_declaration(x.get("declaration")) == norm_declaration(declaration):     # the red team's m-10
                 raise TSReadRefused(f"REFUSED (16 (f)): the ledger already holds a ts_rank read of {declaration} "
                                     f"(run {x.get('run')}, status {x.get('status')}): the once rule")
             hit = sorted(set(cats) & set(x.get("categories") or ()))
@@ -215,12 +217,16 @@ class LedgerDoor:
             raise TSReadRefused("REFUSED (16 (e)): run 2's ts_choose recompute is not ledgered")
         if not done or any(g.run == run and g.purpose == TSS.TS_CHOOSE for g in self._open.values()):
             raise TSReadRefused("REFUSED (16 (e)): run 2's ts_choose recompute has not finished")
+        self._before_rank_line(declaration, cats, run)
         line = self._write(purpose=TSS.TS_RANK, declaration=declaration, categories=list(cats), run=run,
                            role="run2", status=START, what=what, freeze=freeze_rel, freeze_sha256=freeze_sha256)
         self._ranked_runs.add(run)
         g = _mint(TSS.TS_RANK, declaration, cats, run, "run2", line)
         self._open[line] = g
         return g
+
+    def _before_rank_line(self, declaration: str, categories: Sequence[str], run: str) -> None:
+        """After every check and before the ranking line: nothing here (`ReaderDoor` takes the shared markers)."""
 
     # -- bars
     def bars(self, grant: Grant, start: str, end: str) -> pd.DataFrame:
@@ -271,6 +277,14 @@ class ReaderDoor(LedgerDoor):
                         freeze_rel=freeze_rel, freeze_sha256=freeze_sha256)
         return super().rank(declaration=declaration, categories=categories, run=run, freeze_rel=freeze_rel,
                             freeze_sha256=freeze_sha256, what=what)
+
+    def _before_rank_line(self, declaration: str, categories: Sequence[str], run: str) -> None:
+        """The red team's B-1: the once rule across every checkout of this repository -- the create-only markers
+        (`ts_read.take_rank_markers`) taken after the door's checks and before the ranking line, refused if any
+        exists."""
+        from extended import ts_read as TS
+
+        TS.take_rank_markers(self.repo, declaration, categories)
 
     def bars(self, grant: Grant, start: str, end: str) -> pd.DataFrame:
         self._reading = grant

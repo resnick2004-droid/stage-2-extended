@@ -348,7 +348,7 @@ def run2(repo, choice_bars, rank_bars, *, door=None, variants=None, run="run2-te
         _scale(mp)
         return RN.run2(repo, door or make_door(choice_bars, rank_bars), fake_providers(),
                        writer_to(repo / run), read_params, run=run, freeze_rel=F_REL, run1_rel=R1_REL,
-                       manifest_rel=M1_REL, variants=variants, gate=GATE, variants_writer=fake_variants)
+                       manifest_rel=M1_REL, variants=variants, gate=GATE)
 
 
 def test_clean_run2_ranks_and_lists(run1_out, choice_bars, rank_bars, tmp_path):
@@ -641,6 +641,24 @@ def test_run1_reporting_items(run1_out):
             for y in TSS.CHOICE_YEARS:
                 ty = t[t["date"].astype(str).str[:4] == y]
                 assert r[f"{c}_sum_{y}"] == pytest.approx(ty[c].sum())
+    # the red team's m-5: every column within each volatility tercile, recomputed from the trade file
+    lo, hi = FZ.read_freeze(res["freeze"])["stage_a"]["terciles"]
+    tn = trades["trail_ny"].astype(float)
+    bands = {1: tn <= lo, 2: (tn > lo) & (tn <= hi), 3: tn > hi}
+    seen = 0
+    for _, r in frame[frame["trades"] > 0].iterrows():
+        t = trades["variant"] == r["variant"]
+        for k, m in bands.items():
+            tt = trades[t & m]
+            assert r[f"trades_t{k}"] == len(tt)
+            assert r[f"usd_nq_sum_t{k}"] == pytest.approx(tt["usd_nq"].sum())
+            if len(tt):
+                seen += 1
+                assert r[f"win_rate_t{k}"] == pytest.approx((tt["kind"] == "t").mean())
+                assert r[f"expectancy_r_t{k}"] == pytest.approx(tt["net_r"].mean())
+                for c in (f"e_bal_t{k}", f"se_t{k}", f"rr_t{k}"):
+                    assert c in frame.columns
+    assert seen > 0
     picks = {p["variant"] for p in FZ.read_freeze(res["freeze"])["picks"]}
     assert frame.loc[frame["variant"].isin(picks), "walk_net_n"].notna().all()
     assert frame.loc[~frame["variant"].isin(picks), "walk_net_r"].isna().all()
@@ -664,8 +682,24 @@ def test_run2_refuses_another_calibration(run1_out, choice_bars, rank_bars, tmp_
         _scale(mp)
         with pytest.raises(RN.RunRefused, match="by sha256"):
             RN.run2(repo, door, fake_providers(), writer_to(repo / "x"), read_params, run="run2-test",
-                    freeze_rel=F_REL, run1_rel=R1_REL, manifest_rel=M1_REL, gate=lambda: {"sha256": "f" * 64},
-                    variants_writer=fake_variants)
+                    freeze_rel=F_REL, run1_rel=R1_REL, manifest_rel=M1_REL, gate=lambda: {"sha256": "f" * 64})
+    assert door.ledger() == []
+
+
+def test_run2_refuses_a_changed_reference_route(run1_out, choice_bars, rank_bars, tmp_path):
+    """The red team's m-3: k*(1)'s reference route identity is frozen by run 1 (here none: the synthetic providers
+    have none), and run 2 refuses any other before any grant."""
+    from dataclasses import replace as dc_replace
+
+    repo = make_tree(tmp_path, run1_out)
+    assert "reference" in FZ.read_freeze(repo / F_REL) and read_params(repo / M1_REL)["reference"] is None
+    door = make_door(choice_bars, rank_bars)
+    prov = dc_replace(fake_providers(), reference=lambda: {"files": {"scripts/f13_pilot.py": "0" * 40}})
+    with pytest.MonkeyPatch.context() as mp:
+        _scale(mp)
+        with pytest.raises(RN.RunRefused, match="reference route"):
+            RN.run2(repo, door, prov, writer_to(repo / "x"), read_params, run="run2-test", freeze_rel=F_REL,
+                    run1_rel=R1_REL, manifest_rel=M1_REL, gate=GATE)
     assert door.ledger() == []
 
 
@@ -679,7 +713,5 @@ def test_run2_reporting_items(run1_out, choice_bars, rank_bars, tmp_path):
     assert (trades.groupby("variant").size().reindex(picks["variant"]).fillna(0).to_numpy()
             == picks["trades"].to_numpy()).all()
     assert {"walk_net_r", "walk_net_n", "r0_walked", "usd_mnq", "usd_nq"} <= set(picks.columns)
-    got = [v for v in VARIANT_ROWS if v["rows"] and v["rows"][0]["params"]["run"] == "run2-items"]
-    assert [r["params"]["variant"] for r in got[0]["rows"]] == list(picks["variant"])
-    assert [(r["params"]["role"], r["params"]["years"]) for r in got[0]["rows"]] == [
-        ("run2", ["2022"])] * len(picks)                 # the ranking half's years as `_scale` sets them (2022 alone)
+    # the lead's ruling on m-4: run 2 writes no variants-ledger row (its picks are among run 1's 124)
+    assert not [v for v in VARIANT_ROWS if v["rows"] and v["rows"][0]["params"]["run"] == "run2-items"]

@@ -27,11 +27,12 @@
 * **the counts** -- `resolution_range.session_counts` on the choice years' history at w = 1: per year, the trades and
   the flattened ones (any forced flatten, the gate as coded), with no news window (F-13's world's, `news_windows`
   none) and the screen's own day calendar;
-* **the share and the ceiling** -- **NY's two lever sessions' counts are pooled** before the share is read (an
-  interpretation: the screen keys its k by S1 session, so k*(1) is NY's whole session's; a ceiling per lever session
-  would leave NY without one whenever its afternoon flattens, whatever its morning does); `unresolved_share` over
-  2020 and 2021 (the larger of the pooled share and each year's), `k_ceiling` at K2's line; the same value for every
-  w of `TSS.WS` (w = 1 only).
+* **the share and the ceiling** -- per lever session, as `resolution_range`'s rule computes them (the lead's ruling on
+  the red team's m-2 of Q-294b: NY's `ny_am` and `ny_pm` are **not pooled**): `unresolved_share` over 2020 and 2021
+  (the larger of the overall share and each year's), `k_ceiling` at K2's line; the S1 session's k*(1) is the smallest
+  of its lever sessions' ceilings, and none when any of them has none (an interpretation: the screen keys k by S1
+  session, and a k above a lever session's ceiling is outside that session's resolved range); the same value for
+  every w of `TSS.WS` (w = 1 only).
 
 Nothing here reads a bar of its own: the history, the day kinds, the trailing ranges and the calendar come in from the
 runner's `ts_choose` read; nothing draws randomness.
@@ -104,10 +105,11 @@ def ceilings(k_range: Mapping[str, Sequence[float]], counts_at: Callable[[str, f
     ln = float(TSS.K2_FLAT_MAX if line is None else line)
     out: dict[tuple[str, float], float | None] = {}
     for s, kr in k_range.items():
-        c, _rows = ceiling_of((float(kr[0]), float(kr[1])), counts_at, lever_sessions(s, available), years=years,
-                              line=ln)
+        each = [ceiling_of((float(kr[0]), float(kr[1])), counts_at, (ls,), years=years, line=ln)[0]
+                for ls in lever_sessions(s, available)]
+        c = None if not each or any(x is None for x in each) else float(min(each))
         if log:
-            log(f"k*(1) {s}: {c}")
+            log(f"k*(1) {s}: {c} (lever sessions {each})")
         for w in ws:
             out[(s, float(w))] = c
     return out

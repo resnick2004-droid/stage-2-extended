@@ -217,6 +217,83 @@ def test_the_once_rule_by_category_over_the_reader_ledger(tmp_path, clean):
                what="rank")                                                      # control: a new category
 
 
+# ------------------------------------------------------------------------------------------------ B-1: the markers
+
+
+def _real_refs() -> str:
+    return subprocess.run(["git", "for-each-ref", "refs/s2x"], cwd=str(ROOT), capture_output=True, text=True).stdout
+
+
+def _rank_in(tree: Path, fsha: str, *, cats=("gap",), declaration=TSS.DECLARATION_REL):
+    door = TR.ReaderDoor(tree)
+    g = door.choose(declaration=TSS.DECLARATION_REL, run="run-t", role="recompute", what="recompute")
+    door.finish(g)
+    return door.rank(declaration=declaration, categories=list(cats), run="run-t",
+                     freeze_rel=f"results/{RN.FREEZE_NAME}", freeze_sha256=fsha, what="run 2")
+
+
+def test_the_once_rule_holds_across_two_checkouts_of_one_commit(tmp_path, clean):
+    """The red team's B-1: two `git worktree`s of the freeze row's commit (two clean checkouts, each with the
+    commit's own ledger copy): the first is granted ts_rank, the second is refused by the shared markers."""
+    before = _real_refs()
+    repo, fsha = _tree(tmp_path, freeze=True)
+    second = tmp_path / "second"
+    _git(repo, "worktree", "add", "-q", "--detach", str(second), "HEAD")
+    _rank_in(repo, fsha)
+    assert len(list(TS.TSLedger(second))) == 0                                 # the second copy holds no line
+    with pytest.raises(R.JudgedBlockSealed, match="ranking read is spent"):
+        _rank_in(second, fsha)
+    refs = _git(second, "for-each-ref", "--format=%(refname)", "refs/s2x").stdout.decode().split()
+    assert refs == ["refs/s2x/ts-rank/F-15", "refs/s2x/ts-rank/category/gap"]
+    assert [x["purpose"] for x in TS.TSLedger(second)] == ["ts_choose", "ts_choose"]   # no ts_rank line written
+    assert _real_refs() == before                                              # this repository untouched
+
+
+@pytest.mark.parametrize("planted,cats,refused", [
+    ("refs/s2x/ts-rank/F-15", ("gap",), True),                                 # the declaration's marker
+    ("refs/s2x/ts-rank/category/vwap", ("gap", "vwap"), True),                 # a category's marker
+    ("refs/s2x/ts-rank/category/vwap", ("gap",), False),                       # control: another category
+    ("refs/s2x/ts-rank/F-14", ("gap",), False),                                # control: another declaration
+])
+def test_a_planted_marker_is_refused(tmp_path, clean, planted, cats, refused):
+    repo, fsha = _tree(tmp_path, freeze=True)
+    _git(repo, "update-ref", planted, "HEAD")
+    if refused:
+        with pytest.raises(R.JudgedBlockSealed, match="ranking read is spent"):
+            _rank_in(repo, fsha, cats=cats)
+        assert len(_git(repo, "for-each-ref", "refs/s2x").stdout.decode().split("\n")) == 2   # nothing created
+    else:
+        _rank_in(repo, fsha, cats=cats)
+
+
+def test_the_markers_are_create_only(tmp_path):
+    repo, _ = _tree(tmp_path)
+    assert TS.take_rank_markers(repo, TSS.DECLARATION_REL, ["ext"]) == ["refs/s2x/ts-rank/F-15",
+                                                                         "refs/s2x/ts-rank/category/ext"]
+    for decl, cats in ((TSS.DECLARATION_REL, ["vsurge"]), ("prereg/F-99_x.md", ["ext"]),
+                       ("PREREG\\F-15_TRIGGER_SCREEN_W1.md", ["vsurge"])):
+        with pytest.raises(R.JudgedBlockSealed, match="spent"):
+            TS.take_rank_markers(repo, decl, cats)
+    assert TS.rank_markers("prereg\\F-15_trigger_screen_w1.md", ["gap"]) == TS.rank_markers(TSS.DECLARATION_REL,
+                                                                                                ["gap"])
+
+
+def test_the_declaration_is_normalised_in_the_once_rule(tmp_path, clean):
+    """The red team's m-10: a backslash and upper-case form of a declaration already ranked is refused."""
+    repo, _ = _tree(tmp_path)
+    door = TR.LedgerDoor(_fake_bars, TS.TSLedger(repo))
+    gc = door.choose(declaration="prereg/F-90_x.md", run="a", role="recompute", what="r")
+    door.finish(gc)
+    door.rank(declaration="prereg/F-90_x.md", categories=["gap"], run="a", freeze_rel="f", freeze_sha256="0",
+              what="rank")
+    door2 = TR.LedgerDoor(_fake_bars, TS.TSLedger(repo))
+    gc = door2.choose(declaration="prereg/F-90_x.md", run="b", role="recompute", what="r")
+    door2.finish(gc)
+    with pytest.raises(TR.TSReadRefused, match="once rule"):
+        door2.rank(declaration="PREREG\\F-90_X.md", categories=["ext"], run="b", freeze_rel="f",
+                   freeze_sha256="0", what="rank")
+
+
 # ------------------------------------------------------------------------------------------------ A2: the news windows
 
 
@@ -372,27 +449,32 @@ def _counts(table):
 
 
 def test_k_ceiling_hand_computed():
-    """k range (1, 2^23): the grid is 2^0 ... 2^23. ny_am flattens 4 of 100 in 2020 from k = 8; ny_pm 12 of 100 in
-    2021 from k = 16. Pooled: k = 8 gives 4 / 400 overall and 4 / 200 in 2020 (at most 0.05); k = 16 gives 2021's
-    12 / 200 = 0.06 (above), so k*(1) = 8. A 2022 count never enters."""
+    """Per lever session, as `resolution_range`'s rule computes it (the lead's ruling on m-2: not pooled), the S1
+    session's k*(1) the smallest. k range (1, 2^23): the grid is 2^0 ... 2^23. ny_am flattens 4 of 100 in 2020 from
+    k = 8 (0.04, at most 0.05: its ceiling 2^23); ny_pm 12 of 100 in 2021 from k = 16 (0.12: its ceiling 8); NY's k*(1)
+    is 8. A 2022 count never enters."""
     def table(ls, k):
         if ls == "ny_am":
             return {"2020": [100, 4 if k >= 8 else 0], "2021": [100, 0], "2022": [100, 100]}
         return {"2020": [100, 0], "2021": [100, 12 if k >= 16 else 0], "2022": [100, 100]}
 
-    ny = TC.lever_sessions("ny")
-    assert set(ny) == {"ny_am", "ny_pm"}
+    assert set(TC.lever_sessions("ny")) == {"ny_am", "ny_pm"}
     got = TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table), line=0.05)
     assert got[("ny", 1.0)] == pytest.approx(8.0)
     assert set(got) == {("ny", float(w)) for w in TSS.WS}
-    # one lever session alone (not pooled) reads 12 / 100 in 2021 from k = 16 too: the same here; pooled matters when
-    # one session's share is above the line and the pair's is not
+
+    # the pooling mutant: ny_pm flattens 7 of 100 in 2020 from k = 4, ny_am never. Per lever session ny_pm's ceiling
+    # is 2 and NY's k*(1) 2; the two pooled would read 7 / 200 = 0.035 and give 2^23
     def table2(ls, k):
         return {"2020": [100, 7 if (ls == "ny_pm" and k >= 4) else 0], "2021": [100, 0]}
 
-    assert TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table2), line=0.05)[("ny", 1.0)] == pytest.approx(2.0 ** 23)
-    assert TC.ceiling_of((1.0, 2.0 ** 23), _counts(table2), ("ny_pm",), years=TSS.CHOICE_YEARS,
-                         line=0.05)[0] == pytest.approx(2.0)
+    assert TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table2), line=0.05)[("ny", 1.0)] == pytest.approx(2.0)
+
+    # a lever session with no ceiling (its least k above the line) leaves its S1 session without one
+    def table3(ls, k):
+        return {"2020": [100, 10 if ls == "ny_pm" else 0], "2021": [100, 0]}
+
+    assert TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table3), line=0.05)[("ny", 1.0)] is None
     with pytest.raises(TC.CeilingRefused):
         TC.ceilings({"ny": (1.0, 2.0)}, _counts(table), years=("2022", "2023"))
     assert TC.ceilings({"ny": (1.0, 2.0)}, _counts(table), available=("london",))[("ny", 1.0)] is None
@@ -425,8 +507,68 @@ def test_production_ceilings_refuse_a_ranking_year_day():
         class hist:
             days = ("2021-12-31", "2022-01-03")
 
-    with pytest.raises((TR.RankingYearsRefused, RN.RunRefused)):
+    with pytest.raises(TR.RankingYearsRefused):
         RN._prod_ceilings(str(ROOT), D, {"ny": (1.0, 2.0)}, pd.DataFrame({"date": [], "day_kind": []}))
+
+
+def test_production_ceilings_end_to_end_on_synthetic_bars():
+    """The red team's m-8: `_prod_ceilings` itself (the blob check, the choice-year check, the day kinds from the
+    table, the trailing ranges, `counts_on`, `with_k` on a real one-component p14 route, the rule) on the synthetic
+    route world (tests/survey_route_world.py, 2021), against `resolution_range` read directly."""
+    import sys
+    from types import SimpleNamespace
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    import survey_route_world as RW
+
+    from extended import resolution_range as RES
+    from extended import survey_route as SR
+    from extended import triggers as T
+
+    b = RW.bars()
+    hist = T.History.from_bars(b)
+    cal = RW.fake_sources(b)
+    kw = RW.build_kw(hist, cal)
+    sp = RW.space()
+
+    def base_route():
+        d = RW.base_point(sp)
+        d = RW.with_slot(sp, d, "london.0", T1="p14", T4=5, T5="market", first=0, last=300, S1=1.0, S2=1.0)
+        for name in sp.names():
+            d.setdefault(name, None)
+        with RW.s1_loaded():
+            return SR.route(sp, d, side_rules=RW.SIDE_RULES, source_params={"rl3": RW.RL3_PARAMS})
+
+    rt0 = base_route()
+    ref = SimpleNamespace(route=lambda ls, k: TC.with_k(rt0, k), sessions=lambda: ("london",))
+    table = pd.DataFrame({"date": list(kw["day_kinds"]), "day_kind": list(kw["day_kinds"].values())})
+    kr = {"london": (0.5, 3.0)}
+    got = RN._prod_ceilings(str(ROOT), SimpleNamespace(hist=hist), kr, table, reference=ref, cal=cal,
+                            fee=kw["fee_for_stop"])
+    trail = SR.trailing(hist, day_kinds=kw["day_kinds"], cal=cal)
+    pts = []
+    for k in RES.k_grid(*kr["london"]):
+        c = RES.session_counts(TC.with_k(rt0, k), hist, trail=trail, ws=(1.0,), **kw)[1.0]
+        pts.append((k, RES.unresolved_share(c, TSS.CHOICE_YEARS)))
+    want = RES.k_ceiling(pts, TSS.K2_FLAT_MAX)
+    assert got[("london", 1.0)] == want
+    assert any(s is not None for _k, s in pts), "no trade on the grid: the check would be vacuous"
+    with pytest.raises(RN.RunRefused, match="day kinds"):
+        RN._prod_ceilings(str(ROOT), SimpleNamespace(hist=hist), kr, table.drop(columns="day_kind"), reference=ref,
+                          cal=cal, fee=kw["fee_for_stop"])
+
+
+def test_the_reference_identity_is_checked():
+    ident = RN.reference_identity(ROOT)
+    assert set(ident["files"]) == set(RN.REFERENCE_FILES) and all(ident["files"].values())
+    assert ident["files"]["extended/resolution_range.py"] == RN.REFERENCE_BLOBS["extended/resolution_range.py"]
+    RN.check_reference({"reference": ident}, json.loads(json.dumps(ident)))
+    bad = json.loads(json.dumps(ident))
+    bad["files"]["scripts/f13_pilot.py"] = "0" * 40
+    with pytest.raises(RN.RunRefused, match="reference route"):
+        RN.check_reference({"reference": ident}, bad)
+    with pytest.raises(RN.RunRefused, match="reference route"):
+        RN.check_reference({"reference": ident}, None)
 
 
 # ------------------------------------------------------------------------------------------------ B: reporting items

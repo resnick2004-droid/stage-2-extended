@@ -135,6 +135,7 @@ class Providers:
     rank_sessions: Callable[[], int]
     calendars: Any = None
     terms: Callable[[], Mapping[str, tuple[float, float]]] | None = None
+    reference: Callable[[], Mapping[str, Any]] | None = None
 
 
 class NotBuilt(RunRefused):
@@ -167,14 +168,72 @@ def _prod_trail(bars: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
+#: every file k*(1)'s reference route reads beyond the walk (the red team's m-3 on Q-294b): their blob ids, the supplied
+#: S1 reading's sha256, F-13's pilot coin seed and each lever session's route id go into run 1's manifest and the
+#: freeze file, and run 2 refuses a change
+REFERENCE_FILES = ("prereg/DRAFT_F-13_topstep_survey.md", "scripts/f13_resolution_map.py", "scripts/f13_pilot.py",
+                   "extended/resolution_range.py", "extended/ts_ceilings.py", "extended/survey_route.py",
+                   "extended/survey_parts.py", "extended/survey_runner.py", "extended/survey_seeds.py",
+                   "extended/search_space.py", "extended/design_trades.py", "extended/lever_space.py",
+                   "extended/s1_range.py", "extended/t7_forecast.py", "extended/triggers.py", "extended/walker.py")
+S1_SUPPLIED = "results/s1_range.csv"
+
+
+@lru_cache(maxsize=2)
+def _reference(root: str) -> tuple[Any, int]:
+    """The reference cell's builder (`ts_ceilings.Reference` from `f13_resolution_map.setup()`) and F-13's pilot coin
+    seed it re-draws the base from, built once a process."""
+    from extended import ts_ceilings as TC
+
+    env = TC.load_map_script(Path(root)).setup()
+    return TC.Reference.from_setup(env), int(env["seed"])
+
+
+def reference_identity(repo: Path | str, ref: Any = None, seed: int | None = None) -> dict[str, Any]:
+    """k*(1)'s reference route's identity: `REFERENCE_FILES`' blob ids (`git hash-object`), the supplied S1 reading's
+    sha256 (None when absent), the pilot coin seed, and each lever session's route id and provenance (`ref`'s)."""
+    root = Path(repo)
+    files = {}
+    for rel in REFERENCE_FILES:
+        r = subprocess.run(["git", "hash-object", rel], cwd=str(root), capture_output=True, text=True)
+        files[rel] = r.stdout.strip() if r.returncode == 0 else None
+    s1 = root / S1_SUPPLIED
+    routes = {}
+    if ref is not None:
+        for ls in ref.sessions():
+            rt = ref.route(ls, 1.0)
+            routes[ls] = {"design_id": str(rt.design_id), "provenance": {str(k): str(v) for k, v in
+                                                                          dict(rt.provenance).items()}}
+    return {"files": files, "s1_range_sha256": _sha_file(s1) if s1.is_file() else None,
+            "pilot_coin_seed": None if seed is None else int(seed), "routes": routes}
+
+
+def _prod_reference(repo: str | None) -> dict[str, Any]:
+    root = Path(repo or TSS.ROOT)
+    check_reference_blobs(root)
+    ref, seed = _reference(str(root))
+    return reference_identity(root, ref, seed)
+
+
+def check_reference(freeze: Mapping[str, Any], now: Mapping[str, Any] | None) -> None:
+    """Run 2: the reference route's identity is the one run 1 froze (the red team's m-3)."""
+    a = json.dumps(FZ._canon(freeze.get("reference")), sort_keys=True)
+    b = json.dumps(FZ._canon(now), sort_keys=True)
+    if a != b:
+        raise RunRefused("REFUSED (16 (e)): k*(1)'s reference route (its files, the S1 reading, the pilot coin seed or a "
+                         "lever session's route) is not the one run 1 froze")
+
+
 def _prod_ceilings(repo: str | None, data: Any, k_range: Mapping[str, tuple[float, float]],
-                   table: pd.DataFrame | None = None) -> Any:
+                   table: pd.DataFrame | None = None, *, reference: Any = None, cal: Any = None,
+                   fee: Callable[[int], float] | None = None) -> Any:
     """Production k*(1) (section 5, Q-294b; `extended.ts_ceilings`): the reference files checked by blob id first, then
     `resolution_range`'s rule on the reference design's walks of `data`'s history -- the choice years' bars of the
     `ts_choose` grant, every day checked against them -- with the day kinds of the screen's own day table (`table`),
     the screen's day calendar (`day_calendar.load_sources()`, as the trail table's), Stage 2's fee by stop and the
     walker's tick value and market entry ticks. `setup()` of the map script needs `results/s1_range.csv` (F-13's
-    space): a clean run is given it by `run_clean.py --supply`."""
+    space): a clean run is given it by `run_clean.py --supply`. `reference`, `cal` and `fee` are a test's (synthetic
+    bars, `tests/survey_route_world.py`'s route)."""
     from extended import day_calendar as DC
     from extended import survey_route as SR
     from extended import ts_calibration as CAL
@@ -187,12 +246,12 @@ def _prod_ceilings(repo: str | None, data: Any, k_range: Mapping[str, tuple[floa
     if table is None or "day_kind" not in table.columns:
         raise RunRefused("REFUSED: k*(1) needs the day table's day kinds")
     kinds = {str(d): str(k) for d, k in zip(table["date"].astype(str), table["day_kind"])}
-    cal = DC.load_sources()
+    cal = cal if cal is not None else DC.load_sources()
     trail = SR.trailing(data.hist, day_kinds=kinds, cal=cal)
-    ref = TC.Reference.from_setup(TC.load_map_script(root).setup())
+    ref = reference if reference is not None else _reference(str(root))[0]
     costs = W.Costs(0.0)
     counts_at = TC.counts_on(ref.route, hist=data.hist, cal=cal, day_kinds=kinds, trail=trail,
-                             fee_for_stop=CAL.stage2_fee, tick_value=float(costs.tick_value),
+                             fee_for_stop=fee or CAL.stage2_fee, tick_value=float(costs.tick_value),
                              market_entry_ticks=float(costs.market_entry_ticks))
     return TC.ceilings(k_range, counts_at, available=ref.sessions())
 
@@ -234,8 +293,9 @@ def production_providers(repo: Path | str | None = None) -> Providers:
     from extended import lever_space as LS
     from extended import ts_calibration as CAL
 
-    return Providers(_prod_trail, partial(_prod_ceilings, None if repo is None else str(repo)), _prod_context,
-                     LS.stop_caps, CAL.stage2_fee, _prod_rank_sessions)
+    r = None if repo is None else str(repo)
+    return Providers(_prod_trail, partial(_prod_ceilings, r), _prod_context, LS.stop_caps, CAL.stage2_fee,
+                     _prod_rank_sessions, reference=partial(_prod_reference, r))
 
 
 def windows_for(releases_ct: Iterable[tuple[int, int, str]], before: int, after: int) -> tuple[T.Window, ...]:
@@ -548,6 +608,20 @@ def _dollar_cols(trades: Sequence[Mapping[str, Any]], suffix: str) -> dict[str, 
     return out
 
 
+def _tercile_cols(tt: Sequence[Mapping[str, Any]], years: Sequence[str], k: int) -> dict[str, Any]:
+    """Section 12's columns within one volatility tercile (the red team's m-5): the trades, e_bal with its SE, the
+    pooled excess, the win rate, the realised reward-to-risk, the expectancy in R and the dollars."""
+    nan = float("nan")
+    b = _balanced_of(tt, years) if tt else None
+    out = {f"trades_t{k}": len(tt), f"e_bar_t{k}": _mean([float(t["excess"]) for t in tt]),
+           f"e_bal_t{k}": b.e_bal if b is not None and b.defined else nan,
+           f"se_t{k}": b.se if b is not None and b.defined else nan,
+           f"win_rate_t{k}": (sum(1 for t in tt if t["kind"] == "t") / len(tt)) if tt else nan,
+           f"rr_t{k}": _rr(tt), f"expectancy_r_t{k}": _mean([float(t["net_r"]) for t in tt])}
+    out.update(_dollar_cols(tt, f"_t{k}"))
+    return out
+
+
 def summary(v: TSS.Variant, trades: Sequence[Mapping[str, Any]], years: Sequence[str], *,
             terciles: Sequence[float] | None = None, drift: Mapping[str, float] | None = None) -> dict[str, Any]:
     """One variant's row on one half's years (the module docstring's result columns)."""
@@ -605,8 +679,7 @@ def summary(v: TSS.Variant, trades: Sequence[Mapping[str, Any]], years: Sequence
         lo, hi = float(terciles[0]), float(terciles[1])
         for k, (a, z) in enumerate(((-math.inf, lo), (lo, hi), (hi, math.inf)), start=1):
             tt = [t for t in trades if math.isfinite(float(t["trail_ny"])) and a < float(t["trail_ny"]) <= z]
-            row[f"trades_t{k}"] = len(tt)
-            row[f"e_bar_t{k}"] = _mean([float(t["excess"]) for t in tt])
+            row.update(_tercile_cols(tt, years, k))
     return row
 
 
@@ -966,6 +1039,7 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
     vs = list(variants) if variants is not None else TSS.variants()
     TSS.check_count([v.id for v in vs], [v.exposed for v in vs])
     calibration = _gate_of(gate)                                    # stage 0: before any grant or bar
+    reference = providers.reference() if providers.reference is not None else None      # m-3: before any bar
     g = door.choose(declaration=TSS.DECLARATION_REL, run=run, role="run1",
                     what=f"{TSS.DECLARATION_ID} run 1: stages A and B")
     bars = door.bars(g, TSS.CHOICE_START, TSS.CHOICE_END)
@@ -1024,13 +1098,13 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
     for col in ("walk_net_r", "walk_net_n", "r0_walked"):
         frame[col] = [beside[x][col] if x in beside else np.nan for x in frame["variant"]]
     payload = {"declaration": TSS.DECLARATION_REL, "declaration_sha256": TSS.DECLARATION_SHA256, "run": run,
-               "picks": frozen, "stage_a": sa}
+               "picks": frozen, "stage_a": sa, "reference": reference}
     fb, fsha = FZ.freeze_bytes(payload)
     params = {"prereg_id": TSS.DECLARATION_ID, "n_list": TSS.N_LIST, "freeze_sha256": fsha, "freeze_name": FREEZE_NAME,
               "stage_a": json.loads(json.dumps(FZ._canon(sa), sort_keys=True)), "variants": len(vs),
               "mode": "staged" if staged else "full", "variants_read": len(read),
               "picks": [p["variant"] for p in frozen], "run": run, "calibration": calibration,
-              "year_drift": drift}
+              "year_drift": drift, "reference": reference}
     if staged:                                          # the red team's m-8: booked for RL3's cutoff, never read
         cut_only = [v.id for v in vs if needs_cutoff(v) and v.id not in stage_of]
         params.update({"booked_for_cutoff_only": len(cut_only), "booked_for_cutoff_only_ids": cut_only,
@@ -1086,10 +1160,10 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
          read_params: Callable[[Path], Mapping[str, Any]], *, run: str, freeze_rel: str, run1_rel: str,
          manifest_rel: str, variants: Sequence[str] | None = None,
          log: Callable[[str], None] | None = None, workers: int = 1,
-         gate: Callable[[], Mapping[str, Any] | None] | None = None,
-         variants_writer: Callable[[Sequence[Mapping[str, Any]], Path], Any] | None = None) -> dict[str, Any]:
+         gate: Callable[[], Mapping[str, Any] | None] | None = None) -> dict[str, Any]:
     """Run 2 (section 16 item 4), in the module docstring's order; after (d), the calibration gate re-run and run 1's
-    manifest naming its record by sha256 (the red team's m-1), before any bar."""
+    manifest naming its record by sha256 (the red team's m-1), and k*(1)'s reference route unchanged since run 1 (m-3),
+    before any bar. It writes no variants-ledger row: its picks are among run 1's 124 (the lead's ruling on m-4)."""
     repo = Path(repo)
     pins = FZ.check_row(repo, freeze_rel, run1_rel, manifest_rel)                     # (a) to (d)
     freeze = FZ.read_freeze(repo / freeze_rel)
@@ -1099,6 +1173,7 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     run1 = pd.read_csv(repo / run1_rel, float_precision="round_trip")      # the red team's m-2
     FZ.check_run1_file(run1, params)                                                 # (e), the reads
     FZ.check_picks(FZ.run1_rows(run1), freeze)                                       # (e), the picks
+    check_reference(freeze, providers.reference() if providers.reference is not None else None)   # m-3
     by_id = {v.id: v for v in TSS.variants()}
     frozen = {p["variant"]: p for p in freeze["picks"]}
     asked = list(variants) if variants is not None else list(frozen)
@@ -1159,9 +1234,6 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
                                        "gap_flags": {r["variant"]: ST.gap_flag(r) for r in short},
                                        "year_drift": drift, "trades_name": RUN2_TRADES,
                                        "trades_sha256": _sha_file(tr_path)})
-    (variants_writer or _default_variants_writer)(
-        variant_rows([by_id[x] for x in asked], run=run, role="run2", years=TSS.RANK_YEARS, block=TSS.seed_block()),
-        Path(repo / manifest_rel).parent)
     door.finish(gr)                                     # a completed run's line; a crash leaves only its start
     return {"result": rp, "manifest": mp, "short_list": [r["variant"] for r in short], "frame": frame,
             "trades": tr_path}
@@ -1173,5 +1245,5 @@ __all__ = ["TASK", "SESSIONS", "REFERENCE_BLOBS", "RunRefused", "NotBuilt", "Pro
            "ASIDE_REASONS", "n_req", "pick_record", "check_pick_fields", "stage_a_static", "rl3_cutoffs", "stage_a",
            "setting_units", "book_units", "check_trade_session", "RUN1_TRADES", "RUN2_TRADES", "TRADE_DROPPED",
            "CALIBRATION_SIZES", "CALIBRATED_CODE", "contract_terms", "trade_dollars", "walk_net_r", "walk_net_beside",
-           "trades_frame", "variant_rows", "record_verdict", "check_calibrated_code", "check_same_calibration",
+           "trades_frame", "variant_rows", "record_verdict", "REFERENCE_FILES", "reference_identity", "check_reference", "check_calibrated_code", "check_same_calibration",
            "freeze_check", "run1", "run2"]
