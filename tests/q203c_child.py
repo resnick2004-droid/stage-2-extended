@@ -287,7 +287,7 @@ def mutants() -> dict:
         margs = {**prep.args, "path": {**prep.args["path"], "risk_policy": mp}}
         mprep = dataclasses.replace(prep, args=margs)
         res = {"policy_check": _refused(lambda: SR.check_policy_reads(mp, prep.table), SR.RouteRefused, "Q-203c")}
-        SR.check_policy_reads = lambda p, t: {"reads": ["bypassed"], "flip_exempt": [], "w": None}
+        SR.check_policy_reads = lambda p, t, **kw: {"reads": ["bypassed"], "flip_exempt": [], "w": None}
         try:
             try:
                 RC.unit(mprep)

@@ -221,7 +221,7 @@ def check_race() -> dict:
     real = SR.check_policy_reads
     planted = {"bypass_r1": RiskPolicy("p", Phase(combine=Leaf("c", 500.0, 1.0), funded=Leaf("f", 400.0, 1.0))),
                "bypass_none": RiskPolicy.from_protocol(proto, with_rr=False)}
-    SR.check_policy_reads = lambda policy, rt_trades: {"reads": ["planted"], "flip_exempt": [], "w": w}
+    SR.check_policy_reads = lambda policy, rt_trades, *a, **kw: {"reads": ["planted"], "flip_exempt": [], "w": w}
     try:
         for name, pol in planted.items():
             a2 = copy.deepcopy(args)

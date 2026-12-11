@@ -169,7 +169,15 @@ def route_table_keys(rt_trades: Any, *, years: Sequence[str], band: tuple[float,
     """The table keys of a design's `survey_route.RouteTrades` (its `trades` and `aux`, row for row): each from its
     function above, every trade read at its own w (`aux["rr"]`: its `o_<w>` kind, `flat` its own w's). An empty table
     gives supply 0, a gate refusal; the reference arm's `prepare` refuses the same design as a defect instead (the
-    module docstring's exception (b): the screen governs)."""
+    module docstring's exception (b): the screen governs).
+
+    **A per-phase table is refused by name** (Q-203c's red team m-2): its `flat` and the kind read at `aux["rr"]` are
+    the evaluation's w, so a funded trade at another phase's w would be keyed as if taken at the evaluation's -- until
+    the screen states per-phase keys."""
+    if getattr(rt_trades, "phase_w", None) is not None:
+        raise ScreenRefused("REFUSED (Q-203c m-2): the screen's unresolved_share and pair_share read every row at the "
+                            "evaluation's w (`flat`, the kind at aux['rr']); a per-phase table's funded trades are "
+                            "read at their own phase's w, which the screen does not state yet")
     t, a = rt_trades.trades, rt_trades.aux
     if not len(t):
         return {"supply": 0, "unresolved_share": 0.0, "stop_band": 0, "pair_share": 0.0}
