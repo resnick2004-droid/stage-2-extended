@@ -48,7 +48,7 @@ def context(trig: Any, day: str, i: int) -> T.DayContext:
     return T.DayContext(i, day, windows=NEWS)
 
 
-def ceilings(data: Any, kr: Mapping[str, tuple[float, float]]) -> dict[tuple[str, float], float]:
+def ceilings(data: Any, kr: Mapping[str, tuple[float, float]], table: Any = None) -> dict[tuple[str, float], float]:
     return {(s, w): 0.9 * kr[s][1] for s in kr for w in TSS.WS}
 
 

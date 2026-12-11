@@ -29,6 +29,7 @@ Nothing here reads a bar, a result or a record but the pinned declaration.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -102,28 +103,72 @@ def declaration_path(repo: Path | str | None = None) -> Path:
     return Path(repo or ROOT) / DECLARATION_REL
 
 
+@lru_cache(maxsize=16)
+def _read_at(path: str, mtime_ns: int, size: int) -> str:
+    return Path(path).read_text(encoding="utf-8")
+
+
+def read_cached(path: Path | str) -> str | None:
+    """A file's text read once a process while it is unchanged (keyed by its path, mtime and size: the red team's n-3);
+    None when it is absent."""
+    try:
+        st = Path(path).stat()
+    except FileNotFoundError:
+        return None
+    return _read_at(os.path.abspath(str(path)), int(st.st_mtime_ns), int(st.st_size))
+
+
 def declaration_text(repo: Path | str | None = None) -> str:
-    return declaration_path(repo).read_text(encoding="utf-8")
+    got = read_cached(declaration_path(repo))
+    if got is None:
+        raise FileNotFoundError(declaration_path(repo))
+    return got
 
 
 def lf_sha256(text: str) -> str:
     return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
-_PIN_ROW = re.compile(r"`" + re.escape(DECLARATION_REL) + r"` sha256 `([0-9a-f]{64})`")
+_HEX64 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])")
+_A_PATH = re.compile(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.(?:md|py|csv|json|jsonl|yaml|yml|txt|sha256)\b")
+
+
+def pin_shas(log_text: str) -> set[str]:
+    """Every sha256 the decision log pins this declaration at, in any form (the red team's n-2): within one table cell
+    (or one line outside a table), each 64-hex string that follows the declaration's path before any other path."""
+    out: set[str] = set()
+    for line in log_text.splitlines():
+        if DECLARATION_REL not in line:
+            continue
+        for cell in line.split("|"):
+            i = cell.find(DECLARATION_REL)
+            while i >= 0:
+                rest = cell[i + len(DECLARATION_REL):]
+                m = _A_PATH.search(rest)
+                seg = rest[:m.start()] if m else rest
+                out |= {h.lower() for h in _HEX64.findall(seg)}
+                i = cell.find(DECLARATION_REL, i + 1)
+    return out
 
 
 def check_pin(text: str, repo: Path | str | None = None) -> None:
     """The declaration read is the pinned one (the red team's m-6): its LF sha256 is E-400's pin (`DECLARATION_SHA256`),
     and every pin row of `DECISIONS.md` that names this file carries that same sha256 (a row pinning another refuses;
-    before the pin row is in the log the constant governs alone)."""
+    before the pin row is in the log the constant governs alone). Each (text, log) pair is checked once a process."""
+    prob = _pin_problem(text, read_cached(Path(repo or ROOT) / "DECISIONS.md"))
+    if prob:
+        raise ScreenRefused(prob)
+
+
+@lru_cache(maxsize=8)
+def _pin_problem(text: str, text_log: str | None) -> str | None:
     if lf_sha256(text) != DECLARATION_SHA256:
-        raise ScreenRefused(f"REFUSED: {DECLARATION_REL} does not hash to its pin (E-400)")
-    log = Path(repo or ROOT) / "DECISIONS.md"
-    if log.is_file():
-        other = sorted({h for h in _PIN_ROW.findall(log.read_text(encoding="utf-8")) if h != DECLARATION_SHA256})
+        return f"REFUSED: {DECLARATION_REL} does not hash to its pin (E-400)"
+    if text_log is not None:
+        other = sorted({h for h in pin_shas(text_log) if h != DECLARATION_SHA256})
         if other:
-            raise ScreenRefused(f"REFUSED: DECISIONS.md pins {DECLARATION_REL} at another sha256 {other[0][:12]}...")
+            return f"REFUSED: DECISIONS.md pins {DECLARATION_REL} at another sha256 {other[0][:12]}..."
+    return None
 
 
 def pinned_text(repo: Path | str | None = None) -> str:
@@ -309,7 +354,7 @@ def check_count(ids: Sequence[str], exposure: Sequence[bool] | None = None, *, t
         raise ScreenRefused("REFUSED (the count): every variant is exposed (section 2, section 6.9's column)")
 
 
-__all__ = ["TASK", "STAGED_BRACKET", "STAGED_TOP", "DECLARATION_REL", "DECLARATION_ID", "DECLARATION_SHA256", "CHOICE_START", "CHOICE_END",
+__all__ = ["TASK", "pin_shas", "read_cached", "STAGED_BRACKET", "STAGED_TOP", "DECLARATION_REL", "DECLARATION_ID", "DECLARATION_SHA256", "CHOICE_START", "CHOICE_END",
            "CHOICE_YEARS", "RANK_START", "RANK_END", "RANK_YEARS", "RANK_LOOKBACK_START", "HELDOUT_START",
            "CONFIRMATION_START", "TS_CHOOSE", "TS_RANK", "PURPOSES", "N_LIST", "K1_TRADES", "K2_FLAT_MAX", "K3_TOL",
            "K3_SHARE", "ONE_SIDED", "ACCOUNTS", "WS", "K_NAMES", "STREAMS", "STREAM_TESTS", "STREAM_W1_PILOT",

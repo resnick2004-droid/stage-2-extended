@@ -1,5 +1,6 @@
-"""Q-294, Q-296: F-15's trigger screen from the command line -- section 15's measurement (light), the calibration (the
-lead's clean run), run 1 and run 2 (refused until Q-294b gives the reader its purposes `ts_choose` and `ts_rank`).
+"""Q-294, Q-296, Q-294b: F-15's trigger screen from the command line -- section 15's measurement (light), the
+calibration (the lead's clean run), run 1 and run 2 (clean runs through the reader's `ts_choose` and `ts_rank`,
+`ts_reader.production()`), and the lead's freeze check of the calibration.
 
     python scripts/ts_screen.py measure [--workers 2] [--out <file.json>]
         # light: synthetic bars only (stream 1). Times a setting-session at its two brackets, run 1 on the synthetic
@@ -12,8 +13,10 @@ lead's clean run), run 1 and run 2 (refused until Q-294b gives the reader its pu
         # `results/ts_screen_calibration.csv` stays on record, never overwritten) -- a clean run under run.lock
         # (`extended.results.write_result` refuses otherwise); the fee is Stage 2's at the calibration's stop, read in
         # this process. Run 1 refuses until this record verifies and passed (`ts_runner.check_calibration`).
-    python scripts/ts_screen.py run1 --workers N [--staged]     # refused until Q-294b (the production door)
-    python scripts/ts_screen.py run2 --workers N                # refused until Q-294b and the freeze row
+    python scripts/ts_screen.py run1 --workers N [--staged]     # a clean run: the choice years under ts_choose
+        # (run_clean.py --supply results/s1_range.csv and the calibration record: F-13's space for k*(1), stage 0)
+    python scripts/ts_screen.py freeze-check                    # the lead's check before the freeze row (m-1)
+    python scripts/ts_screen.py run2 --workers N                # a clean run after the freeze row: ts_rank, once
 
 `--staged` is section 15's declared fallback (off by default), used only if the measured projection puts run 1 above
 48 hours; the record names the mode. `--workers` spreads independent units over processes (`extended.ts_pool`):
@@ -41,7 +44,7 @@ if str(ROOT) not in sys.path:
 from extended import procmem as PM  # noqa: E402
 from extended import ts_screen as TSS  # noqa: E402
 
-TASK = "Q-296"
+TASK = "Q-294b"
 I_MEASURE_BARS = 3000                 # stream 1 (the build's), the measurement's synthetic bars
 I_MEASURE_CAL = 3100                  # stream 1, the measurement's calibration units (3100 ... 3199)
 CHOICE_SESSIONS = 500                 # section 15's "about 500 choice-year sessions"
@@ -182,6 +185,58 @@ def calibrate(workers: int, R: int, R0: int, RP: int) -> None:
                      prereg_id=TSS.DECLARATION_ID)
 
 
+def _result_writer(df, name: str, params: dict):
+    from extended import results as RES
+
+    return RES.write_result(df, name, script="scripts/ts_screen.py", seed=TSS.seed_block(), parameters=params,
+                            prereg_id=TSS.DECLARATION_ID)
+
+
+def _read_params(p: Path) -> dict:
+    return dict(json.loads(Path(p).read_text(encoding="utf-8"))["parameters"])
+
+
+def _rel(name: str) -> str:
+    return f"results/{name}"
+
+
+def _run_id() -> str:
+    from extended import RUN_ID_ENV
+
+    run = os.environ.get(RUN_ID_ENV)
+    if not run:
+        raise SystemExit(f"REFUSED: run 1 and run 2 are clean runs ({RUN_ID_ENV} unset: scripts/run_clean.py sets it)")
+    return run
+
+
+def production_run1(workers: int, staged: bool) -> None:
+    """Run 1 in production: the reader's door, the production providers, the vendored writer; stage 0 is
+    `check_calibration` on this tree (no `gate` is passed: the red team's m-1)."""
+    from extended import ts_reader as TR
+    from extended import ts_runner as RN
+
+    out = RN.run1(TR.production(ROOT), RN.production_providers(ROOT), _result_writer, run=_run_id(),
+                  out_dir=ROOT / "results", workers=workers, staged=staged, log=_log)
+    _log(f"run 1 written: {out['result']}, the freeze file {out['freeze']} (sha256 {out['freeze_sha256']})")
+
+
+def production_run2(workers: int) -> None:
+    from extended import ts_reader as TR
+    from extended import ts_runner as RN
+
+    out = RN.run2(ROOT, TR.production(ROOT), RN.production_providers(ROOT), _result_writer, _read_params,
+                  run=_run_id(), freeze_rel=_rel(RN.FREEZE_NAME), run1_rel=_rel(f"{RN.RUN1_NAME}.csv"),
+                  manifest_rel=_rel(f"{RN.RUN1_NAME}.csv.manifest.json"), workers=workers, log=_log)
+    _log(f"run 2 written: {out['result']}")
+
+
+def production_freeze_check() -> None:
+    from extended import ts_runner as RN
+
+    got = RN.freeze_check(ROOT, _rel(f"{RN.RUN1_NAME}.csv.manifest.json"), _read_params)
+    _log(f"the calibration record verifies and run 1's manifest names it: {json.dumps(got)}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -195,6 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--R", type=int, default=2000)
     c.add_argument("--R0", type=int, default=2000)
     c.add_argument("--RP", type=int, default=200)
+    sub.add_parser("freeze-check")
     for name in ("run1", "run2"):
         r = sub.add_parser(name)
         r.add_argument("--workers", type=int, default=1)
@@ -209,10 +265,12 @@ def main(argv: list[str] | None = None) -> int:
         if a.R != 2000 or a.R0 != 2000 or a.RP != 200:
             raise SystemExit("REFUSED: section 17 fixes R = R_0 = 2,000 and R_P = 200 (never reduced for time)")
         calibrate(a.workers, a.R, a.R0, a.RP)
+    elif a.cmd == "freeze-check":
+        production_freeze_check()
+    elif a.cmd == "run1":
+        production_run1(a.workers, a.staged)
     else:
-        from extended import ts_reader as TR
-
-        raise SystemExit(TR.ProductionStub.WHY)
+        production_run2(a.workers)
     return 0
 
 

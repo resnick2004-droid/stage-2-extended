@@ -216,7 +216,7 @@ class LeakyExt(SRC.Ext):
 
 def test_the_harness_catches_a_leaky_source(data, bars, cal):
     xq, _ = thresholds(data)
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=r"\('src',"):          # the harness's own assertion (n-1)
         _invariance(data, bars, cal, LeakyExt(xq), "replace")
 
 
@@ -227,7 +227,7 @@ def test_a_one_bar_look_ahead_is_caught(data, bars, cal, name, which):
     """The red team's B-1 remedy 3: each bar-scanning source (and the p14 and rl3 wrappers) given a one-bar look-ahead
     (`leaky_bars`: at alert a it reads the bar stamped a) fails the harness, under replace and under delete."""
     src = gap_control(bars, cal) if name == "gap" else sources(data)[name]
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=rf"\('{name}',"):       # the harness's own assertion (n-1)
         _check_cuts(bars, cal, {name: src}, which, leaky_build(cal))
 
 

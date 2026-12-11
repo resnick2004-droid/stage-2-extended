@@ -26,7 +26,7 @@ index range on stream 1 (the red team's m-5):
 * 1000 to 1007: the worlds of the shape and mutation tests (W1 1000, W2 1001, W3 1006, W4 1007), the positive control
   (1002, its planted and null halves paired on one draw), the key test (1004, 1005);
 * 100 000 x (k + 1) + i: the small calibrations, every role k of `CAL.ROLES` on its own base (`TEST_ROLES`; the last
-  base 600 000, and i stays below 100 000);
+  base 700 000, and i stays below 100 000);
 * 900 000 + j: the pool's pilot units compared at one and two processes.
 The other modules' stream-1 cases lie outside these: tests/test_ts_sources.py 0 and 10 000 to about 46 000,
 tests/test_ts_runner.py 2000 and 2001, scripts/ts_screen.py's measurement 3000 and 3100 up.
@@ -99,6 +99,16 @@ def test_keys_by_stream():
         TSS.key(9, 0)
 
 
+def _w4_flips(w) -> tuple[bool, bool]:
+    """(the drift flips sign at the year boundary, the lean flips): the mean session move (08:30 to 15:20) above +40
+    ticks in 2020 and below -40 in 2021; the long share within (0.62, 0.78) in 2020 and (0.22, 0.38) in 2021."""
+    y = np.array([d[:4] for d in w.dates])
+    mv = (w.hist.c[:, CAL.LAST_IDX] - w.hist.o[:, CAL.FIRST_IDX]) / W.TICK
+    long20, long21 = (w.sides[y == "2020"] > 0).mean(), (w.sides[y == "2021"] > 0).mean()
+    return (bool(mv[y == "2020"].mean() > 40 and mv[y == "2021"].mean() < -40),
+            bool(0.62 < long20 < 0.78 and 0.22 < long21 < 0.38))
+
+
 def test_w4_drift_and_lean_flip_at_the_year_boundary(w4):
     """Section 17's W4: the drift +0.2 ticks a minute in 2020 and -0.2 in 2021, the calm sigma; the side long with
     probability 0.7 in 2020 and 0.3 in 2021, one draw a session; its sessions W1's."""
@@ -114,9 +124,15 @@ def test_w4_drift_and_lean_flip_at_the_year_boundary(w4):
     assert mv[y == "2020"].mean() > 40 and mv[y == "2021"].mean() < -40
     sd = np.nanstd(np.diff(w4.hist.c, axis=1), axis=1)
     assert sd.max() / sd.min() < 1.5                                     # no stressed state
-    # planted defects: an unflipped drift and an unflipped lean are what the checks above refuse
-    assert not (mv[y == "2021"].mean() > 40)
-    assert not (long21 > 0.62)
+    assert _w4_flips(w4) == (True, True)
+
+
+def test_the_w4_checks_refuse_an_unflipped_world(monkeypatch):
+    """The red team's m-5: an unflipped W4 (2021's sign that of 2020: the same drift and lean all through), built on the
+    same draw, is refused by the checks the flipped one passes."""
+    monkeypatch.setattr(CAL, "W4_SIGN", {"2020": 1, "2021": 1})
+    flat = CAL.make_world("W4", TSS.rng(TSS.STREAM_TESTS, I_W4))
+    assert _w4_flips(flat) == (False, False)
 
 
 def test_null_mean_cells_are_section_14s_three():
