@@ -26,7 +26,7 @@ from typing import Any, Callable, Sequence
 
 from extended import procmem as PM
 
-TASK = "Q-294"
+TASK = "Q-296"
 _STATE: dict[str, Any] = {}
 _THREADS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
 

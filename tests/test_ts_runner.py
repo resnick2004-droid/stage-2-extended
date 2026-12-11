@@ -1,13 +1,14 @@
-"""Q-294: the trigger screen's runner, count guard, freeze guards and list guard (`extended/ts_runner.py`,
-`extended/ts_freeze.py`, `extended/ts_reader.py`; F-14 sections 6, 9, 16 and 17), on synthetic bars, a fake door and
+"""Q-294, Q-296: the trigger screen's runner, count guard, freeze guards and list guard (`extended/ts_runner.py`,
+`extended/ts_freeze.py`, `extended/ts_reader.py`; F-15 sections 6, 9, 16 and 17), on synthetic bars, a fake door and
 a synthetic git tree in a temporary folder -- never a real bar, never `results/`.
 
 What is held (section 17's list, each with its planted defect):
-* **the count guard**: the run's variant list is section 6's grids x the six brackets, id for id, in order, each
-  exposed -- refused with one missing, one added, two swapped, one not exposed, and when the declaration's table is
-  planted with a miscount;
-* **run 1** end to end under a fake `ts_choose` door: every one of the 372 variants on the result file, the picks the
-  choice rule gives on that file, the freeze file's sha256 in run 1's manifest, the door's ledger line finished; run 1
+* **the count guard**: the run's variant list is section 6's grids x the two brackets, id for id, in order, each
+  exposed -- refused with one missing, one added, two swapped, one not exposed, a variant at w = 1.5 or w = 2, a third
+  bracket per k, and when the declaration's table is planted with a miscount;
+* **run 1** end to end under a fake `ts_choose` door: every one of the 124 variants on the result file with its e_bal
+  columns, the picks the choice rule gives on that file, the freeze file's sha256 in run 1's manifest, the door's
+  ledger line finished; the calibration gate called before any grant (a refusing gate leaves the ledger empty); run 1
   refuses any session after 2021-12-31 (the door's confinement and the runner's own check);
 * **run 2's refusals** on a synthetic git tree: no freeze row; a freeze file edited after run 1 (a pick swapped, the row
   re-pinned: its sha256 differs from run 1's manifest); a freeze file, manifest and row forged consistently whose picks
@@ -17,9 +18,11 @@ What is held (section 17's list, each with its planted defect):
   finished, or read after the ranking grant; a variant not in the freeze file; a trade session outside 2022-01-03 to
   2023-12-29 -- and a clean run 2 that passes them all and writes its short list;
 * **the list's guard**: a short list whose membership or order differs from section 9's rule on the file's own pick
-  rows (a pick swapped in, two swapped in order, a fifth added) refuses.
+  rows (a pick swapped in, two swapped in order, a fifth added, a `p14` pick ranked in, a pick listed on its pooled
+  e_bar with e_bal at or below zero), a gap flag dropped, a place changed, or a row whose `passes` its per-side counts
+  do not give, refuses.
 
-Seeds: stream 1 of F-14's block (section 14), i fixed here per series.
+Seeds: stream 1 of F-15's block (section 14), i fixed here per series.
 """
 from __future__ import annotations
 
@@ -46,8 +49,11 @@ from extended import ts_synthetic as SY
 pytestmark = pytest.mark.records  # reads DECISIONS.md through the trigger library's overnight guard
 
 I_CHOICE, I_RANK = 2000, 2001
-F_REL, R1_REL, M1_REL = "results/ts_screen_freeze.json", "results/ts_screen_run1.csv", \
-    "results/ts_screen_run1.manifest.json"
+F_REL, R1_REL, M1_REL = f"results/{RN.FREEZE_NAME}", f"results/{RN.RUN1_NAME}.csv", \
+    f"results/{RN.RUN1_NAME}.manifest.json"
+#: a unit test's calibration gate (synthetic bars only; the real gate, `ts_runner.check_calibration`, is held by
+#: tests/test_ts15_build.py in a process of its own)
+GATE = (lambda: {"calibration": "a unit test's gate (synthetic bars)"})
 
 
 # ------------------------------------------------------------------------------------------------ the count guard
@@ -56,16 +62,23 @@ F_REL, R1_REL, M1_REL = "results/ts_screen_freeze.json", "results/ts_screen_run1
 def test_count_guard():
     vs = TSS.variants()
     ids = [v.id for v in vs]
-    assert len(ids) == 372 and len(TSS.settings()) == 62
+    assert len(ids) == 124 and len(TSS.settings()) == 62 and TSS.WS == (1.0,)
+    assert all(i.endswith((":k1:1", ":k2:1")) for i in ids)
     TSS.check_count(ids, [True] * len(ids))
-    for bad in (ids[:-1], ids + ["vwap:session:4:beyond:revert:k1:1"], [ids[1], ids[0]] + ids[2:]):
+    w15 = [i[:-1] + "1.5" if i.endswith(":k1:1") else i for i in ids]           # a variant at w = 1.5 in place
+    third = [x for i in ids for x in (i, i[:-1] + "2")]                       # a third bracket per k (w = 2)
+    for bad in (ids[:-1], ids + ["vwap:session:4:beyond:revert:k1:1"], [ids[1], ids[0]] + ids[2:],
+                ids + ["pdhl:market:break:k1:1.5"], ids + ["pdhl:market:break:k2:2"], w15, third):
         with pytest.raises(TSS.ScreenRefused):
             TSS.check_count(bad)
     with pytest.raises(TSS.ScreenRefused):
-        TSS.check_count(ids, [True] * 371 + [False])
+        TSS.check_count(ids, [True] * 123 + [False])
+    with pytest.raises(KeyError):
+        TSS.variant_id("pdhl", ["market", "break"], "k1", 2.0)                    # no label for another w
     text = TSS.declaration_text()
     TSS.check_count(ids, text=text)
-    for planted in (text.replace("| 2 x 3 x 2 x 2 | 24 | 144 | 144 |", "| 2 x 3 x 2 x 2 | 24 | 140 | 140 |"),
+    for planted in (text.replace("| 2 x 3 x 2 x 2 | 24 | 48 | 48 |", "| 2 x 3 x 2 x 2 | 24 | 46 | 46 |"),
+                    text.replace("| 2 x 3 x 2 x 2 | 24 | 48 | 48 |", "| 2 x 3 x 2 x 2 | 24 | 144 | 144 |"),
                     text.replace("b {1, 2, 3}; event", "b {1, 2}; event")):
         assert planted != text
         with pytest.raises(TSS.ScreenRefused, match="does not hash to its pin"):       # m-6: the pin, first
@@ -130,9 +143,13 @@ def _scale(mp) -> None:
     """Three months of synthetic bars with the fake news window flatten far more than 5 % of trades and give a
     handful a year (none in 2023, which the synthetic ranking series does not reach): the supply lines K1 and K2 are
     scaled to the synthetic series (they are tested at their declared values in tests/test_ts_stats.py), so that picks
-    freeze, a short list forms and the flow below is exercised."""
+    freeze, a short list forms and the flow below is exercised; K1's per-side line likewise, and the ranking half's
+    years are the one year the synthetic ranking series reaches (e_bal over 2022 alone: with 2023 named and no trade
+    in it, no variant has an e_bal)."""
     mp.setattr(TSS, "K1_TRADES", 0)
+    mp.setattr(TSS, "K1_SIDE", 0)
     mp.setattr(TSS, "K2_FLAT_MAX", 1.0)
+    mp.setattr(TSS, "RANK_YEARS", ("2022",))     # the synthetic ranking series ends in 2022-02: e_bal over 2022 alone
 
 
 def make_door(choice_bars, rank_bars, ledger=None) -> TR.LedgerDoor:
@@ -150,7 +167,7 @@ def run1_out(tmp_path_factory, choice_bars, rank_bars):
     with pytest.MonkeyPatch.context() as mp:
         _scale(mp)
         door = make_door(choice_bars, rank_bars)
-        res = RN.run1(door, fake_providers(), writer_to(out), run="run1-test", out_dir=out)
+        res = RN.run1(door, fake_providers(), writer_to(out), run="run1-test", out_dir=out, gate=GATE)
     return res, door, out
 
 
@@ -173,6 +190,26 @@ def test_run1_end_to_end(run1_out):
     led = door.ledger()
     assert [(x["purpose"], x["status"]) for x in led] == [("ts_choose", "start"), ("ts_choose", "done")]
     assert (frame["trades"] > 0).any() and frame["label"].eq("exposed: not a confirmation").all()
+    for col in ("e_bal", "e_bal_2020", "e_bal_2021", "se", "se_s", "se_w", "n_eff", "e_bar", "se_pooled",
+                "trades_long_2020", "trades_short_2021", "e_long_2020", "held_short_2021", "held_per_stop_long_2020",
+                "mu_2020", "mu_2021", "gap_stops", "gap_share", "e_bal_gap", "unread_flat_n", "unread_flat_excess",
+                "trades_single", "e_bal_single", "p_lb", "aside_no_ceiling", "trades_t1"):
+        assert col in frame.columns, col
+    assert params["calibration"] == GATE() and set(params["year_drift"]) == {"2020", "2021"}
+    assert (frame["e_bal_gap"].dropna() <= frame.loc[frame["e_bal_gap"].notna(), "e_bal"] + 1e-12).all()
+
+
+def test_run1_calls_its_calibration_gate_before_any_read(choice_bars, rank_bars, tmp_path):
+    """Section 17a's gate before run 1: a refusing gate refuses run 1 before the door grants anything."""
+    door = make_door(choice_bars, rank_bars)
+
+    def refuse():
+        raise RN.RunRefused("REFUSED (stage 0): a planted failed calibration record")
+
+    with pytest.raises(RN.RunRefused, match="stage 0"):
+        RN.run1(door, fake_providers(), writer_to(tmp_path / "g"), run="gate", out_dir=tmp_path / "g", gate=refuse)
+    assert door.ledger() == []
+    assert RN.run1.__kwdefaults__["gate"] is None              # the default is check_calibration on this tree
 
 
 def test_run1_refuses_after_the_choice_years(choice_bars, rank_bars, tmp_path):
@@ -203,28 +240,29 @@ def test_run1_is_byte_identical_at_one_and_two_workers(choice_bars, rank_bars, t
     peaks: dict[int, float] = {}
     for w in (1, 2):
         out[w] = RN.run1(_short_door(choice_bars, rank_bars), fake_providers(), writer_to(tmp_path / f"w{w}"),
-                         run="run1-workers", out_dir=tmp_path / f"w{w}", workers=w, peaks=peaks if w == 2 else None)
+                         run="run1-workers", out_dir=tmp_path / f"w{w}", workers=w, peaks=peaks if w == 2 else None,
+                         gate=GATE)
     assert _files(out[1]) == _files(out[2])
     assert len(peaks) == 2 and all(math.isfinite(v) and v > 0 for v in peaks.values())
 
 
 def test_staged_fallback(run1_out, choice_bars, rank_bars, tmp_path):
     """The lead's addition (1), section 15's staged fallback (off by default): every setting at (k_1, w = 1), then
-    the other five brackets of each category's best four there; the record names the mode; the rows read equal the
+    the other bracket of each category's best four there; the record names the mode; the rows read equal the
     full run's for the same variants; the file's reads are checked (planted defects refuse)."""
     full = pd.read_csv(run1_out[0]["result"])
     with pytest.MonkeyPatch.context() as mp:
         _scale(mp)
         res = RN.run1(make_door(choice_bars, rank_bars), fake_providers(), writer_to(tmp_path / "s"),
-                      run="run1-test", out_dir=tmp_path / "s", staged=True)
+                      run="run1-test", out_dir=tmp_path / "s", staged=True, gate=GATE)
         frame = pd.read_csv(res["result"])
         params = read_params(res["manifest"])
-        assert params["mode"] == "staged" and params["variants_read"] == len(frame) < 372
+        assert params["mode"] == "staged" and params["variants_read"] == len(frame) < 124
         assert read_params(run1_out[0]["manifest"])["mode"] == "full"
         assert (frame["stage"] == 1).sum() == 62 and (frame["stage"] == 2).sum() > 0
         best = ST.staged_settings(FZ.run1_rows(frame[frame["stage"] == 1]))
         assert all(sum(1 for b in best if b.startswith(c + ":")) <= 4 for c in TSS.CATEGORIES)
-        assert (frame["stage"] == 2).sum() == 5 * len(best)
+        assert (frame["stage"] == 2).sum() == 1 * len(best)
         same = full.set_index("variant").loc[frame["variant"]].reset_index()
         pd.testing.assert_frame_equal(frame.drop(columns="stage"), same[frame.drop(columns="stage").columns])
         FZ.check_run1_file(frame, params)
@@ -241,6 +279,12 @@ def test_staged_fallback(run1_out, choice_bars, rank_bars, tmp_path):
                 FZ.check_run1_file(bad, prm)
     with pytest.raises(FZ.FreezeRefused):
         FZ.check_run1_file(full.iloc[1:], {"mode": "full"})
+    # a forged `passes` (a variant below K1's per-side line marked passing) refuses the recompute
+    with pytest.MonkeyPatch.context() as mp:
+        _scale(mp)
+        mp.setattr(TSS, "K1_SIDE", 10 ** 6)
+        with pytest.raises(FZ.FreezeRefused, match="recomputed from its counts"):
+            FZ.run1_rows(full)
 
 
 def test_a_grant_never_leaves_its_process():
@@ -300,7 +344,12 @@ def test_clean_run2_ranks_and_lists(run1_out, choice_bars, rank_bars, tmp_path):
     door = make_door(choice_bars, rank_bars)
     out = run2(repo, choice_bars, rank_bars, door=door)
     frame = out["frame"]
-    assert FZ.check_list(frame) == out["short_list"] and 1 <= len(out["short_list"]) <= TSS.N_LIST
+    with pytest.MonkeyPatch.context() as mp:
+        _scale(mp)
+        assert FZ.check_list(frame) == out["short_list"] and 1 <= len(out["short_list"]) <= TSS.N_LIST
+    assert all(by_cat in TSS.LIST_CATEGORIES for by_cat in
+               frame.loc[frame["variant"].isin(out["short_list"]) & frame["section"].eq("pick"), "category"])
+    assert "gap_flag" in frame.columns and "place" in frame.columns
     picks = frame[frame["section"] == "pick"]
     assert list(picks["variant"]) == [p["variant"] for p in FZ.read_freeze(repo / F_REL)["picks"]]
     led = door.ledger()
@@ -488,26 +537,65 @@ def test_the_once_rule_and_the_recompute_at_the_door():
 # ------------------------------------------------------------------------------------------------ the list's guard
 
 
+def _pick_row(v: str, e_bal: float, se: float, *, e_bar: float | None = None, e_bal_gap: float | None = None,
+              years=TSS.RANK_YEARS) -> dict:
+    """A pick row of run 2's file as `summary` writes it: 150 trades a year, 75 a side, K2 and K3 holding."""
+    var = next(x for x in TSS.variants() if x.id == v)
+    r = {"section": "pick", "variant": v, "category": var.category, "w": 1.0, "trades": 150 * len(years),
+         "e_bal": e_bal, "se": se, "e_bar": e_bal if e_bar is None else e_bar,
+         "e_bal_gap": e_bal if e_bal_gap is None else e_bal_gap, "k2": True, "k3": True, "passes": True,
+         "rank": np.nan, "gap_flag": np.nan}
+    for y in years:
+        r.update({f"trades_{y}": 150, f"trades_long_{y}": 75, f"trades_short_{y}": 75})
+    return r
+
+
 def _list_frame():
     ids = ["pdhl:market:break:k1:1", "vwap:session:1:beyond:revert:k1:1", "sweep:pd:5:fade:k1:1",
            "p14:with:market:day:k1:1", "rl3:on:fade:k1:1", "gap:0.25:fill:k1:1"]
     vals = [(0.10, 0.01), (0.20, 0.02), (0.05, 0.10), (0.30, 0.03), (0.15, 0.01), (0.25, 0.01)]
-    rows = [{"section": "pick", "variant": v, "w": 1.0, "trades": 300, "e_bar": e, "se": s, "passes": True,
-             "rank": np.nan} for v, (e, s) in zip(ids, vals)]
-    want = [ids[3], ids[5], ids[1], ids[4]]
-    rows += [{"section": "list", "variant": v, "rank": k + 1} for k, v in enumerate(want)]
+    rows = [_pick_row(v, e, s) for v, (e, s) in zip(ids, vals)]
+    rows[0]["e_bal_gap"] = -0.01                                  # pdhl's e_bal falls below zero under the rebook
+    # scores (e_bal - SE) / 2: p14 0.135 and rl3 0.07 never listed; gap 0.12, vwap 0.09, pdhl 0.045, sweep -0.025
+    places = {ids[3]: 1, ids[5]: 2, ids[1]: 3, ids[4]: 4, ids[0]: 5, ids[2]: 6}
+    for r in rows:
+        r["place"] = places[r["variant"]]
+    want = [ids[5], ids[1], ids[0], ids[2]]
+    flags = {ids[5]: False, ids[1]: False, ids[0]: True, ids[2]: False}
+    rows += [{"section": "list", "variant": v, "rank": k + 1, "gap_flag": flags[v]} for k, v in enumerate(want)]
     return pd.DataFrame(rows), want, ids
 
 
 def test_the_lists_guard():
     frame, want, ids = _list_frame()
     assert FZ.check_list(frame) == want
+    lst = frame["section"].eq("list")
+    pk = frame["section"].eq("pick")
     swapped_in = frame.copy()
-    swapped_in.loc[swapped_in["variant"].eq(want[3]) & swapped_in["section"].eq("list"), "variant"] = ids[0]
+    swapped_in.loc[swapped_in["variant"].eq(want[3]) & lst, "variant"] = "vsurge:0.95:with:k1:1"
     order = frame.copy()
-    li = order.index[order["section"] == "list"]
+    li = order.index[lst]
     order.loc[li[0], "variant"], order.loc[li[1], "variant"] = want[1], want[0]
-    fifth = pd.concat([frame, pd.DataFrame([{"section": "list", "variant": ids[0], "rank": 5}])], ignore_index=True)
-    for bad in (swapped_in, order, fifth):
+    fifth = pd.concat([frame, pd.DataFrame([{"section": "list", "variant": ids[4], "rank": 5, "gap_flag": False}])],
+                      ignore_index=True)
+    p14_in = frame.copy()                                          # a p14 pick (the best score) ranked into the list
+    p14_in.loc[li, "variant"] = [ids[3]] + want[:3]
+    p14_in.loc[li, "gap_flag"] = [False, False, False, True]
+    pooled = frame.copy()                                          # listed on its pooled e_bar, its e_bal below zero
+    pooled.loc[pk & pooled["variant"].eq(want[3]), ["e_bal", "e_bar"]] = [-0.01, 0.30]
+    flag = frame.copy()                                            # a gap flag dropped
+    flag.loc[lst & flag["variant"].eq(ids[0]), "gap_flag"] = False
+    place = frame.copy()                                           # p14's place not the rule's
+    place.loc[pk & place["variant"].eq(ids[3]), "place"] = 3
+    forged = frame.copy()                                          # passes kept with 49 shorts in 2023
+    forged.loc[pk & forged["variant"].eq(want[0]), "trades_short_2023"] = 49
+    for name, bad in (("swapped in", swapped_in), ("order", order), ("fifth", fifth), ("p14 ranked in", p14_in),
+                      ("listed on the pooled e_bar", pooled), ("gap flag dropped", flag), ("place", place),
+                      ("passes forged", forged)):
         with pytest.raises(FZ.FreezeRefused):
             FZ.check_list(bad)
+        assert name
+    # the pooled pick's own row, with its list place removed, is a consistent file: e_bal decides, not e_bar
+    ok = pooled[~(lst & pooled["variant"].eq(want[3]))].copy()
+    ok.loc[pk & ok["variant"].eq(want[3]), "place"] = np.nan
+    assert FZ.check_list(ok) == want[:3]

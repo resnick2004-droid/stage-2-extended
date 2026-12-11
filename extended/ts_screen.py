@@ -1,13 +1,17 @@
-"""Q-294: the trigger screen F-14 (`prereg/F-14_trigger_screen.md`, pinned by E-381) -- its fixed dates, purposes and
-streams, its variant grid and the count guard (sections 4, 6, 8, 14, 16 and 17).
+"""Q-294, Q-296: the trigger screen F-15 (`prereg/F-15_trigger_screen_w1.md`, pinned by E-400; the build of F-14,
+pinned by E-381, pointed at F-15 by its section 17a) -- its fixed dates, purposes and streams, its variant grid and the
+count guard (sections 4, 6, 8, 14, 16 and 17).
 
     from extended import ts_screen as TSS
-    TSS.variants()                    # the 372 variants, in section 6's order, each with its exposure
-    TSS.check_count(ids)              # refuses a run whose variant list is not section 6's grids x the six brackets
+    TSS.variants()                    # the 124 variants, in section 6's order, each with its exposure
+    TSS.check_count(ids)              # refuses a run whose variant list is not section 6's grids x the two brackets
     TSS.rng(TSS.STREAM_TESTS, i)      # default_rng([block, stream, i]) -- the declared key, section 14
 
-**The grid** (section 6.9): eight categories, each a product of its axes, every setting crossed with the six brackets
-(k in {k1, k2} x w in {1, 1.5, 2}, section 5). A variant's id is `<category>:<axis levels in the order written>:<k>:<w>`
+**One build serves one declaration** (F-15 section 18 item 18): F-14 stays pinned and never runs; this module reads
+F-15 only.
+
+**The grid** (section 6.9): eight categories, each a product of its axes, every setting crossed with the two brackets
+(k in {k1, k2} x w in {1}, section 5). A variant's id is `<category>:<axis levels in the order written>:<k>:<w>`
 (section 6); **section 6's order** -- used by the choice and ranking rules' last tie-break -- is the categories as
 section 6 writes them, each category's axes nested in the order written (the first slowest), then k, then w (the
 brackets innermost: an interpretation, the declaration names no bracket order). Every variant is exposed (section 2,
@@ -35,11 +39,11 @@ from typing import Iterable, Sequence
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-TASK = "Q-294"
-DECLARATION_REL = "prereg/F-14_trigger_screen.md"
-DECLARATION_ID = "F-14"
-#: the LF sha256 the pinning row E-381 carries (the brief; `tests/test_declarations_fixed.py` holds the pin itself)
-DECLARATION_SHA256 = "b0282fdde80f405ca2816fa3e04c9fa8bad780fe33cea98021cc227cb101f464"
+TASK = "Q-296"
+DECLARATION_REL = "prereg/F-15_trigger_screen_w1.md"
+DECLARATION_ID = "F-15"
+#: the LF sha256 the pinning row E-400 carries (section 17a item 1; `tests/test_declarations_fixed.py` holds the pin)
+DECLARATION_SHA256 = "984396bb6e69d9c30bc5c9b37467a78a1c2c9ec7a07e66fa07c9c2631d6a18d2"
 
 # ------------------------------------------------------------------------------------------------ dates (section 4)
 
@@ -62,15 +66,18 @@ PURPOSES = (TS_CHOOSE, TS_RANK)
 
 N_LIST = 4                       # section 8: the short list's size
 STAGED_BRACKET = ("k1", 1.0)     # section 15's staged fallback: stage 1 reads every setting at (k_1, w = 1) ...
-STAGED_TOP = 4                   # ... then the other five brackets of each category's best four settings there
+STAGED_TOP = 4                   # ... then the other bracket (k_2, 1) of each category's best four settings there
 K1_TRADES = 100                  # section 11: trades in each choice year and in each ranking year
+K1_SIDE = 50                     # section 11: K1's per-side line, at least 50 of each side (long, short) in each year
 K2_FLAT_MAX = 0.05               # section 11: the flatten share overall and in each year (D-212 (2) as D-308 raised it)
 K3_TOL, K3_SHARE = 0.10, 0.90    # section 11: realised risk within 10 % of intended on at least 90 % of trades
 ONE_SIDED = 0.025                # section 9: LB at one-sided 0.025 / N_list, beside
 ACCOUNTS = 5                     # section 5: five accounts in total
-WS = (1.0, 1.5, 2.0)             # section 5: the target multiples
+WS = (1.0,)                      # section 5: the target multiple, w = 1 only (F-14: 1, 1.5 and 2; E-395 (3))
 K_NAMES = ("k1", "k2")           # section 5: the geometric third points of the stage A k range
-W_LABELS = {1.0: "1", 1.5: "1.5", 2.0: "2"}
+W_LABELS = {1.0: "1"}            # a variant's id still ends `:<k>:1`; any other w has no label (refused)
+#: section 9's list categories: the six new ones take list places; `p14` and `rl3` are read and reported, never listed
+LIST_CATEGORIES = ("pdhl", "vwap", "sweep", "gap", "ext", "vsurge")
 
 # ------------------------------------------------------------------------------------------------ seeds (section 14)
 
@@ -79,13 +86,16 @@ STREAM_W1_PILOT = 2              # W1's pilot: the session drift's spread
 STREAM_W1, STREAM_W2, STREAM_W3 = 3, 4, 5      # the worlds' replicates
 STREAM_NULL_MEAN = 6             # the null-mean pilot: each (world, bracket) cell on i = c R_0 + j
 STREAM_W2_PILOT = 7              # W2's pilot: s_W, step s on i = s R_P + j
-STREAMS = (STREAM_TESTS, STREAM_W1_PILOT, STREAM_W1, STREAM_W2, STREAM_W3, STREAM_NULL_MEAN, STREAM_W2_PILOT)
-#: section 14's cell order for the null-mean pilot (c = 0 .. 4)
-NULL_MEAN_CELLS = (("W1", 1.0), ("W1", 2.0), ("W2", 1.0), ("W2", 2.0), ("W3", 1.0))
+STREAM_W4 = 8                    # W4's replicates, i = j (W4 has no pilot and no null-mean cell)
+STREAMS = (STREAM_TESTS, STREAM_W1_PILOT, STREAM_W1, STREAM_W2, STREAM_W3, STREAM_NULL_MEAN, STREAM_W2_PILOT,
+           STREAM_W4)
+#: section 14's cell order for the null-mean pilot (c = 0 .. 2): W1, W2 and W3 at w = 1; W4 is read uncentred
+NULL_MEAN_CELLS = (("W1", 1.0), ("W2", 1.0), ("W3", 1.0))
 
 
 class ScreenRefused(RuntimeError):
-    """Something section 6, 14 or 17 of F-14 does not allow (a variant off the grid, a stream not declared, ...)."""
+    """Something section 6, 14 or 17 of the declaration does not allow (a variant off the grid, a stream not
+    declared, ...)."""
 
 
 def declaration_path(repo: Path | str | None = None) -> Path:
@@ -104,11 +114,11 @@ _PIN_ROW = re.compile(r"`" + re.escape(DECLARATION_REL) + r"` sha256 `([0-9a-f]{
 
 
 def check_pin(text: str, repo: Path | str | None = None) -> None:
-    """The declaration read is the pinned one (the red team's m-6): its LF sha256 is E-381's pin (`DECLARATION_SHA256`),
+    """The declaration read is the pinned one (the red team's m-6): its LF sha256 is E-400's pin (`DECLARATION_SHA256`),
     and every pin row of `DECISIONS.md` that names this file carries that same sha256 (a row pinning another refuses;
     before the pin row is in the log the constant governs alone)."""
     if lf_sha256(text) != DECLARATION_SHA256:
-        raise ScreenRefused(f"REFUSED: {DECLARATION_REL} does not hash to its pin (E-381)")
+        raise ScreenRefused(f"REFUSED: {DECLARATION_REL} does not hash to its pin (E-400)")
     log = Path(repo or ROOT) / "DECISIONS.md"
     if log.is_file():
         other = sorted({h for h in _PIN_ROW.findall(log.read_text(encoding="utf-8")) if h != DECLARATION_SHA256})
@@ -154,6 +164,36 @@ def key(stream: int, i: int, block: int | None = None) -> list[int]:
 
 def rng(stream: int, i: int, block: int | None = None) -> np.random.Generator:
     return np.random.default_rng(key(stream, i, block))
+
+
+_CELLS = re.compile(r"c the cell's index in the order (?P<cells>.+?) \(c = 0 to (?P<last>\d+)")
+_CELL = re.compile(r"^(W\d) at w = (\d+(?:\.\d+)?)$")
+
+
+def declared_null_cells(text: str | None = None) -> tuple[tuple[str, float], ...]:
+    """Section 14's null-mean cells in their declared order (`c the cell's index in the order W1 at w = 1, ...`),
+    parsed from the pinned text and checked against its own `c = 0 to n`."""
+    t = pinned_text() if text is None else text
+    m = _CELLS.search(" ".join(_section(t, "## 14. Seeds").split()))
+    if m is None:
+        raise ScreenRefused("section 14's null-mean cell order was not found")
+    cells = []
+    for part in m.group("cells").split(", "):
+        c = _CELL.match(part.strip())
+        if c is None:
+            raise ScreenRefused(f"section 14's null-mean cell {part!r} is not `W<n> at w = <w>`")
+        cells.append((c.group(1), float(c.group(2))))
+    if len(cells) != int(m.group("last")) + 1:
+        raise ScreenRefused(f"section 14 names {len(cells)} null-mean cells but c = 0 to {m.group('last')}")
+    return tuple(cells)
+
+
+def check_null_cells(cells: Sequence[tuple[str, float]] = NULL_MEAN_CELLS, *, text: str | None = None) -> None:
+    """Refuse a null-mean cell list that is not section 14's, cell for cell, in order (a fourth cell refused)."""
+    want = declared_null_cells(text)
+    got = tuple((str(a), float(b)) for a, b in cells)
+    if got != want:
+        raise ScreenRefused(f"REFUSED: the null-mean cells {got} are not section 14's {want}")
 
 
 # ------------------------------------------------------------------------------------------------ the grid (section 6)
@@ -237,7 +277,7 @@ def declared_grid(text: str | None = None) -> tuple[tuple[str, tuple[tuple[str, 
         axes = tuple((a.group("name"), tuple(x.strip() for x in a.group("levels").split(",")))
                      for a in _AXIS.finditer(m.group("axes")))
         n_set = int(np.prod([len(lv) for _, lv in axes]))
-        if n_set != int(m.group("settings")) or 6 * n_set != int(m.group("variants")):
+        if n_set != int(m.group("settings")) or len(K_NAMES) * len(WS) * n_set != int(m.group("variants")):
             raise ScreenRefused(f"section 6.9's row {m.group('cat')} miscounts: {n_set} settings from its axes")
         if int(m.group("exposed")) != int(m.group("variants")):
             raise ScreenRefused(f"section 6.9's row {m.group('cat')} is not wholly exposed")
@@ -248,7 +288,7 @@ def declared_grid(text: str | None = None) -> tuple[tuple[str, tuple[tuple[str, 
 
 
 def check_count(ids: Sequence[str], exposure: Sequence[bool] | None = None, *, text: str | None = None) -> None:
-    """Refuse a run whose variant list is not section 6's grids crossed with the six brackets, id for id, in order, each
+    """Refuse a run whose variant list is not section 6's grids crossed with the two brackets, id for id, in order, each
     exposed (section 17's count guard): the reference recomputed from the declaration's table -- the declaration first
     checked against its pin (`check_pin`, the red team's m-6), a text passed in included."""
     t = pinned_text() if text is None else text
@@ -262,7 +302,7 @@ def check_count(ids: Sequence[str], exposure: Sequence[bool] | None = None, *, t
     if got != want:
         extra = sorted(set(got) - set(want))
         missing = sorted(set(want) - set(got))
-        raise ScreenRefused(f"REFUSED (the count): the run's variants are not section 6's grid x six brackets "
+        raise ScreenRefused(f"REFUSED (the count): the run's variants are not section 6's grid x two brackets "
                             f"({len(got)} against {len(want)}; not declared {extra[:3]}, missing {missing[:3]}, or out "
                             "of section 6's order)")
     if exposure is not None and (len(exposure) != len(got) or not all(bool(x) for x in exposure)):
@@ -273,6 +313,7 @@ __all__ = ["TASK", "STAGED_BRACKET", "STAGED_TOP", "DECLARATION_REL", "DECLARATI
            "CHOICE_YEARS", "RANK_START", "RANK_END", "RANK_YEARS", "RANK_LOOKBACK_START", "HELDOUT_START",
            "CONFIRMATION_START", "TS_CHOOSE", "TS_RANK", "PURPOSES", "N_LIST", "K1_TRADES", "K2_FLAT_MAX", "K3_TOL",
            "K3_SHARE", "ONE_SIDED", "ACCOUNTS", "WS", "K_NAMES", "STREAMS", "STREAM_TESTS", "STREAM_W1_PILOT",
-           "STREAM_W1", "STREAM_W2", "STREAM_W3", "STREAM_NULL_MEAN", "STREAM_W2_PILOT", "NULL_MEAN_CELLS",
+           "STREAM_W1", "STREAM_W2", "STREAM_W3", "STREAM_NULL_MEAN", "STREAM_W2_PILOT", "STREAM_W4", "NULL_MEAN_CELLS",
+           "K1_SIDE", "LIST_CATEGORIES", "declared_null_cells", "check_null_cells",
            "ScreenRefused", "seed_block", "key", "rng", "GRID", "CATEGORIES", "Variant", "variant_id", "settings",
            "variants", "order_of", "declared_grid", "check_count", "check_pin", "pinned_text"]

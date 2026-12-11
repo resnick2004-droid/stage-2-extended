@@ -1,4 +1,4 @@
-"""Q-294: the trigger screen's new sources (F-14 sections 5, 6 and 17) on the trigger library's interface
+"""Q-294, Q-296: the trigger screen's new sources (F-15 sections 5, 6 and 17) on the trigger library's interface
 (`extended.triggers`: offers with a moment, a level and an entry, never a side), and the wrappers that put P-14 and
 RL3 as built under the screen's date rules.
 
@@ -11,10 +11,10 @@ RL3 as built under the screen's date rules.
 **The clock** is the library's: a slot is minutes after 17:00 CT; day arrays are indexed by each bar's END, so the
 bar stamped s is index s + 1 and its close is known at s + 1. **An offer's alert is the index of the bar whose close
 completes its event** (the bar's end); it reads only bars stamped at or before alert - 1 (feature-rules section 1).
-A `market` offer goes live at alert + L (L = `triggers.REFERENCE_L`, five: F-14 section 5); the gap's `scheduled`
+A `market` offer goes live at alert + L (L = `triggers.REFERENCE_L`, five: F-15 section 5); the gap's `scheduled`
 order at 09:00, or the first minute after a window covering it.
 
-**Arming** (F-14 section 5, "a refused offer uses nothing"): each level, band side or sign arms once a session; an
+**Arming** (F-15 section 5, "a refused offer uses nothing"): each level, band side or sign arms once a session; an
 event whose offer `triggers.admit` would refuse (a window, the closed window, the calendar) is emitted -- so it is
 counted -- and leaves its level armed: the next qualifying event of the session can still trigger. An admitted offer
 spends the arm; whether the book then takes it (busy, five accounts) does not re-arm it (the book's skip is counted
@@ -65,8 +65,9 @@ import pandas as pd
 from extended import features as F
 from extended import triggers as T
 from extended import ts_reader as TR
+from extended import ts_screen as TSS
 
-TASK = "Q-294"
+TASK = "Q-296"
 TICK = T.TICK
 L5 = T.REFERENCE_L
 ALERT_0900 = T.LIVE_0900                     # 960: the bar stamped 08:59 closes at 09:00
@@ -121,7 +122,7 @@ def _ffill(c: np.ndarray) -> np.ndarray:
 
 
 def check_offer_latency(off: T.Offer) -> None:
-    """F-14 section 5's latency for every offer the screen trades: a `market` or `limit` order goes live at least
+    """F-15 section 5's latency for every offer the screen trades: a `market` or `limit` order goes live at least
     L = 5 minutes after its alert (L = 3 and 2 are the survey's lever, not screened); a `ticket` is published, and a
     `scheduled` order decided, at least five minutes before it can fill (`triggers.check_latency` at the reference L,
     the latency-free cell's own requirement)."""
@@ -463,7 +464,7 @@ class VSurge(_Base):
 
 @dataclass(frozen=True)
 class Library:
-    """P-14's breakout timing or RL3's tickets as built, under the screen's date rules (F-14 section 16)."""
+    """P-14's breakout timing or RL3's tickets as built, under the screen's date rules (F-15 section 16)."""
 
     trigger: Any
     grant: Any = field(default=None, compare=False, repr=False)
@@ -496,7 +497,7 @@ class Library:
         return self.trigger.calendar_reads()
 
     def offers(self, data: ScreenData | T.History, i: int, ctx: T.DayContext) -> list[T.Offer]:
-        TR.check_session(ctx.date, self.grant, what=f"source {self.source} under F-14")
+        TR.check_session(ctx.date, self.grant, what=f"source {self.source} under {TSS.DECLARATION_ID}")
         hist = data.hist if isinstance(data, ScreenData) else data
         return self.trigger.offers(hist, i, ctx)
 

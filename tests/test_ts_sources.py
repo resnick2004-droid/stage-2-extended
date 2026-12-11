@@ -236,7 +236,10 @@ def gap_control(bars, cal) -> SRC.Gap:
     whether |gap| >= g, so a one-bar leak (the 08:30 close read instead) shows only where it moves |gap| across g or
     flips its sign -- under `delete` the leaked bar is merely absent and the 08:29 close stands in. The control's g is
     set halfway between the leaky |gap| with and without the 08:30 bar on the day the leak moves it most (a
-    constructed control, as a hand day is); any source reading that bar then changes its offer at the 08:30 cut."""
+    constructed control, as a hand day is); any source reading that bar then changes its offer at the 08:30 cut.
+    The day is one where the leaky |gap| is the larger (Q-296): the leaky source then offers on it, so the harness cuts
+    at that offer's own alert; a day where only the cut series crosses g has no offer to cut at (on F-15's series the
+    largest move was such a day, and `delete` saw nothing)."""
     build = leaky_build(cal)
     full = build(bars)
     k = full.mark_index(T.RTH_OPEN)
@@ -246,7 +249,7 @@ def gap_control(bars, cal) -> SRC.Gap:
         upto = bars[dstr <= d]
         cut = build(upto[upto["ts"] < sb.ts_of(d, 8, 30)].reset_index(drop=True))
         a, b = abs(float(full.feats["gap"][i, k])), abs(float(cut.feats["gap"][cut.hist.days.index(d), k]))
-        if math.isfinite(a) and math.isfinite(b) and abs(a - b) > best[0]:
+        if math.isfinite(a) and math.isfinite(b) and a > b and a - b > best[0]:
             best = (abs(a - b), 0.5 * (a + b))
     assert best[1] is not None and best[0] > 0, "no day where the leaked 08:30 bar moves the gap"
     return SRC.Gap(best[1])

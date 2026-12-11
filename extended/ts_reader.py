@@ -1,5 +1,5 @@
-"""Q-294: the trigger screen's narrow door to the bars -- the interface the reader's new purposes `ts_choose` and
-`ts_rank` (F-14 section 16; Q-294b, after Q-189's application) will satisfy, a production stub that refuses until then,
+"""Q-294, Q-296: the trigger screen's narrow door to the bars -- the interface the reader's new purposes `ts_choose` and
+`ts_rank` (F-15 section 16; Q-294b, after Q-189's application) will satisfy, a production stub that refuses until then,
 and the rules every source of the screen applies to a session's date.
 
     from extended import ts_reader as TR
@@ -9,7 +9,7 @@ and the rules every source of the screen applies to a session's date.
     bars = door.bars(g, "2020-01-02", "2021-12-31")
 
 **Why a narrow interface.** `extended/reader.py` is frozen by E-299 (3) until Q-189's application; its purposes
-`ts_choose` and `ts_rank` are added there under their row (F-14 section 18 item 8, Q-294b). The runner is built
+`ts_choose` and `ts_rank` are added there under their row (F-15 section 18 item 8, Q-294b). The runner is built
 against `Door` (below); `LedgerDoor` holds every rule of section 16 the reader must apply -- the confinement, the once
 rule by declaration and by category, the ledger line written before a ranking-year bar, the one ledgered `ts_choose`
 recompute finished before the `ts_rank` read -- over an abstract bar source and ledger, so a test's fake (an in-memory
@@ -37,7 +37,7 @@ import pandas as pd
 
 from extended import ts_screen as TSS
 
-TASK = "Q-294"
+TASK = "Q-296"
 _MINT = object()
 _SERIAL = itertools.count(1)
 LEDGER_KIND = "ts_screen"
@@ -45,7 +45,7 @@ DONE, START = "done", "start"
 
 
 class TSReadRefused(RuntimeError):
-    """A read the screen's rules refuse (F-14 sections 4 and 16)."""
+    """A read the screen's rules refuse (F-15 sections 4 and 16)."""
 
 
 class RankingYearsRefused(TSReadRefused):
@@ -95,10 +95,11 @@ def check_session(day: str, grant: Any = None, *, what: str = "a screen source")
     """Section 16's date rules for one session (the module docstring)."""
     d = str(day)
     if d >= TSS.HELDOUT_START:
-        raise RankingYearsRefused(f"REFUSED: {what} on {d}: F-14 reads nothing from {TSS.HELDOUT_START} on")
+        raise RankingYearsRefused(f"REFUSED: {what} on {d}: {TSS.DECLARATION_ID} reads nothing from "
+                                  f"{TSS.HELDOUT_START} on")
     if d >= TSS.RANK_START and not is_rank_grant(grant):
         raise RankingYearsRefused(f"REFUSED: {what} on {d}: a ranking-year session is read only under a ts_rank "
-                                  "grant (F-14 section 16), not under an exploratory purpose or none")
+                                  "grant (F-15 section 16), not under an exploratory purpose or none")
     if is_grant(grant) and grant.purpose == TSS.TS_CHOOSE and d > TSS.CHOICE_END:
         raise RankingYearsRefused(f"REFUSED: {what} on {d}: ts_choose is confined to {TSS.CHOICE_START} to "
                                   f"{TSS.CHOICE_END}")
@@ -119,7 +120,7 @@ class ProductionStub:
     """The production door until Q-294b: every call refuses (no bar can be read by this build)."""
 
     WHY = ("REFUSED: the reader's purposes ts_choose and ts_rank are not in extended/reader.py yet (frozen by E-299 (3) "
-           "until Q-189's application; Q-294b adds them under their row, F-14 section 18 item 8)")
+           "until Q-189's application; Q-294b adds them under their row, F-15 section 18 item 8)")
 
     def choose(self, **kw: Any) -> Grant:
         raise TSReadRefused(self.WHY)
