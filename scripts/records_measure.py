@@ -1,7 +1,7 @@
 """Q-240's measurement of the `records` marker: mutate every records file of a worktree, stage the mutation as a
 records commit's hook would see it, run the fast tier against it, read each test's outcome, restore.
 
-    python scripts/records_measure.py apply   --tree <worktree> --kind decoy|row|rewrite --manifest <file.json>
+    python scripts/records_measure.py apply   --tree <worktree> --kind decoy|row|rewrite|gated-row|gated-rewrite --manifest <file.json>
     python scripts/records_measure.py restore --tree <worktree> --manifest <file.json>
     python scripts/records_measure.py outcomes <junit.xml> <out.tsv> [--manifest <run>.manifest.json]
     python scripts/records_measure.py changed <out.tsv> [<out.tsv> ...] [--clean <out.tsv>]
@@ -33,6 +33,15 @@ through the fast-tier lock, with `--junitxml`; `outcomes` reads each test's outc
 refuses unless `git status` is empty. `changed` prints the test modules with a test that failed, errored, or whose
 outcome differs between the runs (or from the `--clean` run): the modules the marker must cover.
 
+**The gated measurement** (Q-293). Behind the records form gate (`scripts/records_gate.py`) a records commit can no
+longer carry a decoy or a rewrite of DECISIONS.md: the gate sends either to the full fast tier. The marker then needs to
+cover only the modules whose outcome changes under what a gated commit can still carry -- `apply --kind gated-row` (a
+valid row in every record: DECISIONS.md a row of the next id, TASK_QUEUE.md a row inside its queue table, PROGRESS.md a
+dated line, each other record a paragraph; one more run in the assignment file) and `apply --kind gated-rewrite` (the
+rewrite on every record but DECISIONS.md; the assignment file's digits rotated only where its parser still accepts it)
+-- gated-row with one new note a docs/ folder (`Q293_PROBE_...`), each run through the gate before it is kept (`apply` restores
+the tree and refuses when the gate would refuse it). Three runs in one folder: gated-row, gated-rewrite, clean.
+
 Never commits; writes only in the worktree it is given (its records files, the new notes, its index), and restores it.
 Light: the standard library and git.
 """
@@ -50,7 +59,13 @@ from pathlib import Path
 TOP = ("DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md")
 MAC = "config/mac_assignments.json"
 PROBE = "Q240_PROBE_2026-12-03.md"
-KINDS = ("decoy", "row", "rewrite")
+#: Q-293: the two kinds a records commit that passed the form gate (scripts/records_gate.py) can still carry -- a valid
+#: row everywhere (`gated-row`: DECISIONS.md a new, increasing id; the queue's row inside its table), and the rewrite
+#: on every record but DECISIONS.md (`gated-rewrite`: the gate holds DECISIONS.md to HEAD's text plus rows; the
+#: assignment file rewritten so that its parser still accepts it). `apply` refuses a gated kind the gate would refuse.
+GATED_KINDS = ("gated-row", "gated-rewrite")
+KINDS = ("decoy", "row", "rewrite") + GATED_KINDS
+GATED_PROBE = "Q293_PROBE_2026-12-09.md"
 BAD = ("failed", "error")
 
 
@@ -141,6 +156,118 @@ def mutate_mac(data: bytes, kind: str) -> bytes:
     return (json.dumps(doc, indent=2) + "\n").encode("utf-8")
 
 
+def _gated_decisions_row(data: bytes, nl: bytes) -> bytes:
+    """Q-293's `gated-row` for DECISIONS.md: HEAD's bytes and one appended row whose id is the highest plus one, dated
+    as the last row is (the form gate's rule 2)."""
+    import re
+    text = data.decode("utf-8")
+    rows = re.findall(r"^\| E-(\d+) \| (\d{4}-\d{2}-\d{2}) \|", text, re.MULTILINE)
+    top = max((int(i) for i, _ in rows), default=0)
+    when = rows[-1][1] if rows else "2026-12-09"
+    if not data.endswith(nl):
+        data += nl
+    return data + (f"| E-{top + 1:03d} | {when} | **A probe row for Q-293's measurement.** It decides nothing. | "
+                   f"Q-293's brief. |").encode("utf-8") + nl
+
+
+QUEUE_HEADER = b"| id | task | owner | state | depends on | weight | retries | row |"
+
+
+def _gated_queue_row(data: bytes, nl: bytes) -> bytes:
+    """Q-293's `gated-row` for TASK_QUEUE.md: one row inside the last queue table (after its last line), its id the
+    highest Q-number plus one -- a row the form gate's table rule accepts (an appended line after the file's closing
+    checklist would be a table without a header)."""
+    import re
+    lines = data.split(nl)
+    ids = [int(x) for x in re.findall(rb"^\| Q-(\d+)[a-z]? \|", data, re.MULTILINE)]
+    heads = [i for i, ln in enumerate(lines) if ln.strip() == QUEUE_HEADER]
+    if not heads:
+        raise SystemExit("TASK_QUEUE.md holds no queue table for the gated row")
+    end = heads[-1]
+    while end < len(lines) and lines[end].startswith(b"|"):
+        end += 1
+    row = (f"| Q-{max(ids, default=0) + 1} | A probe row for Q-293's measurement | wt-verify | queued | - | light | 0 "
+           f"| E-382 |").encode("utf-8")
+    lines.insert(end, row)
+    return nl.join(lines)
+
+
+def mutate_gated_md(data: bytes, kind: str, name: str) -> bytes:
+    """Q-293: a Markdown record under a gated kind. `gated-row`: DECISIONS.md and TASK_QUEUE.md by their own rules
+    above; PROGRESS.md, STATUS.md and every docs/ note as the `row` kind does (a dated bullet, a paragraph).
+    `gated-rewrite`: `rewrite_md` (never given DECISIONS.md: `apply` leaves it out)."""
+    nl = b"\r\n" if b"\r\n" in data[:4096] else b"\n"
+    if kind == "gated-rewrite":
+        if name == "DECISIONS.md":
+            raise ValueError("the form gate holds DECISIONS.md to HEAD's text plus rows: no rewrite")
+        return rewrite_md(data, nl)
+    if kind != "gated-row":
+        raise ValueError(kind)
+    if name == "DECISIONS.md":
+        return _gated_decisions_row(data, nl)
+    if name == "TASK_QUEUE.md":
+        return _gated_queue_row(data, nl)
+    if not data.endswith(nl):
+        data += nl
+    if name == "PROGRESS.md":
+        return data + b"- 2026-12-09: a probe line for Q-293's measurement." + nl
+    return data + nl + b"A probe paragraph for Q-293's measurement; it says nothing new." + nl
+
+
+def _gated_rewrite_json(doc: dict) -> dict:
+    """Q-293's `gated-rewrite` of the assignment file: every existing value changed where its schema lets it change --
+    the digits of every run's name, commit, task, note and outputs and of the command's arguments rotated (d -> d + 1
+    mod 10; the names in `failures_acknowledged` and `guard_recheck` with them), hours and mem_gb moved by one inside
+    their bounds, the `about` text's digits rotated -- and the form kept: version, the command's script and the
+    supply lists as they are (the parser accepts only known scripts and supplied files)."""
+    rot = str.maketrans("0123456789", "1234567890")
+
+    def num(v, hi):
+        return v + 1 if v + 1 <= hi else max(v - 1, 0.5)
+
+    out = dict(doc)
+    if isinstance(out.get("about"), str):
+        out["about"] = out["about"].translate(rot)
+    runs = []
+    for r in doc.get("runs", []):
+        r = dict(r)
+        for k in ("name", "commit", "task", "note"):
+            if isinstance(r.get(k), str):
+                r[k] = r[k].translate(rot)
+        if isinstance(r.get("command"), str):
+            parts = r["command"].split(" ", 2)
+            r["command"] = " ".join(parts[:2] + [p.translate(rot) for p in parts[2:]])
+        if isinstance(r.get("outputs"), list):
+            r["outputs"] = [o.translate(rot) if isinstance(o, str) else o for o in r["outputs"]]
+        if isinstance(r.get("hours"), (int, float)):
+            r["hours"] = num(r["hours"], 24)
+        if isinstance(r.get("mem_gb"), (int, float)):
+            r["mem_gb"] = num(r["mem_gb"], 64)
+        runs.append(r)
+    out["runs"] = runs
+    for k in ("failures_acknowledged", "guard_recheck"):
+        if isinstance(out.get(k), list):
+            out[k] = [a.translate(rot) if isinstance(a, str) else a for a in out[k]]
+    return out
+
+
+def mutate_gated_mac(data: bytes, kind: str) -> bytes:
+    if kind == "gated-row":
+        return mutate_mac(data, "row")
+    if kind != "gated-rewrite":
+        raise ValueError(kind)
+    return (json.dumps(_gated_rewrite_json(json.loads(data.decode("utf-8"))), indent=2) + "\n").encode("utf-8")
+
+
+def gate_problems(tree: Path) -> list[str]:
+    """The form gate (scripts/records_gate.py, the tree's own) on the tree's staged index: [] when it passes."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("records_gate_measure", Path(tree) / "scripts" / "records_gate.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.check_index(Path(tree))
+
+
 def _status(tree: Path) -> str:
     return git(tree, "status", "--porcelain", "--untracked-files=all")
 
@@ -159,19 +286,38 @@ def apply(tree: Path, kind: str, manifest: Path, allow_dirty: bool = False) -> d
         if ln[0] not in " ?" or path in recs:
             raise SystemExit(f"a staged change or a changed record in the tree ({ln!r}); refusing to mutate it")
     changed, created = [], []
+    gated = kind in GATED_KINDS
+    new: dict[str, bytes] = {}                          # every mutation made before any is written (Q-293)
     for rel in recs:
-        p = tree / rel
-        data = p.read_bytes()
-        p.write_bytes(mutate_mac(data, kind) if rel == MAC else mutate_md(data, kind, rel))
+        if kind == "gated-rewrite" and rel == "DECISIONS.md":
+            continue                                    # the gate holds it to HEAD's text plus rows (Q-293)
+        data = (tree / rel).read_bytes()
+        if gated:
+            new[rel] = mutate_gated_mac(data, kind) if rel == MAC else mutate_gated_md(data, kind, rel)
+        else:
+            new[rel] = mutate_mac(data, kind) if rel == MAC else mutate_md(data, kind, rel)
+    for rel, data in new.items():
+        (tree / rel).write_bytes(data)
         changed.append(rel)
-    for d in [] if kind == "rewrite" else sorted({r.rsplit("/", 1)[0] for r in recs if r.startswith("docs/")}):
-        rel = f"{d}/{PROBE}"
+    adds = kind not in ("rewrite", "gated-rewrite")
+    for d in sorted({r.rsplit("/", 1)[0] for r in recs if r.startswith("docs/")}) if adds else []:
+        rel = f"{d}/{GATED_PROBE if gated else PROBE}"
         body = (b"# \xff\xfe decoy\n| E-0 | not a date | a decoy row of the wrong form\n" if kind == "decoy" else
+                b"# A probe note (Q-293)\n\nA probe note for Q-293's measurement; it says nothing new.\n" if gated else
                 b"# A probe note (Q-240)\n\nA probe note for Q-240's measurement; it says nothing new.\n")
         (tree / rel).write_bytes(body)
         created.append(rel)
     if changed or created:
         git(tree, "add", "--", *changed, *created)
+    if gated:                                           # Q-293: only what the gate lets through is measured
+        probs = gate_problems(tree)
+        if probs:
+            m = {"kind": kind, "changed": changed, "created": created, "status_before": before}
+            manifest.write_text(json.dumps(m, indent=1), encoding="utf-8")
+            restore(tree, manifest)
+            manifest.unlink()
+            raise SystemExit(f"the {kind} mutation fails the form gate, so no gated commit carries it; restored: "
+                             + "; ".join(probs[:5]))
     m = {"kind": kind, "commit": head(tree), "started": time.time(), "changed": changed, "created": created,
          "status_before": before}
     manifest.write_text(json.dumps(m, indent=1), encoding="utf-8")

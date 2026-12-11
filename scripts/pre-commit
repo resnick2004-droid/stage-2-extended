@@ -7,7 +7,8 @@
 # worktree), the data against vendor/DATA_MANIFEST_stage2.sha256 (E-002) --, (2) the licence check on the commit's own
 # index -- `python scripts/check_price_levels.py --index`: no tracked or staged CSV outside vendor/ holds or reveals an
 # NQ price level (Q-131) -- and (3) the suite's FAST tier (-m "not slow and not heavy"), or, for a commit that touches
-# only the records, only its tests marked `records` (THE RECORDS TIER, Q-240, below), or, for a commit that touches only
+# only the records and passes their form gate, only its tests marked `records` (THE RECORDS TIER, Q-240, and THE
+# RECORDS FORM GATE, Q-293, below), or, for a commit that touches only
 # draft declarations and their declared tests, the draft tier's selection (THE DRAFT TIER, Q-285, below). A commit
 # that breaks either is
 # refused: a broken foundation committed is a broken foundation someone later trusts. The fast tier runs one at a time on the machine (Q-155): through
@@ -258,7 +259,8 @@ run_child "$PYTHON" scripts/check_price_levels.py --index "$COMMIT_INDEX" || pri
 # THE RECORDS TIER (Q-240; E-339 (1), E-340 (5)). A commit whose staged diff touches only the records runs, after the
 # two checks above, only the tests marked `records` (pyproject.toml; tests/test_records_marker.py holds the marker on
 # every test that reads a record, by a static scan and by Q-240's mutation measurement) -- never the whole fast tier.
-# The decision is made HERE, in the installed hook, never by a script of the committing tree. It is records only when
+# The decision is made HERE, in the installed hook, never by a script of the committing tree (the form gate below,
+# Q-293, the tree's own script, can only send a records commit on to the full tier). It is records only when
 # every one of these holds, and full otherwise (the full fast tier below, exactly as before):
 #   * no merge or sequencer operation is in progress (MERGE_HEAD, CHERRY_PICK_HEAD, REVERT_HEAD, rebase-merge,
 #     rebase-apply in this tree's git directory): a merge always runs the full tier, whatever it touches (E-274: its
@@ -507,6 +509,40 @@ EOF_DRAFT_RAW
     return 0
 }
 
+# ------------------------------------------------------------------------------------------------ the form gate (Q-293)
+# THE RECORDS FORM GATE (Q-293; E-382's measured proposal). A commit records_only() classes records first passes
+# scripts/records_gate.py, in seconds and with no test: every staged record valid UTF-8 (one line ending, no control
+# character); DECISIONS.md HEAD's text byte for byte plus appended, well-formed rows with new, increasing E-ids;
+# TASK_QUEUE.md, STATUS.md and PROGRESS.md well-formed tables and lines by their present grammar;
+# config/mac_assignments.json accepted by extended.mac_assignments.parse. It reads the blobs of the commit's own index.
+# A pass sends the commit to the records tier; a refusal -- or a tree without the script, or a gate that cannot run --
+# sends it to the FULL fast tier (never a refused commit, never a skipped check): the records tier's marker set is
+# measured only under the mutations a gated commit can carry (scripts/records_measure.py's gated kinds). The script is
+# the committing tree's, and records_only() has just checked that the commit changes no code and that the work tree is
+# the index: it is HEAD's own gate, which a verdict passed. The hook decides the tier; the gate can only send a
+# records commit to the full tier, never the reverse.
+GATE_WHY=
+records_gate() {
+    GATE_WHY=
+    if [ ! -f scripts/records_gate.py ]; then
+        GATE_WHY="no scripts/records_gate.py in this tree (merge master, Q-293): the records tier runs only behind the form gate"
+        return 1
+    fi
+    GATE_OUT="$GITDIR/records-gate.log"
+    rm -f "$GATE_OUT"
+    STAGE="the records form gate"
+    _grc=0
+    run_child "$PYTHON" scripts/records_gate.py --index "$COMMIT_INDEX" > "$GATE_OUT" 2>&1 || _grc=$?
+    STAGE="the checks"
+    cat "$GATE_OUT" 2>/dev/null || :
+    if [ "$_grc" -ne 0 ]; then
+        GATE_WHY=$(tail -n 1 "$GATE_OUT" 2>/dev/null | tr -d '\r') || GATE_WHY=
+        [ -n "$GATE_WHY" ] || GATE_WHY="scripts/records_gate.py exited $_grc"
+        return 1
+    fi
+    return 0
+}
+
 TIER=full
 TIER_WHY=
 DRAFT_WHY=
@@ -515,7 +551,13 @@ DRAFT_TESTS=
 HEAD_TREE=
 WT_WHY=
 if records_only; then
-    TIER=records
+    if records_gate; then
+        TIER=records
+        TIER_WHY="$TIER_WHY; the form gate passed"
+    else
+        TIER_WHY="every staged path is a record, but the form gate refused it -- $GATE_WHY"
+        DRAFT_WHY="a records-only commit"
+    fi
 elif draft_only; then
     TIER=draft
     TIER_WHY=$DRAFT_WHY
@@ -641,9 +683,40 @@ export S2X_FASTTIER_TEE
 # passes only if each passed in one or the other (a test that passed only serially is named in the verdict as an
 # isolation defect). The selection is the same either way. A tree without the script runs the serial command, as
 # before (not checked by less: it is the command that tree always ran).
+# THE QUARANTINE (Q-293). A test module tied only to a completed, frozen study is listed in tests/quarantine.txt;
+# scripts/quarantine.py --select names the ones whose reach -- the files it imports, transitively, the files its code
+# names, its declared ties (tests/quarantine_ties.txt) and the files that change every run -- holds no path of this
+# commit's diff (its index against HEAD, the work tree against the index, every untracked file), and the fast tier
+# leaves those out (`--ignore=<module>`, the same in every pytest command of the run). Nothing else is selected away.
+# S2X_FASTTIER_FULL=1 runs every module (an explicit full run); a tree without the script, or a selection that cannot
+# decide, runs every module too. The daily full run: the selection reads this log, and when no fast-tier verdict of the
+# last 24 hours left none out, every module runs. Each verdict's pass line says which it was ("[quarantine: <k> left
+# out]" or "[quarantine: none left out]", appended; a tree without the script appends nothing). The draft and records
+# tiers are not touched: no quarantined module carries the records marker (tests/test_quarantine.py).
+QUARANTINE_FILE=
+QTAG=
+if [ -f scripts/quarantine.py ]; then QTAG=" [quarantine: none left out]"; fi
+if [ "${S2X_FASTTIER_FULL:-0}" = 1 ]; then
+    echo "--- the quarantine: S2X_FASTTIER_FULL=1, an explicit full run -- every quarantined module runs ---"
+elif [ -f scripts/quarantine.py ] && [ -f scripts/fasttier_xdist.py ]; then
+    QFILE="$GITDIR/fasttier-quarantine.txt"
+    rm -f "$QFILE"
+    STAGE="the quarantine's selection"
+    _qrc=0
+    run_child "$PYTHON" scripts/quarantine.py --select --index "$COMMIT_INDEX" --verdicts "$COMMON/fasttier-verdicts.log" --out "$QFILE" || _qrc=$?
+    if [ "$_qrc" -eq 0 ] && [ -f "$QFILE" ]; then
+        QUARANTINE_FILE=$QFILE
+        _qn=$(grep -c . "$QFILE" 2>/dev/null) || _qn=0
+        if [ "$_qn" -gt 0 ]; then QTAG=" [quarantine: $_qn left out]"; fi
+    else
+        echo "--- the quarantine could not decide (exit $_qrc): every quarantined module runs ---"
+    fi
+fi
 STAGE="the fast tier"
 set +e
-if [ -f scripts/fasttier_xdist.py ]; then
+if [ -f scripts/fasttier_xdist.py ] && [ -n "$QUARANTINE_FILE" ]; then
+    run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-xdist" --ignore-file "$QUARANTINE_FILE" -m "$FAST_TIER"
+elif [ -f scripts/fasttier_xdist.py ]; then
     run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-xdist" -m "$FAST_TIER"
 else
     run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" -m pytest -o addopts= -q -m "$FAST_TIER"
@@ -662,6 +735,7 @@ fi
 # over both runs, n, and every test that passed only in the serial rerun). A tab would split the log's record: none.
 SUMMARY=$(grep -E '[0-9]+ passed' "$FT_OUT" 2>/dev/null | tail -n 1 | tr -d '\r' | tr '\t' ' ') || SUMMARY=
 [ -n "$SUMMARY" ] || SUMMARY="-"
+SUMMARY="$SUMMARY$QTAG"
 NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf '%s\t%s\t%s\t%s\n' "$TREE" "$NOW" "$REPO_ROOT" "$SUMMARY" >> "$COMMON/fasttier-verdicts.log" ||
     refuse "the fast tier passed but its verdict could not be recorded in $COMMON/fasttier-verdicts.log; the commit is refused."

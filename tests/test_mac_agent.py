@@ -35,7 +35,6 @@ import mac_collect as CO  # noqa: E402
 from extended import mac_assignments as MA  # noqa: E402
 from extended import mac_transport as MT  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 RC = MW.load_run_clean()
 

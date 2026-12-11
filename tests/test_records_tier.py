@@ -22,8 +22,13 @@ What they hold:
 - **a records verdict covers only its own records-only commit**: the commit-msg gate accepts it only when HEAD's tree is
   its base and no merge is in progress; the post-commit check and scripts/check_verdicts.py count it only for a commit
   with one parent whose tree is the base, never for a merge;
+- **the form gate** (Q-293, `scripts/records_gate.py`): a records-only commit runs the records tier only after the
+  gate passed it (the hook calls it with the commit's index); a gate that refuses, or a tree without the gate, sends
+  the commit to the full fast tier; a commit that is not records-only never runs the gate, and a records commit never
+  runs the quarantine's selection; the real gate on a throwaway repository passes an appended decision row and refuses
+  an edited one, a short id, a broken table, invalid UTF-8 and a mixed line ending;
 - **mutants**: each guard rule, disabled in a copy of the hooks or of check_verdicts.py, is caught by its scenario here
-  (a check that cannot fail is no check).
+  (a check that cannot fail is no check) -- the gate's three rules (M16 to M18) among them.
 """
 from __future__ import annotations
 
@@ -70,6 +75,38 @@ if tee:
     with open(tee, "a", encoding="utf-8") as f:
         f.write(summary + "\n")
 sys.exit(int(os.environ.get("STUB_RC_" + kind.upper(), "0")))
+'''
+
+#: Q-293: a stand-in for scripts/records_gate.py (the form gate): logs its arguments to STUB_GATE_LOG when set (never to
+#: STUB_LOG, whose runs the tests count) and exits STUB_RC_GATE (0, a pass, by default). The real gate's rules are
+#: tests/test_records_gate.py's; the "real" repositories below run it.
+STUB_GATE = r'''import os, sys
+log = os.environ.get("STUB_GATE_LOG")
+if log:
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(" ".join(sys.argv[1:]) + "\n")
+rc = int(os.environ.get("STUB_RC_GATE", "0"))
+print("records_gate: " + ("PASSED -- a stub" if rc == 0 else "REFUSED -- a stub refusal"), flush=True)
+sys.exit(rc)
+'''
+
+#: the real gate's stand-in for extended.mac_assignments: strict JSON whose version is 1 (the real parser's own rules
+#: are its own tests')
+STUB_MAC_PARSE = r'''import json
+
+
+class AssignmentError(ValueError):
+    pass
+
+
+def parse(text):
+    try:
+        doc = json.loads(text)
+    except ValueError as e:
+        raise AssignmentError(f"not JSON: {e}") from None
+    if not isinstance(doc, dict) or doc.get("version") != 1:
+        raise AssignmentError("version must be 1")
+    return doc
 '''
 
 #: the tracked files of the throwaway repository: the records, and one file of each other class
@@ -133,7 +170,10 @@ def write_hooks(dest: Path, mutate: dict[str, list[tuple[str, str]]] | None = No
     return dest
 
 
-def make_repo(tmp: Path, hooks: Path | None = None, verified: bool = True) -> Path:
+def make_repo(tmp: Path, hooks: Path | None = None, verified: bool = True, gate: str | None = "stub") -> Path:
+    """The throwaway repository. `gate`: the form gate it holds (Q-293) -- "stub" (STUB_GATE), "real" (this tree's
+    scripts/records_gate.py, with a stand-in for extended.mac_assignments that accepts strict JSON), or None (no
+    gate: an old tree)."""
     r = tmp / "repo"
     (r / "scripts").mkdir(parents=True)
     git(tmp, "init", "-q", "-b", "main", str(r))
@@ -145,6 +185,13 @@ def make_repo(tmp: Path, hooks: Path | None = None, verified: bool = True) -> Pa
     (r / "scripts" / "fasttier_lock.py").write_text(STUB_LOCK, encoding="utf-8")
     (r / "scripts" / "hook_preflight.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
     (r / "scripts" / "fasttier_xdist.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+    if gate == "stub":
+        (r / "scripts" / "records_gate.py").write_text(STUB_GATE, encoding="utf-8")
+    elif gate == "real":
+        shutil.copyfile(SCRIPTS / "records_gate.py", r / "scripts" / "records_gate.py")
+        (r / "extended").mkdir(parents=True, exist_ok=True)
+        (r / "extended" / "__init__.py").write_text("", encoding="utf-8")
+        (r / "extended" / "mac_assignments.py").write_text(STUB_MAC_PARSE, encoding="utf-8")
     for rel, text in FILES.items():
         p = r / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -346,7 +393,7 @@ def test_a_first_commit_runs_the_full_tier(tmp_path):
     git(tmp_path, "init", "-q", "-b", "main", str(r))
     src = make_repo(tmp_path / "src")
     for rel in ("scripts/vendor_stage2.py", "scripts/check_price_levels.py", "scripts/fasttier_lock.py",
-                "scripts/hook_preflight.py", "scripts/fasttier_xdist.py"):
+                "scripts/hook_preflight.py", "scripts/fasttier_xdist.py", "scripts/records_gate.py"):
         (r / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src / rel, r / rel)
     for k, v in (("user.name", "t"), ("user.email", "t@t"), ("core.autocrlf", "false")):
@@ -427,6 +474,117 @@ def test_the_records_tier_reports_its_tier_and_reason(repo, tmp_path):
     edit(repo, "code.py")
     p = commit(repo, tmp_path, "code.py")
     assert "the tier: full (code.py is not a records file)" in p.stderr
+
+
+# ------------------------------------------------------------------------------------------------ the form gate (Q-293)
+
+def test_the_form_gate_runs_on_a_records_only_commit_against_the_commits_index(repo, tmp_path):
+    glog = tmp_path / "gate.log"
+    base = rev(repo, "HEAD^{tree}")
+    edit(repo, "STATUS.md")
+    p = commit(repo, tmp_path, "STATUS.md", STUB_GATE_LOG=str(glog))
+    assert_records(repo, tmp_path, p, base)
+    assert glog.read_text(encoding="utf-8").split()[:1] == ["--index"], glog.read_text(encoding="utf-8")
+    assert "the form gate passed" in p.stderr
+
+
+def test_a_form_gate_refusal_sends_the_records_commit_to_the_full_tier(repo, tmp_path):
+    edit(repo, "DECISIONS.md")
+    p = commit(repo, tmp_path, "DECISIONS.md", STUB_RC_GATE="1")
+    assert_full(repo, tmp_path, p)
+    assert "the form gate refused it" in p.stderr and "a stub refusal" in p.stderr, p.stderr
+
+
+def test_a_tree_without_the_form_gate_takes_the_full_tier(tmp_path):
+    r = make_repo(tmp_path, gate=None)
+    edit(r, "DECISIONS.md")
+    p = commit(r, tmp_path, "DECISIONS.md")
+    assert_full(r, tmp_path, p)
+    assert "no scripts/records_gate.py in this tree" in p.stderr
+
+
+@pytest.mark.parametrize("rel", ["code.py", "prereg/F-1_x.md"])
+def test_the_form_gate_is_not_run_for_a_commit_that_is_not_records_only(repo, tmp_path, rel):
+    glog = tmp_path / "gate.log"
+    edit(repo, rel)
+    edit(repo, "DECISIONS.md")
+    assert_full(repo, tmp_path, commit(repo, tmp_path, rel, "DECISIONS.md", STUB_GATE_LOG=str(glog)))
+    assert not glog.exists()
+
+
+def test_a_records_commit_runs_no_quarantine_selection(repo, tmp_path):
+    """Q-293: the quarantine (scripts/quarantine.py) selects only inside the full tier; a records commit never runs it."""
+    qlog = tmp_path / "q.log"
+    (repo / "scripts" / "quarantine.py").write_text(
+        "import os\nwith open(os.environ['STUB_Q_LOG'], 'a') as f:\n    f.write('ran')\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--no-verify", "-m", "a selection stub")
+    record_full(repo)
+    base = rev(repo, "HEAD^{tree}")
+    edit(repo, "STATUS.md")
+    assert_records(repo, tmp_path, commit(repo, tmp_path, "STATUS.md", STUB_Q_LOG=str(qlog)), base)
+    assert not qlog.exists()
+    (tmp_path / "stub.log").unlink()
+    edit(repo, "code.py")
+    assert_full(repo, tmp_path, commit(repo, tmp_path, "code.py", STUB_Q_LOG=str(qlog)))
+    assert qlog.read_text(encoding="utf-8") == "ran"                     # the control: a code commit runs it
+
+
+#: (record, the bytes appended -- or (old, new) replaced once -- and whether the real gate passes it)
+REAL_GATE_CASES = [
+    ("DECISIONS.md", b"| E-002 | 2026-12-03 | a second row | x |\n", True),
+    ("DECISIONS.md", b"| E-002 | 2026-12-03 | a second row | x |\n| E-003 | 2026-12-04 | a third | y |\n", True),
+    ("DECISIONS.md", (b"| E-1 | 2026-12-03 | a row | x |", b"| E-1 | 2026-12-03 | an edited row | x |"), False),
+    ("DECISIONS.md", b"an added line\n", False),
+    ("DECISIONS.md", b"| E-001 | 2026-12-03 | an old id again | x |\n", False),
+    ("DECISIONS.md", b"| E-2 | 2026-12-03 | a two-digit-short id | x |\n", False),
+    ("DECISIONS.md", b"| E-002 | 2026-13-03 | not a date | x |\n", False),
+    ("DECISIONS.md", b"| E-002 | 2026-12-03 | three cells |\n", False),
+    ("DECISIONS.md", b"| E-002 | 2026-12-03 | no line end | x |", False),
+    ("docs/a.md", b"a valid line\n", True),
+    ("docs/a.md", b"\xff\xfe an invalid line\n", False),
+    ("docs/new.md", b"# a new note\n", True),
+    ("TASK_QUEUE.md", b"| Q-2 | another task |\n", True),
+    ("TASK_QUEUE.md", b"| Q-2 | another task | a third cell |\n", False),
+    ("PROGRESS.md", b"- 2026-12-09: a dated line\n", True),
+    ("PROGRESS.md", b"- an undated line\n", False),
+    ("STATUS.md", "the other line ending", False),
+    ("STATUS.md", b"a line with a NUL \x00\n", False),
+    ("config/mac_assignments.json", (b'"runs": []', b'"runs": [], "about": "x"'), True),
+    ("config/mac_assignments.json", b"}{\n", False),
+]
+
+
+def _apply_case(r: Path, rel: str, change) -> None:
+    """A case's change made in the file's own line ending (the throwaway files are written in the platform's), but for
+    the case that appends the other one."""
+    p = r / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    data = p.read_bytes() if p.exists() else b""
+    nl = b"\r\n" if b"\r\n" in data else b"\n"
+    if change == "the other line ending":
+        p.write_bytes(data + b"a line" + (b"\n" if nl == b"\r\n" else b"\r\n"))
+    elif isinstance(change, tuple):
+        assert data.count(change[0]) == 1, (rel, change)
+        p.write_bytes(data.replace(change[0], change[1]))
+    else:
+        p.write_bytes(data + change.replace(b"\r\n", b"\n").replace(b"\n", nl))
+
+
+@pytest.mark.parametrize("rel,change,passes", REAL_GATE_CASES,
+                         ids=[f"{c[0]}-{i}-{'pass' if c[2] else 'refuse'}" for i, c in enumerate(REAL_GATE_CASES)])
+def test_the_real_form_gate_decides_records_or_full(tmp_path, rel, change, passes):
+    """The real scripts/records_gate.py behind the real hooks: each well-formed records edit takes the records tier,
+    each malformed one the full tier -- every gate rule has a case that fails it (a check that can fail)."""
+    r = make_repo(tmp_path, gate="real")
+    base = rev(r, "HEAD^{tree}")
+    _apply_case(r, rel, change)
+    p = commit(r, tmp_path, rel)
+    if passes:
+        assert_records(r, tmp_path, p, base)
+    else:
+        assert_full(r, tmp_path, p)
+        assert "the form gate refused it" in p.stderr, p.stderr
 
 
 # ------------------------------------------------------------------------------------------------ the readers
@@ -770,6 +928,20 @@ def _scenario_pc_base(tmp: Path, hooks: Path) -> bool:
     return "NO VERDICT" in p.stderr
 
 
+def _scenario_gate_refuses(tmp: Path, hooks: Path) -> bool:
+    r = make_repo(tmp, hooks)
+    edit(r, "DECISIONS.md")
+    commit(r, tmp, "DECISIONS.md", STUB_RC_GATE="1")
+    return runs(tmp) == ["pf", "full"]
+
+
+def _scenario_no_gate(tmp: Path, hooks: Path) -> bool:
+    r = make_repo(tmp, hooks, gate=None)
+    edit(r, "DECISIONS.md")
+    commit(r, tmp, "DECISIONS.md")
+    return runs(tmp) == ["pf", "full"]
+
+
 #: (id, what is disabled, {file: [(old, new)]}, the scenario that must catch it). Each `old` is found exactly once.
 HOOK_MUTANTS = [
     ("M1", "the merge/sequencer check", {"pre-commit": [
@@ -813,6 +985,14 @@ HOOK_MUTANTS = [
     ("M15", "post-commit's base binding", {"post-commit": [
         ("'$1 == t && NF >= 4 && index($4, \"tier=records base=\" b \" \") == 1 { ok = 1 } END { exit ok ? 0 : 1 }'",
          "'$1 == t { ok = 1 } END { exit ok ? 0 : 1 }'")]}, _scenario_pc_base),
+    ("M16", "the form gate's refusal (Q-293)", {"pre-commit": [
+        ("    if records_gate; then\n", "    if records_gate || true; then\n")]}, _scenario_gate_refuses),
+    ("M17", "a tree without the form gate (Q-293)", {"pre-commit": [
+        ("the records tier runs only behind the form gate\"\n        return 1",
+         "the records tier runs only behind the form gate\"\n        return 0")]}, _scenario_no_gate),
+    ("M18", "the form gate's exit code (Q-293)", {"pre-commit": [
+        ('    if [ "$_grc" -ne 0 ]; then\n        GATE_WHY=', '    if false; then\n        GATE_WHY=')]},
+     _scenario_gate_refuses),
 ]
 
 

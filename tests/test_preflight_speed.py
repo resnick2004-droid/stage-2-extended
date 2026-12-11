@@ -33,7 +33,6 @@ from extended import firm_terms as FT  # noqa: E402
 from extended import modes_terms as M  # noqa: E402
 from extended import search_space as SS  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: builds the lever space from the rule records (conservative)
 
 #: the slot sets the real-space tests build (the draft's section 6 slots among them)
 SLOTS = ({"ny_am": 1, "ny_pm": 1}, {"evening": 1, "asia": 1, "london": 1, "ny_am": 1, "ny_pm": 1}, {"ny_am": 2})

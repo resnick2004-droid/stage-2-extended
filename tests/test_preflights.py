@@ -28,7 +28,6 @@ if str(HERE) not in sys.path:
 
 import survey_route_world as RW  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 CHILD = HERE / "preflight_child.py"
 #: a refusal "within seconds": the runner's `main` from its call to its exit, and the child from its start (imports

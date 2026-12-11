@@ -20,7 +20,6 @@ import worktrees as W  # noqa: E402
 import mac_agent as AG  # noqa: E402
 import mac_watch as WA  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 
 RC = MW.load_run_clean()

@@ -630,12 +630,19 @@ def test_hook_refuses_when_the_serial_rerun_fails_too(hook_repo):
 
 def test_the_hook_runs_the_parallel_runner_inside_the_lock_after_the_checks():
     text = (SCRIPTS / "pre-commit").read_text(encoding="utf-8")
+    # Q-293: the full tier's runner is one if-elif-else -- with the quarantine's file (the modules this commit leaves
+    # out), without it, or serially in a tree without the runner -- each branch inside the lock, after the checks
+    parq = ('run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work '
+            '"$GITDIR/fasttier-xdist" --ignore-file "$QUARANTINE_FILE" -m "$FAST_TIER"\n')
     par = ('run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work '
            '"$GITDIR/fasttier-xdist" -m "$FAST_TIER"\n')
     ser = 'run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" -m pytest -o addopts= -q -m "$FAST_TIER"\n'
-    assert par in text and ser in text
-    i_if = text.index("if [ -f scripts/fasttier_xdist.py ]; then\n")
-    assert i_if < text.index(par) < text.index("else\n", i_if) < text.index(ser) < text.index("fi\nFT_RC=$?", i_if)
+    assert parq in text and par in text and ser in text
+    if_q = 'if [ -f scripts/fasttier_xdist.py ] && [ -n "$QUARANTINE_FILE" ]; then\n'
+    i_if = text.index(if_q)
+    i_elif = text.index("elif [ -f scripts/fasttier_xdist.py ]; then\n", i_if)
+    assert i_if < text.index(parq) < i_elif < text.index(par) < text.index("else\n", i_elif) < text.index(ser) \
+        < text.index("fi\nFT_RC=$?", i_if)
     assert text.index("scripts/vendor_stage2.py --verify || vendor_failed") < i_if
     assert text.index('scripts/check_price_levels.py --index "$COMMIT_INDEX" || price_level_failed') < i_if
     code = [ln.strip() for ln in text.splitlines() if "fasttier_xdist.py" in ln and not ln.lstrip().startswith("#")]
@@ -643,7 +650,9 @@ def test_the_hook_runs_the_parallel_runner_inside_the_lock_after_the_checks():
     rec = ('run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work '
            '"$GITDIR/fasttier-records-xdist" -m "records and ($FAST_TIER)"')
     rec_need = "if [ ! -f scripts/fasttier_lock.py ] || [ ! -f scripts/fasttier_xdist.py ]; then"
-    assert code == [rec_need, rec, "if [ -f scripts/fasttier_xdist.py ]; then", par.strip()]
+    q_need = "elif [ -f scripts/quarantine.py ] && [ -f scripts/fasttier_xdist.py ]; then"
+    assert code == [rec_need, rec, q_need, if_q.strip(), parq.strip(), "elif [ -f scripts/fasttier_xdist.py ]; then",
+                    par.strip()]
     assert text.index(rec) < text.index("    exit 0\nfi\n", text.index(rec)) < i_if     # the records tier exits first
     assert "| tr -d '\\r' | tr '\\t' ' ')" in text                              # no tab can split the verdict record
     assert b"\r\n" not in (SCRIPTS / "pre-commit").read_bytes()
@@ -818,6 +827,8 @@ def test_the_runner_passes_the_reserve_the_lock_state_gives():
     assert "reserve_gb=reserve_for(run_lock_held())" in src
     assert "choose_workers(available, reserve_gb=reserve_gb, cap=cap, beside_gb=beside_gb)" in src
     assert "--select" not in src and "EXTRA" not in src, "Q-236's blocked scoped tier is not ported"
+    # Q-293: the one selection it takes is the quarantine's file of modules to leave out, read strictly (read_ignore)
+    assert src.count('"--ignore-file"') == 1 and "read_ignore(" in src
 
 
 class _Node:

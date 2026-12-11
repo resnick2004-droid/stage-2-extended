@@ -794,3 +794,151 @@ def test_q270s_measured_module_stays_marked_and_no_exemption_names_a_measured_mo
     assert "tests/test_mac_packages.py" in RS.measured()
     assert RS.has_marker(ROOT / "tests" / "test_mac_packages.py")
     assert not set(RS.exempt()) & set(RS.measured())
+
+
+# ------------------------------------------------------------------------------------------------ Q-293: the gated kinds
+
+def _gated(man: dict) -> dict:
+    """The measurement's manifests as the gated three (the two gated kinds and the clean run) at the same commit."""
+    c = man["clean"]["commit"]
+    return {k: {"kind": k, "commit": c, "status_before": ""} for k in RS.GATED_MEASUREMENT_RUNS}
+
+
+def test_q293_the_writer_exempts_on_an_unchanged_gated_measurement_and_tags_the_line(tmp_path, monkeypatch):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.GATED_EXEMPT_KINDS}
+    done = _write({"tests/test_ex.py": "unchanged behind the gate"}, runs, dict(run), ex, measured, _gated(man))
+    RS._parse.cache_clear()
+    assert not RS.has_marker(p)
+    assert done == [f"tests/test_ex.py\t{RS.digest(p)}\tgated: unchanged behind the gate"]
+    assert RS.missing(tmp_path / "tests", measured, ex) == []
+    assert "Q-293" in ex.read_text(encoding="utf-8")                        # the header names the gated lines
+
+
+@pytest.mark.parametrize("case,why", [
+    ("changed_gated_row", "changed under the measurement: tests.test_ex::test_b"),
+    ("changed_gated_rewrite", "changed under the measurement: tests.test_ex::test_a"),
+    ("one_gated_kind", "the measurement must hold the three kinds"),
+    ("mixed_kinds", "the measurement must hold the three kinds"),
+    ("ungated_manifests", "the outcome files and the manifests are of different measurements"),
+    ("gated_commit_differs", "the three runs' commits differ"),
+    ("gated_no_clean", "or the gated three"),
+    ("always", "always in the records tier"),
+])
+def test_q293_the_gated_writer_refuses_and_writes_nothing(tmp_path, monkeypatch, case, why):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    runs = {k: dict(run) for k in RS.GATED_EXEMPT_KINDS}
+    gman, rel = _gated(man), "tests/test_ex.py"
+    if case == "changed_gated_row":
+        runs["gated-row"]["tests.test_ex::test_b"] = "failed"
+    elif case == "changed_gated_rewrite":
+        runs["gated-rewrite"]["tests.test_ex::test_a"] = "skipped"
+    elif case == "one_gated_kind":
+        del runs["gated-rewrite"]
+    elif case == "mixed_kinds":
+        runs["row"] = dict(run)
+    elif case == "ungated_manifests":
+        gman = man
+    elif case == "gated_commit_differs":
+        gman["gated-row"] = {**gman["gated-row"], "commit": "0" * 40}
+    elif case == "gated_no_clean":
+        del gman["clean"]
+    elif case == "always":
+        q = _module(tmp_path, "test_reader_planted.py", EX_BODY)
+        _g(tmp_path, "add", "tests")
+        _g(tmp_path, "commit", "-q", "--no-verify", "-m", "a reader")
+        c = _g(tmp_path, "rev-parse", "HEAD").strip()
+        gman = {k: {**v, "commit": c} for k, v in gman.items()}
+        RS._parse.cache_clear()
+        RS._at_commit.cache_clear()
+        rel, p = "tests/test_reader_planted.py", q
+        for k in list(runs) + ["clean"]:
+            target = runs[k] if k != "clean" else run
+            target.update({"tests.test_reader_planted::test_a": "passed", "tests.test_reader_planted::test_b": "passed"})
+    before, src = ex.read_bytes(), p.read_bytes()
+    collected = {**{k: list(v) for k, v in EX_IDS.items()},
+                 "tests/test_reader_planted.py": ["tests.test_reader_planted::test_a",
+                                                  "tests.test_reader_planted::test_b"]}
+    with pytest.raises(ValueError, match="no exemption written") as e:
+        RS.write_exemptions({rel: "a reason"}, runs, dict(run), ex, measured, manifests=gman, collected=collected)
+    assert why in str(e.value), str(e.value)
+    assert ex.read_bytes() == before and p.read_bytes() == src
+
+
+def test_q293_the_always_modules_are_required_and_never_exempt(tmp_path, monkeypatch):
+    """The reader, the identity tokens, the seed guards and the declarations' pins stay in the records tier whatever a
+    measurement says: required with no scan reason, and an exemption line for one is a problem."""
+    monkeypatch.setattr(RS, "ROOT", tmp_path)
+    monkeypatch.setattr(RS, "TESTS", tmp_path / "tests")
+    for name in ("test_reader_x.py", "test_identity_tokens.py", "test_seed_derivation_guard.py",
+                 "test_declarations_fixed.py", "test_seed_literal_boundary.py", "test_plain.py"):
+        _module(tmp_path, name, "def test_a():\n    assert 1\n")
+    RS._parse.cache_clear()
+    measured, ex = tmp_path / "measured.txt", tmp_path / "exempt.txt"
+    measured.write_text("# none\n", encoding="utf-8")
+    ex.write_text(f"tests/test_reader_x.py\t{RS.digest(tmp_path / 'tests' / 'test_reader_x.py')}\tx\n",
+                  encoding="utf-8")
+    req = RS.required(tmp_path / "tests", measured, ex)
+    assert sorted(req) == ["tests/test_declarations_fixed.py", "tests/test_identity_tokens.py",
+                           "tests/test_reader_x.py", "tests/test_seed_derivation_guard.py",
+                           "tests/test_seed_literal_boundary.py"]
+    assert any("always in the records tier" in x for x in RS.exempt_problems(tmp_path / "tests", measured, ex))
+    monkeypatch.undo()
+    RS._parse.cache_clear()
+    assert set(RS.always()) >= {"tests/test_reader.py", "tests/test_reader_heldout.py", "tests/test_identity_tokens.py",
+                                "tests/test_declarations_fixed.py", "tests/test_seed_derivation_guard.py"}   # this tree
+
+
+def _gated_folder(m: Path, run: dict, man: dict) -> None:
+    import hashlib
+    import json
+    m.mkdir(exist_ok=True)
+    for k in RS.GATED_MEASUREMENT_RUNS:
+        tsv = m / f"{k}.tsv"
+        tsv.write_text("".join(f"{t}\t{o}\n" for t, o in run.items()), encoding="utf-8")
+        bound = {**man[k], "started": 1000.0, "junit_start": 1001.0,
+                 "outcomes_sha256": hashlib.sha256(tsv.read_bytes()).hexdigest()}
+        (m / f"{k}.manifest.json").write_text(json.dumps(bound), encoding="utf-8")
+
+
+def test_q293_a_gated_folder_loads_and_a_folder_of_both_measurements_is_refused(tmp_path, monkeypatch):
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    m = tmp_path / "gated"
+    _gated_folder(m, run, _gated(man))
+    runs, clean, mans = RS.load_measurement(m)
+    assert sorted(runs) == sorted(RS.GATED_EXEMPT_KINDS) and clean == run and sorted(mans) == sorted(
+        RS.GATED_MEASUREMENT_RUNS)
+    (m / "decoy.tsv").write_text("x\tpassed\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="both the gated and the ungated"):
+        RS.load_measurement(m)
+
+
+def test_q293_the_plan_sorts_every_marked_module(tmp_path, monkeypatch):
+    """`plan`: a module changed under a gated kind goes to the measured list; an unchanged one the scan names is an
+    exemption candidate; an unchanged one it does not name is unmarked; a marked module no kind ran is left alone; an
+    always module is kept."""
+    p, measured, ex, run, man = _ex_world(tmp_path, monkeypatch)
+    _module(tmp_path, "test_changes.py", EX_BODY)
+    _module(tmp_path, "test_silent.py", "import pytest\npytestmark = pytest.mark.records\n\ndef test_a():\n    pass\n")
+    _module(tmp_path, "test_notrun.py", "import pytest\npytestmark = pytest.mark.records\n\ndef test_a():\n    pass\n")
+    _module(tmp_path, "test_reader_y.py", EX_BODY)
+    RS._parse.cache_clear()
+    run2 = {**run, "tests.test_changes::test_a": "passed", "tests.test_silent::test_a": "passed",
+            "tests.test_reader_y::test_a": "passed", "tests.test_notrun::test_a": "passed"}
+    kinds = {k: {t: o for t, o in run2.items() if "notrun" not in t} for k in RS.GATED_EXEMPT_KINDS}
+    kinds["gated-rewrite"]["tests.test_changes::test_a"] = "failed"
+    m = tmp_path / "gated"
+    m.mkdir()
+    import hashlib
+    import json
+    for k in RS.GATED_MEASUREMENT_RUNS:
+        tsv = m / f"{k}.tsv"
+        rows = run2 if k == "clean" else kinds[k]
+        tsv.write_text("".join(f"{t}\t{o}\n" for t, o in rows.items()), encoding="utf-8")
+        bound = {**_gated(man)[k], "started": 1000.0, "junit_start": 1001.0,
+                 "outcomes_sha256": hashlib.sha256(tsv.read_bytes()).hexdigest()}
+        (m / f"{k}.manifest.json").write_text(json.dumps(bound), encoding="utf-8")
+    res = RS.plan(m, tmp_path / "tests")
+    assert res == {"changed": ["tests/test_changes.py"], "exempt": ["tests/test_ex.py"],
+                   "unmark": ["tests/test_silent.py"], "always": ["tests/test_reader_y.py"],
+                   "unrun": ["tests/test_notrun.py"]}, res

@@ -50,7 +50,6 @@ import pytest
 
 from extended import reader
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 PREREG = ROOT / "prereg"

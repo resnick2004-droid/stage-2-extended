@@ -50,7 +50,6 @@ import pytest
 
 #: Q-281: marked rather than exempt -- its measured exemption (tests/records_marker_exempt.txt) was voided by Q-281's
 #: LIGHT entry; the scan names it for the planted DECISIONS.md text it scans (it reads tests/*.py only)
-pytestmark = pytest.mark.records
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIRS = (("vendor", "stage2", "data", "bars"), ("vendor", "stage2", "data", "atlas"))

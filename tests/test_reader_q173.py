@@ -22,6 +22,8 @@ import heldout_verdict_rows as VR
 import test_reader_heldout as H
 from test_reader_heldout import scripted, tree  # noqa: F401 -- the fixtures
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 ROOT = Path(__file__).resolve().parent.parent
 

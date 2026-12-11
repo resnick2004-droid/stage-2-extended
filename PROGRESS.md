@@ -329,3 +329,5 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-10: the auditor's note on H4: deciding readings clean, two beside-readings defective and not cited (E-393, the operator's 'simplify'); Q-188 closed; Q-189 running; F-14's calibration did not pass its mean check at w = 2, kept on record, fix round 2 diagnosing (E-394).
 - 2026-12-10: F-14's calibration failure traced to its declaration (a drift premium at uneven brackets); the operator ruled a new family screening at w = 1 only (E-395); drafting it next.
 - 2026-12-10: W42-R2 applied once and audited clean; the limits, budgets, weights and delta* pinned (E-397); Stage 1 complete.
+- 2026-12-10: F-15 passed the red team's re-read with minors; one minors-only text fix before the pin; the bad-print scan found nothing inside the trading session; the PC dedicated to this project (E-398).
+- 2026-12-10: Q-293 merged (records form gate, frozen-study quarantine); hooks reinstalled; the infrastructure freeze in force (E-399).

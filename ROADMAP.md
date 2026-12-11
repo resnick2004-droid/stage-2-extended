@@ -20,8 +20,8 @@ the same commit as the change it reports; every progress update is this file ver
 | Trigger screen design (6 new trigger types + p14 + rl3; 372 variants) | lead | DONE (locked) | -- |
 | Trigger screen build | worker (wt-features) | DONE (E-390: the red team's fix check passed; merged) | -- |
 | Trigger screen news windows: the 2 series section 5 names with no calendar yet (pending home sales; EIA natural gas storage) | lead | DONE (E-387: no free official dates exist; both series blocked conservatively, built with the reader purposes) | -- |
-| Trigger screen's reader purposes (the shared reader stays frozen until the limits are applied) | worker | BLOCKED BY the limits applied | build -> 1 review -> merge |
-| Trigger screen calibration on synthetic data (W1-W3) | lead (PC) | BLOCKED BY the 1:1 redeclaration (E-395: the 2:1 failure is in the design, not the code; your ruling: screen at 1:1 only) | redeclare -> 1 review -> pin -> small build change -> 1 new clean run -> record |
+| Trigger screen's reader purposes (released by E-397; built with the 1:1 screen's build round) | worker (wt-features) | QUEUED (with the 1:1 build round) | build -> 1 review -> merge |
+| Trigger screen calibration on synthetic data (W1-W3) | lead (PC) | REVIEW (E-398: the 1:1 redeclaration passed its re-read with minors; the minors fixed (wt/wt-features 35421dc); the gatekeeper's pin under way) | redeclare -> 1 review -> pin -> small build change -> 1 new clean run -> record |
 | Trigger screen run on 2020-2023 | lead (PC) | BLOCKED BY the calibration and the reader purposes | run 1 on 2020-2021 (timed first; ~26 h at 2 workers is the declaration's pessimistic bound; above 48 h the declared staged fallback runs) -> freeze row -> run 2 on 2022-2023 (under 1 h, declared) -> short list, which goes straight into the combined survey as an input (no pre-2020 exam, E-385) |
 | Per-phase reward-to-risk (a w for the evaluation, the funded first trade, the funded rest) | worker (wt-levels) | QUEUED (after the commit-speed fix) | build -> 1 review -> merge |
 | The $1,000 daily loss limit election modelled | worker (wt-levels) | QUEUED (after per-phase R:R) | build -> 1 review -> merge |
@@ -39,5 +39,5 @@ the same commit as the change it reports; every progress update is this file ver
 
 | Milestone | Owner | State | Remaining Gates |
 |---|---|---|---|
-| Commit-speed fix: records form gate, frozen-study tests to a path-triggered tier, parallel test measurement | worker (wt-verify) | CODING (built, uncommitted; its timing re-measure was lost to the full disk, E-391, and is rerunning) | re-measure -> merge -> hooks reinstalled -> measured times recorded |
-| After it: the infrastructure freeze (no new tooling, cleanup or refactor item until real trigger results land) | lead | QUEUED | starts at the commit-speed fix's merge |
+| Commit-speed fix: records form gate, frozen-study tests to a path-triggered tier, parallel test measurement | worker (wt-verify) | DONE (E-399: merged, hooks reinstalled) | measured times recorded at the next records commit |
+| After it: the infrastructure freeze (no new tooling, cleanup or refactor item until real trigger results land) | lead | DONE (in force from E-399) | ends when real trigger results land |

@@ -26,7 +26,6 @@ from extended import identity_cover as IC
 from extended import identity_tokens as IT
 from extended.identity_tokens import Token
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 IDS = ("Q-80", "Q-89", "Q-93", "Q-101")
