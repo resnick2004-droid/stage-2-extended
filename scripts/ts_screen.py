@@ -1,15 +1,17 @@
-"""Q-294: F-14's trigger screen from the command line -- section 15's measurement (light), the calibration (the
+"""Q-294, Q-296: F-15's trigger screen from the command line -- section 15's measurement (light), the calibration (the
 lead's clean run), run 1 and run 2 (refused until Q-294b gives the reader its purposes `ts_choose` and `ts_rank`).
 
     python scripts/ts_screen.py measure [--workers 2] [--out <file.json>]
-        # light: synthetic bars only (stream 1). Times a setting-session at its six brackets, run 1 on the synthetic
+        # light: synthetic bars only (stream 1). Times a setting-session at its two brackets, run 1 on the synthetic
         # series at 1 and at `--workers` processes, and one calibration replicate of each world, each null-mean
         # replicate and each pilot replicate; prints the projections (run 1 at ~500 choice-year sessions, the
         # calibration at R = R_0 = 2,000 and R_P = 200 with 20 pilot steps at most) at 1, 2 and `--workers`
         # processes, and each process's peak working set. Writes no result file (`--out` is a scratch file).
     python scripts/ts_screen.py calibrate --workers N [--R 2000 --R0 2000 --RP 200]
-        # section 17's calibration record (a clean run under run.lock: `extended.results.write_result` refuses
-        # otherwise); the fee is Stage 2's at the calibration's stop, read in this process.
+        # section 17's calibration record `results/ts15_screen_calibration.csv` (F-15 section 17a item 8; F-14's
+        # `results/ts_screen_calibration.csv` stays on record, never overwritten) -- a clean run under run.lock
+        # (`extended.results.write_result` refuses otherwise); the fee is Stage 2's at the calibration's stop, read in
+        # this process. Run 1 refuses until this record verifies and passed (`ts_runner.check_calibration`).
     python scripts/ts_screen.py run1 --workers N [--staged]     # refused until Q-294b (the production door)
     python scripts/ts_screen.py run2 --workers N                # refused until Q-294b and the freeze row
 
@@ -39,7 +41,7 @@ if str(ROOT) not in sys.path:
 from extended import procmem as PM  # noqa: E402
 from extended import ts_screen as TSS  # noqa: E402
 
-TASK = "Q-294"
+TASK = "Q-296"
 I_MEASURE_BARS = 3000                 # stream 1 (the build's), the measurement's synthetic bars
 I_MEASURE_CAL = 3100                  # stream 1, the measurement's calibration units (3100 ... 3199)
 CHOICE_SESSIONS = 500                 # section 15's "about 500 choice-year sessions"
@@ -72,7 +74,7 @@ def measure(workers: int, out: str | None, start: str, end: str) -> dict:
                              .reset_index(drop=True))
 
     prov = SY.providers()
-    # (1) the setting-session: every setting's unit (its six brackets; a ticket setting's cutoff search) timed alone
+    # (1) the setting-session: every setting's unit (its two brackets; a ticket setting's cutoff search) timed alone
     t = time.perf_counter()
     data = SRC.ScreenData.from_bars(bars, prov.calendars)
     env = RN.Env(data, prov.trail_table(bars), prov, prov.caps())
@@ -93,7 +95,7 @@ def measure(workers: int, out: str | None, start: str, end: str) -> dict:
                                 "mean_not_ticket": float(ps.loc[~ps["ticket"], "s_per_session"].mean()),
                                 "mean_ticket": float(ps.loc[ps["ticket"], "s_per_session"].mean()),
                                 "sum_all_settings": float(ps["s_per_session"].sum())}
-    _log(f"setting-session at six brackets: {json.dumps(rep['setting_session_s'])}")
+    _log(f"setting-session at two brackets: {json.dumps(rep['setting_session_s'])}")
     # (2) run 1 end to end on the synthetic series at one worker and at `workers`
     walls, peaks = {}, {}
     import tempfile
@@ -164,14 +166,19 @@ def _scratch_writer(folder: Path):
 def calibrate(workers: int, R: int, R0: int, RP: int) -> None:
     from extended import results as RES
     from extended import ts_calibration as CAL
+    from extended import ts_runner as RN
 
     fee = float(CAL.stage2_fee(CAL.CAL_STOP))
     peaks: dict = {}
     rec = CAL.calibrate(R=R, R0=R0, RP=RP, fee=fee, workers=workers, peaks=peaks, log=_log)
-    _log(f"calibration done in {rec.seconds:.0f} s; peaks a process {peaks}")
-    RES.write_result(rec.frame(), "ts_screen_calibration", script="scripts/ts_screen.py", seed=TSS.seed_block(),
+    _log(f"calibration done in {rec.seconds:.0f} s; passed {rec.passed}; peaks a process {peaks}")
+    excluded = {f"{w}|{st}": int(pl["excluded"]) for (w, st, _), pl in rec.lines.items()}
+    RES.write_result(rec.frame(), RN.CALIBRATION_NAME, script="scripts/ts_screen.py", seed=TSS.seed_block(),
                      parameters={"R": R, "R0": R0, "RP": RP, "fee": fee, "workers": workers, "passed": rec.passed,
-                                 "spreads": rec.spreads, "pilots": json.loads(json.dumps(rec.pilots, default=str))},
+                                 "spreads": rec.spreads, "pilots": json.loads(json.dumps(rec.pilots, default=str)),
+                                 "excluded": excluded, "declaration_sha256": TSS.DECLARATION_SHA256,
+                                 "w4": {"drift": CAL.W4_DRIFT, "long": CAL.W4_LONG}, "seconds": rec.seconds,
+                                 "peaks_mb": {str(k): v for k, v in peaks.items()}},
                      prereg_id=TSS.DECLARATION_ID)
 
 

@@ -1,9 +1,9 @@
-"""Q-294: the trigger screen's book, its walk, costs and zero-edge value (F-14 sections 5 and 9) -- one variant's
+"""Q-294, Q-296: the trigger screen's book, its walk, costs and zero-edge value (F-15 sections 5 and 9) -- one variant's
 trades of one session.
 
     from extended import ts_book as TB
     book = TB.Book()                                           # the five accounts' rotation, kept across sessions
-    day = TB.book_day(trigger, side_of, data, i, ctx, stop=..., w=1.5, costs=costs, book=book)
+    day = TB.book_day(trigger, side_of, data, i, ctx, stop=..., w=1.0, costs=costs, book=book)
     day.trades                                                 # rows: fill, exit, kind, net R, r0, the excess, ...
 
 **The book** (section 5, the operator's rules): a session's admitted offers (`triggers.admit`) are taken in order of
@@ -45,7 +45,7 @@ from extended import components as C
 from extended import triggers as T
 from extended import walker as W
 
-TASK = "Q-294"
+TASK = "Q-296"
 SKIPS = ("position", "order", "gap", "accounts")
 
 

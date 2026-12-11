@@ -1,5 +1,5 @@
-"""Q-294: the trigger screen's freeze file, run 2's refusals (a) to (e) and the short list's guard (F-14 sections 9,
-16 and 17). The once rule (f) is the door's (`ts_reader.LedgerDoor.rank`).
+"""Q-294, Q-296: the trigger screen's freeze file, run 2's refusals (a) to (e) and the short list's guard (F-15
+sections 9, 16 and 17). The once rule (f) is the door's (`ts_reader.LedgerDoor.rank`).
 
     from extended import ts_freeze as FZ
     text, sha = FZ.freeze_bytes(payload)                   # canonical JSON (sorted keys, LF), its sha256
@@ -24,9 +24,16 @@ read as LF (the bytes git stores, the same on any checkout). **Run 2 refuses unl
   exposure for exposure, in number; and every bar-derived field (`STAGE_A_FIELDS`) recomputed by stage A's own code
   from the choice years' bars equals the freeze file's and run 1's manifest's.
 
-**The list's guard**: run 2's result file holds each pick's statistics (section `pick`) and the short list (section
-`list`, with its rank); the list recomputed by section 9's ranking rule from the pick rows must equal it -- a pick
-swapped in, two swapped in order, a fifth added: each refuses the screen's row.
+**What the recompute reads** (F-15 section 17a item 6): each row's category, e_bal and SE, its trades and K1 recomputed
+from the per-year and per-(side, year) counts with K2 and K3 (`rows_of`); a file whose `passes` disagrees with that
+recomputation refuses.
+
+**The list's guard**: run 2's result file holds each pick's statistics (section `pick`, with the place section 9's rule
+gives it over all eight categories) and the short list (section `list`, with its rank and gap flag); the list
+recomputed by section 9's ranking rule from the pick rows -- the six new categories only, e_bal above zero -- must equal
+it, each listed pick's gap flag recomputed (e_bal under the gap rebook at or below zero), and every pick's place: a
+pick swapped in, two swapped in order, a fifth added, a `p14` pick ranked in, a pick listed on its pooled e_bar with
+e_bal at or below zero, a gap flag dropped -- each refuses the screen's row.
 """
 from __future__ import annotations
 
@@ -43,7 +50,7 @@ import pandas as pd
 from extended import ts_screen as TSS
 from extended import ts_stats as ST
 
-TASK = "Q-294"
+TASK = "Q-296"
 PIN = re.compile(r"`([^`\s]+)` sha256 `([0-9a-f]{64})`")
 ROW = re.compile(r"^\|\s*(E-\d+)\s*\|", re.M)
 #: the stage A fields every freeze file carries and run 2 recomputes (section 16 (e))
@@ -162,22 +169,47 @@ def check_manifest_sha(manifest_params: Mapping[str, Any], freeze_sha: str) -> N
 # ------------------------------------------------------------------------------------------------ (e)
 
 
-def run1_rows(frame: pd.DataFrame) -> list[dict[str, Any]]:
-    """Run 1's per-variant rows as the choice rule reads them."""
+def _bool(x: Any) -> bool:
+    return x if isinstance(x, bool) else str(x).strip().lower() == "true"
+
+
+def _int(x: Any) -> int:
+    try:
+        f = float(x)
+    except (TypeError, ValueError):
+        return 0
+    return int(f) if math.isfinite(f) else 0
+
+
+def rows_of(frame: pd.DataFrame, years: Sequence[str]) -> list[dict[str, Any]]:
+    """A result file's per-variant rows as the choice and ranking rules read them: category, e_bal, SE, trades, the
+    gap rebook's e_bal, and `passes` recomputed -- K1 from the per-year and per-(side, year) counts
+    (`ts_stats.k1_holds`), with the file's K2 and K3. A row whose own `passes` differs from that refuses."""
     out = []
     for r in frame.to_dict("records"):
+        by_year = {str(y): _int(r.get(f"trades_{y}")) for y in years}
+        side = {str(y): {nm: _int(r.get(f"trades_{nm}_{y}")) for nm in ST.SIDE_NAMES.values()} for y in years}
+        k1 = ST.k1_holds(by_year, side, years)
+        passes = bool(k1 and _bool(r.get("k2")) and _bool(r.get("k3")))
+        if passes != _bool(r.get("passes")):
+            raise FreezeRefused(f"REFUSED: the row {r.get('variant')!r} records passes={r.get('passes')!r}, but K1 to K3 "
+                                f"recomputed from its counts give {passes}")
         out.append({"variant": str(r["variant"]), "category": str(r["category"]), "w": float(r["w"]),
-                    "trades": int(r["trades"]), "e_bar": float(r["e_bar"]), "se": float(r["se"]),
-                    "passes": str(r["passes"]).lower() == "true" if not isinstance(r["passes"], bool) else r["passes"],
-                    "exposed": str(r["exposed"]).lower() == "true" if not isinstance(r["exposed"], bool)
-                    else r["exposed"]})
+                    "trades": _int(r["trades"]), "e_bal": float(r["e_bal"]), "se": float(r["se"]),
+                    "e_bal_gap": float(r.get("e_bal_gap", float("nan"))), "passes": passes,
+                    "exposed": _bool(r.get("exposed", True))})
     return out
+
+
+def run1_rows(frame: pd.DataFrame) -> list[dict[str, Any]]:
+    """Run 1's per-variant rows as the choice rule reads them (`rows_of` on the choice years)."""
+    return rows_of(frame, TSS.CHOICE_YEARS)
 
 
 def check_run1_file(frame: pd.DataFrame, params: Mapping[str, Any]) -> None:
     """(e), the file's reads: run 1's rows are section 6's variants, id for id, in order -- every one in mode `full`;
     in mode `staged` (section 15's fallback) every setting's (k_1, w = 1) variant at stage 1 and exactly the other
-    five brackets of the settings `ts_stats.staged_settings` gives on those stage-1 rows at stage 2."""
+    bracket (k_2, 1) of the settings `ts_stats.staged_settings` gives on those stage-1 rows at stage 2."""
     ids = [str(x) for x in frame["variant"]]
     vs = TSS.variants()
     mode = str(params.get("mode", "full"))
@@ -198,7 +230,7 @@ def check_run1_file(frame: pd.DataFrame, params: Mapping[str, Any]) -> None:
     got_second = [i for i in ids if stage.get(i) == 2]
     if ids != want or got_first != first or got_second != second or int(params.get("variants_read", -1)) != len(ids):
         raise FreezeRefused("REFUSED (16 (e)): run 1's file (mode staged) does not hold section 15's staged reads: "
-                            "each setting at (k_1, w = 1), then the other brackets of each category's best four there")
+                            "each setting at (k_1, w = 1), then the other bracket of each category's best four there")
 
 
 def check_picks(rows: Sequence[Mapping[str, Any]], freeze: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -227,10 +259,13 @@ def check_fields(recomputed: Mapping[str, Any], freeze: Mapping[str, Any], run1_
 # ------------------------------------------------------------------------------------------------ the list's guard
 
 
-def check_list(frame: pd.DataFrame, freeze: Mapping[str, Any] | None = None) -> list[str]:
-    """The short list in run 2's result file equals section 9's ranking rule applied to that file's pick rows; with
-    the freeze file given, those pick rows are its picks, id for id, in its order (the red team's m-1: a dropped pick
-    would otherwise never show)."""
+def check_list(frame: pd.DataFrame, freeze: Mapping[str, Any] | None = None,
+               years: Sequence[str] | None = None) -> list[str]:
+    """The short list in run 2's result file equals section 9's ranking rule applied to that file's pick rows (read by
+    `rows_of` on the ranking years: K1 recomputed from the per-side counts), each listed pick's gap flag and every
+    pick's place recomputed; with the freeze file given, those pick rows are its picks, id for id, in its order (the
+    red team's m-1: a dropped pick would otherwise never show)."""
+    years = tuple(TSS.RANK_YEARS if years is None else years)
     picks = frame[frame["section"] == "pick"]
     if freeze is not None:
         have = [str(v) for v in picks["variant"]]
@@ -239,18 +274,25 @@ def check_list(frame: pd.DataFrame, freeze: Mapping[str, Any] | None = None) -> 
             raise FreezeRefused(f"REFUSED (the list's guard): the file's pick rows {have} are not the freeze file's "
                                 f"picks {want_picks}")
     listed = frame[frame["section"] == "list"].sort_values("rank", kind="stable")
-    rows = []
-    for r in picks.to_dict("records"):
-        rows.append({"variant": str(r["variant"]), "w": float(r["w"]), "trades": int(r["trades"]),
-                     "e_bar": float(r["e_bar"]), "se": float(r["se"]),
-                     "passes": str(r["passes"]).lower() == "true" if not isinstance(r["passes"], bool) else r["passes"]})
-    want = [r["variant"] for r in ST.rank(rows)]
+    rows = rows_of(picks, years)
+    short = ST.rank(rows)
+    want = [r["variant"] for r in short]
     got = [str(v) for v in listed["variant"]]
     if got != want or list(listed["rank"]) != list(range(1, len(got) + 1)):
         raise FreezeRefused(f"REFUSED (the list's guard): the file's short list {got} is not section 9's ranking of "
                             f"its picks {want}")
+    flags = [_bool(x) for x in listed["gap_flag"]] if "gap_flag" in listed.columns else [None] * len(got)
+    if flags != [ST.gap_flag(r) for r in short]:
+        raise FreezeRefused(f"REFUSED (the list's guard): the file's gap flags {flags} are not section 9's rule on its "
+                            "picks' e_bal under the gap rebook")
+    place = ST.places(rows)
+    have_place = {str(v): (None if p is None or pd.isna(p) else int(p))
+                  for v, p in zip(picks["variant"], picks["place"] if "place" in picks.columns else [None] * len(picks))}
+    if have_place != place:
+        raise FreezeRefused(f"REFUSED (the list's guard): the file's places {have_place} are not section 9's rule's "
+                            f"{place}")
     return want
 
 
-__all__ = ["TASK", "PIN", "STAGE_A_FIELDS", "FreezeRefused", "sha256_lf", "freeze_bytes", "read_freeze", "check_row", "check_run1_file",
-           "check_manifest_sha", "run1_rows", "check_picks", "check_fields", "check_list"]
+__all__ = ["TASK", "PIN", "STAGE_A_FIELDS", "FreezeRefused", "sha256_lf", "freeze_bytes", "read_freeze", "check_row",
+           "check_run1_file", "check_manifest_sha", "rows_of", "run1_rows", "check_picks", "check_fields", "check_list"]

@@ -1,4 +1,4 @@
-"""Q-294: stand-in inputs for the trigger screen's runner on synthetic bars -- the unit tests' and section 15's
+"""Q-294, Q-296: stand-in inputs for the trigger screen's runner on synthetic bars -- the unit tests' and section 15's
 measurement (`scripts/ts_screen.py measure`); never a production input (the production ones are
 `ts_runner.production_providers`). Every one is a module-level function, so a worker process receives it by reference
 (`ts_pool`).
@@ -23,7 +23,7 @@ from extended import ts_runner as RN
 from extended import ts_screen as TSS
 from extended import walker as W
 
-TASK = "Q-294"
+TASK = "Q-296"
 NEWS = (T.Window(W.slot(10, 0) - 5, W.slot(10, 0) + 5, "news", "synthetic"),)
 _SPANS = (("evening", (0, 120)), ("asia", (120, 540)), ("london", (540, 930)), ("ny", (930, 1330)))
 
