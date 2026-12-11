@@ -331,3 +331,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-10: W42-R2 applied once and audited clean; the limits, budgets, weights and delta* pinned (E-397); Stage 1 complete.
 - 2026-12-10: F-15 passed the red team's re-read with minors; one minors-only text fix before the pin; the bad-print scan found nothing inside the trading session; the PC dedicated to this project (E-398).
 - 2026-12-10: Q-293 merged (records form gate, frozen-study quarantine); hooks reinstalled; the infrastructure freeze in force (E-399).
+- 2026-12-11: F-15 pinned (E-400); Q-203c building in wt-levels (E-401).
