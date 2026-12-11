@@ -77,6 +77,9 @@ def run_units(prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], *
     if prep.args.get("state_sizing") is not None or prep.args["draws"].get("routing_rule") is not None:
         raise RunnerRefused("REFUSED (Q-203b): the fast evaluator runs A15 and A17 at their bases only (no routing "
                             "rule, no state rule): the widened path has no identity for them")
+    if getattr(prep.table, "phase_w", None) is not None:
+        raise RunnerRefused("REFUSED (Q-203c): the fast evaluator reads one w a design: a per-phase w has no identity "
+                            "on the widened path")
     refuse_flip(prep.args["path"]["risk_policy"])
     if prep.policy_report is None:                   # `prepare` checked this very policy against the table (m2-7)
         raise RunnerRefused("REFUSED: the design was not prepared (its policy never checked against the table)")

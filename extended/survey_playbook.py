@@ -246,6 +246,10 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
 
     a, lv, d = job.args, job.levers, job.design
     pr, path = a["draws"]["protocol"], a["path"]
+    rrs = {float(lf.rr) for lf, _ in SR._policy_leaves(path["risk_policy"]) if lf.rr is not None}
+    if getattr(getattr(job, "route", None), "phase_w", None) is not None or len(rrs) > 1:
+        raise PlaybookRefused("REFUSED (Q-203c): the page states one target multiple for both modes; a design with a "
+                              f"w for each phase ({sorted(rrs)}) is not stated yet")
     sub, act = path["subscription"], path["activation"]
     k, win = path["purchase_budget"]
     a3 = str(d["A3"])
