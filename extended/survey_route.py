@@ -97,6 +97,29 @@ where the table meets the engine:
   installs its wrapper there for the call, under a module lock held for the whole swap, refusing on entry unless the
   original (captured at import, `RACE_OVER`) is in place, and restoring it whatever happens.
 
+**Per-phase w (Q-203c; the operator's Stage 1 map, E-374 (6)).** `route(..., phase_w=)` takes a w for each account
+phase (`PhaseW`): **the evaluation** (the design's S2, every component's w), **the funded account's opening trade** (its
+first booked trade; a Back2Funded reactivation is a new account, with an opening of its own) and **the funded trades
+after it** (paid accounts included). One w for all three (or none given) is the one-w route above, unchanged object for
+object (`phase_w_of` normalises it to None). Otherwise the own-w rule becomes **every trade read at its own phase's
+declared w**: every row is walked at every phase's w (the grid is the phases' w; its `exit_t` and `flat` its
+component's, the evaluation's), its facts carry a kind at each, and the race reads it at the R its account's phase asks.
+The phase is the account's **at the session's start**, and the engine's policy decides R once a session
+(`risk_policy`, D-147), so the runner's policy (`survey_runner.policy_for`) is a balance table: a funded account whose
+balance is exactly its start (`funded_start_balance`, the vendored class's default: no trade has moved it) asks the
+opening's w, every other funded or paid state the after's. With **one trade an account a session** (A3 `one`, required:
+a policy leaf allowing more is refused) the session's trade is the trade, so the opening's w falls on the first booked
+trade -- unless a booked trade nets exactly zero, which the log check below refuses rather than misreads. The checks:
+- `check_policy_reads`: every trading leaf a strategy leaf asking for one of the phases' w (a w its phases do not
+  declare refused), one trade a session, and the policy's decision on every probe state (`probe_states`: evaluations,
+  a funded account at its start balance and a float's step, a cent and dollars off it, paid accounts) its phase's w;
+- `AccountingDraw`: on every call, the state's R one of the w its account kind's phases declare;
+- `check_phase_rr`, on every lane's race log in place of `check_taken_rr`: each record's R its phase's w **recomputed
+  from the log itself** (the account's booked records before it), independent of the policy that chose it.
+The vendored pnl channel's readers stay refused (`own_ws` is every phase's w). The redraw is unchanged in kind: each
+trade at its own bracket's driftless odds, the bracket the one its phase's w sets. Each phase's w is a row of the
+design: written into `Route.provenance` and `Route.design_id`.
+
 **The vendored pnl channel.** A block's `pnl` is the vendored `r_1` (`score_fv3_grid.gate_blocks`), which the mask
 makes NaN on every row whose own w is not 1 (and absent from a design without a w = 1 component, so the caller pads
 it). Its vendored readers -- `SharedDayDraw` (and `EmpiricalDraw`), a `TierSizedDraw` whose state R is None,
@@ -175,10 +198,84 @@ AUX_ADDED = ("component", "source", "rr", "k", "stop_ticks", "entry_ticks", "lat
 TRADE_R_PREFIXES = ("r_", "g_", "c_", "mae_", "exit_t_", "o_")
 AUX_R_PREFIXES = ("mirr_g_", "rule_g_")
 RR_TOL = 1e-12                             # a taken trade's R and its own w: one float, compared to this
+#: Q-203c: the account phases a design may give its own w (the module docstring's per-phase section)
+PHASE_NAMES = ("evaluation", "funded_open", "funded_after")
+ACCOUNT_KINDS = ("combine", "funded")
 
 
 class RouteRefused(ValueError):
     """A survey point, a lever or an input the route cannot stand behind (the module docstring)."""
+
+
+# ------------------------------------------------------------------------------------------------ per-phase w (Q-203c)
+
+
+@dataclass(frozen=True)
+class PhaseW:
+    """Q-203c: a w for each account phase -- the evaluation, the funded account's opening trade (its first booked
+    trade) and the funded trades after it (paid accounts included). Every w positive and finite."""
+
+    evaluation: float
+    funded_open: float
+    funded_after: float
+
+    def __post_init__(self) -> None:
+        for name in PHASE_NAMES:
+            v = getattr(self, name)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not (math.isfinite(float(v)) and v > 0):
+                raise RouteRefused(f"REFUSED (Q-203c): the {name} phase's w is positive and finite, got {v!r}")
+            object.__setattr__(self, name, float(v))
+
+    @property
+    def ws(self) -> tuple[float, ...]:
+        """The distinct w the phases declare, ascending: the w every trade of the table carries."""
+        return tuple(sorted({self.evaluation, self.funded_open, self.funded_after}))
+
+    @property
+    def one(self) -> bool:
+        return len(self.ws) == 1
+
+    def as_dict(self) -> dict[str, float]:
+        return {name: float(getattr(self, name)) for name in PHASE_NAMES}
+
+    def allowed(self, kind: str) -> tuple[float, ...]:
+        """The w an account of `kind` may be read at: the evaluation's, or the funded opening's and after's."""
+        if kind == "combine":
+            return (self.evaluation,)
+        if kind == "funded":
+            return tuple(sorted({self.funded_open, self.funded_after}))
+        raise RouteRefused(f"REFUSED (Q-203c): an account of kind {kind!r} has no phase ({ACCOUNT_KINDS})")
+
+    def of(self, kind: str, booked_before: int) -> float:
+        """The w of an account of `kind`'s next trade, `booked_before` trades booked on it so far: the evaluation's
+        in an evaluation; the opening's on a funded account's first booked trade; the after's on every later one."""
+        if kind == "combine":
+            return self.evaluation
+        if kind == "funded":
+            return self.funded_open if int(booked_before) == 0 else self.funded_after
+        raise RouteRefused(f"REFUSED (Q-203c): an account of kind {kind!r} has no phase ({ACCOUNT_KINDS})")
+
+
+def phase_w_of(value: Any, s2: float) -> PhaseW | None:
+    """A design's per-phase w (`PhaseW`, or a mapping of exactly `PHASE_NAMES`), normalised: None when absent or when
+    every phase's w is one -- the one-w rule, master's path unchanged. The evaluation's w is the design's S2 (`s2`),
+    else refused."""
+    if value is None:
+        return None
+    if isinstance(value, PhaseW):
+        pw = value
+    elif isinstance(value, Mapping):
+        if sorted(value) != sorted(PHASE_NAMES):
+            raise RouteRefused(f"REFUSED (Q-203c): a per-phase w names exactly the phases {PHASE_NAMES}, got "
+                               f"{sorted(value)}")
+        pw = PhaseW(**{name: value[name] for name in PHASE_NAMES})
+    else:
+        raise RouteRefused(f"REFUSED (Q-203c): a per-phase w is a PhaseW or a mapping of {PHASE_NAMES}, got "
+                           f"{type(value).__name__}")
+    if abs(pw.evaluation - float(s2)) > RR_TOL:
+        raise RouteRefused(f"REFUSED (Q-203c): the evaluation's w {pw.evaluation:g} is not the design's S2 {float(s2):g} "
+                           "(S2 is the evaluation's w; the funded phases' w are the per-phase dials)")
+    return None if pw.one else pw
 
 
 # ------------------------------------------------------------------------------------------------ the component
@@ -274,6 +371,7 @@ class Route:
     space: Any = field(repr=False, compare=False)
     design: Mapping[str, Any] = field(repr=False, compare=False)
     at_caps: bool = False                          # Q-264 round 2: the band set to the caps alone (`at_caps`)
+    phase_w: PhaseW | None = None                  # Q-203c: a w for each phase; None, the one-w rule (master's)
 
     def windows_on(self, day: date) -> dict[str, tuple[int, int]]:
         """The active slots' windows on trading day `day`, live slots after the reopen (`Space.windows_on`)."""
@@ -288,10 +386,11 @@ def _lever_of(space: Any, key: str) -> str:
 
 
 def route(space: Any, design: Mapping[str, Any], *, side_rules: Mapping[str, Any],
-          source_params: Mapping[str, Mapping[str, Any]]) -> Route:
+          source_params: Mapping[str, Mapping[str, Any]], phase_w: Any = None) -> Route:
     """The point's route, every lever mapped, passed on to the firm path, or refused by name (the module docstring).
     `side_rules` the declared playbook side rule per source used (`trigger_sides.RULES`; RL3's one word applies to every
-    level of its kind); `source_params` each source's declared parameters (RL3: exactly `kind` and `cutoff`)."""
+    level of its kind); `source_params` each source's declared parameters (RL3: exactly `kind` and `cutoff`);
+    `phase_w` (Q-203c) a w for each phase (`phase_w_of`: None, or one w for all, is the one-w route unchanged)."""
     if getattr(space, "firm", None) != FIRM:
         raise RouteRefused(f"the route maps the Topstep $50K lever space (firm {FIRM!r}), not {space.firm!r}")
     why = space.check(design)
@@ -369,7 +468,17 @@ def route(space: Any, design: Mapping[str, Any], *, side_rules: Mapping[str, Any
     prov["route.side_rules"] = json.dumps(rules, sort_keys=True)
     prov["route.source_params"] = json.dumps(params, sort_keys=True)
     did = SS.design_id({**design, "route.side_rules": rules, "route.source_params": params})
-    return Route(did, tuple(slots), dict(firm), dict(prov), SS.design_id(design), space, dict(design))
+    pw = None
+    if phase_w is not None:                              # Q-203c: every component's w is the evaluation's
+        ws = sorted({float(sl.w) for sl in slots})
+        if len(ws) != 1:
+            raise RouteRefused(f"REFUSED (Q-203c): a per-phase w reads one design-wide S2; the components' w are {ws}")
+        pw = phase_w_of(phase_w, ws[0])
+    if pw is not None:                                   # Q-203c: each phase's w a row of the design
+        prov["route.phase_w"] = json.dumps(pw.as_dict(), sort_keys=True)
+        did = SS.design_id({**design, "route.side_rules": rules, "route.source_params": params,
+                            "route.phase_w": pw.as_dict()})
+    return Route(did, tuple(slots), dict(firm), dict(prov), SS.design_id(design), space, dict(design), phase_w=pw)
 
 
 def _slot(space: Any, design: Mapping[str, Any], sl: Any, order: int, side_rules: Mapping[str, Any],
@@ -577,11 +686,14 @@ class RouteTrades:
     rr_grid: tuple[float, ...]
     band: tuple[float, float] | None = None        # Q-264: the band the route stood aside outside (the gate's)
     at_caps: bool = False                           # the Q-264 red team's m-3: built at the caps alone (never gated)
+    phase_w: PhaseW | None = None                   # Q-203c: every row carries every phase's w (None: its own only)
 
 
 def rr_grid(rt: Route) -> tuple[float, ...]:
-    """The design's R grid: every component's w, refused when two distinct w share one column label (`:g`)."""
-    ws = sorted({float(sl.w) for sl in rt.slots})
+    """The design's R grid: every component's w (Q-203c: every phase's w, under a per-phase w), refused when two
+    distinct w share one column label (`:g`)."""
+    pw = getattr(rt, "phase_w", None)
+    ws = sorted({float(sl.w) for sl in rt.slots}) if pw is None else list(pw.ws)
     labels = [f"{w:g}" for w in ws]
     if len(set(labels)) != len(labels):
         raise RouteRefused(f"REFUSED: two components' w {ws} share a column label {labels}")
@@ -636,6 +748,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
     band = (float(lim["band_lo_ticks"]), float(lim["band_hi_ticks"]))
     st = stops(rt, trail, lim, tick)
     grid = rr_grid(rt)
+    pw = getattr(rt, "phase_w", None)
     frames, auxes = [], []
     counts: dict[str, Any] = {}
     cache: dict[tuple[tuple[bool, bool], int], T.DayContext] = {}
@@ -646,7 +759,9 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
         for s, why in st[name]:
             if s is None:
                 c["stand_aside"][why] += 1
-        own = (float(sl.w),)
+        own = (float(sl.w),)                                 # Q-203c: and at every phase's w, its own first
+        if pw is not None:
+            own = own + tuple(R for R in grid if R != float(sl.w))
         for (s, a, b), days in sorted(groups.items()):
             trig = sl.trigger(a, b)
             reads = trig.calendar_reads()
@@ -680,7 +795,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
         counts[name] = c
     if not frames:
         return RouteTrades(pd.DataFrame(), pd.DataFrame(), counts, grid, band,
-                           at_caps=bool(getattr(rt, "at_caps", False)))
+                           at_caps=bool(getattr(rt, "at_caps", False)), phase_w=pw)
     tcols = _columns(frames, grid, TRADE_R_PREFIXES, ("exit_t", "flat"))
     acols = _columns(auxes, grid, AUX_R_PREFIXES, AUX_ADDED + ("_slot",))
     trades = pd.concat(frames, ignore_index=True).reindex(columns=tcols)
@@ -690,16 +805,51 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
                         trades["date"].astype(str).str.replace("-", "").astype(np.int64).to_numpy()))
     trades = trades.iloc[order].reset_index(drop=True)
     aux = aux.iloc[order].drop(columns="_slot").reset_index(drop=True)
-    return RouteTrades(trades, aux, counts, grid, band, at_caps=bool(getattr(rt, "at_caps", False)))
+    return RouteTrades(trades, aux, counts, grid, band, at_caps=bool(getattr(rt, "at_caps", False)), phase_w=pw)
+
+
+def _phase_masked_problems(rt_trades: RouteTrades) -> list[str]:
+    """Q-203c: under a per-phase w, every row live at every phase's w (the grid is the phases' w), its `exit_t` and
+    `flat` its own component's w's (the evaluation's)."""
+    t, a, pw = rt_trades.trades, rt_trades.aux, rt_trades.phase_w
+    out: list[str] = []
+    if tuple(rt_trades.rr_grid) != tuple(pw.ws):
+        out.append(f"the grid {tuple(rt_trades.rr_grid)} is not the phases' w {pw.ws}")
+    for R in rt_trades.rr_grid:
+        for p in TRADE_R_PREFIXES:
+            col = f"{p}{R:g}"
+            if col not in t.columns:
+                out.append(f"no column {col}")
+            elif t[col].isna().any():
+                out.append(f"{int(t[col].isna().sum())} rows lack {col}: every row carries every phase's w")
+    own = a["rr"].to_numpy(float)
+    if not np.all(np.abs(own - pw.evaluation) <= RR_TOL):
+        out.append("a row's own w is not the evaluation's")
+    elif f"exit_t_{pw.evaluation:g}" in t.columns and f"o_{pw.evaluation:g}" in t.columns:
+        if not np.array_equal(t["exit_t"].to_numpy(float), t[f"exit_t_{pw.evaluation:g}"].to_numpy(float)):
+            out.append("exit_t is not the own w's")
+        if not np.array_equal(t["flat"].to_numpy(bool), (t[f"o_{pw.evaluation:g}"].astype(str) == "f").to_numpy()):
+            out.append("flat is not the own w's")
+    return out
+
+
+def carried_ws(rt_trades: RouteTrades) -> list[tuple[float, ...]]:
+    """Q-203c: the w each row of the table carries, row for row -- its own w (the one-w rule), or every phase's w."""
+    pw = getattr(rt_trades, "phase_w", None)
+    if pw is not None:
+        return [tuple(pw.ws)] * len(rt_trades.trades)
+    return [(float(w),) for w in rt_trades.aux["rr"]] if len(rt_trades.trades) else []
 
 
 def masked_problems(rt_trades: RouteTrades) -> list[str]:
     """B-1 (a), checked: every row live at its own w (`aux["rr"]`) and NaN at every other w of the grid, its
-    `exit_t` and `flat` its own w's. Empty when all hold."""
+    `exit_t` and `flat` its own w's (Q-203c: under a per-phase w, live at every phase's w). Empty when all hold."""
     t, a = rt_trades.trades, rt_trades.aux
     out: list[str] = []
     if not len(t):
         return out
+    if getattr(rt_trades, "phase_w", None) is not None:
+        return _phase_masked_problems(rt_trades)
     own = a["rr"].to_numpy(float)
     for R in rt_trades.rr_grid:
         mine = own == float(R)
@@ -735,14 +885,19 @@ def facts(rt_trades: RouteTrades, dates: Sequence[str], *, tick_value: float) ->
     if bad:
         raise RouteRefused(f"REFUSED: the table is not masked to each row's own w: {bad[:3]}")
     per: dict[str, list[TB.TradeFacts]] = {}
+    pw = getattr(rt_trades, "phase_w", None)
     for comp in dict.fromkeys(a["component"]):
         m = (a["component"] == comp).to_numpy()
         w = float(a.loc[m, "rr"].iloc[0])
         e = set(a.loc[m, "entry_ticks"].astype(float))
         if len(e) != 1 or set(a.loc[m, "rr"].astype(float)) != {w}:
             raise RouteRefused(f"REFUSED: component {comp} carries more than one w or entry cost")
-        got = DT.facts_for(t[m].reset_index(drop=True), a[m].reset_index(drop=True), dates, tick_value=tick_value,
-                           rr_cols=(w,), entry_ticks=float(e.pop()))
+        if pw is None:
+            got = DT.facts_for(t[m].reset_index(drop=True), a[m].reset_index(drop=True), dates, tick_value=tick_value,
+                               rr_cols=(w,), entry_ticks=float(e.pop()))
+        else:                                              # Q-203c: a kind at every phase's w
+            got = DT.facts_for(t[m].reset_index(drop=True), a[m].reset_index(drop=True), dates, tick_value=tick_value,
+                               rr_cols=tuple(pw.ws), entry_ticks=float(e.pop()))
         per[comp] = list(got.values())
     at = {str(d): i for i, d in enumerate(dates)}
     used = {comp: 0 for comp in per}
@@ -797,7 +952,11 @@ PNL_READERS = ("SharedDayDraw", "EmpiricalDraw", "TierSizedDraw at rr=None", "ga
 
 
 def own_ws(rt_trades: RouteTrades) -> list[float]:
-    """The distinct own w of the table's trades (the grid's when it holds none)."""
+    """The distinct own w of the table's trades (the grid's when it holds none; Q-203c: every phase's w, which every
+    trade carries, under a per-phase w)."""
+    pw = getattr(rt_trades, "phase_w", None)
+    if pw is not None:
+        return list(pw.ws)
     return sorted({float(w) for w in rt_trades.aux["rr"]}) if len(rt_trades.aux) else list(rt_trades.rr_grid)
 
 
@@ -824,9 +983,102 @@ def _policy_leaves(policy: Any) -> list[tuple[Any, frozenset]]:
     return list(root.leaves(frozenset(phases)))
 
 
+#: Q-203c: the balances the probe states read (dollars off the account's start balance): the start itself, the nearest
+#: floats either side, a cent either side, and whole dollars further out
+PROBE_OFFSETS = (0.0, -1.0, 1.0, -0.01, 0.01, -1500.0, 2500.0)
+
+
+def funded_start_balance(cls: Any = None) -> float:
+    """Q-203c: a funded account's balance at activation -- the vendored `FundedAccount`'s (or the path's funded class
+    `cls`, a subclass of it) default `B`, read from the class, never typed."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.lockstep import FundedAccount
+
+    klass = FundedAccount if cls is None else cls
+    if not (isinstance(klass, type) and issubclass(klass, FundedAccount)):
+        raise RouteRefused(f"REFUSED (Q-203c): the funded class {klass!r} is not the vendored FundedAccount's")
+    got = dataclasses.fields(klass)
+    b = [f for f in got if f.name == "B"]
+    if len(b) != 1 or not isinstance(b[0].default, float) or not math.isfinite(b[0].default):
+        raise RouteRefused("REFUSED (Q-203c): the funded class carries no finite default balance B")
+    return float(b[0].default)
+
+
+def probe_states(start: float) -> list[tuple[str, dict[str, Any], str]]:
+    """Q-203c: (what, an account state at a session's start as `risk_policy.account_state` builds it, the phase whose
+    w the policy must ask there): evaluations anywhere; a funded account at exactly its start balance (no trade has
+    moved it: its opening trade is next) on its first session and later ones; a funded account a cent, a float's
+    step or dollars off its start, and a paid account anywhere (after its opening)."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.risk_policy import MLL, NO_LINE
+
+    out = []
+    tiny = (math.nextafter(start, -math.inf) - start, math.nextafter(start, math.inf) - start)
+    for off in PROBE_OFFSETS + tiny:
+        for days in (0, 3):
+            for phase, base, line in (("combine", 0.0, NO_LINE), ("funded", start, NO_LINE), ("paid", start, 0.0)):
+                bal = base + off
+                floor = base - MLL
+                st = {"phase": phase, "balance": bal, "cushion": bal - floor, "cushion_frac": (bal - floor) / MLL,
+                      "days_in_state": days, "day": days + 10, "win_days": 0 if days == 0 else 1, "line_gap": line,
+                      "request_day": 0}
+                if phase == "combine":
+                    want = "evaluation"
+                elif phase == "funded" and bal == start:
+                    want = "funded_open"
+                else:
+                    want = "funded_after"
+                out.append((f"{phase} at start{off:+g} day {days}", st, want))
+    return out
+
+
+def _check_phase_policy(policy: Any, rt_trades: RouteTrades, pw: PhaseW) -> dict[str, Any]:
+    """Q-203c: the policy against the phases' w -- every trading leaf a strategy leaf asking for one of the phases' w,
+    one trade an account a session (the opening is one trade), and its decision on every probe state (`probe_states`)
+    the w of that state's phase."""
+    reads = []
+    for leaf, phases in _policy_leaves(policy):
+        trading = not bool(getattr(leaf, "abandon", False)) and float(leaf.risk) > 0 and leaf.max_trades != 0
+        if not trading:
+            continue
+        src = str(getattr(leaf, "source", "strategy"))
+        where = f"leaf {leaf.name!r} ({src}, {sorted(phases)})"
+        if src not in TABLE_SOURCES:
+            raise RouteRefused(f"REFUSED (Q-203c): {where}: a per-phase w reads strategy leaves only (no flip, no "
+                               "collect)")
+        if leaf.rr is None or not any(abs(float(leaf.rr) - w) <= RR_TOL for w in pw.ws):
+            raise RouteRefused(f"REFUSED (Q-203c): {where} asks for R {leaf.rr!r}, a w its phases do not declare "
+                               f"{pw.as_dict()}")
+        if leaf.max_trades is None or int(leaf.max_trades) != 1:
+            raise RouteRefused(f"REFUSED (Q-203c): {where} takes {leaf.max_trades!r} trades a session: the funded "
+                               "opening is one trade, so a per-phase w reads one trade an account a session (A3 one)")
+        reads.append(leaf.name)
+    if not reads:
+        raise RouteRefused("REFUSED: no trading leaf of the policy reads the route's table: the design's trades would "
+                           "never be taken")
+    n = 0
+    for what, st, want in probe_states(funded_start_balance()):
+        dec = policy.decide(st)
+        if getattr(dec, "abandon", False) or str(getattr(dec, "source", "strategy")) != "strategy" \
+                or dec.rr is None or abs(float(dec.rr) - getattr(pw, want)) > RR_TOL:
+            raise RouteRefused(f"REFUSED (Q-203c): on {what} the policy asks for R {dec.rr!r} ({dec.regime!r}), the "
+                               f"{want} phase's w is {getattr(pw, want):g}")
+        if dec.max_trades is None or int(dec.max_trades) != 1:
+            raise RouteRefused(f"REFUSED (Q-203c): on {what} the policy allows {dec.max_trades!r} trades a session")
+        n += 1
+    return {"reads": reads, "flip_exempt": [], "w": pw.evaluation, "phase_w": pw.as_dict(), "probes": n}
+
+
 def check_policy_reads(policy: Any, rt_trades: RouteTrades) -> dict[str, Any]:
     """B-1 (b) and (c2): the policy's own leaves against each trade's own w (the module docstring). Returns the
-    leaves read and the flip leaves exempted; refuses otherwise."""
+    leaves read and the flip leaves exempted; refuses otherwise. Q-203c: under a per-phase w, `_check_phase_policy`."""
+    pw = getattr(rt_trades, "phase_w", None)
+    if pw is not None:
+        return _check_phase_policy(policy, rt_trades, pw)
     ws = own_ws(rt_trades)
     if len(ws) != 1:
         raise RouteRefused(f"REFUSED: the design's trades are read at the w {ws}: the own-w rule refuses a design whose "
@@ -873,13 +1125,20 @@ class AccountingDraw:
     `TierSizedDraw` reads the pnl channel and refuses."""
 
     def __init__(self, inner: Any, tally: dict[str, int], rt_trades: RouteTrades):
-        ws = own_ws(rt_trades)
-        if len(ws) != 1:
-            raise RouteRefused(f"REFUSED: the accounting reads one w a design, got {ws}")
+        pw = getattr(rt_trades, "phase_w", None)
+        allowed = None
+        if pw is None:
+            ws = own_ws(rt_trades)
+            if len(ws) != 1:
+                raise RouteRefused(f"REFUSED: the accounting reads one w a design, got {ws}")
+        else:                                        # Q-203c: the w the account's kind's phases declare
+            allowed = pw.allowed(str(getattr(inner, "kind", None)))
+            ws = [pw.evaluation]
         object.__setattr__(self, "_inner", inner)
         object.__setattr__(self, "_tally", tally)
         object.__setattr__(self, "_rt", rt_trades)
         object.__setattr__(self, "_w", float(ws[0]))
+        object.__setattr__(self, "_allowed", allowed)
         from extended import survey_replay as SRP
 
         inner = SRP.base_draw(inner)                 # Q-203b: A17's wrapper over the vendored draw admitted (the
@@ -899,7 +1158,12 @@ class AccountingDraw:
         if rr is None:
             raise RouteRefused(f"REFUSED: the account's state asks for no R at day {day} slot {slot}: the race refuses "
                                "a trade read at no R (C2-6), and the draw would read the vendored pnl channel")
-        if abs(float(rr) - w) > RR_TOL:
+        allowed = object.__getattribute__(self, "_allowed")
+        if allowed is not None:                          # Q-203c: one of the account's phases' w
+            if not any(abs(float(rr) - x) <= RR_TOL for x in allowed):
+                raise RouteRefused(f"REFUSED (Q-203c): the {getattr(inner, 'kind', None)} account's state asks for R "
+                                   f"{float(rr)} at day {day} slot {slot}, not one of its phases' w {allowed}")
+        elif abs(float(rr) - w) > RR_TOL:
             raise RouteRefused(f"REFUSED: the account's state asks for R {float(rr)} at day {day} slot {slot}, the "
                                f"design's trades are each read at their own w {w}: the state-R check (a trade asked "
                                "for at another R is passed over and never taken)")
@@ -957,13 +1221,47 @@ def reconcile(tally: Mapping[str, int], log: Sequence[Mapping[str, Any]]) -> dic
     return out
 
 
+def check_phase_rr(log: Sequence[Mapping[str, Any]], own: Mapping[tuple[int, int], float], pw: PhaseW
+                   ) -> dict[str, int]:
+    """Q-203c, where the table meets the engine: one lane's race log, record by record in the engine's order, each
+    record's account (`acct`, the draw's key (kind, index): one account, a reactivated XFA a new one) and R against the
+    w of its phase **recomputed from the log itself** -- the evaluation's on an evaluation, the opening's until the
+    funded account has booked a trade (a record whose outcome `out` is finite: what the account books; a missed or
+    day-ended trade books nothing), the after's on every later one. Every record a route trade. Refused otherwise;
+    returns the records checked by phase and the booked count."""
+    booked: dict[tuple[str, int], int] = {}
+    n = {name: 0 for name in PHASE_NAMES}
+    n["booked"] = 0
+    for rec in log:
+        key = (int(rec["i"]), int(rec["j"]))
+        if key not in own:
+            raise RouteRefused(f"REFUSED: the engine took trade {key}, which is not one of the route's")
+        acct = rec.get("acct")
+        if not (isinstance(acct, tuple) and len(acct) == 2 and acct[0] in ACCOUNT_KINDS):
+            raise RouteRefused(f"REFUSED (Q-203c): trade {key}'s record names no account (kind, index): {acct!r}")
+        acct = (str(acct[0]), int(acct[1]))
+        before = booked.get(acct, 0)
+        want = pw.of(acct[0], before)
+        name = "evaluation" if acct[0] == "combine" else ("funded_open" if before == 0 else "funded_after")
+        R = rec.get("R")
+        if R is None or not abs(float(R) - want) <= RR_TOL:
+            raise RouteRefused(f"REFUSED (Q-203c): the engine read trade {key} on {acct} (after {before} booked) at R "
+                               f"{R!r}, not its phase's w ({name}, {want:g})")
+        n[name] += 1
+        if math.isfinite(float(rec.get("out", math.nan))):
+            booked[acct] = before + 1
+            n["booked"] += 1
+    return n
+
+
 def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[str, Any],
                    facts_: Mapping[tuple[int, int], TB.TradeFacts], start: int, seed_indices: Sequence[int],
                    horizon: int, *, dates: Sequence[str], levers: Any = None, **kw: Any) -> tuple[Any, dict[str, Any]]:
     """`three_way_baseline.simulate` on the route's table (its `log` always kept): `outcome="vendored"` refused (a pnl
     reader), the policy checked (`check_policy_reads`), every account's draw under `AccountingDraw` (the swap under
     `_SWAP_LOCK`, refused on entry unless `RACE_OVER` is in place, restored whatever happens), every lane's race log
-    through `check_taken_rr` and reconciled with its accounting (`reconcile`). Returns the records and the accounting
+    through `check_taken_rr` (Q-203c: `check_phase_rr` under a per-phase w) and reconciled with its accounting
+    (`reconcile`). Returns the records and the accounting
     (per lane, its reconciliation, and the policy check's report). With `levers` (Q-234, E-315) the race runs through
     `survey_replay.simulate` (RD-03's path with the design's A10 and A12), under the same accounting."""
     if kw.get("outcome", "race") == "vendored":
@@ -992,7 +1290,11 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
                                    **{**kw, "log": True})
         finally:
             TB.RaceOver = RACE_OVER
-    checked = [check_taken_rr(lg, own) for lg in rec.logs]
+    pw = getattr(rt_trades, "phase_w", None)
+    if pw is None:
+        checked = [check_taken_rr(lg, own) for lg in rec.logs]
+    else:                                                # Q-203c: each record at its own phase's w
+        checked = [check_phase_rr(lg, own, pw) for lg in rec.logs]
     recon = [reconcile(t, lg) for t, lg in zip(tallies, rec.logs)]
     return rec, {"lanes": tallies, "logged": checked, "reconciled": recon, "policy": report}
 
@@ -1043,4 +1345,6 @@ __all__ = ["TASK", "FIRM", "LEVER_ROUTE", "ROUTE", "LIBRARY", "FIRM_PATH", "DROP
            "rr_grid", "build", "facts", "decisions", "TRADE_R_PREFIXES", "AUX_R_PREFIXES", "RR_TOL",
            "check_caps", "check_trail", "masked_problems", "own_rr", "check_taken_rr", "check_policy_reads",
            "TABLE_SOURCES", "FLIP_SOURCE", "COLLECT_SOURCE", "PNL_READERS", "own_ws", "pnl_channel_is_own",
-           "refuse_pnl_reader", "AccountingDraw", "route_simulate", "RACE_OVER", "UNBOOKED_LAWS", "reconcile"]
+           "refuse_pnl_reader", "AccountingDraw", "route_simulate", "RACE_OVER", "UNBOOKED_LAWS", "reconcile",
+           "PHASE_NAMES", "ACCOUNT_KINDS", "PhaseW", "phase_w_of", "carried_ws", "funded_start_balance",
+           "probe_states", "PROBE_OFFSETS", "check_phase_rr"]

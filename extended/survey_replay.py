@@ -45,6 +45,14 @@ unchanged. Its inputs:
 * one micro's risk is the trade's stop -- its risk a micro (`DayBlock.risk_per_contract`) over a micro's dollars a
   tick, refused unless whole ticks -- and its win the target at the state's R, floor(R x stop) ticks (FV3's).
 
+**What bounds A17's risk** (the Q-203b red team's m-1): on both kinds, the leg's risk (S3 or S4) -- no rule sizes above
+it -- with one micro the least. **On evaluations** the vendored room cap (D-313; the registered sizing's `room_cap` is
+`[combine]`) then cuts the trade to the whole micros the cushion carries, so there the risk is also at most the
+cushion. **On funded accounts nothing cuts it to the cushion**: the `target` rule does not read the room, and a funded
+trade may risk more than the cushion, as the base's own funded trades may; the race settles it at the floor net of the
+stop-side cost (E-237). Whether the funded leg is room-capped under A17 is Q-282's to rule (a declared change of the
+registered sizing), not this module's.
+
 **One wrapper, two readers** (the lead's ruling): the same risk is applied when the draw is called (`__call__`, the
 cushion at the trade) and when the vendored router asks whether the account can take a trade (`can_take`, the D-318
 question, which the router asks at the session's start with the states it holds -- for an account's first trade of a

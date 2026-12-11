@@ -91,6 +91,13 @@ E-261's `by_component` is dropped (the vendored router knows day trade indices, 
 offered. **`closest_to_target` with A5 `consistency` is refused by name**: its funded progress counts the Standard
 path's winning days, which are not the Consistency path's eligibility.
 
+**Per-phase w (Q-203c).** `design_job(..., phase_w=)` gives the design a w for each account phase -- the evaluation
+(its S2), the funded opening trade, the funded trades after it (`survey_route.PhaseW`); the route walks every trade at
+every phase's w and `policy_for` builds the balance table that asks each phase's w (`survey_route`'s per-phase
+section). It needs A3 `one`; the protocol's funded leg carries the after's w. None, or one w for all phases, adds
+nothing: the job, the route and the table are the one-w ones. The fast evaluator and the playbook refuse a per-phase
+design by name (no identity, no page line for it yet).
+
 **The stage-1 screen's evaluator (Q-238; E-326 (3), E-330).** `DesignRunner` carries the evaluator the declaration
 names (`EVALUATORS`; `survey_parts.make_runner`'s `evaluator` and `audit_spec`): `replay` -- `run_unit`, the route's
 replay above, **the default** -- or `fast`, which runs in `extended/survey_fast.py` (`run_units`: Q-237's vectorised
@@ -392,18 +399,41 @@ def funded_class(a18: str) -> type | None:
     raise RunnerRefused(f"REFUSED: A18 is one of {A18_RULES}, got {a18!r}")
 
 
-def policy_for(protocol: Any, a3: str) -> Any:
+def policy_for(protocol: Any, a3: str, phase_w: Any = None, funded_cls: Any = None) -> Any:
     """The design's risk policy: the protocol's two legs at its R (every leaf reads it, `with_rr`), each leaf's session
     trade limit A3's (`one`: one trade an account an engine session, the trading day; `all` and `cap`: the protocol's
-    slots) -- A3 as E-321 (5) rules it (the module docstring)."""
+    slots) -- A3 as E-321 (5) rules it (the module docstring).
+
+    **Q-203c, per-phase w** (`phase_w` a `survey_route.PhaseW`; None the one-w policy above, unchanged): the evaluation
+    leg at the evaluation's w; the funded leg a balance table -- exactly the funded account's start balance
+    (`survey_route.funded_start_balance` of the path's funded class `funded_cls`: no trade has moved it, its opening
+    trade is next) at the opening's w, every other balance at the after's -- and paid accounts at the after's. A3 must
+    be `one` (the opening is one trade; the policy decides R once a session)."""
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
-    from propedge.campaign.risk_policy import Leaf, Phase, RiskPolicy
+    from propedge.campaign.risk_policy import NO_LINE, Leaf, Phase, RiskPolicy, Tiers
 
     if a3 not in A3_RULES:
         raise RunnerRefused(f"REFUSED: A3 is one of {A3_RULES}, got {a3!r}")
     mt = 1 if a3 == "one" else None
+    if phase_w is not None:                                      # Q-203c
+        if a3 != "one":
+            raise RunnerRefused(f"REFUSED (Q-203c): a per-phase w needs A3 'one' (the funded opening is one trade; the "
+                                f"policy decides R once a session), got {a3!r}")
+        pw = phase_w
+        start = SR.funded_start_balance(funded_cls)
+        after = Leaf("funded after", protocol.funded_risk, pw.funded_after, max_trades=mt)
+        opening = Leaf("funded opening", protocol.funded_risk, pw.funded_open, max_trades=mt)
+        funded = Tiers("balance", ((-NO_LINE, after), (start, opening), (math.nextafter(start, math.inf), after)),
+                       name="opening")
+        p = RiskPolicy(id=f"survey:{protocol.name}:{a3}:phases",
+                       description="the design's legs at each phase's w: the evaluation, the funded opening, after it "
+                                   "(Q-203c)",
+                       root=Phase(combine=Leaf("combine base", protocol.combine_risk, pw.evaluation, max_trades=mt),
+                                  funded=funded, paid=after))
+        p.validate()
+        return p
     p = RiskPolicy(id=f"survey:{protocol.name}:{a3}", description="the design's fixed legs at its R (F-13)",
                    root=Phase(combine=Leaf("combine base", protocol.combine_risk, protocol.combine_rr, max_trades=mt),
                               funded=Leaf("funded base", protocol.funded_risk, protocol.funded_rr, max_trades=mt)))
@@ -424,9 +454,10 @@ class DesignJob:
     min_rpc: float = 0.0                       # the causal out-of-room threshold (`causal_min_rpc`)
 
 
-def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, name: str = "survey"
-             ) -> tuple[dict[str, Any], Any, dict[str, str]]:
-    """(args, levers, provenance): the design's firm-path arguments on the base job (the module docstring)."""
+def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, name: str = "survey",
+             phase_w: Any = None) -> tuple[dict[str, Any], Any, dict[str, str]]:
+    """(args, levers, provenance): the design's firm-path arguments on the base job (the module docstring).
+    `phase_w` (Q-203c) a w for each phase (`survey_route.phase_w_of`; None or one w for all: the one-w job unchanged)."""
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
@@ -461,6 +492,10 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
         raise RunnerRefused("REFUSED (E-321 (3)): A18 is inactive on the Consistency path (one cell, the vendored "
                             f"account); the design carries {design['A18']!r}")
     cls = funded_class(str(_lever(design, "A18")))
+    try:                                                         # Q-203c: None is the one-w job, unchanged
+        pw = SR.phase_w_of(phase_w, w)
+    except SR.RouteRefused as e:
+        raise RunnerRefused(str(e)) from e
     a15, a17 = (SRP.one_cell(design.get(k, HELD_CELLS[k])) for k in WIRED)
     try:                                                         # Q-203b: A15 and A17 wired
         routing = routing_rule(a15, a5=a5)
@@ -475,18 +510,20 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
     tpd = _whole(trades_per_day, "trades_per_day", 1)
     params = dict(PROTOCOL_PARAMS)
     params["consistency_cap_exits"] = a3 == "cap"
+    f_rr = w if pw is None else pw.funded_after                  # Q-203c: the funded leg's resting w
     try:
-        proto = Protocol(name=name, combine_rr=w, combine_risk=r_e, funded_rr=w, funded_risk=r_f, trades_per_day=tpd,
-                         payout_path=a5, max_concurrent_accounts=seats, params=params)
+        proto = Protocol(name=name, combine_rr=w, combine_risk=r_e, funded_rr=f_rr, funded_risk=r_f,
+                         trades_per_day=tpd, payout_path=a5, max_concurrent_accounts=seats, params=params)
     except Exception as e:                                       # a tier-1 refusal of the protocol is a defect
         raise RunnerRefused(f"REFUSED: the design's protocol is refused: {e}") from e
+    policy = policy_for(proto, a3) if pw is None else policy_for(proto, a3, pw, cls)
     rules = base.rules
     path = dict(edge=0.0, rules=rules, initial_bankroll=float(base.initial_bankroll), max_concurrent_accounts=seats,
                 subscription=float(sub), billing_days=int(rules.billing_days), activation=float(act),
                 payout_lag_days=int(base.payout_lag_days), max_concurrent_combines=combines, max_total_accounts=None,
                 stop_buying_when_queued=A8_STOP_BUYING[a8], conduct=base.conduct,
                 combine_max_days=int(base.combine_max_days), funded_horizon_days=int(base.funded_horizon_days),
-                record_trades=True, risk_policy=policy_for(proto, a3), purchase_budget=(budget, month_sessions()))
+                record_trades=True, risk_policy=policy, purchase_budget=(budget, month_sessions()))
     if cls is not None:
         path["funded_account_cls"] = cls
     draws = {"protocol": proto, **dict(base.draws), "sizing": base.sizing}
@@ -505,6 +542,10 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
         prov["A15"] = f"wired (Q-203b): {a15!r} -- {ROUTING_TEXT[a15]}"
     if a17 != HELD_CELLS["A17"]:
         prov["A17"] = f"wired (Q-203b): {a17!r} -- {SRP.STATE_TEXT[a17]}"
+    if pw is not None:                                           # Q-203c: the one-w job adds nothing
+        prov["S2"] = (f"per-phase w (Q-203c): the evaluation {pw.evaluation:g} (S2), the funded opening trade "
+                      f"{pw.funded_open:g}, the funded trades after it {pw.funded_after:g} -- policy_for's balance "
+                      "table, one trade an account a session")
     out = {"seed": int(base.seed), "draws": draws, "path": path}
     if state is not None:                                        # Q-203b: the base adds no key
         out["state_sizing"] = state
@@ -512,11 +553,13 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
 
 
 def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, side_rules: Mapping[str, Any],
-               source_params: Mapping[str, Mapping[str, Any]], trades_per_day: int = 1) -> DesignJob:
+               source_params: Mapping[str, Mapping[str, Any]], trades_per_day: int = 1,
+               phase_w: Any = None) -> DesignJob:
     """The survey design's route (`survey_parts.expand` onto the route's space, then `survey_route.route`) and its job
-    (`job_args`). `trades_per_day` is raised to the table's busiest day by `prepare`."""
+    (`job_args`). `trades_per_day` is raised to the table's busiest day by `prepare`. `phase_w` (Q-203c) a w for each
+    phase, carried by the route and the job alike (None, or one w for all: the one-w job unchanged)."""
     rd = SP.expand(rspace, design)
-    rt = SR.route(rspace, rd, side_rules=side_rules, source_params=source_params)
+    rt = SR.route(rspace, rd, side_rules=side_rules, source_params=source_params, phase_w=phase_w)
     unused = sorted(k for k in rt.firm_levers if k not in RUNNER_MAP and k not in HELD_CELLS
                     and k not in DECLARED_READINGS)
     if unused:
@@ -524,7 +567,8 @@ def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, si
     ws = sorted({float(sl.w) for sl in rt.slots})
     if ws != [float(_lever(design, "S2"))]:
         raise RunnerRefused(f"REFUSED: the route's components read the w {ws}, not the design's one S2")
-    args, lv, prov = job_args({**rt.firm_levers, "S2": design["S2"]}, base, trades_per_day=trades_per_day)
+    args, lv, prov = job_args({**rt.firm_levers, "S2": design["S2"]}, base, trades_per_day=trades_per_day,
+                              phase_w=rt.phase_w)
     return DesignJob(dict(design), rt, args, lv, prov, causal_min_rpc(rt, base.tick_value))
 
 
@@ -699,6 +743,7 @@ def check_block_times(table: Any, blocks: Sequence[Any], dates: Sequence[str]) -
     import numpy as np
 
     t, a = table.trades, table.aux
+    pw = getattr(table, "phase_w", None)
     out: list[str] = []
     if len(blocks) != len(dates):
         return [f"{len(blocks)} blocks for {len(dates)} sessions"]
@@ -728,6 +773,11 @@ def check_block_times(table: Any, blocks: Sequence[Any], dates: Sequence[str]) -
             elif got != (ent, ex, ex):
                 out.append(f"{d} trade {j}: the block's entry, exit and exit at w {w:g} are {got}, the walk's "
                            f"{(ent, ex, ex)}")
+            for w2 in (pw.ws if pw is not None else ()):         # Q-203c: the exit at every phase's w
+                ex2 = float(t[f"exit_t_{w2:g}"].iloc[p])
+                got2 = float(np.asarray(b.exit_by_rr[w2])[j]) if w2 in b.exit_by_rr else float("nan")
+                if not (np.isfinite(ex2) and ex2 >= ent and got2 == ex2):
+                    out.append(f"{d} trade {j}: the block's exit at the phase w {w2:g} is {got2}, the walk's {ex2}")
     return out
 
 
