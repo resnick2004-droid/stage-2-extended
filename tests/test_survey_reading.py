@@ -35,7 +35,6 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 CHILD = ROOT / "tests" / "survey_reading_child.py"

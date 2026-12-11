@@ -26,7 +26,6 @@ from extended import walker as W  # noqa: E402
 
 import survey_route_world as RW  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 _spec = importlib.util.spec_from_file_location("survey_route_identity_light", ROOT / "identity" / "survey_route_identity.py")
 ID = importlib.util.module_from_spec(_spec)

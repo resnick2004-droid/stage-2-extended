@@ -41,7 +41,6 @@ from extended import triggers as T  # noqa: E402
 import survey_route_world as RW  # noqa: E402
 import test_resolved_draw as TD  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (the draft, .gitignore)
 
 def _pilot():
     spec = importlib.util.spec_from_file_location("f13_pilot_round6", ROOT / "scripts" / "f13_pilot.py")

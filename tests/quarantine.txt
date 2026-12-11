@@ -1,0 +1,14 @@
+# Q-293: the quarantined test modules (scripts/quarantine.py): `<tests/test_x.py> TAB <reason>` a line.
+# Each is tied only to a completed, frozen study. The pre-commit hook's fast tier runs it only when the commit's diff
+# touches a file of its reach (`python scripts/quarantine.py --why <module>` lists them), when no fast-tier verdict of
+# the last 24 hours ran it (the daily full run), or in an explicit full run (S2X_FASTTIER_FULL=1). Never quarantined:
+# the classes tests/test_quarantine.py refuses (records, reader, seeds, identity, declarations, integrity, the hooks,
+# live items and the code they use, a module another file imports).
+tests/test_family_o_b2_kinds.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192; STATUS: F-03 closed, k = 12 spent): the second build read's B2 bootstrap kinds on its runner
+tests/test_family_o_gate_placebo.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192): T-5's gate placebo in index mode through its synthetic runner
+tests/test_family_o_journey.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192): the scorecard parts of extended/opening_journey.py, used by no other study
+tests/test_family_o_minors.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192): the second build read's minors on extended/opening_stats.py and scripts/fo_opening.py
+tests/test_family_o_run1.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192): run 1 end to end on synthetic inputs through scripts/fo_opening.py
+tests/test_family_o_run2_w1.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192): the third build read's W1 on the run-2 stage that never ran
+tests/test_family_o_t3_wrapper.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192): the second build read's V1, T-3's judged-block wrapper on the family's loaders
+tests/test_family_o_wait.py	F-03 (family O) closed at stage B by Kill B, no run 2 (E-192): T-5 and T-13's waiting opening through its synthetic runner

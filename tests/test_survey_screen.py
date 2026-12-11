@@ -35,7 +35,6 @@ import survey_screen_world as SW   # noqa: E402
 W42, _APPLY = W.load_w42(patch_shas=False)
 from extended import survey as SV  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 TEST_ID = 223                                   # this file's `test` key id under the tests' role
 SCREEN = {"seeds": [301, 302], "start_stride": 2, "start_offset": 0, "roles": ["survey", "round-1"], "promote": 8}

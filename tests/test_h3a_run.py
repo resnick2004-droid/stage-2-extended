@@ -26,7 +26,6 @@ from extended import three_way_s1 as S1
 from extended import three_way_seeds as S
 from scripts import h3a_run as HR
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 TP = S.PARTS["tests"]

@@ -64,7 +64,6 @@ from scripts import h4_collect as H4C_SCRIPT  # noqa: E402
 from scripts import h4_rebaseline as H4R  # noqa: E402
 from scripts import wave42_apply as W42_APP  # noqa: E402
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 H4_TEST_SEED = S.issue("h4_tests")
 H4_TEST_PART = S.PARTS["H4-T"]

@@ -24,7 +24,6 @@ from extended import modes_steps as S
 from extended import modes_terms as M
 from extended.firm_terms import UnverifiedTerm, record_value
 
-pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 #: the build's files (the adapters and the reading's code) the literal check reads

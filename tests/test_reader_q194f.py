@@ -29,6 +29,8 @@ import test_reader_q194d as D
 from test_reader_heldout import tree  # noqa: F401 -- the fixture
 from test_reader_q194d import declared  # noqa: F401 -- the fixture
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 DAY = "2026-11-22"
 

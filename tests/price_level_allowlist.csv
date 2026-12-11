@@ -114,3 +114,5 @@ results/h3a_a2_h003.csv,pair,100*history/level,"history (a synthetic S1 history 
 results/h3a_a1_premises.csv,level,n,"n: the count of seed draws in the premise's pool (a declared size, E-285), on synthetic histories only; zero market bars read"
 results/h3a_a2_premises.csv,level,n,"n: the count of seed draws in the premise's pool (a declared size, E-285), on synthetic histories only; zero market bars read"
 results/ts_screen_calibration.csv,pair,100*w/level,"w (the bracket's reward-to-risk multiple, 1 or 2) over level (a test's significance level): extended/ts_calibration.py:373-380; F-14's calibration reads synthetic worlds only, never a bar (E-394)"
+docs/measurements/badprint/badprint_counts.csv,pair,100**_ticks/flagged,"a wick size in ticks (a difference of prices, never a level) over flagged (a count of bars): the bad-print diagnostic, docs/measurements/badprint/badprint_scan.py (E-398)"
+docs/measurements/badprint/badprint_counts.csv,pair,100*year/K,"year (a calendar year, 2020-2023) over K (the declared spike multiple, 10 or 20): the bad-print diagnostic, docs/measurements/badprint/badprint_scan.py (E-398)"

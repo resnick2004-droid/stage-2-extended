@@ -3,6 +3,7 @@
     python scripts/records_scan.py              # every test module the scan or the measurement names, and whether
                                                 # it carries the marker; exit 1 when one lacks it
     python scripts/records_scan.py --why tests/test_x.py
+    python scripts/records_scan.py --plan <measurement folder>   # Q-293: changed / exempt / unmark / unrun
 
 **The records** are the files a records-only commit may touch (`scripts/pre-commit`, THE RECORDS TIER): DECISIONS.md,
 STATUS.md, TASK_QUEUE.md, PROGRESS.md, config/mac_assignments.json and docs/**/*.md. A records-only commit runs only
@@ -54,6 +55,17 @@ test collected now is in the clean run; every kind ran it with no failed, errore
 none of the four named readers. Then it takes every marker off, computes every digest itself, and prints the folder
 and commit it certified from; one refusal writes nothing. **A manifest is never edited after its run** (m2-3); the one
 recorded exception is the 77de52b measurement's, whose commit field was added from the reflog (its `commit_source`).
+
+**The gated measurement** (Q-293). Behind the records form gate (`scripts/records_gate.py`: a records commit whose
+records are not well formed, or whose DECISIONS.md is more than HEAD's plus appended rows, runs the full fast tier) the
+marker need cover only what a gated commit can still carry: `records_measure.py`'s `gated-row` and `gated-rewrite`
+kinds and a clean run, three runs at one commit in one folder (`measurement_kinds` tells the two sets apart; a folder
+holding both is refused). `--plan <folder>` sorts the modules by it -- `changed` (the new measured list), `exempt` (named
+by the scan, unchanged: an exemption line, written by `--exempt` as ever, its reason tagged `gated:`), `unmark`
+(marked, named by neither: the marker comes off) and `unrun` (not run by every run: kept as they are). **Always in the
+records tier** (`ALWAYS`, `ALWAYS_GLOBS`; the brief's list): the reader tests (`tests/test_reader*.py`), the identity
+tokens, the seed guards and the declarations-fixed test carry the marker whatever any measurement shows, and can never
+be exempted. (The held-out seal is read by the reader tests.)
 
 **What neither can see** (said, not hidden): a test module added after the measurement that reads a record only through
 package code. Its failure on a records commit shows at the next full fast tier -- every code commit runs it, and a
@@ -378,6 +390,9 @@ def required(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_path: P
             out[rel] = sorted(f"{k}: {', '.join(sorted(v))}" for k, v in r.items())
         for rel in sorted(meas):
             out.setdefault(rel, []).append("measured: its outcome changed under a records mutation")
+        for rel in always(tests):
+            out.setdefault(rel, []).append("always in the records tier (Q-293: the reader, the held-out seal, the "
+                                           "identity tokens, the seed guards, the declarations' pins)")
         return out
 
 
@@ -387,12 +402,15 @@ def exempt_problems(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_
     with _memo():
         out = []
         meas = set(measured(measured_path))
+        alw = set(always(tests))
         for rel, (dg, _) in sorted(exempt(exempt_path).items()):
             p = ROOT / rel
             if not p.is_file():
                 out.append(f"{rel}: no such module")
             elif rel in meas:
                 out.append(f"{rel}: measured, never exempt")
+            elif rel in alw:
+                out.append(f"{rel}: always in the records tier (Q-293), never exempt: drop the line and mark it")
             elif dg != digest(p):
                 out.append(f"{rel}: changed since it was measured (re-measure it, or mark it and drop the line)")
             elif not reasons(p):
@@ -407,6 +425,35 @@ def exempt_problems(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_
 #: four runs of one measurement (the three kinds and the clean run), each with its outcome file and its manifest
 EXEMPT_KINDS = ("decoy", "row", "rewrite")
 MEASUREMENT_RUNS = EXEMPT_KINDS + ("clean",)
+#: Q-293: the gated measurement -- the two kinds a records commit that passed the form gate can carry, and its three runs
+GATED_EXEMPT_KINDS = ("gated-row", "gated-rewrite")
+GATED_MEASUREMENT_RUNS = GATED_EXEMPT_KINDS + ("clean",)
+KIND_SETS = (EXEMPT_KINDS, GATED_EXEMPT_KINDS)
+#: Q-293: always in the records tier, whatever a measurement shows, never exempt (the brief: the reader, identity-token,
+#: seed-guard, declarations-fixed and held-out-seal tests; the held-out seal is the reader's, tests/test_reader_heldout.py)
+ALWAYS = ("tests/test_declarations_fixed.py", "tests/test_identity_tokens.py", "tests/test_seed_derivation_guard.py",
+          "tests/test_seed_literal_boundary.py")
+ALWAYS_GLOBS = ("test_reader*.py",)
+
+
+def measurement_kinds(names) -> tuple[str, ...] | None:
+    """Which measurement a set of run names is (the clean run aside): EXEMPT_KINDS, GATED_EXEMPT_KINDS, or None when
+    it is neither (a kind missing, or the two sets mixed)."""
+    got = set(names) - {"clean"}
+    for ks in KIND_SETS:
+        if got == set(ks):
+            return ks
+    return None
+
+
+def always(tests: Path | None = None) -> list[str]:
+    """The modules always in the records tier (ALWAYS and ALWAYS_GLOBS) that exist in `tests` (default: TESTS, read
+    when called)."""
+    tests = Path(TESTS if tests is None else tests)
+    out = {f"tests/{Path(a).name}" for a in ALWAYS if (tests / Path(a).name).is_file()}
+    for g in ALWAYS_GLOBS:
+        out |= {f"tests/{p.name}" for p in tests.glob(g) if p.is_file()}
+    return sorted(out)
 #: the package's records readers as files (RECORD_READERS): an exempt module must not reach one through its imports
 RECORD_READER_FILES = ("extended/trace.py", "extended/report.py", "scripts/trace_check.py", "scripts/build_report.py")
 EXEMPT_HEADER = (
@@ -417,7 +464,13 @@ EXEMPT_HEADER = (
     "they use and every record-naming file of its reach> TAB <why>.\n"
     "# An edit to any of those voids its line (tests/test_records_marker.py) until re-measured.\n"
     "# Q-270: a line is written only by `python scripts/records_scan.py --exempt`, from one measurement's bound outcome "
-    "files and manifests, all at one commit (the digest computed, never typed).\n")
+    "files and manifests, all at one commit (the digest computed, never typed).\n"
+    "# Q-293: a line whose why begins `gated:` was measured unchanged under the two gated kinds (gated-row, "
+    "gated-rewrite) --\n"
+    "# the mutations a records commit that passed the form gate (scripts/records_gate.py) can carry; the records tier "
+    "runs only\n"
+    "# behind that gate (scripts/pre-commit). The reader, identity-token, seed-guard and declarations tests are never "
+    "exempt.\n")
 
 
 def _rm():
@@ -512,19 +565,24 @@ def _status_paths(status: str) -> set[str]:
 
 
 def measurement_problem(manifests: dict[str, dict]) -> str | None:
-    """Why the four runs are not one measurement (None when they are): each of the four manifests present, of its own
-    kind, naming a commit, and every commit the same."""
-    if tuple(sorted(manifests)) != tuple(sorted(MEASUREMENT_RUNS)):
-        return f"the measurement must hold the four runs {MEASUREMENT_RUNS}, not {tuple(sorted(manifests))}"
-    for k in MEASUREMENT_RUNS:
+    """Why the runs are not one measurement (None when they are): the four runs (the three kinds and the clean run) or
+    Q-293's gated three (the two gated kinds and the clean run) present, each manifest of its own kind, naming a
+    commit, and every commit the same."""
+    ks = measurement_kinds(manifests)
+    if ks is None or "clean" not in manifests:
+        return (f"the measurement must hold the four runs {MEASUREMENT_RUNS} or the gated three "
+                f"{GATED_MEASUREMENT_RUNS}, not {tuple(sorted(manifests))}")
+    every = ks + ("clean",)
+    for k in every:
         m = manifests[k]
         if m.get("kind") != k:
             return f"the {k} run's manifest is of kind {m.get('kind')!r}"
         if not m.get("commit"):
             return f"the {k} run's manifest names no commit"
-    commits = {manifests[k]["commit"] for k in MEASUREMENT_RUNS}
+    commits = {manifests[k]["commit"] for k in every}
     if len(commits) != 1:
-        return "the four runs' commits differ: " + ", ".join(f"{k} {manifests[k]['commit']}" for k in MEASUREMENT_RUNS)
+        return (f"the {'four' if ks == EXEMPT_KINDS else 'three'} runs' commits differ: "
+                + ", ".join(f"{k} {manifests[k]['commit']}" for k in every))
     return None
 
 
@@ -558,15 +616,21 @@ def exemption_problem(rel: str, runs: dict[str, dict[str, str]], clean: dict[str
         return "no such module"
     if not reasons(p):
         return "the scan does not name it: it needs no exemption"
-    if tuple(sorted(runs)) != tuple(sorted(EXEMPT_KINDS)):
-        return f"the measurement must hold the three kinds {EXEMPT_KINDS}, not {tuple(sorted(runs))}"
+    if rel in always():
+        return "always in the records tier (Q-293: the reader, identity tokens, seed guards, declarations): never exempt"
+    kinds = measurement_kinds(runs)
+    if kinds is None:
+        return (f"the measurement must hold the three kinds {EXEMPT_KINDS} or the two gated kinds "
+                f"{GATED_EXEMPT_KINDS}, not {tuple(sorted(runs))}")
     if manifests is None:
         return "no manifests: the runs are tied to no commit"
     mp = measurement_problem(manifests)
     if mp:
         return mp
+    if measurement_kinds(manifests) != kinds:
+        return "the outcome files and the manifests are of different measurements"
     commit = manifests["clean"]["commit"]
-    dirty = set().union(*(_status_paths(manifests[k].get("status_before", "")) for k in MEASUREMENT_RUNS))
+    dirty = set().union(*(_status_paths(manifests[k].get("status_before", "")) for k in kinds + ("clean",)))
     for f in digest_files(p):
         if f in dirty:
             return f"{f} was changed in the tree when the measurement ran"
@@ -584,11 +648,11 @@ def exemption_problem(rel: str, runs: dict[str, dict[str, str]], clean: dict[str
         return "collected now but not in the clean run: " + ", ".join(unrun)
     if not base:
         return "the clean run did not run it"
-    mine = {k: _outcomes_of(runs[k], rel) for k in EXEMPT_KINDS}
-    for k in EXEMPT_KINDS:
+    mine = {k: _outcomes_of(runs[k], rel) for k in kinds}
+    for k in kinds:
         if not mine[k]:
             return f"the {k} run did not run it"
-    ch = RM.changed([mine[k] for k in EXEMPT_KINDS], base)
+    ch = RM.changed([mine[k] for k in kinds], base)
     if ch:
         return "changed under the measurement: " + ", ".join(sorted(t for v in ch.values() for t in v))
     if has_marker(p) and _unmarked(p.read_bytes()) is None:
@@ -610,7 +674,12 @@ def load_measurement(folder: Path) -> tuple[dict[str, dict[str, str]], dict[str,
     import json
     RM = _rm()
     probs, runs, manifests = [], {}, {}
-    for k in MEASUREMENT_RUNS:
+    gated = any((folder / f"{k}.manifest.json").exists() or (folder / f"{k}.tsv").exists() for k in GATED_EXEMPT_KINDS)
+    ungated = any((folder / f"{k}.manifest.json").exists() or (folder / f"{k}.tsv").exists() for k in EXEMPT_KINDS)
+    if gated and ungated:
+        raise ValueError("no exemption written: the folder holds runs of both the gated and the ungated measurement "
+                         "(one folder serves one measurement)")
+    for k in GATED_MEASUREMENT_RUNS if gated else MEASUREMENT_RUNS:
         tsv, man = folder / f"{k}.tsv", folder / f"{k}.manifest.json"
         if not tsv.is_file() or not man.is_file():
             probs.append(f"the measurement lacks {tsv.name if not tsv.is_file() else man.name}")
@@ -680,11 +749,45 @@ def write_exemptions(entries: dict[str, str], runs: dict[str, dict[str, str]], c
         if has_marker(p):
             raise ValueError(f"{rel}: its marker was not taken off; the exemption file is unchanged")
     lines = exempt(path)
+    tag = "gated: " if measurement_kinds(runs) == GATED_EXEMPT_KINDS else ""
     for rel, why in entries.items():
-        lines[rel] = (digest(ROOT / rel), " ".join(why.split()))
+        why = " ".join(why.split())
+        lines[rel] = (digest(ROOT / rel), why if why.startswith(tag) else tag + why)
     path.write_text(EXEMPT_HEADER + "".join(f"{r}\t{d}\t{w}\n" for r, (d, w) in sorted(lines.items())),
                     encoding="utf-8", newline="\n")
     return [f"{r}\t{lines[r][0]}\t{lines[r][1]}" for r in sorted(entries)]
+
+
+def plan(folder: Path, tests: Path = TESTS) -> dict[str, list[str]]:
+    """Q-293: what one measurement says of every module carrying the marker now -- `changed` (an outcome changed, or
+    a test failed, under a kind: the measured list's), `exempt` (the scan names it and it is unchanged: an exemption
+    candidate for `--exempt`), `unmark` (neither the scan nor the change names it: its marker comes off with nothing
+    to certify), `always` (kept whatever the measurement says) and `unrun` (marked but not run by the measurement:
+    left as it is). Reads only; writes nothing."""
+    RM = _rm()
+    runs, clean, manifests = load_measurement(Path(folder))
+    kinds = measurement_kinds(runs)
+    ran = {RM.module_of(t) for t in clean}
+    for k in kinds:                                     # a module counts only where every run ran it
+        ran &= {RM.module_of(t) for t in runs[k]}
+    keep = lambda d: {t: o for t, o in d.items() if RM.module_of(t) in ran}  # noqa: E731
+    ch = RM.changed([keep(runs[k]) for k in kinds], keep(clean))
+    alw = set(always(tests))
+    out: dict[str, list[str]] = {"changed": sorted(ch), "exempt": [], "unmark": [], "always": [], "unrun": []}
+    with _memo():
+        for p in test_modules(tests):
+            rel = p.relative_to(ROOT).as_posix()
+            if not has_marker(p) or rel in ch:
+                continue
+            if rel in alw:
+                out["always"].append(rel)
+            elif rel not in ran:
+                out["unrun"].append(rel)
+            elif reasons(p):
+                out["exempt"].append(rel)
+            else:
+                out["unmark"].append(rel)
+    return out
 
 
 def missing(tests: Path = TESTS, measured_path: Path = MEASURED, exempt_path: Path = EXEMPT) -> list[str]:
@@ -801,7 +904,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--measurement", type=Path, default=None,
                     help="the folder of one measurement: <run>.tsv and <run>.manifest.json for decoy, row, rewrite, "
                          "clean")
+    ap.add_argument("--plan", type=Path, default=None,
+                    help="Q-293: print what one measurement's folder says of every marked module (reads only)")
     a = ap.parse_args(argv)
+    if a.plan is not None:
+        try:
+            res = plan(a.plan)
+        except ValueError as e:
+            print(f"REFUSED: {e}")
+            return 1
+        for k, rels in res.items():
+            for rel in rels:
+                print(f"{k}\t{rel}")
+        print("# " + ", ".join(f"{k} {len(v)}" for k, v in res.items()))
+        return 0
     if a.exempt is not None:
         if a.measurement is None:
             ap.error("--exempt needs --measurement")

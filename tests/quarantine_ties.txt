@@ -1,0 +1,44 @@
+# Q-293: the quarantine's declared ties (scripts/quarantine.py, `ties`): `<key> TAB <relative path or glob>` a line.
+# A key that is a quarantined test module: what it reads by a path built from data. A key that is a code file (a file
+# tie): what that file lists -- a folder listing or a tree scan (`listings`) -- joining the triggers of every
+# quarantined module whose reach holds it. A glob's `*` crosses folders (fnmatch): `*` alone is the whole tree, so a
+# module whose reach holds a whole-tree scan runs on every commit. Written by hand, checked by tests/test_quarantine.py;
+# conservative: a tie is never narrower than what the file can list.
+extended/reader.py	prereg/*
+extended/reader.py	results/*
+extended/results.py	results/*
+extended/price_levels.py	*
+extended/git_scan.py	*
+extended/family_stats.py	results/*
+extended/identity_cover.py	extended/*
+extended/identity_cover.py	scripts/*
+extended/identity_cover.py	identity/*
+extended/identity_cover.py	tests/*
+extended/survey.py	*
+extended/calendar_fomc_minutes.py	vendor/*
+extended/journey_page.py	docs/*
+extended/report.py	docs/*
+extended/studio_export.py	results/*
+scripts/q82_validation.py	*
+scripts/q108_calibrate.py	*
+scripts/q126_calibrate.py	results/*
+scripts/wave42_apply.py	results/*
+scripts/h4_rebaseline.py	results/*
+scripts/h3a_run.py	results/*
+scripts/run_clean.py	*
+scripts/early_look.py	results/*
+scripts/vendor_stage2.py	*
+scripts/fasttier_lock.py	scripts/fasttier_lock.py
+scripts/rd01_reading.py	*
+tests/q121_synthetic.py	tests/q121_synthetic.py
+tests/s1_synthetic.py	tests/s1_synthetic.py
+tests/t7_synthetic.py	tests/t7_synthetic.py
+tests/rd01_reading_synthetic.py	tests/rd01_reading_synthetic.py
+tests/pp_run_check.py	*
+vendor/stage2/propedge/reporting/results.py	results/*
+vendor/stage2/propedge/reporting/results.py	vendor/*
+vendor/stage2/propedge/contract/firms.py	vendor/*
+vendor/stage2/propedge/contract/firms.py	config/*
+docs/research/firms_2026-11-15/tools/check_note.py	docs/research/firms_2026-11-15/*
+docs/research/firms_2026-11-15/tools/check_provenance.py	docs/research/firms_2026-11-15/*
+docs/research/firms_2026-11-15/tools/check_quotes.py	docs/research/firms_2026-11-15/*

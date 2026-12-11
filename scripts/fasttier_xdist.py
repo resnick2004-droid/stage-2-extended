@@ -172,22 +172,44 @@ def xdist_available() -> bool:
 
 # ------------------------------------------------------------------------------------------------ the commands
 
-def serial_command(selection: str, python: str = sys.executable) -> list[str]:
-    """Today's fast tier, exactly."""
-    return [python, *BASE, "-m", selection]
+def serial_command(selection: str, python: str = sys.executable, ignore: tuple[str, ...] = ()) -> list[str]:
+    """Today's fast tier, exactly -- less the quarantined modules this commit leaves out (Q-293: `ignore`, each a
+    `--ignore=<module>`, the same in every command of one run)."""
+    return [python, *BASE, "-m", selection, *(f"--ignore={m}" for m in ignore)]
 
 
-def collect_command(selection: str, report: Path, python: str = sys.executable) -> list[str]:
-    return [*serial_command(selection, python), "--collect-only", "-p", PLUGIN, REPORT_OPTION, str(report)]
+def collect_command(selection: str, report: Path, python: str = sys.executable,
+                    ignore: tuple[str, ...] = ()) -> list[str]:
+    return [*serial_command(selection, python, ignore), "--collect-only", "-p", PLUGIN, REPORT_OPTION, str(report)]
 
 
-def parallel_command(selection: str, n: int, report: Path, python: str = sys.executable) -> list[str]:
-    return [*serial_command(selection, python), "-n", str(n), "--dist", DIST, "-p", PLUGIN, REPORT_OPTION,
+def parallel_command(selection: str, n: int, report: Path, python: str = sys.executable,
+                     ignore: tuple[str, ...] = ()) -> list[str]:
+    return [*serial_command(selection, python, ignore), "-n", str(n), "--dist", DIST, "-p", PLUGIN, REPORT_OPTION,
             str(report)]
 
 
-def rerun_command(selection: str, args_file: Path, report: Path, python: str = sys.executable) -> list[str]:
-    return [*serial_command(selection, python), "-p", PLUGIN, REPORT_OPTION, str(report), f"@{args_file}"]
+def rerun_command(selection: str, args_file: Path, report: Path, python: str = sys.executable,
+                  ignore: tuple[str, ...] = ()) -> list[str]:
+    return [*serial_command(selection, python, ignore), "-p", PLUGIN, REPORT_OPTION, str(report), f"@{args_file}"]
+
+
+def read_ignore(path: Path | None) -> tuple[str, ...]:
+    """Q-293: the quarantined modules a commit leaves out (the file scripts/quarantine.py writes for the hook: one
+    `tests/test_<name>.py` a line); () without a file. A line of another form refuses (ValueError): the file selects
+    away, so it is read strictly."""
+    if path is None:
+        return ()
+    out = []
+    for ln in Path(path).read_text(encoding="utf-8").splitlines():
+        ln = ln.strip()
+        if not ln:
+            continue
+        if not (ln.startswith("tests/test_") and ln.endswith(".py") and "/" not in ln[len("tests/"):]
+                and " " not in ln):
+            raise ValueError(f"the ignore file {path} holds a line that is not tests/test_<name>.py: {ln!r}")
+        out.append(ln)
+    return tuple(sorted(set(out)))
 
 
 # ------------------------------------------------------------------------------------------------ the rule
@@ -443,7 +465,7 @@ def record_own_workers(n: int, env: dict | None = None, lock: Path | None = None
 
 def run(selection: str, work: Path, available: float | None, cap: int | None, python: str = sys.executable,
         has_xdist: bool | None = None, force: int | None = None, beside: list[int] | None = None,
-        record=None, reserve_gb: float = RESERVE_GB) -> int:
+        record=None, reserve_gb: float = RESERVE_GB, ignore: tuple[str, ...] = ()) -> int:
     """The fast tier at `selection`; its exit code. `force` (the `--workers` option: tests and diagnosis, never the
     hook) sets n outright, 1 to MAX_WORKERS. `beside`: the other slots running now, as their workers; their reserves
     (L.slot_reserve_gb) come off the memory before n is chosen. `record(n)` is called with the n chosen, before any
@@ -465,16 +487,19 @@ def run(selection: str, work: Path, available: float | None, cap: int | None, py
                + (f", capped at {cap} by {ENV_WORKERS}" if cap is not None else ""))
     if record is not None:
         record(n)
+    if ignore:
+        _say(f"quarantine (Q-293): {len(ignore)} frozen-study module(s) left out, no file of their reach in this "
+             f"commit's diff: {' '.join(ignore)}")
     if n == 1:
         _say(f"n = 1 ({why}): the fast tier runs serially, as before")
-        return _run(serial_command(selection, python))
+        return _run(serial_command(selection, python, ignore))
     t0 = time.monotonic()
     work.mkdir(parents=True, exist_ok=True)
     for name in WORK_FILES:                                 # only this runner's own files, never the folder
         (work / name).unlink(missing_ok=True)
     _say(f"n = {n} ({why}); work files in {work}")
     _say("the serial collection (the count the parallel run must match)")
-    rc = _run(collect_command(selection, work / "collect.json", python), work / "collect.log")
+    rc = _run(collect_command(selection, work / "collect.json", python, ignore), work / "collect.log")
     collected = _read(work / "collect.json")
     if rc != 0 or collected is None or collected.get("collect_errors"):
         _say(f"fast tier REFUSED: the serial collection exited {rc}"
@@ -483,7 +508,7 @@ def run(selection: str, work: Path, available: float | None, cap: int | None, py
         return EXIT_REFUSED
     expected = list(collected.get("collected") or [])
     _say(f"the serial collection: {len(expected)} tests; the parallel run follows")
-    _run_parallel(parallel_command(selection, n, work / "parallel.json", python), work / "parallel.log")
+    _run_parallel(parallel_command(selection, n, work / "parallel.json", python, ignore), work / "parallel.log")
     parallel = _read(work / "parallel.json")
     rerun = None
     if parallel is not None and not check_same_tests(expected, parallel, "the parallel run"):
@@ -491,7 +516,8 @@ def run(selection: str, work: Path, available: float | None, cap: int | None, py
         if failed and parallel.get("exitstatus") == 1:
             (work / "rerun.txt").write_text("".join(f"{nid}\n" for nid in failed), encoding="utf-8", newline="\n")
             _say(f"{len(failed)} test(s) failed in parallel; rerunning only those, serially: {_names(failed)}")
-            _run(rerun_command(selection, work / "rerun.txt", work / "rerun.json", python), work / "rerun.log")
+            _run(rerun_command(selection, work / "rerun.txt", work / "rerun.json", python, ignore),
+                 work / "rerun.log")
             rerun = _read(work / "rerun.json")
     v = judge(expected, parallel, rerun, n, time.monotonic() - t0)
     (work / "verdict.json").write_text(json.dumps(v.__dict__, indent=1), encoding="utf-8")
@@ -554,12 +580,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work", type=Path, default=None, help="the folder for each run's report and log")
     ap.add_argument("--workers", type=int, default=None,
                     help=f"n outright, 1 to {MAX_WORKERS} (tests and diagnosis; the hook never passes it)")
+    ap.add_argument("--ignore-file", type=Path, default=None,
+                    help="Q-293: the quarantined modules this commit leaves out (the file scripts/quarantine.py writes)")
     a = ap.parse_args(argv)
+    try:
+        ignore = read_ignore(a.ignore_file)
+    except (OSError, ValueError) as e:
+        _say(f"fast tier REFUSED: {e}")
+        return EXIT_REFUSED
     if not join_kill_on_close_job():
         _say("no kill-on-close job (not Windows, or refused): a killed runner may leave its pytest running")
     work = a.work if a.work is not None else Path(tempfile.mkdtemp(prefix="s2x-fasttier-xdist-"))
     return run(a.selection, work, available_gb(), cap_from_env(), force=a.workers, beside=fast_tiers_beside(),
-               record=record_own_workers, reserve_gb=reserve_for(run_lock_held()))
+               record=record_own_workers, reserve_gb=reserve_for(run_lock_held()), ignore=ignore)
 
 
 if __name__ == "__main__":
