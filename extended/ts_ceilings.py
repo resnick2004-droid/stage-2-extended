@@ -1,13 +1,13 @@
-"""Q-294b: production k*(1), the trigger screen's resolution ceiling (F-15 section 5): per S1 session, the largest k of
-`resolution_range`'s grid on stage A's k range at which the reference design's unresolved share over the choice years
-2020 and 2021, and at every smaller grid k, is at or below K2's line -- `resolution_range`'s rule (`k_grid`,
-`unresolved_share`, `k_ceiling`) on the walks of `resolution_range.reference_design` at the base
-`scripts/f13_resolution_map.py` builds (`setup`), both files at their pinned git blob ids
-(`ts_runner.check_reference_blobs`, checked before anything here runs).
+"""Q-294b: production k*(1), the trigger screen's resolution ceiling (F-15 section 5): per lever session, the largest k
+of `resolution_range`'s grid on its S1 session's k range from stage A at which the reference design's unresolved share
+over the choice years 2020 and 2021, and at every smaller grid k, is at or below K2's line --
+`resolution_range`'s rule (`k_grid`, `unresolved_share`, `k_ceiling`) on the walks of
+`resolution_range.reference_design` at the base `scripts/f13_resolution_map.py` builds (`setup`), both files at their
+pinned git blob ids (`ts_runner.check_reference_blobs`, checked before anything here runs).
 
     from extended import ts_ceilings as TC
     ceil = TC.ceilings(k_range, TC.reference_counts(world), years=TSS.CHOICE_YEARS, line=TSS.K2_FLAT_MAX)
-    ceil[("ny", 1.0)]                       # k*(1) of NY's S1 session, or None (no k of the grid resolves)
+    ceil[("ny_am", 1.0)]                    # k*(1) of the ny_am lever session, or None (no k of the grid resolves)
 
 **The rule, step by step** (each an existing function, read, never re-written):
 
@@ -27,12 +27,12 @@
 * **the counts** -- `resolution_range.session_counts` on the choice years' history at w = 1: per year, the trades and
   the flattened ones (any forced flatten, the gate as coded), with no news window (F-13's world's, `news_windows`
   none) and the screen's own day calendar;
-* **the share and the ceiling** -- per lever session, as `resolution_range`'s rule computes them (the lead's ruling on
-  the red team's m-2 of Q-294b: NY's `ny_am` and `ny_pm` are **not pooled**): `unresolved_share` over 2020 and 2021
-  (the larger of the overall share and each year's), `k_ceiling` at K2's line; the S1 session's k*(1) is the smallest
-  of its lever sessions' ceilings, and none when any of them has none (an interpretation: the screen keys k by S1
-  session, and a k above a lever session's ceiling is outside that session's resolved range); the same value for
-  every w of `TSS.WS` (w = 1 only).
+* **the share and the ceiling** -- per lever session, as `resolution_range`'s rule computes them and as its `narrowed`
+  applies them (the lead's rulings on the red team's m-2 and n-1 of Q-294b): `unresolved_share` over 2020 and 2021 (the
+  larger of the overall share and each year's), `k_ceiling` at K2's line, **keyed by lever session** (`ny_am` and
+  `ny_pm` each their own; never pooled, never a minimum across them). The runner caps each order by the ceiling of the
+  lever session it goes live in (`ts_runner.lever_of`); a lever session with no ceiling holds off only its own orders;
+  the same value for every w of `TSS.WS` (w = 1 only).
 
 Nothing here reads a bar of its own: the history, the day kinds, the trailing ranges and the calendar come in from the
 runner's `ts_choose` read; nothing draws randomness.
@@ -78,8 +78,9 @@ def pooled(counts: Sequence[Counts], years: Sequence[str]) -> dict[str, list[int
 
 def ceiling_of(k_range: tuple[float, float], counts_at: Callable[[str, float], Counts], sessions: Sequence[str], *,
                years: Sequence[str], line: float) -> tuple[float | None, list[dict[str, Any]]]:
-    """One S1 session's k*(1) and its grid rows ({k, trades, flat, share}): `k_ceiling` over the grid's pooled
-    shares. None when the session has no lever session, or the grid's least k is above the line."""
+    """The k*(1) of the lever sessions `sessions` (one lever session in production: their counts summed, which for one
+    is its own) and the grid rows ({k, trades, flat, share}): `k_ceiling` over the grid's shares. None when `sessions`
+    is empty, or the grid's least k is above the line."""
     lo, hi = (float(x) for x in k_range)
     rows: list[dict[str, Any]] = []
     if not sessions:
@@ -98,20 +99,20 @@ def ceilings(k_range: Mapping[str, Sequence[float]], counts_at: Callable[[str, f
              years: Sequence[str] = TSS.CHOICE_YEARS, line: float | None = None, available: Sequence[str] | None = None,
              ws: Sequence[float] = TSS.WS, log: Callable[[str], None] | None = None
              ) -> dict[tuple[str, float], float | None]:
-    """{(S1 session, w): k*(1)} for every S1 session of `k_range` (the module docstring); `available` the lever
-    sessions F-13's space holds (None: all)."""
+    """{(lever session, w): k*(1)} for every lever session of each S1 session of `k_range` (the grid on its S1 session's
+    k range; the module docstring); `available` the lever sessions F-13's space holds (None: all) -- one not held
+    gets no entry (its orders held off)."""
     if tuple(str(y) for y in years) != tuple(TSS.CHOICE_YEARS):
         raise CeilingRefused(f"REFUSED: k*(1) is read over the choice years {TSS.CHOICE_YEARS} only, not {tuple(years)}")
     ln = float(TSS.K2_FLAT_MAX if line is None else line)
     out: dict[tuple[str, float], float | None] = {}
     for s, kr in k_range.items():
-        each = [ceiling_of((float(kr[0]), float(kr[1])), counts_at, (ls,), years=years, line=ln)[0]
-                for ls in lever_sessions(s, available)]
-        c = None if not each or any(x is None for x in each) else float(min(each))
-        if log:
-            log(f"k*(1) {s}: {c} (lever sessions {each})")
-        for w in ws:
-            out[(s, float(w))] = c
+        for ls in lever_sessions(s, available):
+            c, _rows = ceiling_of((float(kr[0]), float(kr[1])), counts_at, (ls,), years=years, line=ln)
+            if log:
+                log(f"k*(1) {ls}: {c}")
+            for w in ws:
+                out[(ls, float(w))] = c
     return out
 
 

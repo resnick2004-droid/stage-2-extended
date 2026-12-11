@@ -5,7 +5,8 @@ measurement (`scripts/ts_screen.py measure`); never a production input (the prod
 
 * `trail_table(bars)`: each lever session's range of the day, trailed over the five prior days (`s1_range.
   trailing_ranges`), every finite day in the population -- causal, simpler than `s1_range.day_table`'s;
-* `ceilings`: k*(w) at 0.9 of the k range's top for every session and w (so a ceiling caps k_2 somewhere);
+* `ceilings`: k*(w) at 0.9 of the k range's top for every lever session (its S1 session's range) and w (so a
+  ceiling caps k_2 somewhere);
 * `context`: a ten-minute news window around 10:00 CT every day (so a flatten and a refusal occur);
 * `caps`: floor 8 and cap 2000 ticks; `fee`: 1.0 dollar a contract; `rank_sessions`: 490.
 """
@@ -49,7 +50,7 @@ def context(trig: Any, day: str, i: int) -> T.DayContext:
 
 
 def ceilings(data: Any, kr: Mapping[str, tuple[float, float]], table: Any = None) -> dict[tuple[str, float], float]:
-    return {(s, w): 0.9 * kr[s][1] for s in kr for w in TSS.WS}
+    return {(ls, w): 0.9 * kr[s][1] for ls, s in S1.LEVER_SESSIONS.items() if s in kr for w in TSS.WS}
 
 
 def caps() -> dict[str, int]:

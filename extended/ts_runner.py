@@ -21,10 +21,11 @@ recompute, stage C under `ts_rank`, the short list in its own file) -- against t
 * `caps()` (`lever_space.stop_caps()`), `fee(stop)` (Stage 2's `atlas_a3.fee_by_stop`, the `assumed` profile) and
   `rank_sessions()` (the ranking years' calendar sessions, for stage A's supply ceiling).
 
-**Stage A** (section 11, before any excess is read): per lever session, lo and hi of k by `s1_range`'s rule on the
+**Stage A** (section 11, before any excess is read): per S1 session, lo and hi of k by `s1_range`'s rule on the
 choice years' population (`k_bounds`, `k_range` at `SHARE`, the caps), k_1 = lo^(2/3) hi^(1/3), k_2 = lo^(1/3)
-hi^(2/3), each capped at k*(1) (a session with no ceiling stands that bracket aside, `no_ceiling`: an
-interpretation); T_ny's terciles; x_q (|ext_ma60| at the marks 09:30-13:00) and v_q (vol_5 at the marks 09:00-13:00)
+hi^(2/3), each capped per lever session at that lever session's k*(1) (`k_values_of`, keyed by lever session; an order
+takes the k of the lever session it goes live in, `lever_of`; a lever session with no ceiling stands its own orders
+aside, `no_ceiling`; the lead's ruling on the red team's n-1); T_ny's terciles; x_q (|ext_ma60| at the marks 09:30-13:00) and v_q (vol_5 at the marks 09:00-13:00)
 over every choice-year mark (`s1_range.quantile`'s inverted CDF, an interpretation of "its q-quantile"); RL3's cutoff
 per `rl3` and `pdhl` ticket variant (the latest of 14:30 ... 10:00 at which K2 holds on the choice years, read from the
 flatten shares alone); each setting's admitted offers a session and year, and its expected trade ceiling on 2022-2023
@@ -308,6 +309,26 @@ def windows_for(releases_ct: Iterable[tuple[int, int, str]], before: int, after:
 # ------------------------------------------------------------------------------------------------ settings
 
 
+LEVER_SESSIONS = tuple(S1.LEVER_SESSIONS)
+
+
+@lru_cache(maxsize=4096)
+def _ny_split(day: str) -> int:
+    from extended import lever_space as LS
+
+    return int(LS.ny_boundary(date.fromisoformat(day)))
+
+
+def lever_of(live: int, day: str) -> str:
+    """The lever session an order goes live in: its S1 session (`session_of`), NY split at T2b's boundary (noon New
+    York on that date, `lever_space.ny_boundary`: `ny_am` before it, `ny_pm` from it, as `lever_space.session_windows`
+    splits)."""
+    s = session_of(live, day)
+    if s != "ny":
+        return s
+    return "ny_am" if int(live) < _ny_split(str(day)) else "ny_pm"
+
+
 def session_of(live: int, day: str) -> str:
     if int(live) >= T.RTH_OPEN:
         return "ny"
@@ -553,8 +574,8 @@ def book_variant(env: Env, v: TSS.Variant, built: Built, cached: _Cached, days: 
         ctx = env.ctx(built.trigger, i)
 
         def stop_of(off, day=day):
-            s = session_of(off.live, day)
-            k = k_values.get(k_key(s, v.k, v.w))
+            s = session_of(off.live, day)                            # T_s(d) and the k range: the S1 session's
+            k = k_values.get(k_key(lever_of(off.live, day), v.k, v.w))   # the cap: the lever session's k*(1) (n-1)
             if k is None or not math.isfinite(float(k)):
                 return None, "no_ceiling", None
             tr = env.trail(day, s)
@@ -730,18 +751,7 @@ def stage_a_static(env: Env) -> dict[str, Any]:
         kr = S1.k_range(kmin, kmax, S1.SHARE)
         k_range[s] = None if not math.isfinite(kr["k_lo"]) else [float(kr["k_lo"]), float(kr["k_hi"])]
     ceil = env.providers.ceilings(env.data, {s: tuple(v) for s, v in k_range.items() if v is not None}, env.table)
-    ceilings = {f"{s}|{TSS.W_LABELS[w]}": (None if ceil.get((s, w)) is None else float(ceil[(s, w)]))
-                for s in SESSIONS for w in TSS.WS}
-    k_values: dict[str, float | None] = {}
-    for s in SESSIONS:
-        for kn, (a, b) in zip(TSS.K_NAMES, ((2 / 3, 1 / 3), (1 / 3, 2 / 3))):
-            for w in TSS.WS:
-                kr, c = k_range[s], ceilings[f"{s}|{TSS.W_LABELS[w]}"]
-                if kr is None or c is None:
-                    k_values[k_key(s, kn, w)] = None
-                    continue
-                k = kr[0] ** a * kr[1] ** b
-                k_values[k_key(s, kn, w)] = float(min(k, c))
+    ceilings, k_values = k_values_of(k_range, ceil)
     ny = t.loc[ch & t["pop_ny"].to_numpy(bool), "trail_ny"].to_numpy(float)
     ny = ny[np.isfinite(ny)]
     terciles = [S1.quantile(ny, 1 / 3), S1.quantile(ny, 2 / 3)]
@@ -756,6 +766,64 @@ def stage_a_static(env: Env) -> dict[str, Any]:
     v_q = {q: S1.quantile(vv, float(q)) for q in dict(dict(TSS.GRID)["vsurge"])["q"]}
     return {"k_range": k_range, "ceilings": ceilings, "k_values": k_values, "terciles": terciles, "x_q": x_q,
             "v_q": v_q}
+
+
+def k_values_of(k_range: Mapping[str, Any], ceil: Mapping[tuple[str, float], float | None]
+                ) -> tuple[dict[str, float | None], dict[str, float | None]]:
+    """(the ceilings, the k values), both keyed by lever session (the lead's ruling on n-1): each lever session's
+    k*(1) (`ceil`, keyed (lever session, w); a lever session absent has none), and k_j' = min(k_j, k*(1) of that lever
+    session) with k_j from its S1 session's k range -- none when the range or the ceiling is none."""
+    ceilings = {f"{ls}|{TSS.W_LABELS[w]}": (None if ceil.get((ls, w)) is None else float(ceil[(ls, w)]))
+                for ls in LEVER_SESSIONS for w in TSS.WS}
+    k_values: dict[str, float | None] = {}
+    for ls in LEVER_SESSIONS:
+        kr = k_range.get(S1.LEVER_SESSIONS[ls])
+        for kn, (a, b) in zip(TSS.K_NAMES, ((2 / 3, 1 / 3), (1 / 3, 2 / 3))):
+            for w in TSS.WS:
+                c = ceilings[f"{ls}|{TSS.W_LABELS[w]}"]
+                if kr is None or c is None:
+                    k_values[k_key(ls, kn, w)] = None
+                    continue
+                k = kr[0] ** a * kr[1] ** b
+                k_values[k_key(ls, kn, w)] = float(min(k, c))
+    return ceilings, k_values
+
+
+def bracket_collapse(k_values: Mapping[str, float | None], vs: Sequence[TSS.Variant]) -> dict[str, Any]:
+    """Reporting only (the red team's observation on the pinned rule; the rule unchanged): the settings whose two
+    capped brackets are equal, k_1' = k_2' (both capped at the lever session's k*(1)). A setting is a (setting, w)
+    pair -- its two brackets k_1 and k_2. `by_lever_session`: per lever session and w, True / False (None when either
+    bracket is none); `settings_by_lever_session`: per lever session, the number of settings collapsed there;
+    `settings_collapsed`: the number collapsed in every lever session where both brackets exist (and in one at least).
+    k does not vary with the trigger's setting, so a lever session's answer holds for every setting at that w."""
+    by: dict[str, bool | None] = {}
+    for ls in LEVER_SESSIONS:
+        for w in TSS.WS:
+            a, b = (k_values.get(k_key(ls, kn, w)) for kn in TSS.K_NAMES)
+            by[f"{ls}|{TSS.W_LABELS[w]}"] = None if a is None or b is None else bool(a == b)
+    pairs = sorted({(v.setting_id, float(v.w)) for v in vs})
+    per = {ls: sum(1 for _, w in pairs if by[f"{ls}|{TSS.W_LABELS[w]}"]) for ls in LEVER_SESSIONS}
+    every = 0
+    for _, w in pairs:
+        f = [by[f"{ls}|{TSS.W_LABELS[w]}"] for ls in LEVER_SESSIONS]
+        every += int(any(x for x in f) and not any(x is False for x in f))
+    return {"by_lever_session": by, "settings_by_lever_session": per, "settings_collapsed": every,
+            "settings": len(pairs)}
+
+
+def check_lever_ceilings(recomputed: Mapping[str, Any], freeze: Mapping[str, Any],
+                         run1_params: Mapping[str, Any]) -> None:
+    """The red team's n-2: each lever session's k*(1) (or none), for every lever session and w, as run 1's manifest
+    (`lever_ceilings`) and the freeze file (stage A's `ceilings`) carry it, equals run 2's recompute (canonical JSON)."""
+    want = sorted(f"{ls}|{TSS.W_LABELS[w]}" for ls in LEVER_SESSIONS for w in TSS.WS)
+    got = recomputed.get("ceilings") or {}
+    m, fz = run1_params.get("lever_ceilings"), (freeze.get("stage_a") or {}).get("ceilings")
+    if not isinstance(m, Mapping) or not isinstance(fz, Mapping) or sorted(got) != want:
+        raise RunRefused("REFUSED (n-2): run 1's manifest and the freeze file carry each lever session's k*(1)")
+    canon = (lambda x: json.dumps(FZ._canon({k: x.get(k) for k in want}), sort_keys=True))
+    if sorted(m) != want or sorted(fz) != want or not canon(got) == canon(m) == canon(fz):
+        raise RunRefused("REFUSED (n-2): a lever session's k*(1) recomputed differs from run 1's manifest or the "
+                         "freeze file")
 
 
 def _cutoff_search(env: Env, v: TSS.Variant, static: Mapping[str, Any], grant: Any,
@@ -1104,7 +1172,8 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
               "stage_a": json.loads(json.dumps(FZ._canon(sa), sort_keys=True)), "variants": len(vs),
               "mode": "staged" if staged else "full", "variants_read": len(read),
               "picks": [p["variant"] for p in frozen], "run": run, "calibration": calibration,
-              "year_drift": drift, "reference": reference}
+              "year_drift": drift, "reference": reference, "lever_ceilings": static["ceilings"],
+              "bracket_collapse": bracket_collapse(static["k_values"], vs)}
     if staged:                                          # the red team's m-8: booked for RL3's cutoff, never read
         cut_only = [v.id for v in vs if needs_cutoff(v) and v.id not in stage_of]
         params.update({"booked_for_cutoff_only": len(cut_only), "booked_for_cutoff_only_ids": cut_only,
@@ -1134,7 +1203,7 @@ def pick_record(v: TSS.Variant, sa: Mapping[str, Any]) -> dict[str, Any]:
     """A pick's record in the freeze file, every per-pick field made from stage A and the variant id alone: run 1
     writes it, run 2 recomputes it from its own stage A and refuses a difference (`check_pick_fields`)."""
     return {"variant": v.id, "category": v.category, "exposed": True, "axes": dict(v.axes), "k_name": v.k,
-            "w": v.w, "k_values": {s: sa["k_values"][k_key(s, v.k, v.w)] for s in SESSIONS},
+            "w": v.w, "k_values": {ls: sa["k_values"][k_key(ls, v.k, v.w)] for ls in LEVER_SESSIONS},
             "cutoff": sa["cutoffs"].get(v.id),
             "threshold": (sa["x_q"][v.axis("q")] if v.category == "ext" else
                           sa["v_q"][v.axis("q")] if v.category == "vsurge" else None)}
@@ -1191,6 +1260,7 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     env_c = Env(data_c, providers.trail_table(bars_c), providers, providers.caps())
     sa, _ = stage_a(env_c, gc, workers=workers)
     FZ.check_fields(sa, freeze, params)
+    check_lever_ceilings(sa, freeze, params)                                         # the red team's n-2
     check_pick_fields(freeze, sa)                                                    # (e), every pick's own fields
     door.finish(gc)
     del bars_c, data_c, env_c
@@ -1211,7 +1281,7 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     for x in asked:
         v = by_id[x]
         b = build(v, sa, gr, cutoff=sa["cutoffs"].get(v.id))         # the recomputed stage A, never the pick's copies
-        kv = {k_key(s, v.k, v.w): sa["k_values"][k_key(s, v.k, v.w)] for s in SESSIONS}
+        kv = {k_key(ls, v.k, v.w): sa["k_values"][k_key(ls, v.k, v.w)] for ls in LEVER_SESSIONS}
         res = book_variant(env, v, b, _Cached(b.trigger), days, kv, check_trade_session)
         row = summary(v, res["trades"], TSS.RANK_YEARS, terciles=sa["terciles"], drift=drift)
         row.update(walk_net_beside(env, res["trades"]))
@@ -1245,5 +1315,6 @@ __all__ = ["TASK", "SESSIONS", "REFERENCE_BLOBS", "RunRefused", "NotBuilt", "Pro
            "ASIDE_REASONS", "n_req", "pick_record", "check_pick_fields", "stage_a_static", "rl3_cutoffs", "stage_a",
            "setting_units", "book_units", "check_trade_session", "RUN1_TRADES", "RUN2_TRADES", "TRADE_DROPPED",
            "CALIBRATION_SIZES", "CALIBRATED_CODE", "contract_terms", "trade_dollars", "walk_net_r", "walk_net_beside",
-           "trades_frame", "variant_rows", "record_verdict", "REFERENCE_FILES", "reference_identity", "check_reference", "check_calibrated_code", "check_same_calibration",
+           "trades_frame", "variant_rows", "record_verdict", "REFERENCE_FILES", "reference_identity", "check_reference",
+           "LEVER_SESSIONS", "lever_of", "k_values_of", "bracket_collapse", "check_lever_ceilings", "check_calibrated_code", "check_same_calibration",
            "freeze_check", "run1", "run2"]

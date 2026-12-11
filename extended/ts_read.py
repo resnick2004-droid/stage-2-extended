@@ -200,12 +200,42 @@ def rank_markers(declaration: Any, categories: Any) -> list[str]:
             + [f"{MARKER_ROOT}/category/{_SAFE.sub('_', str(c)) or '_'}" for c in sorted(set(categories))])
 
 
+def _env() -> dict[str, str]:
+    """The environment without git's own variables (GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...): the
+    markers are judged by the repository `repo` belongs to, never by one an inherited variable points at (the red
+    team's n-3)."""
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+
+
 def _git(repo: Path, *a: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *a], cwd=str(repo), input=stdin, capture_output=True, text=True)
+    return subprocess.run(["git", *a], cwd=str(repo), input=stdin, capture_output=True, text=True, env=_env())
+
+
+def _common_dir_of(repo: Path, env: Mapping[str, str]) -> str | None:
+    r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=str(repo),
+                       capture_output=True, text=True, env=dict(env))
+    if r.returncode != 0 or not r.stdout.strip():
+        return None
+    return os.path.normcase(os.path.realpath(r.stdout.strip()))
+
+
+def check_common_dir(repo: Path | str) -> str:
+    """The common git dir of the repository `repo` belongs to (GIT_* stripped), refused unless it is one, and unless
+    the environment as inherited resolves the same one (a planted GIT_DIR, GIT_COMMON_DIR or GIT_WORK_TREE pointing
+    elsewhere is refused, never followed). Pushing the markers to origin is the lead's procedure, never this code's."""
+    mine = _common_dir_of(Path(repo), _env())
+    if mine is None:
+        raise JudgedBlockSealed(f"REFUSED (16 (f)): {repo} is not in a git repository; the once-rule markers need one")
+    inherited = _common_dir_of(Path(repo), os.environ)
+    if inherited != mine:
+        raise JudgedBlockSealed(f"REFUSED (16 (f)): the inherited git environment resolves the common dir {inherited}, "
+                                f"not this repository's {mine} (a GIT_* variable points elsewhere)")
+    return mine
 
 
 def held_markers(repo: Path | str, declaration: Any, categories: Any) -> list[str]:
     """The markers of `rank_markers` that exist in the repository `repo` belongs to."""
+    check_common_dir(repo)
     return [r for r in rank_markers(declaration, categories)
             if _git(Path(repo), "show-ref", "--verify", "--quiet", r).returncode == 0]
 
@@ -214,6 +244,7 @@ def take_rank_markers(repo: Path | str, declaration: Any, categories: Any) -> li
     """Create every marker of `rank_markers` at HEAD in one transaction, refused (nothing created) if any exists: the
     ranking read of the declaration and of each category is spent for every checkout of this repository."""
     repo = Path(repo)
+    check_common_dir(repo)
     refs = rank_markers(declaration, categories)
     held = held_markers(repo, declaration, categories)
     if held:
@@ -224,13 +255,13 @@ def take_rank_markers(repo: Path | str, declaration: Any, categories: Any) -> li
         raise JudgedBlockSealed("REFUSED (16 (f)): no HEAD to mark the ranking read at")
     tx = "start\n" + "".join(f"create {r} {head.stdout.strip()}\n" for r in refs) + "prepare\ncommit\n"
     r = subprocess.run(["git", "update-ref", "--stdin"], cwd=str(repo), input=tx.encode("utf-8"),
-                       capture_output=True)                     # bytes: no newline translation on Windows
+                       capture_output=True, env=_env())                     # bytes: no newline translation on Windows
     if r.returncode != 0:
         raise JudgedBlockSealed(f"REFUSED (16 (f)): the once-rule markers {refs} could not be created (one exists, or "
                                 f"git refused): {r.stderr.decode('utf-8', 'replace').strip()[:300]}")
     return refs
 
 
-__all__ = ["TASK", "MARKER_ROOT", "norm_declaration", "declaration_key", "rank_markers", "held_markers",
+__all__ = ["TASK", "MARKER_ROOT", "norm_declaration", "declaration_key", "rank_markers", "held_markers", "check_common_dir",
            "take_rank_markers", "TS_CHOOSE", "TS_RANK", "TS_PURPOSES", "TS_SPANS", "TS_DECLARATION", "TS_LEDGER_KIND", "ts_span",
            "ts_authorise", "TSLedger"]

@@ -278,6 +278,32 @@ def test_the_markers_are_create_only(tmp_path):
                                                                                                 ["gap"])
 
 
+@pytest.mark.parametrize("var", ["GIT_DIR", "GIT_COMMON_DIR"])
+def test_a_planted_git_dir_is_refused(tmp_path, monkeypatch, var):
+    """The red team's n-3: an inherited GIT_DIR (or GIT_COMMON_DIR) pointing at another repository is refused, and no
+    marker is created in either; one pointing at this repository's own git dir passes."""
+    before = _real_refs()
+    repo, _ = _tree(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    _git(other, "commit", "-q", "--allow-empty", "-m", "x")
+    monkeypatch.setenv(var, str(other / ".git"))
+    with pytest.raises(R.JudgedBlockSealed, match="common dir"):
+        TS.take_rank_markers(repo, TSS.DECLARATION_REL, ["ext"])
+    with pytest.raises(R.JudgedBlockSealed, match="common dir"):
+        TS.held_markers(repo, TSS.DECLARATION_REL, ["ext"])
+    monkeypatch.delenv(var)
+    for r in (repo, other):
+        assert _git(r, "for-each-ref", "refs/s2x").stdout.decode().strip() == ""
+    monkeypatch.setenv("GIT_DIR", str(repo / ".git"))
+    assert TS.take_rank_markers(repo, TSS.DECLARATION_REL, ["ext"])[0] == "refs/s2x/ts-rank/F-15"
+    monkeypatch.delenv("GIT_DIR")
+    assert len(_git(repo, "for-each-ref", "refs/s2x").stdout.decode().split("\n")) == 3
+    assert _git(other, "for-each-ref", "refs/s2x").stdout.decode().strip() == ""
+    assert _real_refs() == before
+
+
 def test_the_declaration_is_normalised_in_the_once_rule(tmp_path, clean):
     """The red team's m-10: a backslash and upper-case form of a declaration already ranked is refused."""
     repo, _ = _tree(tmp_path)
@@ -449,10 +475,10 @@ def _counts(table):
 
 
 def test_k_ceiling_hand_computed():
-    """Per lever session, as `resolution_range`'s rule computes it (the lead's ruling on m-2: not pooled), the S1
-    session's k*(1) the smallest. k range (1, 2^23): the grid is 2^0 ... 2^23. ny_am flattens 4 of 100 in 2020 from
-    k = 8 (0.04, at most 0.05: its ceiling 2^23); ny_pm 12 of 100 in 2021 from k = 16 (0.12: its ceiling 8); NY's k*(1)
-    is 8. A 2022 count never enters."""
+    """Per lever session, as `resolution_range`'s rule computes it and its `narrowed` applies it (the lead's rulings on
+    m-2 and n-1: not pooled, no minimum across lever sessions). k range (1, 2^23): the grid is 2^0 ... 2^23. ny_am
+    flattens 4 of 100 in 2020 from k = 8 (0.04, at most 0.05: its ceiling 2^23); ny_pm 12 of 100 in 2021 from k = 16
+    (0.12: its ceiling 8). Each keeps its own. A 2022 count never enters."""
     def table(ls, k):
         if ls == "ny_am":
             return {"2020": [100, 4 if k >= 8 else 0], "2021": [100, 0], "2022": [100, 100]}
@@ -460,24 +486,107 @@ def test_k_ceiling_hand_computed():
 
     assert set(TC.lever_sessions("ny")) == {"ny_am", "ny_pm"}
     got = TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table), line=0.05)
-    assert got[("ny", 1.0)] == pytest.approx(8.0)
-    assert set(got) == {("ny", float(w)) for w in TSS.WS}
+    assert got[("ny_am", 1.0)] == pytest.approx(2.0 ** 23)
+    assert got[("ny_pm", 1.0)] == pytest.approx(8.0)
+    assert set(got) == {(ls, float(w)) for ls in ("ny_am", "ny_pm") for w in TSS.WS}
 
     # the pooling mutant: ny_pm flattens 7 of 100 in 2020 from k = 4, ny_am never. Per lever session ny_pm's ceiling
-    # is 2 and NY's k*(1) 2; the two pooled would read 7 / 200 = 0.035 and give 2^23
+    # is 2; the two pooled would read 7 / 200 = 0.035 and give 2^23
     def table2(ls, k):
         return {"2020": [100, 7 if (ls == "ny_pm" and k >= 4) else 0], "2021": [100, 0]}
 
-    assert TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table2), line=0.05)[("ny", 1.0)] == pytest.approx(2.0)
+    got2 = TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table2), line=0.05)
+    assert got2[("ny_pm", 1.0)] == pytest.approx(2.0) and got2[("ny_am", 1.0)] == pytest.approx(2.0 ** 23)
 
-    # a lever session with no ceiling (its least k above the line) leaves its S1 session without one
+    # a lever session with no ceiling (its least k above the line) is none; the other keeps its own
     def table3(ls, k):
         return {"2020": [100, 10 if ls == "ny_pm" else 0], "2021": [100, 0]}
 
-    assert TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table3), line=0.05)[("ny", 1.0)] is None
+    got3 = TC.ceilings({"ny": (1.0, 2.0 ** 23)}, _counts(table3), line=0.05)
+    assert got3[("ny_pm", 1.0)] is None and got3[("ny_am", 1.0)] == pytest.approx(2.0 ** 23)
     with pytest.raises(TC.CeilingRefused):
         TC.ceilings({"ny": (1.0, 2.0)}, _counts(table), years=("2022", "2023"))
-    assert TC.ceilings({"ny": (1.0, 2.0)}, _counts(table), available=("london",))[("ny", 1.0)] is None
+    assert TC.ceilings({"ny": (1.0, 2.0)}, _counts(table), available=("london",)) == {}
+
+
+DAY = "2021-03-03"
+AM, PM = 17 * 60, 20 * 60                       # 10:00 and 13:00 CT, minutes after the 17:00 CT reopen
+
+
+def _order_k(k_values, live, kn, w=1.0, day=DAY):
+    """The k an order going live at `live` takes, as `book_variant`'s `stop_of` reads it."""
+    return k_values.get(RN.k_key(RN.lever_of(live, day), kn, w))
+
+
+def _min_across(k_range, ceil):
+    """The mutant the lead names: each lever session capped by the least ceiling of its S1 session's lever sessions
+    (a lever session with none stands the whole S1 session aside)."""
+    from extended import s1_range as S1
+
+    least = {}
+    for (ls, w), c in ceil.items():
+        key = (S1.LEVER_SESSIONS[ls], w)
+        least[key] = None if (c is None or least.get(key, 0.0) is None) else min(c, least.get(key, c))
+    return RN.k_values_of(k_range, {(ls, w): least.get((S1.LEVER_SESSIONS[ls], w), None)
+                                    for ls in RN.LEVER_SESSIONS for w in TSS.WS if (S1.LEVER_SESSIONS[ls], w) in least})
+
+
+def _per_order_holds(fn) -> bool:
+    """n-1's check: k range (1, 64), k_1 = 4 and k_2 = 16. ny_am's k*(1) 2^23 and ny_pm's 8: a 10:00 CT order keeps
+    k_2 = 16, a 13:00 CT order is capped to 8. ny_pm with none: only the 13:00 order holds off."""
+    kr = {"ny": [1.0, 64.0], "london": None}
+    ceil = {(ls, float(w)): c for ls, c in (("ny_am", 2.0 ** 23), ("ny_pm", 8.0)) for w in TSS.WS}
+    _c, kv = fn(kr, ceil)
+    ok = (_order_k(kv, AM, "k1") == pytest.approx(4.0) and _order_k(kv, AM, "k2") == pytest.approx(16.0)
+          and _order_k(kv, PM, "k1") == pytest.approx(4.0) and _order_k(kv, PM, "k2") == pytest.approx(8.0))
+    _c, kv2 = fn(kr, {**ceil, **{("ny_pm", float(w)): None for w in TSS.WS}})
+    ok = ok and _order_k(kv2, PM, "k2") is None and _order_k(kv2, AM, "k2") == pytest.approx(16.0)
+    return bool(ok)
+
+
+def test_each_order_is_capped_by_its_own_lever_session():
+    """The lead's ruling on n-1 (the declaration's literal text, as `resolution_range.narrowed` applies it): k_j' =
+    min(k_j, k*(1) of the lever session the order goes live in). The mutant that takes the minimum across lever
+    sessions is killed."""
+    assert RN.lever_of(AM, DAY) == "ny_am" and RN.lever_of(PM, DAY) == "ny_pm"
+    from extended import lever_space as LS
+    b = LS.ny_boundary(date.fromisoformat(DAY))
+    assert (RN.lever_of(b - 1, DAY), RN.lever_of(b, DAY)) == ("ny_am", "ny_pm")    # session_windows' [ny_start, b)
+    assert RN.lever_of(60, DAY) == RN.session_of(60, DAY) != "ny"
+    assert _per_order_holds(RN.k_values_of)
+    assert not _per_order_holds(_min_across), "the min-across-lever-sessions mutant was not killed"
+    c, kv = RN.k_values_of({"ny": [1.0, 64.0]}, {})
+    assert all(x is None for x in kv.values()) and set(c) == {f"{ls}|{TSS.W_LABELS[w]}" for ls in RN.LEVER_SESSIONS
+                                                               for w in TSS.WS}
+
+
+def test_bracket_collapse_is_counted():
+    """Reporting only: k_1' = k_2' when both are capped at the lever session's ceiling (ny_pm at 3: 3 and 3)."""
+    kr = {"ny": [1.0, 64.0]}
+    ceil = {(ls, float(w)): c for ls, c in (("ny_am", 100.0), ("ny_pm", 3.0)) for w in TSS.WS}
+    _c, kv = RN.k_values_of(kr, ceil)
+    vs = TSS.variants()
+    got = RN.bracket_collapse(kv, vs)
+    w0 = TSS.W_LABELS[TSS.WS[0]]
+    assert got["by_lever_session"][f"ny_pm|{w0}"] is True and got["by_lever_session"][f"ny_am|{w0}"] is False
+    assert got["by_lever_session"][f"london|{w0}"] is None
+    pairs = {(v.setting_id, float(v.w)) for v in vs}
+    assert got["settings"] == len(pairs) and got["settings_by_lever_session"]["ny_pm"] == len(pairs)
+    assert got["settings_by_lever_session"]["ny_am"] == 0 and got["settings_collapsed"] == 0
+    _c, kv1 = RN.k_values_of(kr, {k: (3.0 if k[0] == "ny_pm" else None) for k in ceil})
+    assert RN.bracket_collapse(kv1, vs)["settings_collapsed"] == len(pairs)
+
+
+def test_run2_checks_each_lever_sessions_ceiling():
+    """The red team's n-2: run 1's manifest and the freeze file carry each lever session's k*(1); run 2 refuses a
+    difference from its recompute, and a manifest without them."""
+    c, _kv = RN.k_values_of({"ny": [1.0, 64.0]}, {("ny_pm", float(w)): 8.0 for w in TSS.WS})
+    sa = {"ceilings": c}
+    RN.check_lever_ceilings(sa, {"stage_a": {"ceilings": dict(c)}}, {"lever_ceilings": dict(c)})
+    k = f"ny_pm|{TSS.W_LABELS[TSS.WS[0]]}"
+    for fz, m in (({**c, k: 4.0}, c), (c, {**c, k: None}), (c, None)):
+        with pytest.raises(RN.RunRefused, match="n-2"):
+            RN.check_lever_ceilings(sa, {"stage_a": {"ceilings": fz}}, {"lever_ceilings": m})
 
 
 @dataclasses.dataclass(frozen=True)
