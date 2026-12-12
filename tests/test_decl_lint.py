@@ -26,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "decl_lint.py"
@@ -455,6 +457,15 @@ def test_seeds_guard_constants_are_read_without_import():
     assert g is not None and g["block"] == set(BLOCK) and g["strict"]
     assert {"prereg/F-20_mine.md", "tests/test_guard.py", "docs/note.md"} <= g["allowed"]
     assert L.guard_constants("SEED_BLOCK = ().__class__.__base__.__subclasses__()\n", "x.py") is None
+
+
+def test_seeds_a_guards_jsonl_path_constant_is_a_declared_use():
+    """E-408: a guard naming a `.jsonl` file (F-15's variants ledger, checked field by field by the guard) admits it;
+    an unnamed one stays outside."""
+    g = L.guard_constants(GUARD.format(uses='"prereg/F-20_mine.md"') + 'LEDGER_USE = "results/variants.jsonl"\n',
+                          "tests/test_guard.py")
+    assert g is not None and "results/variants.jsonl" in g["allowed"]
+    assert "results/read_ledger.jsonl" not in g["allowed"]
 
 
 def test_seeds_an_unguarded_block_is_a_warning(repo):

@@ -47,6 +47,9 @@ _PREFIX = 2026 * 1000 + 227
 SEED_BLOCK = (_PREFIX * 10 + 5,)
 #: the files besides the declaration that may hold a literal of the block (none: the code reads it from the text)
 DECLARED_USES: tuple[str, ...] = ()
+#: E-408: the variants ledger may hold the block only as an F-15 row's top-level `seed` (checked field by field in
+#: `test_the_block_nowhere_else_tracked`); named here so the declaration lint reads it as a declared use
+LEDGER_USE = "results/variants.jsonl"
 
 CATEGORIES = ("pdhl", "vwap", "sweep", "p14", "rl3", "gap", "ext", "vsurge")
 BRACKETS = 2 * 1                                       # k {k_1, k_2} x w {1}
@@ -383,7 +386,49 @@ def test_the_block_nowhere_else_tracked():
     manifests = {h for h in hits if h.startswith("results/") and h.endswith(".manifest.json")}
     for h in sorted(manifests):
         assert _seed_only_in_manifest(ROOT / h, core), h
-    assert hits - manifests <= {"prereg/F-15_trigger_screen_w1.md", *DECLARED_USES}, sorted(hits)
+    # E-408: the variants ledger records each variant's seed (the results contract, like a manifest's), so it may hold
+    # the block -- only as the top-level `seed` of an F-15 row; a literal anywhere else in it still fails
+    ledger = {h for h in hits if h == LEDGER_USE}
+    for h in sorted(ledger):
+        assert _seed_only_in_ledger(ROOT / h, core), h
+    assert hits - manifests - ledger <= {"prereg/F-15_trigger_screen_w1.md", *DECLARED_USES}, sorted(hits)
+
+
+def _seed_only_in_ledger(path: Path, core: str) -> bool:
+    """True when every line of the variants ledger holding a literal of the block is an F-15 row with the block only as
+    its top-level `seed` value."""
+    import json
+
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        if not re.search(rf"\b({core})\b", ln):
+            continue
+        row = json.loads(ln)
+        if row.get("prereg_id") != "F-15" or not re.fullmatch(f"({core})", str(row.get("seed"))):
+            return False
+        rest = dict(row)
+        rest.pop("seed")
+        if re.search(rf"\b({core})\b", json.dumps(rest)):
+            return False
+    return True
+
+
+def test_the_ledger_may_hold_the_block_only_as_an_f15_rows_seed(tmp_path: Path) -> None:
+    """E-408: the ledger check passes F-15 rows carrying the block as `seed`, and refuses it in another family's row,
+    elsewhere in an F-15 row, or as a seed other than the block's."""
+    import json
+
+    core = "|".join(str(s) for s in SEED_BLOCK)
+    s0 = SEED_BLOCK[0]
+    cases = {
+        "declared": ({"prereg_id": "F-15", "seed": s0, "params": {}}, True),
+        "another family": ({"prereg_id": "F-14", "seed": s0}, False),
+        "also in params": ({"prereg_id": "F-15", "seed": s0, "params": {"again": s0}}, False),
+        "only in params": ({"prereg_id": "F-15", "seed": 1, "params": {"s": s0}}, False),
+    }
+    for name, (row, allowed) in cases.items():
+        p = tmp_path / f"{name.replace(' ', '_')}.jsonl"
+        p.write_text(json.dumps({"prereg_id": "Q-1", "seed": 7}) + "\n" + json.dumps(row) + "\n", encoding="utf-8")
+        assert _seed_only_in_ledger(p, core) is allowed, name
 
 
 def _seed_only_in_manifest(path: Path, core: str) -> bool:

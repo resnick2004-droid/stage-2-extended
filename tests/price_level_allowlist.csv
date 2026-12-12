@@ -118,3 +118,13 @@ docs/measurements/badprint/badprint_counts.csv,pair,100**_ticks/flagged,"a wick 
 docs/measurements/badprint/badprint_counts.csv,pair,100*year/K,"year (a calendar year, 2020-2023) over K (the declared spike multiple, 10 or 20): the bad-print diagnostic, docs/measurements/badprint/badprint_scan.py (E-398)"
 
 results/ts15_screen_calibration.csv,pair,100*w/level,"w (the declared reward-to-risk, 1.0, F-15 section 2) over level (a declared test size, 0.05 or 0.01, F-15 section 17): two declared constants of a synthetic calibration, never a price (E-404)"
+results/ts15_screen_run1.csv,pair,100*trades*/w,"a trade count over w (the declared reward-to-risk, 1.0 on every row, F-15 section 2): a count times 100, never a price (E-408)"
+results/ts15_screen_run1.csv,pair,100*trades*/risk_share,"a trade count over risk_share (a share in [0, 1], one value on every row): a count times 100, never a price (E-408)"
+results/ts15_screen_run1.csv,pair,100*G/w,"G (an integer count of independent groups, extended/ts_stats.py) over w (1.0): a count, never a price (E-408)"
+results/ts15_screen_run1.csv,pair,100*G/risk_share,"G (an integer group count) over risk_share (a share in [0, 1]): a count, never a price (E-408)"
+results/ts15_screen_run1.csv,pair,100*usd_*_sum_*/usd_*_*,"a dollar sum over the same dollars' per-trade mean: exactly the trade count (checked on every row at E-408), never a price"
+results/ts15_screen_run1.csv,pair,*/fill_touch_share,"a trade count, a share or w over fill_touch_share (a share in [0, 1]): never a price (E-408)"
+results/ts15_screen_run1.csv,pair,100*trades_2021/aside_days_below_floor,a trade count over a count of days stood aside: never a price (E-408)
+results/ts15_screen_run1_trades.csv,pair,100*session/account,"session (an integer session index) over account (0 to 4, the five accounts' index): never a price (E-408)"
+results/ts15_screen_run1_trades.csv,pair,100*stop_ticks/account,a stop in ticks (a distance) over account (0 to 4): never a level (E-408)
+results/ts15_screen_run1_trades.csv,pair,100*target_ticks/account,a target in ticks (a distance) over account (0 to 4): never a level (E-408)

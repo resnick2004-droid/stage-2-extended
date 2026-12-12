@@ -1322,7 +1322,7 @@ def guard_constants(src: str, rel: str) -> dict | None:
         for x in vals:
             if isinstance(x, PurePosixPath):
                 x = x.as_posix()
-            if not isinstance(x, str) or not re.fullmatch(r"[\w./-]+\.(?:md|py|json|yaml|csv|txt)", x):
+            if not isinstance(x, str) or not re.fullmatch(r"[\w./-]+\.(?:md|py|jsonl|json|yaml|csv|txt)", x):
                 continue
             if "/" not in x and re.match(r"(?:DRAFT_|F-|RD-|H\d)", x):
                 x = f"prereg/{x}"

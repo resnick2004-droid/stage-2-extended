@@ -485,9 +485,35 @@ def _manifest_use_problems(base: Path, rel: str) -> list[str]:
     return out
 
 
+#: E-406 (4), E-408: F-15's k*(1) re-draws the reference design's base from the pilot role's seed (F-15 section 8;
+#: the build review's m-3), and run 1 and run 2 write that route's identity -- the seed as the field
+#: `"pilot_coin_seed": <seed>` -- into the freeze file and their result manifests. Each path here is a declared use of
+#: the pilot role's seed **as that field only**: no other literal of the block, and every occurrence of the seed is the
+#: field (`_reference_use_problems`); any other file stays refused.
+REFERENCE_USES = ("results/ts15_screen_freeze.json", "results/ts15_screen_run1.csv.manifest.json",
+                  "results/ts15_screen_run2.csv.manifest.json")
+
+
+def _reference_use_problems(base: Path, rel: str) -> list[str]:
+    """Why `rel` is not a declared reference use (`REFERENCE_USES`). Empty: a declared use."""
+    if rel not in REFERENCE_USES:
+        return [f"{rel}: not a declared reference use"]
+    data = (Path(base) / rel).read_bytes()
+    want = str(_role_seed("pilot")).encode("ascii")
+    found = _BLOCK_BYTES.findall(data)
+    out = []
+    if set(found) - {want}:
+        out.append(f"{rel}: carries a literal of the block other than the pilot role's seed")
+    if len(re.findall(rb'"pilot_coin_seed": ' + want + rb"(?!\d)", data)) != found.count(want):
+        out.append(f"{rel}: carries the pilot role's seed other than as the field pilot_coin_seed")
+    return out
+
+
 def _outside_uses(base: Path, hits: set[str]) -> set[str]:
-    """The files holding a literal of the block outside `DECLARED_USES` and the declared manifest uses."""
-    return {h for h in hits if h not in DECLARED_USES and _manifest_use_problems(base, h)}
+    """The files holding a literal of the block outside `DECLARED_USES`, the declared manifest uses and the declared
+    reference uses."""
+    return {h for h in hits if h not in DECLARED_USES and _manifest_use_problems(base, h)
+            and _reference_use_problems(base, h)}
 
 
 def test_the_block_nowhere_else() -> None:
@@ -531,6 +557,34 @@ def test_only_the_declared_manifest_may_carry_its_roles_seed(tmp_path: Path) -> 
         for hits in (_git_hits(repo), _working_hits(repo)):
             assert hits == {path}, (name, hits)               # the scans find it (positive control)
             assert (not _outside_uses(repo, hits)) == allowed, (name, _manifest_use_problems(repo, path))
+
+
+def test_only_f15s_reference_files_may_carry_the_pilot_seed_as_its_field(tmp_path: Path) -> None:
+    """E-408: the freeze file and run 1's and run 2's manifests pass carrying the pilot role's seed as
+    `pilot_coin_seed`; the same body under another path, another role's seed in that field, the pilot's seed also
+    under another key, and a second literal of the block are each refused -- by both scans."""
+    pilot, other = _role_seed("pilot"), F13_BLOCK[ROLES.index("SEED-2")]
+    assert REFERENCE_USES == ("results/ts15_screen_freeze.json", "results/ts15_screen_run1.csv.manifest.json",
+                              "results/ts15_screen_run2.csv.manifest.json")       # nothing wider
+    fz, m1 = REFERENCE_USES[0], REFERENCE_USES[1]
+    ref = {"reference": {"pilot_coin_seed": pilot, "routes": {}}}
+    cases = {
+        "freeze declared": (fz, ref, True),
+        "run1 manifest declared": (m1, {"seed": 1, "parameters": ref}, True),
+        "another path": ("results/ts15_other.json", ref, False),
+        "another role's seed": (fz, {"reference": {"pilot_coin_seed": other}}, False),
+        "also under another key": (fz, {"reference": {"pilot_coin_seed": pilot}, "x": pilot}, False),
+        "a second literal": (m1, {"seed": other, "parameters": ref}, False),
+    }
+    for name, (path, body, allowed) in cases.items():
+        repo = tmp_path / name.replace(" ", "_").replace("'", "")
+        (repo / "results").mkdir(parents=True)
+        _git("init", "-q", cwd=repo)
+        (repo / path).write_text(json.dumps(body, indent=1, sort_keys=True), encoding="utf-8")
+        _git("add", "-f", path, cwd=repo)
+        for hits in (_git_hits(repo), _working_hits(repo)):
+            assert hits == {path}, (name, hits)
+            assert (not _outside_uses(repo, hits)) == allowed, (name, _reference_use_problems(repo, path))
 
 
 def test_the_scans_find_a_planted_seed(tmp_path: Path) -> None:
@@ -862,7 +916,14 @@ def test_the_ledger_carries_h4s_rows_and_every_read_ledger_ref(text: str) -> Non
     refs = set()
     for ln in (ROOT / "results" / "read_ledger.jsonl").read_text(encoding="utf-8").splitlines():
         if ln.strip():
-            refs.add(json.loads(ln)["declaration"].get("ref"))
+            row = json.loads(ln)
+            # E-408: F-15's own reads (purposes `ts_choose` and `ts_rank`, Q-294b; the search years only) came after
+            # F-13 was shelved (E-384), and this draft is frozen as F-15's reference route (E-406 (4)), so it cannot
+            # list them; a later family that revives F-13 lists them in its own section 2
+            if (row["declaration"].get("ref") == "prereg/F-15_trigger_screen_w1.md"
+                    and row.get("purpose") in ("ts_choose", "ts_rank")):
+                continue
+            refs.add(row["declaration"].get("ref"))
     refs.discard(None)
     assert refs, "the read ledger's rows (a scan that can find nothing is no check)"
     for r in sorted(refs):
