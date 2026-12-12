@@ -336,3 +336,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-11: F-15's build merged (red team stands with readings; minors and four reporting items carried into Q-294b); the calibration clean run on run.lock (E-403).
 - 2026-12-11: F-15's calibration passed, audited holds with caveats (E-404); Q-294b building in wt-features; Q-282 building in wt-levels.
 - 2026-12-11: Q-282 merged (the DLL election; red team stands with readings; four latent minors carried into the combined survey's build) (E-405).
+- 2026-12-11: Q-294b merged after one BLOCK and two fix rounds (the ranking read's once rule across checkouts; k*(1) per lever session); F-15 run 1 next (E-406).

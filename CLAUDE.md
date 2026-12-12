@@ -139,7 +139,7 @@ unspent (F-02, E-094, E-095), 12 spent (F-03, E-192); next 13.
   never written. Remove a worktree by unlinking its junctions first, never through them.
 - **Clean runs** come from a detached checkout of a committed commit under `%LOCALAPPDATA%\stage2-extended-runs\`,
   junctions linked, `git status` empty before the command, the log beside the checkout (`scripts/run_clean.py`).
-- **Git hooks:** pre-commit runs vendor integrity and the fast test tier; post-commit pushes to the private `origin`
+- **Git hooks:** pre-commit runs vendor integrity and the fast test tier; post-commit pushes to `origin` (public on purpose, for an outside audit: E-406)
   in the background (`python scripts/install_hooks.py` installs both).
 
 ## Practical notes

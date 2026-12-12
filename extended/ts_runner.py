@@ -7,24 +7,25 @@ recompute, stage C under `ts_rank`, the short list in its own file) -- against t
     out2 = RN.run2(repo, door, providers, writer, read_params, run="<run id>")   # after the lead's freeze row
 
 **Nothing here reads a bar of its own**: every bar comes through `door.bars` under a grant (the production door,
-`ts_reader.production()`, refuses every call until Q-294b), and every outside input through `Providers`:
+`ts_reader.production()`, is the reader's `ts_choose` and `ts_rank`: Q-294b), and every outside input through
+`Providers`:
 
 * `trail_table(bars)` -- per stored day, each lever session's trailing range T_s(d) (`trail_<session>`, points) and
   whether the day enters its population (`pop_<session>`): `s1_range.day_table` + `add_trailing` in production;
-* `ceilings(data, k_range)` -- k*(1) per (session, w = 1): `resolution_range`'s rule (`unresolved_share` over 2020 and 2021,
-  `k_ceiling` at K2's line) on the reference design's walks of the choice years, the reference files checked by blob
-  id (`check_reference_blobs`); **not built for production here** (its walks need the survey world confined to the
-  choice years, i.e. the reader's `ts_choose`: Q-294b) -- the production provider refuses;
+* `ceilings(data, k_range, table)` -- k*(1) per (session, w = 1): `resolution_range`'s rule (`unresolved_share` over
+  2020 and 2021, `k_ceiling` at K2's line) on the reference design's walks of the choice years' bars the `ts_choose`
+  grant read, the reference files checked by blob id (`check_reference_blobs`); production: `_prod_ceilings` through
+  `extended.ts_ceilings` (Q-294b);
 * `context(trigger, day, i)` -- the day's `triggers.DayContext` (the void calendar through `triggers.context_for`, and
-  section 5's news windows); the production provider refuses until section 5's news data item (the non-BLS 10:00 ET
-  releases, EIA's weekly times) is loaded under its row;
+  section 5's news windows); production: `extended.ts_news` (E-383's calendars and E-387 (1)'s blocks, Q-294b);
 * `caps()` (`lever_space.stop_caps()`), `fee(stop)` (Stage 2's `atlas_a3.fee_by_stop`, the `assumed` profile) and
   `rank_sessions()` (the ranking years' calendar sessions, for stage A's supply ceiling).
 
-**Stage A** (section 11, before any excess is read): per lever session, lo and hi of k by `s1_range`'s rule on the
+**Stage A** (section 11, before any excess is read): per S1 session, lo and hi of k by `s1_range`'s rule on the
 choice years' population (`k_bounds`, `k_range` at `SHARE`, the caps), k_1 = lo^(2/3) hi^(1/3), k_2 = lo^(1/3)
-hi^(2/3), each capped at k*(1) (a session with no ceiling stands that bracket aside, `no_ceiling`: an
-interpretation); T_ny's terciles; x_q (|ext_ma60| at the marks 09:30-13:00) and v_q (vol_5 at the marks 09:00-13:00)
+hi^(2/3), each capped per lever session at that lever session's k*(1) (`k_values_of`, keyed by lever session; an order
+takes the k of the lever session it goes live in, `lever_of`; a lever session with no ceiling stands its own orders
+aside, `no_ceiling`; the lead's ruling on the red team's n-1); T_ny's terciles; x_q (|ext_ma60| at the marks 09:30-13:00) and v_q (vol_5 at the marks 09:00-13:00)
 over every choice-year mark (`s1_range.quantile`'s inverted CDF, an interpretation of "its q-quantile"); RL3's cutoff
 per `rl3` and `pdhl` ticket variant (the latest of 14:30 ... 10:00 at which K2 holds on the choice years, read from the
 flatten shares alone); each setting's admitted offers a session and year, and its expected trade ceiling on 2022-2023
@@ -50,17 +51,30 @@ flatten, a window's flatten bar) that opened beyond the trade's target or stop, 
 and year the mean minutes held and the mean minutes held over the stop, and each year's drift mu_y (`year_drift`, from
 the bars alone); the share of resting fills whose fill bar touched the stop; the stand-aside offers and days by
 reason. Each is computed from the trades already walked (`trade_extras`: the exit kind, the exit bar's open, the fill
-and exit times, the fill and the stop) -- `extended/walker.py` and the book's booking are not touched. **Not built
-here** (an interpretation of section 17a item 5's last clause; Q-294b's reporting items): the dollars at one MNQ and one
-NQ, `walk_net` beside r0, `results/variants.jsonl` and a trade-level result file.
+and exit times, the fill and the stop) -- `extended/walker.py` and the book's booking are not touched.
+
+**Q-294b's reporting items** (section 12, beside, deciding nothing): the dollars after costs at one MNQ and at one NQ
+(`trade_dollars`: each trade's net ticks at the instrument's tick value, `modes_terms.tick_values()`, less its round
+turn, `modes_terms.topstep_round_turn()` -- an interpretation of "its own costs": the same fills.yaml schedule for both
+contracts, the walk's own fee by stop staying in net_r); `walk_net` beside r0 per pick (`walk_net_r`, section 9's
+beside line); every variant read recorded in `results/variants.jsonl` (`variant_rows`, CHARTER 3.3 (f)) with its
+exposure; and the trades kept at trade level in their own result file (`RUN1_TRADES`, `RUN2_TRADES`; no price column:
+`TRADE_DROPPED`). **The calibration's defence in depth** (the red team's m-1 and m-2): run 2 and the freeze check
+re-run `check_calibration` and refuse unless run 1's manifest names the same record by sha256
+(`check_same_calibration`); a test's `gate` is refused inside a clean run; `check_calibration` also ties the record to
+section 17's sizes, the declaration's sha256, the calibrated code's blobs at HEAD (`CALIBRATED_CODE`) and its own rows'
+verdict.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
+import subprocess
 import time
 from dataclasses import dataclass, field
-from functools import partial
+from functools import lru_cache, partial
 from datetime import date
 from pathlib import Path
 from statistics import NormalDist
@@ -81,7 +95,7 @@ from extended import ts_sources as SRC
 from extended import ts_stats as ST
 from extended import walker as W
 
-TASK = "Q-296"
+TASK = "Q-294b"
 SESSIONS = S1.SESSIONS
 REFERENCE_BLOBS = {"extended/resolution_range.py": "b42f27ee9ac46f389676970187b4eae9d9f61118",
                    "scripts/f13_resolution_map.py": "edc78302a8ba2e751913cf25f3fcf0fef31cd701"}
@@ -91,6 +105,18 @@ ASIDE_REASONS = ("no_ceiling", "no_trail", "below_floor", "above_cap", "below_ba
 #: the result names, tied to the declaration (F-15 section 17a item 8, the red team's m-3): F-14's are never written
 RUN1_NAME, RUN2_NAME, FREEZE_NAME = "ts15_screen_run1", "ts15_screen_run2", "ts15_screen_freeze.json"
 CALIBRATION_NAME = "ts15_screen_calibration"
+#: the trade-level result files (section 12, Q-294b) and the columns kept out of them (a price level, never written)
+RUN1_TRADES, RUN2_TRADES = "ts15_screen_run1_trades", "ts15_screen_run2_trades"
+TRADE_DROPPED = ("fill_price", "w")       # w: constant under F-15 (in the variant id); a ratio over it trips
+                                          # the price-level guard's pair rule (100 x stop / w)
+EXPOSED_LABEL = "exposed: not a confirmation"
+#: section 17's sizes (R = R_0 = 2,000 replicates, R_P = 200 a pilot step), checked on the record (the red team's m-2)
+CALIBRATION_SIZES = {"R": 2000, "R0": 2000, "RP": 200}
+#: the code the calibration validated: its blobs at the record's commit equal HEAD's (the red team's m-2)
+CALIBRATED_CODE = ("extended/ts_calibration.py", "extended/ts_stats.py", "extended/ts_book.py", "extended/walker.py",
+                   "extended/triggers.py")
+#: walk_net's account cushion: none (section 9's beside line, L = l)
+WALK_NO_ACCOUNT = 10 ** 9
 
 
 class RunRefused(RuntimeError):
@@ -103,12 +129,14 @@ class RunRefused(RuntimeError):
 @dataclass
 class Providers:
     trail_table: Callable[[pd.DataFrame], pd.DataFrame]
-    ceilings: Callable[[Any, Mapping[str, tuple[float, float]]], Mapping[tuple[str, float], float | None]]
+    ceilings: Callable[[Any, Mapping[str, tuple[float, float]], Any], Mapping[tuple[str, float], float | None]]
     context: Callable[[Any, str, int], T.DayContext]
     caps: Callable[[], Mapping[str, Any]]
     fee: Callable[[int], float]
     rank_sessions: Callable[[], int]
     calendars: Any = None
+    terms: Callable[[], Mapping[str, tuple[float, float]]] | None = None
+    reference: Callable[[], Mapping[str, Any]] | None = None
 
 
 class NotBuilt(RunRefused):
@@ -141,15 +169,110 @@ def _prod_trail(bars: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
-def _prod_ceilings(repo: str | None, data: Any, k_range: Mapping[str, tuple[float, float]]) -> Any:
-    check_reference_blobs(repo or TSS.ROOT)
-    raise NotBuilt("REFUSED: k*(w) on the reference design's choice-year walks is not built for production "
-                   "(it needs the survey world confined to the choice years through the reader's ts_choose: Q-294b)")
+#: every file k*(1)'s reference route reads beyond the walk (the red team's m-3 on Q-294b): their blob ids, the supplied
+#: S1 reading's sha256, F-13's pilot coin seed and each lever session's route id go into run 1's manifest and the
+#: freeze file, and run 2 refuses a change
+REFERENCE_FILES = ("prereg/DRAFT_F-13_topstep_survey.md", "scripts/f13_resolution_map.py", "scripts/f13_pilot.py",
+                   "extended/resolution_range.py", "extended/ts_ceilings.py", "extended/survey_route.py",
+                   "extended/survey_parts.py", "extended/survey_runner.py", "extended/survey_seeds.py",
+                   "extended/search_space.py", "extended/design_trades.py", "extended/lever_space.py",
+                   "extended/s1_range.py", "extended/t7_forecast.py", "extended/triggers.py", "extended/walker.py")
+S1_SUPPLIED = "results/s1_range.csv"
+
+
+@lru_cache(maxsize=2)
+def _reference(root: str) -> tuple[Any, int]:
+    """The reference cell's builder (`ts_ceilings.Reference` from `f13_resolution_map.setup()`) and F-13's pilot coin
+    seed it re-draws the base from, built once a process."""
+    from extended import ts_ceilings as TC
+
+    env = TC.load_map_script(Path(root)).setup()
+    return TC.Reference.from_setup(env), int(env["seed"])
+
+
+def reference_identity(repo: Path | str, ref: Any = None, seed: int | None = None) -> dict[str, Any]:
+    """k*(1)'s reference route's identity: `REFERENCE_FILES`' blob ids (`git hash-object`), the supplied S1 reading's
+    sha256 (None when absent), the pilot coin seed, and each lever session's route id and provenance (`ref`'s)."""
+    root = Path(repo)
+    files = {}
+    for rel in REFERENCE_FILES:
+        r = subprocess.run(["git", "hash-object", rel], cwd=str(root), capture_output=True, text=True)
+        files[rel] = r.stdout.strip() if r.returncode == 0 else None
+    s1 = root / S1_SUPPLIED
+    routes = {}
+    if ref is not None:
+        for ls in ref.sessions():
+            rt = ref.route(ls, 1.0)
+            routes[ls] = {"design_id": str(rt.design_id), "provenance": {str(k): str(v) for k, v in
+                                                                          dict(rt.provenance).items()}}
+    return {"files": files, "s1_range_sha256": _sha_file(s1) if s1.is_file() else None,
+            "pilot_coin_seed": None if seed is None else int(seed), "routes": routes}
+
+
+def _prod_reference(repo: str | None) -> dict[str, Any]:
+    root = Path(repo or TSS.ROOT)
+    check_reference_blobs(root)
+    ref, seed = _reference(str(root))
+    return reference_identity(root, ref, seed)
+
+
+def check_reference(freeze: Mapping[str, Any], now: Mapping[str, Any] | None) -> None:
+    """Run 2: the reference route's identity is the one run 1 froze (the red team's m-3)."""
+    a = json.dumps(FZ._canon(freeze.get("reference")), sort_keys=True)
+    b = json.dumps(FZ._canon(now), sort_keys=True)
+    if a != b:
+        raise RunRefused("REFUSED (16 (e)): k*(1)'s reference route (its files, the S1 reading, the pilot coin seed or a "
+                         "lever session's route) is not the one run 1 froze")
+
+
+def _prod_ceilings(repo: str | None, data: Any, k_range: Mapping[str, tuple[float, float]],
+                   table: pd.DataFrame | None = None, *, reference: Any = None, cal: Any = None,
+                   fee: Callable[[int], float] | None = None) -> Any:
+    """Production k*(1) (section 5, Q-294b; `extended.ts_ceilings`): the reference files checked by blob id first, then
+    `resolution_range`'s rule on the reference design's walks of `data`'s history -- the choice years' bars of the
+    `ts_choose` grant, every day checked against them -- with the day kinds of the screen's own day table (`table`),
+    the screen's day calendar (`day_calendar.load_sources()`, as the trail table's), Stage 2's fee by stop and the
+    walker's tick value and market entry ticks. `setup()` of the map script needs `results/s1_range.csv` (F-13's
+    space): a clean run is given it by `run_clean.py --supply`. `reference`, `cal` and `fee` are a test's (synthetic
+    bars, `tests/survey_route_world.py`'s route)."""
+    from extended import day_calendar as DC
+    from extended import survey_route as SR
+    from extended import ts_calibration as CAL
+    from extended import ts_ceilings as TC
+
+    root = Path(repo or TSS.ROOT)
+    check_reference_blobs(root)
+    for d in data.hist.days:
+        _choice_check(d)
+    if table is None or "day_kind" not in table.columns:
+        raise RunRefused("REFUSED: k*(1) needs the day table's day kinds")
+    kinds = {str(d): str(k) for d, k in zip(table["date"].astype(str), table["day_kind"])}
+    cal = cal if cal is not None else DC.load_sources()
+    trail = SR.trailing(data.hist, day_kinds=kinds, cal=cal)
+    ref = reference if reference is not None else _reference(str(root))[0]
+    costs = W.Costs(0.0)
+    counts_at = TC.counts_on(ref.route, hist=data.hist, cal=cal, day_kinds=kinds, trail=trail,
+                             fee_for_stop=fee or CAL.stage2_fee, tick_value=float(costs.tick_value),
+                             market_entry_ticks=float(costs.market_entry_ticks))
+    return TC.ceilings(k_range, counts_at, available=ref.sessions())
+
+
+@lru_cache(maxsize=1)
+def _news_inputs() -> tuple[Any, Any]:
+    """The production news calendar (`ts_news.load()`) and the day calendar, read once a process."""
+    from extended import day_calendar as DC
+    from extended import ts_news as NW
+
+    return NW.load(), DC.load_sources()
 
 
 def _prod_context(trigger: Any, day: str, i: int) -> T.DayContext:
-    raise NotBuilt("REFUSED: section 5's news windows wait for the news data item (the non-BLS 10:00 ET releases "
-                   "and EIA's weekly times) loaded under its decision row")
+    """Section 5's day context in production (Q-294b): `ts_news.context` -- the void calendar through
+    `triggers.context_for` and the day's news windows from E-383's calendars and E-387 (1)'s blocks."""
+    from extended import ts_news as NW
+
+    cal, src = _news_inputs()
+    return NW.context(trigger, src, day, int(i), cal)
 
 
 def _prod_rank_sessions() -> int:
@@ -165,14 +288,15 @@ def _prod_rank_sessions() -> int:
 
 
 def production_providers(repo: Path | str | None = None) -> Providers:
-    """The production inputs: the caps, the fee and the trail table are real; the ceilings and the news windows refuse
-    until their items land (the module docstring). Every one is a module-level function (or a partial of one), so a
+    """The production inputs (Q-294b: the ceilings and the news windows built, `_prod_ceilings`, `_prod_context`).
+    Every one is a module-level function (or a partial of one), so a
     worker process can receive it."""
     from extended import lever_space as LS
     from extended import ts_calibration as CAL
 
-    return Providers(_prod_trail, partial(_prod_ceilings, None if repo is None else str(repo)), _prod_context,
-                     LS.stop_caps, CAL.stage2_fee, _prod_rank_sessions)
+    r = None if repo is None else str(repo)
+    return Providers(_prod_trail, partial(_prod_ceilings, r), _prod_context, LS.stop_caps, CAL.stage2_fee,
+                     _prod_rank_sessions, reference=partial(_prod_reference, r))
 
 
 def windows_for(releases_ct: Iterable[tuple[int, int, str]], before: int, after: int) -> tuple[T.Window, ...]:
@@ -183,6 +307,26 @@ def windows_for(releases_ct: Iterable[tuple[int, int, str]], before: int, after:
 
 
 # ------------------------------------------------------------------------------------------------ settings
+
+
+LEVER_SESSIONS = tuple(S1.LEVER_SESSIONS)
+
+
+@lru_cache(maxsize=4096)
+def _ny_split(day: str) -> int:
+    from extended import lever_space as LS
+
+    return int(LS.ny_boundary(date.fromisoformat(day)))
+
+
+def lever_of(live: int, day: str) -> str:
+    """The lever session an order goes live in: its S1 session (`session_of`), NY split at T2b's boundary (noon New
+    York on that date, `lever_space.ny_boundary`: `ny_am` before it, `ny_pm` from it, as `lever_space.session_windows`
+    splits)."""
+    s = session_of(live, day)
+    if s != "ny":
+        return s
+    return "ny_am" if int(live) < _ny_split(str(day)) else "ny_pm"
 
 
 def session_of(live: int, day: str) -> str:
@@ -278,6 +422,11 @@ class Env:
     def trail(self, day: str, session: str) -> float:
         return float(self._trail[session].get(day, float("nan")))
 
+    def terms(self) -> Mapping[str, tuple[float, float]]:
+        if self.providers.terms is not None:
+            return self.providers.terms()
+        return contract_terms()
+
     def costs(self, stop: int) -> W.Costs:
         if stop not in self.fees:
             self.fees[stop] = W.Costs(float(self.providers.fee(int(stop))), 0.5, float(W.SLIP_TICKS))
@@ -294,7 +443,8 @@ def trade_extras(t: Mapping[str, Any], o: np.ndarray, h: np.ndarray, l: np.ndarr
     * `gap_over` -- **the gap rebook**: a stop exit the walk reached (not a window's booking) on a bar whose open lies
       beyond the stop by `gap_over` ticks (more than S adverse ticks from the fill; 0 otherwise), and `excess_gap` =
       excess - gap_over / S (the gross the open's distance; the stop's one exit tick as now; r0 unchanged). A stop
-      touched within a bar, a target and a flatten are not rebooked;
+      touched within a bar, a target and a flatten are not rebooked, nor a resting fill's stop on its own fill bar
+      (that bar opened before the position existed: the red team's m-3);
     * `unread_beyond` -- an exit booked on a flatten bar the walk did not read (a window's flatten bar; the bars ending
       15:09 and 15:10 after the 15:10 flatten) that opened beyond the trade's target (more than T favourable ticks) or
       its stop (more than S adverse ticks) -- section 9 (d) 1's residual (an interpretation: "beyond" is strict for
@@ -313,7 +463,8 @@ def trade_extras(t: Mapping[str, Any], o: np.ndarray, h: np.ndarray, l: np.ndarr
         fb = T.flatten_bar(o, er, T.JOURNEY)
         booked = fb is not None and j == int(fb) and j > int(er.walk_end)
     over = 0
-    if t["kind"] == "s" and not booked and 0 <= j < len(o) and math.isfinite(o[j]):
+    own_bar = bool(t["resting"]) and j == int(t["fill_slot"]) + 1     # the red team's m-3: no gap before the fill
+    if t["kind"] == "s" and not booked and not own_bar and 0 <= j < len(o) and math.isfinite(o[j]):
         over = max(0, adv(o[j]) - S)
     if booked:
         unread = [j]
@@ -333,6 +484,81 @@ def trade_extras(t: Mapping[str, Any], o: np.ndarray, h: np.ndarray, l: np.ndarr
             "fill_touch": touch}
 
 
+@lru_cache(maxsize=1)
+def contract_terms() -> dict[str, tuple[float, float]]:
+    """{instrument: (tick value, round turn)} for MNQ and NQ (`modes_terms.tick_values()`, `topstep_round_turn()`)."""
+    from extended import modes_terms as MT
+
+    tv = MT.tick_values()
+    mnq, nq = MT.topstep_round_turn()
+    return {"MNQ": (float(tv["MNQ"]), float(mnq)), "NQ": (float(tv["NQ"]), float(nq))}
+
+
+_KIND_OF = {c: k for k, c in W.KIND_CODE.items()}
+
+
+def trade_dollars(t: Mapping[str, Any], terms: Mapping[str, tuple[float, float]]) -> dict[str, float]:
+    """One trade's dollars after costs at one contract of each instrument: (gross ticks - the entry's ticks - the exit's
+    ticks, `walker.EXIT_TICKS` by kind) x the tick value - the round turn (`usd_mnq`, `usd_nq`)."""
+    net = (float(t["gross_ticks"]) - W.Costs(0.0).entry_ticks(str(t["order_kind"]))
+           - float(W.EXIT_TICKS[_KIND_OF[str(t["kind"])]]))
+    return {f"usd_{c.lower()}": net * tv - rt for c, (tv, rt) in terms.items()}
+
+
+@lru_cache(maxsize=4096)
+def _walk_net(S: int, g: int, n: int, s: int, entry: float) -> float | None:
+    from extended import three_way_redraw as RD
+
+    got = RD.walk_net(int(S), int(g), WALK_NO_ACCOUNT, int(n), int(s), entry=entry, x_target=0,
+                      x_stop=W.STOP_EXIT_TICKS, x_flat=W.EXIT_TICKS[W.FLATTEN])
+    return None if got is None else float(got[1])
+
+
+def walk_net_r(t: Mapping[str, Any], closes: np.ndarray, costs: W.Costs) -> float:
+    """Section 9's beside line for one trade: `three_way_redraw.walk_net`'s net expectation (R-10's stopped walk; L = l,
+    no account; x_flat the flatten's least cost) in R, its fee charged as r0's: net ticks / S - fee / (S tv). T the
+    minutes from the fill to the bar ending 15:08 CT; sigma `three_way_baseline.alert_sigma` over the 60 bars
+    (`h4_coin_source.SIGMA_LOOKBACK_BARS`) whose end lies at or before the alert; the step and steps by
+    `walk_step`, `walk_steps` at `three_way_journey.WALK_MAX`. NaN when sigma is unreadable (fewer than two bars)."""
+    from extended import h4_coin_source as HC
+    from extended import three_way_baseline as TWB
+    from extended import three_way_journey as J
+    from extended import three_way_redraw as RD
+
+    S, g, fill = int(t["stop_ticks"]), int(t["target_ticks"]), int(t["fill_slot"])
+    span = int(T.JOURNEY.walk_end) - fill
+    c = np.asarray(closes, dtype=float)
+    ok = np.isfinite(c)
+    if span <= 0:
+        return float("nan")
+    try:
+        sigma = TWB.alert_sigma(np.arange(c.size)[ok], c[ok], decision=int(t["alert"]),
+                                lookback=int(HC.SIGMA_LOOKBACK_BARS), tick=W.TICK)
+    except ValueError:
+        return float("nan")
+    if not sigma > 0:
+        return float("nan")
+    s = RD.walk_step(sigma, span, J.WALK_MAX)
+    n = RD.walk_steps(sigma, span, s)
+    net = _walk_net(S, g, n, s, float(costs.entry_ticks(str(t["order_kind"]))))
+    if net is None:
+        return float("nan")
+    return net / S - float(costs.fee_micro_eq) / (S * float(costs.tick_value))
+
+
+def walk_net_beside(env: "Env", trades: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """A pick's `walk_net` beside r0: the mean of `walk_net_r` over its trades (those with sigma readable), their
+    count, and the mean r0 of the same trades."""
+    at = {d: i for i, d in enumerate(env.data.hist.days)}
+    got = []
+    for t in trades:
+        _o, _h, _l, c = env.data.hist.day(at[t["date"]])
+        x = walk_net_r(t, c, env.costs(int(t["stop_ticks"])))
+        if math.isfinite(x):
+            got.append((x, float(t["r0"])))
+    return {"walk_net_r": _mean([a for a, _ in got]), "walk_net_n": len(got), "r0_walked": _mean([b for _, b in got])}
+
+
 def book_variant(env: Env, v: TSS.Variant, built: Built, cached: _Cached, days: Sequence[int],
                  k_values: Mapping[str, float | None], check_day: Callable[[str], None]) -> dict[str, Any]:
     """Every session of `days` booked for one variant: its trades (each with `trade_extras` and the day's T_ny) and
@@ -348,8 +574,8 @@ def book_variant(env: Env, v: TSS.Variant, built: Built, cached: _Cached, days: 
         ctx = env.ctx(built.trigger, i)
 
         def stop_of(off, day=day):
-            s = session_of(off.live, day)
-            k = k_values.get(k_key(s, v.k, v.w))
+            s = session_of(off.live, day)                            # T_s(d) and the k range: the S1 session's
+            k = k_values.get(k_key(lever_of(off.live, day), v.k, v.w))   # the cap: the lever session's k*(1) (n-1)
             if k is None or not math.isfinite(float(k)):
                 return None, "no_ceiling", None
             tr = env.trail(day, s)
@@ -362,6 +588,7 @@ def book_variant(env: Env, v: TSS.Variant, built: Built, cached: _Cached, days: 
         t_ny = env.trail(day, "ny")
         for t in d.trades:
             t.update(trade_extras(t, o, h, l, ctx), trail_ny=t_ny)
+            t.update(trade_dollars(t, env.terms()))
         trades += d.trades
         counts["refused"] += len(d.refused)
         counts["skipped"] += len(d.skipped)
@@ -390,6 +617,30 @@ def _rr(trades: Sequence[Mapping[str, Any]]) -> float:
     w = [float(t["net_r"]) for t in trades if float(t["net_r"]) > 0]
     lo = [float(t["net_r"]) for t in trades if float(t["net_r"]) < 0]
     return _mean(w) / abs(_mean(lo)) if w and lo else float("nan")
+
+
+def _dollar_cols(trades: Sequence[Mapping[str, Any]], suffix: str) -> dict[str, float]:
+    """The dollars after costs at one MNQ and one NQ: the mean a trade and the sum."""
+    out = {}
+    for c in ("mnq", "nq"):
+        xs = [float(t[f"usd_{c}"]) for t in trades if t.get(f"usd_{c}") is not None]
+        out[f"usd_{c}{suffix}"] = _mean(xs)
+        out[f"usd_{c}_sum{suffix}"] = float(sum(xs))
+    return out
+
+
+def _tercile_cols(tt: Sequence[Mapping[str, Any]], years: Sequence[str], k: int) -> dict[str, Any]:
+    """Section 12's columns within one volatility tercile (the red team's m-5): the trades, e_bal with its SE, the
+    pooled excess, the win rate, the realised reward-to-risk, the expectancy in R and the dollars."""
+    nan = float("nan")
+    b = _balanced_of(tt, years) if tt else None
+    out = {f"trades_t{k}": len(tt), f"e_bar_t{k}": _mean([float(t["excess"]) for t in tt]),
+           f"e_bal_t{k}": b.e_bal if b is not None and b.defined else nan,
+           f"se_t{k}": b.se if b is not None and b.defined else nan,
+           f"win_rate_t{k}": (sum(1 for t in tt if t["kind"] == "t") / len(tt)) if tt else nan,
+           f"rr_t{k}": _rr(tt), f"expectancy_r_t{k}": _mean([float(t["net_r"]) for t in tt])}
+    out.update(_dollar_cols(tt, f"_t{k}"))
+    return out
 
 
 def summary(v: TSS.Variant, trades: Sequence[Mapping[str, Any]], years: Sequence[str], *,
@@ -429,13 +680,15 @@ def summary(v: TSS.Variant, trades: Sequence[Mapping[str, Any]], years: Sequence
            "e_bal_gap": bg.e_bal, "se_gap": bg.se, **{f"e_bal_gap_{y}": bg.e_bal_y[str(y)] for y in years},
            "unread_flat_n": len(unread), "unread_flat_excess": float(sum(float(t["excess"]) for t in unread)),
            "fill_touch_share": (sum(1 for t in resting if t["fill_touch"]) / len(resting)) if resting else nan,
-           "label": "exposed: not a confirmation"}
+           **_dollar_cols(trades, ""),
+           "label": EXPOSED_LABEL}
     for y in years:
         ty = [t for t in trades if str(t["year"]) == str(y)]
         row[f"win_rate_{y}"] = (sum(1 for t in ty if t["kind"] == "t") / len(ty)) if ty else nan
         row[f"rr_{y}"] = _rr(ty)
         row[f"expectancy_r_{y}"] = _mean([float(t["net_r"]) for t in ty])
         row[f"flat_share_{y}"] = kl["flat_by_year"][y]
+        row.update(_dollar_cols(ty, f"_{y}"))
         row[f"mu_{y}"] = float((drift or {}).get(str(y), nan))
         for sd, nm in ST.SIDE_NAMES.items():
             ts = [t for t in ty if int(t["side"]) == sd]
@@ -447,8 +700,7 @@ def summary(v: TSS.Variant, trades: Sequence[Mapping[str, Any]], years: Sequence
         lo, hi = float(terciles[0]), float(terciles[1])
         for k, (a, z) in enumerate(((-math.inf, lo), (lo, hi), (hi, math.inf)), start=1):
             tt = [t for t in trades if math.isfinite(float(t["trail_ny"])) and a < float(t["trail_ny"]) <= z]
-            row[f"trades_t{k}"] = len(tt)
-            row[f"e_bar_t{k}"] = _mean([float(t["excess"]) for t in tt])
+            row.update(_tercile_cols(tt, years, k))
     return row
 
 
@@ -498,19 +750,8 @@ def stage_a_static(env: Env) -> dict[str, Any]:
         kmin, kmax = S1.k_bounds(T_s, floor, cap)
         kr = S1.k_range(kmin, kmax, S1.SHARE)
         k_range[s] = None if not math.isfinite(kr["k_lo"]) else [float(kr["k_lo"]), float(kr["k_hi"])]
-    ceil = env.providers.ceilings(env.data, {s: tuple(v) for s, v in k_range.items() if v is not None})
-    ceilings = {f"{s}|{TSS.W_LABELS[w]}": (None if ceil.get((s, w)) is None else float(ceil[(s, w)]))
-                for s in SESSIONS for w in TSS.WS}
-    k_values: dict[str, float | None] = {}
-    for s in SESSIONS:
-        for kn, (a, b) in zip(TSS.K_NAMES, ((2 / 3, 1 / 3), (1 / 3, 2 / 3))):
-            for w in TSS.WS:
-                kr, c = k_range[s], ceilings[f"{s}|{TSS.W_LABELS[w]}"]
-                if kr is None or c is None:
-                    k_values[k_key(s, kn, w)] = None
-                    continue
-                k = kr[0] ** a * kr[1] ** b
-                k_values[k_key(s, kn, w)] = float(min(k, c))
+    ceil = env.providers.ceilings(env.data, {s: tuple(v) for s, v in k_range.items() if v is not None}, env.table)
+    ceilings, k_values = k_values_of(k_range, ceil)
     ny = t.loc[ch & t["pop_ny"].to_numpy(bool), "trail_ny"].to_numpy(float)
     ny = ny[np.isfinite(ny)]
     terciles = [S1.quantile(ny, 1 / 3), S1.quantile(ny, 2 / 3)]
@@ -525,6 +766,64 @@ def stage_a_static(env: Env) -> dict[str, Any]:
     v_q = {q: S1.quantile(vv, float(q)) for q in dict(dict(TSS.GRID)["vsurge"])["q"]}
     return {"k_range": k_range, "ceilings": ceilings, "k_values": k_values, "terciles": terciles, "x_q": x_q,
             "v_q": v_q}
+
+
+def k_values_of(k_range: Mapping[str, Any], ceil: Mapping[tuple[str, float], float | None]
+                ) -> tuple[dict[str, float | None], dict[str, float | None]]:
+    """(the ceilings, the k values), both keyed by lever session (the lead's ruling on n-1): each lever session's
+    k*(1) (`ceil`, keyed (lever session, w); a lever session absent has none), and k_j' = min(k_j, k*(1) of that lever
+    session) with k_j from its S1 session's k range -- none when the range or the ceiling is none."""
+    ceilings = {f"{ls}|{TSS.W_LABELS[w]}": (None if ceil.get((ls, w)) is None else float(ceil[(ls, w)]))
+                for ls in LEVER_SESSIONS for w in TSS.WS}
+    k_values: dict[str, float | None] = {}
+    for ls in LEVER_SESSIONS:
+        kr = k_range.get(S1.LEVER_SESSIONS[ls])
+        for kn, (a, b) in zip(TSS.K_NAMES, ((2 / 3, 1 / 3), (1 / 3, 2 / 3))):
+            for w in TSS.WS:
+                c = ceilings[f"{ls}|{TSS.W_LABELS[w]}"]
+                if kr is None or c is None:
+                    k_values[k_key(ls, kn, w)] = None
+                    continue
+                k = kr[0] ** a * kr[1] ** b
+                k_values[k_key(ls, kn, w)] = float(min(k, c))
+    return ceilings, k_values
+
+
+def bracket_collapse(k_values: Mapping[str, float | None], vs: Sequence[TSS.Variant]) -> dict[str, Any]:
+    """Reporting only (the red team's observation on the pinned rule; the rule unchanged): the settings whose two
+    capped brackets are equal, k_1' = k_2' (both capped at the lever session's k*(1)). A setting is a (setting, w)
+    pair -- its two brackets k_1 and k_2. `by_lever_session`: per lever session and w, True / False (None when either
+    bracket is none); `settings_by_lever_session`: per lever session, the number of settings collapsed there;
+    `settings_collapsed`: the number collapsed in every lever session where both brackets exist (and in one at least).
+    k does not vary with the trigger's setting, so a lever session's answer holds for every setting at that w."""
+    by: dict[str, bool | None] = {}
+    for ls in LEVER_SESSIONS:
+        for w in TSS.WS:
+            a, b = (k_values.get(k_key(ls, kn, w)) for kn in TSS.K_NAMES)
+            by[f"{ls}|{TSS.W_LABELS[w]}"] = None if a is None or b is None else bool(a == b)
+    pairs = sorted({(v.setting_id, float(v.w)) for v in vs})
+    per = {ls: sum(1 for _, w in pairs if by[f"{ls}|{TSS.W_LABELS[w]}"]) for ls in LEVER_SESSIONS}
+    every = 0
+    for _, w in pairs:
+        f = [by[f"{ls}|{TSS.W_LABELS[w]}"] for ls in LEVER_SESSIONS]
+        every += int(any(x for x in f) and not any(x is False for x in f))
+    return {"by_lever_session": by, "settings_by_lever_session": per, "settings_collapsed": every,
+            "settings": len(pairs)}
+
+
+def check_lever_ceilings(recomputed: Mapping[str, Any], freeze: Mapping[str, Any],
+                         run1_params: Mapping[str, Any]) -> None:
+    """The red team's n-2: each lever session's k*(1) (or none), for every lever session and w, as run 1's manifest
+    (`lever_ceilings`) and the freeze file (stage A's `ceilings`) carry it, equals run 2's recompute (canonical JSON)."""
+    want = sorted(f"{ls}|{TSS.W_LABELS[w]}" for ls in LEVER_SESSIONS for w in TSS.WS)
+    got = recomputed.get("ceilings") or {}
+    m, fz = run1_params.get("lever_ceilings"), (freeze.get("stage_a") or {}).get("ceilings")
+    if not isinstance(m, Mapping) or not isinstance(fz, Mapping) or sorted(got) != want:
+        raise RunRefused("REFUSED (n-2): run 1's manifest and the freeze file carry each lever session's k*(1)")
+    canon = (lambda x: json.dumps(FZ._canon({k: x.get(k) for k in want}), sort_keys=True))
+    if sorted(m) != want or sorted(fz) != want or not canon(got) == canon(m) == canon(fz):
+        raise RunRefused("REFUSED (n-2): a lever session's k*(1) recomputed differs from run 1's manifest or the "
+                         "freeze file")
 
 
 def _cutoff_search(env: Env, v: TSS.Variant, static: Mapping[str, Any], grant: Any,
@@ -625,6 +924,47 @@ def check_trade_session(day: str) -> None:
                                      f"{TSS.RANK_END})")
 
 
+# ------------------------------------------------------------------------------------------------ the reporting files
+
+
+def trades_frame(booked: Sequence[tuple[TSS.Variant, Sequence[Mapping[str, Any]]]]) -> pd.DataFrame:
+    """The trade-level file (section 12): every trade of every variant read, in the variants' order, each with its
+    variant's id, category and k name; `TRADE_DROPPED` left out (the fill price, a price level; w, constant at 1 under
+    F-15 and named by the variant id, whose ratios trip the price-level guard's pair rule)."""
+    rows = []
+    for v, trades in booked:
+        for t in trades:
+            r = {k: x for k, x in t.items() if k not in TRADE_DROPPED}
+            r.update(variant=v.id, category=v.category, k_name=v.k)
+            rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def variant_rows(vs: Sequence[TSS.Variant], *, run: str, role: str, years: Sequence[str], block: int,
+                 stage: Mapping[str, int] | None = None) -> list[dict[str, Any]]:
+    """`results/variants.jsonl`'s rows (CHARTER 3.3 (f), section 8): one a variant read, with its exposure, the years
+    it was read on and the run; the declaration's block as the seed; the label `exposed: not a confirmation`."""
+    out = []
+    for v in vs:
+        p = {"variant": v.id, "category": v.category, "setting": v.setting_id, "axes": dict(v.axes), "k": v.k,
+             "w": float(v.w), "exposed": bool(v.exposed), "years": list(years), "run": run, "role": role,
+             "_declaration_sha256": TSS.DECLARATION_SHA256}
+        if stage and v.id in stage:
+            p["stage"] = int(stage[v.id])
+        out.append({"prereg_id": TSS.DECLARATION_ID, "params": p, "seed": int(block), "label": EXPOSED_LABEL})
+    return out
+
+
+def _default_variants_writer(rows: Sequence[Mapping[str, Any]], folder: Path) -> Path:
+    from extended import survey as SV
+
+    return SV.vendored_variants_writer(rows, Path(folder))
+
+
+def _sha_file(p: Path | str) -> str:
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
 # ------------------------------------------------------------------------------------------------ run 1
 
 
@@ -665,13 +1005,95 @@ def check_calibration(repo: Path | str | None = None) -> dict[str, Any]:
     if man.seed is None or int(man.seed) != int(TSS.seed_block(root)):
         raise RunRefused(f"REFUSED (stage 0): the calibration record {rel} was not drawn on this declaration's block "
                          "(section 14)")
+    for k, want in CALIBRATION_SIZES.items():                             # the red team's m-2, (1)
+        if params.get(k) != want:
+            raise RunRefused(f"REFUSED (stage 0): the calibration record {rel} has {k} = {params.get(k)!r}, not "
+                             f"section 17's {want}")
+    if params.get("declaration_sha256") != TSS.DECLARATION_SHA256:          # (2)
+        raise RunRefused(f"REFUSED (stage 0): the calibration record {rel} names another declaration sha256")
+    rows = pd.read_csv(csv, float_precision="round_trip")
+    if record_verdict(rows) is not True:                                    # (4)
+        raise RunRefused(f"REFUSED (stage 0): the calibration record {rel}'s own rows do not give a pass (its "
+                         "manifest's `passed` disagrees with the verdict recomputed from them)")
+    check_calibrated_code(root, man.git_commit)                             # (3)
     return {"calibration": rel, "sha256": man.sha256, "git_commit": man.git_commit}
+
+
+def record_verdict(rows: pd.DataFrame) -> bool:
+    """Section 17's verdict recomputed from a calibration record's rows alone (`ts_calibration.verdict`): per (world,
+    statistic, w), R from its rate rows, each rate at most `band_hi(level, R)`, the mean at most its row's `band_hi`."""
+    from extended import ts_calibration as CAL
+
+    lines: dict[tuple[str, str, float], dict[str, Any]] = {}
+    for (world, stat, w), g in rows.groupby(["world", "statistic", "w"], sort=False):
+        rate, mean = g[g["section"] == "rate"], g[g["section"] == "mean"]
+        if rate.empty or mean.empty:
+            continue
+        R = int(float(rate["R"].iloc[0]))
+        rate_ok = all(float(x) <= CAL.band_hi(float(a), R) for a, x in zip(rate["level"], rate["value"]))
+        rate_ok = rate_ok and sorted(float(a) for a in rate["level"]) == sorted(float(a) for a in CAL.LEVELS)
+        m, hi = float(mean["value"].iloc[0]), float(mean["band_hi"].iloc[0])
+        mean_ok = bool(m <= hi)
+        lines[(str(world), str(stat), float(w))] = {"R": R, "rate_ok": bool(rate_ok), "mean_ok": mean_ok,
+                                                    "passes": bool(rate_ok and mean_ok)}
+    return bool(CAL.verdict(lines))
+
+
+def _blob(root: Path, rev: str, rel: str) -> str | None:
+    r = subprocess.run(["git", "rev-parse", f"{rev}:{rel}"], cwd=str(root), capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def check_calibrated_code(root: Path | str, commit: str | None) -> None:
+    """The record's commit holds the same blobs as HEAD, and HEAD's as the working tree, for `CALIBRATED_CODE` (the
+    red team's m-2, (3)): a statistic, book or walk changed after the calibration refuses run 1."""
+    root = Path(root)
+    if not commit:
+        raise RunRefused("REFUSED (stage 0): the calibration record names no commit")
+    for rel in CALIBRATED_CODE:
+        a, b = _blob(root, str(commit), rel), _blob(root, "HEAD", rel)
+        r = subprocess.run(["git", "hash-object", rel], cwd=str(root), capture_output=True, text=True)
+        c = r.stdout.strip() if r.returncode == 0 else None
+        if a is None or a != b or b != c:
+            raise RunRefused(f"REFUSED (stage 0): {rel} at the calibration record's commit is not the file at HEAD "
+                             "and in the tree: the record did not validate this code")
+
+
+def check_same_calibration(params: Mapping[str, Any], got: Mapping[str, Any] | None) -> None:
+    """The red team's m-1: run 1's manifest names the calibration record the gate verifies now, by sha256."""
+    want = (params.get("calibration") or {}).get("sha256") if isinstance(params.get("calibration"), Mapping) else None
+    have = (got or {}).get("sha256")
+    if not want or not have or str(want) != str(have):
+        raise RunRefused("REFUSED (stage 0): run 1's manifest does not name the verified calibration record by sha256 "
+                         f"(run 1's {want!r}, the record's {have!r})")
+
+
+def _gate_of(gate: Callable[[], Mapping[str, Any] | None] | None, repo: Path | str | None = None) -> Mapping[str, Any]:
+    """The calibration gate: `check_calibration` on the tree, or a unit test's `gate` -- refused inside a clean run
+    (the red team's m-1: no hook bypasses stage 0 in production)."""
+    from extended import CLEAN_RUN_ENV
+
+    if gate is not None:
+        if os.environ.get(CLEAN_RUN_ENV):
+            raise RunRefused("REFUSED (stage 0): a test's calibration gate inside a clean run")
+        return dict(gate() or {})
+    return check_calibration(repo)
+
+
+def freeze_check(repo: Path | str, manifest_rel: str, read_params: Callable[[Path], Mapping[str, Any]], *,
+                 gate: Callable[[], Mapping[str, Any] | None] | None = None) -> dict[str, Any]:
+    """The lead's freeze-row check of the calibration (the red team's m-1): `check_calibration` re-run, and run 1's
+    manifest naming the same record by sha256."""
+    got = _gate_of(gate, repo)
+    check_same_calibration(read_params(Path(repo) / manifest_rel), got)
+    return dict(got)
 
 
 def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_dir: Path | str,
          variants: Sequence[TSS.Variant] | None = None, log: Callable[[str], None] | None = None,
          workers: int = 1, staged: bool = False, peaks: dict[int, float] | None = None,
-         gate: Callable[[], Mapping[str, Any] | None] | None = None) -> dict[str, Any]:
+         gate: Callable[[], Mapping[str, Any] | None] | None = None,
+         variants_writer: Callable[[Sequence[Mapping[str, Any]], Path], Any] | None = None) -> dict[str, Any]:
     """Run 1 (section 16 item 2): the calibration gate first (`gate`, default `check_calibration` on this tree -- a
     unit test passes its own, on synthetic bars only), then stage A and B on the choice years under `ts_choose`; the
     result file (every variant's choice-year statistics, with its exposure), the freeze file, its sha256 in the result's
@@ -684,7 +1106,8 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
     the manifest the mode (`mode`: `full` or `staged`) and the number read; N_list is unchanged."""
     vs = list(variants) if variants is not None else TSS.variants()
     TSS.check_count([v.id for v in vs], [v.exposed for v in vs])
-    calibration = (gate or check_calibration)()                     # stage 0: before any grant or bar
+    calibration = _gate_of(gate)                                    # stage 0: before any grant or bar
+    reference = providers.reference() if providers.reference is not None else None      # m-3: before any bar
     g = door.choose(declaration=TSS.DECLARATION_REL, run=run, role="run1",
                     what=f"{TSS.DECLARATION_ID} run 1: stages A and B")
     bars = door.bars(g, TSS.CHOICE_START, TSS.CHOICE_END)
@@ -739,28 +1162,38 @@ def run1(door: TR.Door, providers: Providers, writer: Writer, *, run: str, out_d
     picks = ST.choose(frame.to_dict("records"))
     by_id = {v.id: v for v in vs}
     frozen = [pick_record(by_id[p["variant"]], sa) for p in picks]
+    beside = {p["variant"]: walk_net_beside(env, got[p["variant"]][1]["trades"]) for p in frozen}   # per pick only
+    for col in ("walk_net_r", "walk_net_n", "r0_walked"):
+        frame[col] = [beside[x][col] if x in beside else np.nan for x in frame["variant"]]
     payload = {"declaration": TSS.DECLARATION_REL, "declaration_sha256": TSS.DECLARATION_SHA256, "run": run,
-               "picks": frozen, "stage_a": sa}
+               "picks": frozen, "stage_a": sa, "reference": reference}
     fb, fsha = FZ.freeze_bytes(payload)
     params = {"prereg_id": TSS.DECLARATION_ID, "n_list": TSS.N_LIST, "freeze_sha256": fsha, "freeze_name": FREEZE_NAME,
               "stage_a": json.loads(json.dumps(FZ._canon(sa), sort_keys=True)), "variants": len(vs),
               "mode": "staged" if staged else "full", "variants_read": len(read),
               "picks": [p["variant"] for p in frozen], "run": run, "calibration": calibration,
-              "year_drift": drift}
+              "year_drift": drift, "reference": reference, "lever_ceilings": static["ceilings"],
+              "bracket_collapse": bracket_collapse(static["k_values"], vs)}
     if staged:                                          # the red team's m-8: booked for RL3's cutoff, never read
         cut_only = [v.id for v in vs if needs_cutoff(v) and v.id not in stage_of]
         params.update({"booked_for_cutoff_only": len(cut_only), "booked_for_cutoff_only_ids": cut_only,
                        "booked_for_cutoff_only_note": "every bracket of an rl3 or pdhl-ticket setting is booked for "
                        "stage A's cutoff search (section 5); these were booked in memory and neither written nor read"})
     FZ.check_run1_file(frame, params)
-    res_path, man_path = writer(frame, RUN1_NAME, params)
     fp = Path(out_dir) / FREEZE_NAME
     if fp.exists():
         raise RunRefused(f"REFUSED: {fp} exists; a freeze file is never overwritten")
+    tr_path, _ = writer(trades_frame([(v, got[v.id][1]["trades"]) for v in read]), RUN1_TRADES,
+                        {"prereg_id": TSS.DECLARATION_ID, "run": run, "of": RUN1_NAME, "label": EXPOSED_LABEL})
+    params.update(trades_name=RUN1_TRADES, trades_sha256=_sha_file(tr_path))
+    res_path, man_path = writer(frame, RUN1_NAME, params)
+    (variants_writer or _default_variants_writer)(
+        variant_rows(read, run=run, role="run1", years=TSS.CHOICE_YEARS, block=TSS.seed_block(),
+                     stage=stage_of or None), Path(out_dir))
     fp.write_bytes(fb)
     door.finish(g)
     return {"result": res_path, "manifest": man_path, "freeze": fp, "freeze_sha256": fsha, "frame": frame,
-            "picks": frozen, "stage_a": sa}
+            "picks": frozen, "stage_a": sa, "trades": tr_path}
 
 
 # ------------------------------------------------------------------------------------------------ run 2
@@ -770,7 +1203,7 @@ def pick_record(v: TSS.Variant, sa: Mapping[str, Any]) -> dict[str, Any]:
     """A pick's record in the freeze file, every per-pick field made from stage A and the variant id alone: run 1
     writes it, run 2 recomputes it from its own stage A and refuses a difference (`check_pick_fields`)."""
     return {"variant": v.id, "category": v.category, "exposed": True, "axes": dict(v.axes), "k_name": v.k,
-            "w": v.w, "k_values": {s: sa["k_values"][k_key(s, v.k, v.w)] for s in SESSIONS},
+            "w": v.w, "k_values": {ls: sa["k_values"][k_key(ls, v.k, v.w)] for ls in LEVER_SESSIONS},
             "cutoff": sa["cutoffs"].get(v.id),
             "threshold": (sa["x_q"][v.axis("q")] if v.category == "ext" else
                           sa["v_q"][v.axis("q")] if v.category == "vsurge" else None)}
@@ -795,16 +1228,21 @@ def check_pick_fields(freeze: Mapping[str, Any], sa: Mapping[str, Any]) -> None:
 def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
          read_params: Callable[[Path], Mapping[str, Any]], *, run: str, freeze_rel: str, run1_rel: str,
          manifest_rel: str, variants: Sequence[str] | None = None,
-         log: Callable[[str], None] | None = None, workers: int = 1) -> dict[str, Any]:
-    """Run 2 (section 16 item 4), in the module docstring's order."""
+         log: Callable[[str], None] | None = None, workers: int = 1,
+         gate: Callable[[], Mapping[str, Any] | None] | None = None) -> dict[str, Any]:
+    """Run 2 (section 16 item 4), in the module docstring's order; after (d), the calibration gate re-run and run 1's
+    manifest naming its record by sha256 (the red team's m-1), and k*(1)'s reference route unchanged since run 1 (m-3),
+    before any bar. It writes no variants-ledger row: its picks are among run 1's 124 (the lead's ruling on m-4)."""
     repo = Path(repo)
     pins = FZ.check_row(repo, freeze_rel, run1_rel, manifest_rel)                     # (a) to (d)
     freeze = FZ.read_freeze(repo / freeze_rel)
     params = read_params(repo / manifest_rel)
     FZ.check_manifest_sha(params, pins[freeze_rel])                                  # (d)
+    check_same_calibration(params, _gate_of(gate, repo))                             # m-1: stage 0 again
     run1 = pd.read_csv(repo / run1_rel, float_precision="round_trip")      # the red team's m-2
     FZ.check_run1_file(run1, params)                                                 # (e), the reads
     FZ.check_picks(FZ.run1_rows(run1), freeze)                                       # (e), the picks
+    check_reference(freeze, providers.reference() if providers.reference is not None else None)   # m-3
     by_id = {v.id: v for v in TSS.variants()}
     frozen = {p["variant"]: p for p in freeze["picks"]}
     asked = list(variants) if variants is not None else list(frozen)
@@ -822,6 +1260,7 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     env_c = Env(data_c, providers.trail_table(bars_c), providers, providers.caps())
     sa, _ = stage_a(env_c, gc, workers=workers)
     FZ.check_fields(sa, freeze, params)
+    check_lever_ceilings(sa, freeze, params)                                         # the red team's n-2
     check_pick_fields(freeze, sa)                                                    # (e), every pick's own fields
     door.finish(gc)
     del bars_c, data_c, env_c
@@ -838,14 +1277,16 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     env = Env(data, providers.trail_table(bars), providers, providers.caps())
     days = [i for i, d in enumerate(data.hist.days) if TSS.RANK_START <= d <= TSS.RANK_END]
     drift = year_drift(data.hist, days)
-    rows = []
+    rows, booked = [], []
     for x in asked:
         v = by_id[x]
         b = build(v, sa, gr, cutoff=sa["cutoffs"].get(v.id))         # the recomputed stage A, never the pick's copies
-        kv = {k_key(s, v.k, v.w): sa["k_values"][k_key(s, v.k, v.w)] for s in SESSIONS}
+        kv = {k_key(ls, v.k, v.w): sa["k_values"][k_key(ls, v.k, v.w)] for ls in LEVER_SESSIONS}
         res = book_variant(env, v, b, _Cached(b.trigger), days, kv, check_trade_session)
         row = summary(v, res["trades"], TSS.RANK_YEARS, terciles=sa["terciles"], drift=drift)
+        row.update(walk_net_beside(env, res["trades"]))
         rows.append({"section": "pick", **row})
+        booked.append((v, res["trades"]))
     place = ST.places(rows)
     for r in rows:
         r["place"] = place[r["variant"]]
@@ -856,17 +1297,24 @@ def run2(repo: Path | str, door: TR.Door, providers: Providers, writer: Writer,
     if "rank" not in frame.columns:                     # no pick passed on the ranking years: an empty short list
         frame["rank"] = np.nan
     FZ.check_list(frame, freeze)
+    tr_path, _ = writer(trades_frame(booked), RUN2_TRADES,
+                        {"prereg_id": TSS.DECLARATION_ID, "run": run, "of": RUN2_NAME, "label": EXPOSED_LABEL})
     rp, mp = writer(frame, RUN2_NAME, {"prereg_id": TSS.DECLARATION_ID, "n_list": TSS.N_LIST, "run": run,
                                        "freeze_sha256": pins[freeze_rel], "short_list": [r["variant"] for r in short],
                                        "gap_flags": {r["variant"]: ST.gap_flag(r) for r in short},
-                                       "year_drift": drift})
+                                       "year_drift": drift, "trades_name": RUN2_TRADES,
+                                       "trades_sha256": _sha_file(tr_path)})
     door.finish(gr)                                     # a completed run's line; a crash leaves only its start
-    return {"result": rp, "manifest": mp, "short_list": [r["variant"] for r in short], "frame": frame}
+    return {"result": rp, "manifest": mp, "short_list": [r["variant"] for r in short], "frame": frame,
+            "trades": tr_path}
 
 
 __all__ = ["TASK", "SESSIONS", "REFERENCE_BLOBS", "RunRefused", "NotBuilt", "Providers", "check_reference_blobs",
            "production_providers", "windows_for", "session_of", "Built", "build", "needs_cutoff", "k_key", "Env",
            "book_variant", "trade_extras", "summary", "year_drift", "check_calibration", "CALIBRATION_NAME",
            "ASIDE_REASONS", "n_req", "pick_record", "check_pick_fields", "stage_a_static", "rl3_cutoffs", "stage_a",
-           "setting_units", "book_units", "check_trade_session",
-           "run1", "run2"]
+           "setting_units", "book_units", "check_trade_session", "RUN1_TRADES", "RUN2_TRADES", "TRADE_DROPPED",
+           "CALIBRATION_SIZES", "CALIBRATED_CODE", "contract_terms", "trade_dollars", "walk_net_r", "walk_net_beside",
+           "trades_frame", "variant_rows", "record_verdict", "REFERENCE_FILES", "reference_identity", "check_reference",
+           "LEVER_SESSIONS", "lever_of", "k_values_of", "bracket_collapse", "check_lever_ceilings", "check_calibrated_code", "check_same_calibration",
+           "freeze_check", "run1", "run2"]

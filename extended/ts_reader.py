@@ -1,20 +1,22 @@
-"""Q-294, Q-296: the trigger screen's narrow door to the bars -- the interface the reader's new purposes `ts_choose` and
-`ts_rank` (F-15 section 16; Q-294b, after Q-189's application) will satisfy, a production stub that refuses until then,
-and the rules every source of the screen applies to a session's date.
+"""Q-294, Q-296, Q-294b: the trigger screen's narrow door to the bars -- the interface the reader's purposes `ts_choose`
+and `ts_rank` (F-15 section 16; `extended/ts_read.py` beside the frozen reader, Q-294b) satisfy, the production door through them, and the rules
+every source of the screen applies to a session's date.
 
     from extended import ts_reader as TR
     TR.check_session("2022-03-01", grant)      # refuses a ranking-year session without a ts_rank grant (section 16)
-    door = TR.production()                     # TR.ProductionStub(): refuses every read until Q-294b
+    door = TR.production()                     # TR.ReaderDoor(): the reader's ts_choose and ts_rank, in a clean run
     g = door.choose(declaration=..., run=..., role="run1", what=...)   # a ts_choose grant, ledgered
     bars = door.bars(g, "2020-01-02", "2021-12-31")
 
-**Why a narrow interface.** `extended/reader.py` is frozen by E-299 (3) until Q-189's application; its purposes
-`ts_choose` and `ts_rank` are added there under their row (F-15 section 18 item 8, Q-294b). The runner is built
-against `Door` (below); `LedgerDoor` holds every rule of section 16 the reader must apply -- the confinement, the once
-rule by declaration and by category, the ledger line written before a ranking-year bar, the one ledgered `ts_choose`
-recompute finished before the `ts_rank` read -- over an abstract bar source and ledger, so a test's fake (an in-memory
-frame and list) and the reader's own implementation share them. `ProductionStub` refuses every call: nothing of this
-build can read a bar before Q-294b.
+**Why a narrow interface.** The runner is built against `Door` (below); `LedgerDoor` holds every rule of section 16
+the reader applies -- the confinement, the once rule by declaration and by category, the ledger line written before a
+ranking-year bar, the one ledgered `ts_choose` recompute finished before the `ts_rank` read -- over an abstract bar
+source and ledger, so a test's fake (an in-memory frame and list) and the production door share them. **The
+production door** (`ReaderDoor`, Q-294b) is `LedgerDoor` over the reader: each grant first passes
+`ts_read.ts_authorise` (a clean run of a committed tree, the clean run's own run id, F-15 as pinned; a `ts_rank` grant
+only with the freeze row), its lines are the reader's ledger's (`ts_read.TSLedger`, `results/read_ledger.jsonl`), and
+its bars are `reader.read_bars` under the grant's purpose, each span checked first (`ts_read.ts_span`).
+`ProductionStub` (the build's door before Q-294b, every call refused) is kept for the tests that name it.
 
 **A grant** (`Grant`) is minted only by a door (`_mint`; a hand-built or `dataclasses.replace`d grant refuses, as
 `trigger_sides.TriggerSide` does), carries the purpose, the declaration, the categories (a `ts_rank` grant's), the
@@ -25,7 +27,8 @@ run and the ledger line it was written under, and is checked by `check_session`:
   bars, a call with no purpose: refused);
 * a `ts_choose` grant refuses any session after 2021-12-31 (run 1's confinement, and run 2's recompute's).
 
-Nothing here reads a file of bars; `LedgerDoor` reads what its `source` returns and writes what its `ledger` appends.
+Nothing here reads a file of bars but through `reader.read_bars`; `LedgerDoor` reads what its `source` returns and
+writes what its `ledger` appends.
 """
 from __future__ import annotations
 
@@ -37,7 +40,7 @@ import pandas as pd
 
 from extended import ts_screen as TSS
 
-TASK = "Q-296"
+TASK = "Q-294b"
 _MINT = object()
 _SERIAL = itertools.count(1)
 LEDGER_KIND = "ts_screen"
@@ -106,7 +109,7 @@ def check_session(day: str, grant: Any = None, *, what: str = "a screen source")
 
 
 class Door(Protocol):
-    """What the runner needs of the reader (Q-294b implements it inside `extended/reader.py`)."""
+    """What the runner needs of the reader (Q-294b: `ReaderDoor`, over `extended/ts_read.py` and the reader)."""
 
     def choose(self, *, declaration: str, run: str, role: str, what: str) -> Grant: ...
     def finish(self, grant: Grant) -> None: ...
@@ -117,10 +120,11 @@ class Door(Protocol):
 
 
 class ProductionStub:
-    """The production door until Q-294b: every call refuses (no bar can be read by this build)."""
+    """The build's door before Q-294b: every call refuses (kept for the tests that name it; production is
+    `ReaderDoor`)."""
 
-    WHY = ("REFUSED: the reader's purposes ts_choose and ts_rank are not in extended/reader.py yet (frozen by E-299 (3) "
-           "until Q-189's application; Q-294b adds them under their row, F-15 section 18 item 8)")
+    WHY = ("REFUSED: the build's stub door (before Q-294b gave the reader its purposes ts_choose and ts_rank); the "
+           "production door is ReaderDoor")
 
     def choose(self, **kw: Any) -> Grant:
         raise TSReadRefused(self.WHY)
@@ -138,8 +142,9 @@ class ProductionStub:
         raise TSReadRefused(self.WHY)
 
 
-def production() -> Door:
-    return ProductionStub()
+def production(repo: Any = None) -> Door:
+    """The production door: `ReaderDoor` on this tree (or `repo`)."""
+    return ReaderDoor(repo)
 
 
 class LedgerDoor:
@@ -191,11 +196,13 @@ class LedgerDoor:
              what: str) -> Grant:
         """The once rule by declaration and by category (16 (f)); the run's recompute ledgered and finished first
         (16 (e)); the line written before any ranking-year bar, so a crash spends the read."""
+        from extended.ts_read import norm_declaration
+
         cats = tuple(sorted(set(categories)))
         for x in self._ledger:
             if x.get("purpose") != TSS.TS_RANK:
                 continue
-            if x.get("declaration") == declaration:
+            if norm_declaration(x.get("declaration")) == norm_declaration(declaration):     # the red team's m-10
                 raise TSReadRefused(f"REFUSED (16 (f)): the ledger already holds a ts_rank read of {declaration} "
                                     f"(run {x.get('run')}, status {x.get('status')}): the once rule")
             hit = sorted(set(cats) & set(x.get("categories") or ()))
@@ -210,12 +217,16 @@ class LedgerDoor:
             raise TSReadRefused("REFUSED (16 (e)): run 2's ts_choose recompute is not ledgered")
         if not done or any(g.run == run and g.purpose == TSS.TS_CHOOSE for g in self._open.values()):
             raise TSReadRefused("REFUSED (16 (e)): run 2's ts_choose recompute has not finished")
+        self._before_rank_line(declaration, cats, run)
         line = self._write(purpose=TSS.TS_RANK, declaration=declaration, categories=list(cats), run=run,
                            role="run2", status=START, what=what, freeze=freeze_rel, freeze_sha256=freeze_sha256)
         self._ranked_runs.add(run)
         g = _mint(TSS.TS_RANK, declaration, cats, run, "run2", line)
         self._open[line] = g
         return g
+
+    def _before_rank_line(self, declaration: str, categories: Sequence[str], run: str) -> None:
+        """After every check and before the ranking line: nothing here (`ReaderDoor` takes the shared markers)."""
 
     # -- bars
     def bars(self, grant: Grant, start: str, end: str) -> pd.DataFrame:
@@ -239,5 +250,67 @@ class LedgerDoor:
         return out
 
 
+class ReaderDoor(LedgerDoor):
+    """The production door (the module docstring): `LedgerDoor`'s rules over the screen's purposes
+    (`extended.ts_read`), the reader's ledger and the reader's bars."""
+
+    def __init__(self, repo: Any = None):
+        from pathlib import Path
+
+        from extended import ts_read as TS
+
+        self.repo = Path(repo).resolve() if repo is not None else TSS.ROOT
+        self._reading: Grant | None = None
+        super().__init__(self._read, TS.TSLedger(self.repo))
+
+    def choose(self, *, declaration: str, run: str, role: str, what: str) -> Grant:
+        from extended import ts_read as TS
+
+        TS.ts_authorise(TSS.TS_CHOOSE, declaration=declaration, run=run, what=what, repo=self.repo)
+        return super().choose(declaration=declaration, run=run, role=role, what=what)
+
+    def rank(self, *, declaration: str, categories: Sequence[str], run: str, freeze_rel: str, freeze_sha256: str,
+             what: str) -> Grant:
+        from extended import ts_read as TS
+
+        TS.ts_authorise(TSS.TS_RANK, declaration=declaration, run=run, what=what, repo=self.repo,
+                        freeze_rel=freeze_rel, freeze_sha256=freeze_sha256)
+        return super().rank(declaration=declaration, categories=categories, run=run, freeze_rel=freeze_rel,
+                            freeze_sha256=freeze_sha256, what=what)
+
+    def _before_rank_line(self, declaration: str, categories: Sequence[str], run: str) -> None:
+        """The red team's B-1: the once rule across every checkout of this repository -- the create-only markers
+        (`ts_read.take_rank_markers`) taken after the door's checks and before the ranking line, refused if any
+        exists."""
+        from extended import ts_read as TS
+
+        TS.take_rank_markers(self.repo, declaration, categories)
+
+    def bars(self, grant: Grant, start: str, end: str) -> pd.DataFrame:
+        self._reading = grant
+        try:
+            return super().bars(grant, start, end)
+        finally:
+            self._reading = None
+
+    def _read(self, start: str, end: str) -> pd.DataFrame:
+        from datetime import date
+
+        from extended import reader as R
+        from extended import ts_read as TS
+
+        g = self._reading
+        if not is_grant(g):
+            raise TSReadRefused("a read without a grant")
+        what = f"{g.declaration} {g.purpose} ({g.role}, run {g.run})"
+        TS.ts_span(g.purpose, date.fromisoformat(str(start)), date.fromisoformat(str(end)), what, TS._TS_TOKEN)
+        # the bars are always this tree's (the reader's own root: no `repo=` outside the tests, tests/test_reader.py's
+        # one-door guard); the grant's checks and the ledger lines are the door's tree's (the same tree in production)
+        out = R.read_bars(start, end, purpose=g.purpose, declaration=g.declaration, what=what)
+        for d in sorted({str(x) for x in out["day"].astype(str).unique()}):
+            check_session(d, g, what=f"the door's read ({g.purpose})")
+        return out
+
+
 __all__ = ["TASK", "TSReadRefused", "RankingYearsRefused", "Grant", "is_grant", "is_rank_grant", "check_session",
-           "Door", "ProductionStub", "production", "LedgerDoor"]
+           "Door", "ProductionStub", "production", "LedgerDoor", "ReaderDoor"]

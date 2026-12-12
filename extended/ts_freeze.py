@@ -160,6 +160,48 @@ def check_row(repo: Path | str, freeze_rel: str, run1_rel: str, manifest_rel: st
     return {freeze_rel: pins[freeze_rel], run1_rel: pins[run1_rel], manifest_rel: pins[manifest_rel]}
 
 
+def check_freeze_row(repo: Path | str, freeze_rel: str, freeze_sha: str) -> str:
+    """The reader's `ts_rank` grant (Q-294b; section 16 (a) to (c) for the freeze file alone, the reader's
+    `go_row_present` form): exactly one row of HEAD's committed `DECISIONS.md` (the working copy equal to it) pins
+    `freeze_rel`, at `freeze_sha`; the file at HEAD and in the working tree hashes to it; the commit that first holds
+    the row is an ancestor of HEAD and holds the file at that sha256. Returns the row's id."""
+    repo = Path(repo)
+    head_log = _show(repo, "HEAD", "DECISIONS.md")
+    wt = repo / "DECISIONS.md"
+    if head_log is None or not wt.is_file():
+        raise FreezeRefused("REFUSED (16 (a)): no committed DECISIONS.md at HEAD")
+    if wt.read_bytes().replace(b"\r\n", b"\n") != head_log.replace(b"\r\n", b"\n"):
+        raise FreezeRefused("REFUSED (16 (a)): DECISIONS.md differs from HEAD's")
+    rows = _rows_with(head_log.decode("utf-8").replace("\r\n", "\n"), freeze_rel)
+    if len(rows) != 1:
+        raise FreezeRefused(f"REFUSED (16 (a)): {len(rows)} rows carry the freeze file's pin (no freeze row, or more "
+                            "than one)")
+    row = rows[0]
+    shas = {s for p, s in PIN.findall(row) if p == freeze_rel}
+    if shas != {str(freeze_sha)}:
+        raise FreezeRefused("REFUSED (16 (a)): the freeze row does not pin the freeze file at the sha256 named")
+    head_f = _show(repo, "HEAD", freeze_rel)
+    fp = repo / freeze_rel
+    if (head_f is None or sha256_lf(head_f) != freeze_sha or not fp.is_file()
+            or fp.read_bytes().replace(b"\r\n", b"\n") != head_f.replace(b"\r\n", b"\n")):
+        raise FreezeRefused("REFUSED (16 (b)): the freeze file at HEAD, or in the working tree, does not hash to the "
+                            "row's sha256")
+    r = _git(repo, "log", "--reverse", "--format=%H", "HEAD", "--", "DECISIONS.md")
+    first = None
+    for c in r.stdout.decode().split():
+        b = _show(repo, c, "DECISIONS.md")
+        if b is not None and row in b.decode("utf-8").replace("\r\n", "\n").splitlines():
+            first = c
+            break
+    if first is None or _git(repo, "merge-base", "--is-ancestor", first, "HEAD").returncode != 0:
+        raise FreezeRefused("REFUSED (16 (c)): the freeze row's commit is not an ancestor of HEAD")
+    b = _show(repo, first, freeze_rel)
+    if b is None or sha256_lf(b) != freeze_sha:
+        raise FreezeRefused("REFUSED (16 (c)): the freeze file at the row's commit does not hash to its pin")
+    m = ROW.match(row)
+    return m.group(1) if m else ""
+
+
 def check_manifest_sha(manifest_params: Mapping[str, Any], freeze_sha: str) -> None:
     """(d): the freeze file's sha256 is the one run 1 wrote in its manifest."""
     if str(manifest_params.get("freeze_sha256", "")) != str(freeze_sha):
@@ -295,4 +337,4 @@ def check_list(frame: pd.DataFrame, freeze: Mapping[str, Any] | None = None,
 
 
 __all__ = ["TASK", "PIN", "STAGE_A_FIELDS", "FreezeRefused", "sha256_lf", "freeze_bytes", "read_freeze", "check_row",
-           "check_run1_file", "check_manifest_sha", "rows_of", "run1_rows", "check_picks", "check_fields", "check_list"]
+           "check_run1_file", "check_manifest_sha", "check_freeze_row", "rows_of", "run1_rows", "check_picks", "check_fields", "check_list"]
