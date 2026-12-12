@@ -4,22 +4,29 @@ funded dollars, its seed block and its never-lines, read from the text alone (F-
 
 * **The form:** the design-search template's sixteen headings in order, its marker, the template's pinned LF sha256;
   the reader's `design_search_problems` empty (one market line, one firm line, one deciding-files line), with planted
-  controls; every one of E-410's rulings mapped to a section.
-* **The count (section 13, E-410 (9)):** each searched lever's level count read from section 3's table and the text
-  equals the product's factor; `k_cells` = 2 x 3 x 4 x 2 x 2 = 96 written as a product and a number in sections 0, 6
-  and 13; the latency bound 96 + 4 = 100; F-15's 124 and F-14's 372 carried (each held to F-15's own pinned text), in
-  all 596; a planted miscount is found.
-* **The cost (section 6, E-333):** every phase's hours, S, T(1), T(2), I(2), the chain and the fallbacks' savings
-  recomputed from `results/f13_pilot_cost_r10.csv` by the formulas the text writes, each within 0.005 hours of the
-  text; T(2) under the 40-hour line and the chain under 48; the cost file's raw sha256 the cited one; a planted
-  figure is found.
-* **The funded dollars and the archetypes (section 3):** S4's opening and after-opening dollars recomputed from P-16's
-  rows of `vendor/stage2/results/u_xfa_day_budget.csv`; the state-table archetype's opening and after w equal P-16's
-  opening R and its modal leaf's R; every archetype w a point of RD-05's grid; the risk levels' middle and low ends
-  the stop band's Combine and funded rows; the lift's power figures.
+  controls; every one of E-410's rulings mapped to a section; every finding of the first read (B-1 to B-4, m-1 to
+  m-13, C1 to C7) answered in the head's table; the gate this family's own, the H3-D draft named once, as no source.
+* **The count (section 13, E-410 (9) as E-411 (1) re-rules it):** each searched lever's level count read from section
+  3's table and the text equals the product's factor, T1 fixed at `p14` with `rl3` a probe; `k_cells` =
+  3 x 4 x 2 x 2 = 48 written as a product and a number in sections 0, 6 and 13; the probe bound 48 + 6 = 54; F-15's
+  124 and F-14's 372 carried (each held to F-15's own pinned text), in all 550; a planted miscount is found.
+* **The cost (section 6, E-333, E-411 (3)):** every arm's hours, S, T(1), T(2), I(2), the chain and the fallbacks'
+  savings recomputed from `results/f13_pilot_cost_r10.csv` by the formulas the text writes, each within 0.005 hours
+  of the text; **every arm the text reads has a row** (each size's design and baseline arms, zero-edge and real path,
+  the probes, the stresses, the pre-gate reading) and no row lacks a formula; the staged fallback's selection the
+  arithmetic's; the cost file's raw sha256 the cited one; planted figures, a planted extra arm and a dropped arm are
+  found.
+* **The funded dollars and the archetypes (section 3, E-411 (2)):** S4's opening and after-opening dollars and R's
+  read from P-16's registered state table (the policy file at the LF sha256 the vendored `a3_brk30_cb20` fixes) at
+  the declared states, by walking its tiers, no outcome file read; the fresh legs equal `fv3_corrected_portfolio.yaml`'s;
+  the `table` archetype the registered R's; every archetype w a point of RD-05's grid; the risk levels' middle and
+  low ends the stop band's Combine and funded rows; the best-day products and line; the lift's power figures.
 * **The seed block:** the text's only seed-shaped literals are section 12's ten rows, in order; no other declaration
-  and no other tracked or committable file holds one; not a three-way block; the fold over every tracked `.py` finds
-  the arithmetic only here; planted literals and constructions are found, a near miss is not.
+  and no other tracked or committable file holds one, or ever did in any ref's history (the red team's
+  review that quotes it excepted by name); not a three-way block; the fold over every tracked `.py` finds the
+  arithmetic only here; planted literals and constructions are found, a near miss is not.
+* **The cited hashes:** F-13's blob and LF sha256, H4's LF sha256, the raw sha256 of W42-R2's values, the search
+  calendar, H4's registered constants and (where present) S1's range.
 * **The never-lines:** LF text; no reader purpose and no `Judged-block reads:` line; no held-out marker; every
   held-out or confirmation-window date in a sentence that refuses or never reads it.
 * **The deciding files:** every file present; the static import closure of every listed `extended` module on the line.
@@ -48,7 +55,11 @@ DECLARATION = ROOT / "prereg" / "DRAFT_F-XX_combined_survey.md"
 TEMPLATE = ROOT / "prereg" / "TEMPLATE_design_search.md"
 F15 = ROOT / "prereg" / "F-15_trigger_screen_w1.md"
 COST_FILE = ROOT / "results" / "f13_pilot_cost_r10.csv"
-BUDGET_FILE = ROOT / "vendor" / "stage2" / "results" / "u_xfa_day_budget.csv"
+POLICY_FILE = ROOT / "vendor" / "stage2" / "results" / "state_policy_v12_noclose_policies.json"
+POLICY_ID = "state_dp_e-0.050_lamstar_noclose"
+POLICY_PIN = ROOT / "vendor" / "stage2" / "scripts" / "a3_brk30_cb20.py"
+PORTFOLIO = ROOT / "vendor" / "stage2" / "config" / "fv3_corrected_portfolio.yaml"
+RULES = ROOT / "vendor" / "stage2" / "config" / "rules.yaml"
 STOP_BAND_FILE = ROOT / "vendor" / "stage2" / "results" / "stop_band.csv"
 THREE_WAY_TEST = ROOT / "tests" / "test_three_way_design.py"
 H4_TEST = ROOT / "tests" / "test_h4_draft.py"
@@ -61,6 +72,8 @@ _PREFIX = 2026 * 1000 + 370
 SEED_BLOCK = tuple(_PREFIX * 10 + i for i in range(10))
 #: the files allowed to hold a literal of the block: the declaration only (the build's seed module joins at the build)
 DECLARED_USES: tuple[str, ...] = ("prereg/DRAFT_F-XX_combined_survey.md",)
+#: the review that quotes the block (its m-1), drawing nothing from it: allowed by name, never as a use
+QUOTED_USES: tuple[str, ...] = ("docs/reviews/COMBINED_DRAFT_REDTEAM_2026-12-12.md",)
 #: the files the fold finds the block's arithmetic in: this test only
 DERIVED_USES: tuple[str, ...] = (THIS,)
 
@@ -73,15 +86,25 @@ HELD_FIRST, HELD_LAST, CONFIRM, SEARCH_LAST = "2024-01-02", "2026-07-16", "2026-
 RECORD_DATES_FROM = "2026-11-01"
 UNREAD = re.compile(r"never read|refus|unread|held-out years|confirmation window|read ledger|written after|never")
 
-#: the grid's factors, in section 6's order, with the count section 3 and the text must give each
-FACTORS = (("T1", 2), ("S3", 3), ("archetype", 4), ("A14", 2), ("A15/A17", 2))
-#: the latency cells' bound: at most C finalists, each at two shorter latencies
-C_FINALISTS, LATENCIES = 2, 2
+#: the grid's factors, in section 6's order, with the count section 3 and the text must give each (E-411 (1): T1 a probe)
+FACTORS = (("S3", 3), ("archetype", 4), ("A14", 2), ("A15/A17", 2))
+#: the probe cells' bound: at most C finalists, each read with `rl3` and at two shorter latencies
+C_FINALISTS, PROBES = 2, 3
 F15_VARIANTS, F14_VARIANTS = 124, 372
 #: the cost's declared counts (section 6) and the lines (E-326: 48 hours; T(2) at most 48 less a fifth)
-G, M, C, N_PLATEAU, SEEDS_SCREEN, SEEDS_DECIDING, SEEDS_REREAD = 96, 8, 2, 3, 16, 16, 64
+G, M, C, N_PLATEAU, SEEDS_SCREEN, SEEDS_DECIDING, SEEDS_REREAD = 48, 8, 2, 3, 16, 16, 64
+#: the six baselines (the registered four, P-14e, P-16e) against r10's call, which timed the four
+N_BASELINES, N_BASELINES_TIMED = 6, 4
 STRIDE_SCREEN, STRIDE_DECIDING = 10, 5
 COST_LINE_H, CHAIN_LINE_H, TOL_H = 40.0, 48.0, 0.005
+#: the arm the text charges before the gate (in I, not in S)
+PRE_GATE = "before the gate: the pre-gate baseline reading"
+#: section 10 (b)'s arms at each size, each of which must be a cost row (E-411 (3); the red team's B-2)
+SIZES = ("the screen", "the deciding size", "the re-read")
+READ_ARMS = tuple(f"{s}: {a}" for s in SIZES for a in ("the baselines", "the baselines' real paths")) + (
+    "the screen: the cells", "the screen: the cells' real paths", "the deciding size: the promoted cells",
+    "the deciding size: their real paths", "the re-read: the candidates", "the re-read: their real paths",
+    "the `rl3` probes", "the latency probes", "the plateau", "the stress arms", "the flatten stress", PRE_GATE)
 
 
 def _lf(p: Path) -> str:
@@ -132,7 +155,39 @@ def test_the_text_carries_the_templates_headings_in_order(text: str) -> None:
     assert re.search(r"^" + re.escape(MARK) + r"$", text, flags=re.M)
     assert MARK_HT not in text
     assert "<...> (awaiting" in _section(text, 6) and "Q-297a" in _section(text, 6)   # the lead's placeholder
-    assert "**the H3-D placeholder**" in _section(text, 9)
+    assert text.count("<...>") == 1, "Q-297a's is the one placeholder left (section 9's H3-D placeholder withdrawn)"
+
+
+#: every finding of the first read (the red team's and the challenger's), each answered in the head's table
+FINDINGS = (tuple(f"B-{i}" for i in range(1, 5)) + tuple(f"m-{i}" for i in range(1, 14))
+            + tuple(f"C{i}" for i in range(1, 8)))
+
+
+def test_every_finding_of_the_first_read_is_answered(text: str) -> None:
+    head = text[:text.index("\n## 0. ")]
+    rows = re.findall(r"^\| ((?:B|m)-\d+|C\d) \| [^|]+ \| ([^|]+) \|$", head, flags=re.M)
+    assert [r for r, _ in rows] == list(FINDINGS)
+    for rid, answer in rows:
+        assert len(answer.strip()) > 20, rid
+    assert "**E-411 (lead's fix-1 rulings)**" in _flat(text)
+
+
+def test_the_gate_is_this_familys_own(text: str) -> None:
+    s9 = _flat(_section(text, 9))
+    assert "This family's own (E-411 (6)" in s9 and "**It depends on no H3-D text:**" in s9
+    # the shelved H3-D draft is named once, in the sentence that disowns it, and none of H3's deciding roles is drawn
+    assert text.count("prereg/DRAFT_H3_three_way_deciding.md") == 1
+    assert "no rule here is drawn from it" in s9
+    for role in ("h3d_histories", "h3d_coins", "h3d2_history_null", "h3d3_plants", "h3d_seeds"):
+        assert role not in text, role
+    from extended import h3d_rules as RU
+
+    assert RU.GATE_POWER_LINES == 11 and "**11 power lines** in all (`h3d_rules.GATE_POWER_LINES`)" in s9
+    assert RU.least_histories() >= RU.SIZE_FLOOR and RU.least_histories(margin=RU.SIZE_MARGIN_FALLBACK) >= RU.SIZE_FLOOR
+    assert "**The pre-gate baseline reading**" in s9 and "**else the search closes by exit (B)**" in s9
+    assert "the lead's default; the lead may revisit before the pin" in s9
+    # the pipeline planted among the grid's other cells: G - 1 synthetic cells
+    assert f"among {G - 1} synthetic cells equal to the best baseline" in s9
 
 
 def test_the_reader_reads_one_market_one_firm_and_one_deciding_line(text: str) -> None:
@@ -175,8 +230,8 @@ def _levels(text: str) -> dict[str, int]:
     rows = {r.split("|")[1].strip(): r for r in (x.strip() for x in _section(text, 3).splitlines())
             if r.startswith("| ")}
     out = {}
-    t1 = rows["T1"]
-    out["T1"] = len(re.findall(r"`(p14|rl3)`: ", t1))
+    if "**fixed at `p14` in the grid; `rl3` a counted paired probe on each finalist**" in rows["T1"]:
+        out["T1 fixed"] = 1
     s3 = rows["S3"]
     out["S3"] = len(set(re.findall(r"\$\d,\d{3}", s3.split("|")[5])))
     s2 = rows["S2"]
@@ -191,6 +246,8 @@ def _levels(text: str) -> dict[str, int]:
 def count_problems(t: str) -> list[str]:
     out = []
     lv = _levels(t)
+    if lv.get("T1 fixed") != 1:
+        out.append("T1: section 3 must fix it at `p14` in the grid, `rl3` a probe (E-411 (1))")
     for name, n in FACTORS:
         if lv.get(name) != n:
             out.append(f"{name}: section 3 gives {lv.get(name)} levels, the factor is {n}")
@@ -203,15 +260,15 @@ def count_problems(t: str) -> list[str]:
         out.append("section 6's grid line")
     if f"That is {line} = {prod} designs." not in _flat(_section(t, 0)):
         out.append("section 0's plain line")
-    lat = C_FINALISTS * LATENCIES
-    bound = prod + lat
-    if (f"{prod} + {lat} = {bound}, the latency cells at most {C_FINALISTS} x {LATENCIES} = {lat}"
+    probes = C_FINALISTS * PROBES
+    bound = prod + probes
+    if (f"{prod} + {probes} = {bound}, the probe cells at most {C_FINALISTS} x {PROBES} = {probes}"
             not in _flat(_section(t, 13))):
-        out.append("the latency bound")
+        out.append("the probe bound")
     total = bound + F15_VARIANTS + F14_VARIANTS
     if f"**in all {bound} + {F15_VARIANTS} + {F14_VARIANTS} = {total}**" not in flat:
         out.append("the carried sum")
-    for want in (f"62 x 2 = {F15_VARIANTS}", f"62 x 6 = {F14_VARIANTS}", f"2 x 3 x 4 x 2 x 2 = {prod} cells"):
+    for want in (f"62 x 2 = {F15_VARIANTS}", f"62 x 6 = {F14_VARIANTS}", f"{line} = {prod} cells"):
         if want not in flat:
             out.append(f"the text lacks {want!r}")
     return out
@@ -228,15 +285,20 @@ def test_the_carried_counts_are_f15s_own(text: str) -> None:
 
 
 def test_the_count_check_finds_a_planted_miscount(text: str) -> None:
-    assert count_problems(text.replace("**k_cells** = 2 x 3 x 4 x 2 x 2 = **96**", "**k_cells** = 2 x 3 x 4 x 2 x 2 = **97**"))
+    assert count_problems(text.replace("**k_cells** = 3 x 4 x 2 x 2 = **48**", "**k_cells** = 3 x 4 x 2 x 2 = **49**"))
     assert count_problems(text.replace("`flat_open` 1.5 / 1 / 1", "`flat_open`"))          # an archetype dropped
-    assert count_problems(text.replace("100 + 124 + 372 = 596", "100 + 124 + 372 = 586"))
+    assert count_problems(text.replace("54 + 124 + 372 = 550", "54 + 124 + 372 = 540"))
+    uncounted, n = re.subn(r"48 \+ 6 = 54, the probe cells at most\s+2 x 3 = 6",
+                           "48 + 4 = 52, the probe cells at most 2 x 2 = 4", text)
+    assert n == 1 and count_problems(uncounted)                                               # the `rl3` probe uncounted
+    assert count_problems(text.replace("**fixed at `p14` in the grid;", "**searched, 2 levels;"))  # T1 back as a factor
 
 
 # ------------------------------------------------------------------------------------------------ the cost
 
 
 def _cost() -> dict[str, float]:
+    """Every arm's seconds by section 6's formulas, from r10's rows; the totals and the staged fallback's figures."""
     rows = {}
     with COST_FILE.open(encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
@@ -247,6 +309,7 @@ def _cost() -> dict[str, float]:
 
     d_s, r_s, b_s = pu("design:screen"), pu("real:screen"), pu("baselines:screen")
     d_d, r_d, b_d = pu("design:deciding"), pu("real:deciding"), pu("baselines:deciding")
+    beta_s, beta_d = N_BASELINES * b_s / N_BASELINES_TIMED, N_BASELINES * b_d / N_BASELINES_TIMED
     t = rows[("call", "table:design", "wall_s")] + rows[("call", "prune:screen", "wall_s")]
     w_ = rows[("call", "world", "wall_s")]
     import json
@@ -256,18 +319,27 @@ def _cost() -> dict[str, float]:
     n10, n5 = math.ceil(n / STRIDE_SCREEN), math.ceil(n / STRIDE_DECIDING)
     u_s, u_d, u_r = SEEDS_SCREEN * n10, SEEDS_DECIDING * n5, SEEDS_REREAD * n5
     u_p = u_d
-    ph = {
-        "the screen": G * (t + u_s * (d_s + r_s)),
-        "the baselines at the screen": u_s * b_s,
-        "the baselines' real path": u_s * b_s * r_s / d_s,
-        "the deciding size": M * u_d * (d_d + r_d) + u_d * b_d,
-        "the re-read": C * u_r * (d_d + r_d) + u_r * b_d,
+    arms = {
+        "the screen: the cells": G * (t + u_s * d_s),
+        "the screen: the cells' real paths": G * u_s * r_s,
+        "the screen: the baselines": u_s * beta_s,
+        "the screen: the baselines' real paths": u_s * beta_s * r_s / d_s,
+        "the deciding size: the promoted cells": M * u_d * d_d,
+        "the deciding size: their real paths": M * u_d * r_d,
+        "the deciding size: the baselines": u_d * beta_d,
+        "the deciding size: the baselines' real paths": u_d * beta_d * r_d / d_d,
+        "the re-read: the candidates": C * u_r * d_d,
+        "the re-read: their real paths": C * u_r * r_d,
+        "the re-read: the baselines": u_r * beta_d,
+        "the re-read: the baselines' real paths": u_r * beta_d * r_d / d_d,
+        "the `rl3` probes": C * (t + u_r * (d_d + r_d)),
         "the latency probes": C * 2 * (t + u_r * (d_d + r_d)),
-        "the plateau": C * N_PLATEAU * (t + u_p * d_d) + u_p * b_d,
+        "the plateau": C * N_PLATEAU * (t + u_p * d_d) + u_p * beta_d,
         "the stress arms": C * 2 * u_d * d_d,
-        "the flatten stress": C * u_d * d_d + u_d * b_d,
+        "the flatten stress": C * u_d * d_d + u_d * beta_d,
+        PRE_GATE: u_d * beta_d,
     }
-    s = sum(ph.values())
+    s = sum(v for k, v in arms.items() if k != PRE_GATE)
 
     def tw(total: float, w: int) -> float:
         return (total / w + w_ * (w + 3) / 2) / 3600
@@ -276,13 +348,15 @@ def _cost() -> dict[str, float]:
 
     n_i = _sample("identity/screen_identity.py")
     n_c = _sample("identity/stop_column_check.py")
-    checks = [w_, n10 * HA.H4_J * b_d, (n_i + 2) * (t + u_s * d_s), (n_c + 2) * t, 5 * RR.MAP_K_POINTS * t]
+    checks = [w_, n10 * HA.H4_J * b_d, (n_i + 2) * (t + u_s * d_s), (n_c + 2) * t, 5 * RR.MAP_K_POINTS * t,
+              arms[PRE_GATE]]
     i2 = sum(v / 2 + w_ * (2 + 3) / 2 for v in checks) / 3600
-    f1 = G * u_s * r_s
-    f2 = C * 2 * (u_r - u_d) * (d_d + r_d)
-    out = {f"phase:{k}": v / 3600 for k, v in ph.items()}
+    f1 = G * u_s * r_s + u_s * beta_s * r_s / d_s
+    f2 = C * PROBES * (u_r - u_d) * (d_d + r_d)
+    out = {f"arm:{k}": v / 3600 for k, v in arms.items()}
     out.update({"S": s / 3600, "T1": tw(s, 1), "T2": tw(s, 2), "I2": i2, "chain": tw(s, 2) + i2,
-                "F1": f1 / 3600, "T2_F1": tw(s - f1, 2), "F2": f2 / 3600, "T2_F1F2": tw(s - f1 - f2, 2), "N": n})
+                "F1": f1 / 3600, "T2_F1": tw(s - f1, 2), "chain_F1": tw(s - f1, 2) + i2,
+                "F2": f2 / 3600, "T2_F1F2": tw(s - f1 - f2, 2), "chain_F1F2": tw(s - f1 - f2, 2) + i2, "N": n})
     return out
 
 
@@ -294,25 +368,46 @@ def _sample(rel: str) -> int:
     raise AssertionError(f"{rel}: no SAMPLE")
 
 
+def _over(c: dict[str, float], t2: str, chain: str) -> bool:
+    return c[t2] > COST_LINE_H or c[chain] > CHAIN_LINE_H
+
+
+def _cost_rows(t: str) -> dict[str, tuple[str, float]]:
+    """Section 6's cost table: arm -> (its counts, its hours)."""
+    out = {}
+    for m in re.finditer(r"^\s*\| ([^|]+?) \| [^|]+ \| ([^|]+?) \| ([\d.]+) \|$", _section(t, 6), flags=re.M):
+        out[m.group(1)] = (m.group(2), float(m.group(3)))
+    return out
+
+
 def cost_problems(t: str) -> list[str]:
     c = _cost()
     s6 = _section(t, 6)
     flat = _flat(s6)
     out = []
-    for key, v in c.items():
-        if not key.startswith("phase:"):
-            continue
-        m = re.search(r"^\s*\| " + re.escape(key[6:]) + r" \| [^|]+ \| [^|]+ \| ([\d.]+) \|$", s6, flags=re.M)
-        if not m or abs(float(m.group(1)) - v) > TOL_H:
-            out.append(f"{key}: {m.group(1) if m else None} against {v:.4f}")
+    table = _cost_rows(t)
+    want = {k[4:] for k in c if k.startswith("arm:")}
+    for extra in sorted(set(table) - want):
+        out.append(f"a cost row with no formula: {extra!r}")
+    for missing in sorted(want - set(table)):
+        out.append(f"an arm the text reads with no cost row: {missing!r}")
+    for arm in READ_ARMS:
+        if arm not in want:
+            out.append(f"section 10 (b)'s arm {arm!r} has no formula")
+    for arm, (counts, hours) in table.items():
+        if arm in want and abs(hours - c["arm:" + arm]) > TOL_H:
+            out.append(f"{arm}: {hours} against {c['arm:' + arm]:.4f}")
+        if "the baselines" in arm and "six baselines" not in counts:
+            out.append(f"{arm}: the counts must name the six baselines")
     pats = {
         "S": r"S = ([\d.]+) hours serial",
         "T1": r"T\(1\) = ([\d.]+) hours",
         "T2": r"(?<!\+ )T\(2\) = ([\d.]+) hours",
         "I2": r"I\(2\) = ([\d.]+) hours",
         "chain": r"I\(2\) \+ T\(2\) = ([\d.]+) hours",
-        "F1": r"G u_s r_s = ([\d.]+) hours serial",
-        "T2_F1": r"puts T\(2\) at ([\d.]+) hours; \*\*what it costs:\*\* the screen",
+        "F1": r"r_s / d_s = ([\d.]+) hours serial",
+        "T2_F1": r"puts T\(2\) at ([\d.]+) hours and the chain at",
+        "chain_F1": r"and the chain at ([\d.]+) hours; \*\*what it costs",
         "F2": r"\(d_d \+ r_d\) = ([\d.]+) hours serial",
         "T2_F1F2": r"after F1, puts T\(2\) at ([\d.]+) hours",
     }
@@ -322,6 +417,13 @@ def cost_problems(t: str) -> list[str]:
             out.append(f"{key}: {m} against {c[key]:.4f}")
     if f"the calendar's {c['N']} starts" not in flat:
         out.append("the start count")
+    # the staged fallback's selection is the arithmetic's (E-411 (3)): a step in force when the totals before it cross
+    f1_on = _over(c, "T2", "chain")
+    f2_on = f1_on and _over(c, "T2_F1", "chain_F1")
+    if ("**At r10's rates F1 is in force**" in flat) != f1_on:
+        out.append(f"F1's selection: the arithmetic says {'in' if f1_on else 'not in'} force")
+    if f1_on and ("**F2 is not in force**" in flat) == f2_on:
+        out.append(f"F2's selection: the arithmetic says {'in' if f2_on else 'not in'} force")
     return out
 
 
@@ -330,53 +432,132 @@ def test_the_cost_projection_is_the_files_arithmetic(text: str) -> None:
     assert COST_RAW_SHA in text
     assert cost_problems(text) == []
     c = _cost()
-    assert c["T2"] <= COST_LINE_H, c["T2"]
-    assert c["chain"] <= CHAIN_LINE_H, c["chain"]
     assert c["T2_F1F2"] < c["T2_F1"] < c["T2"]
+    # the plan the arithmetic selects fits both lines: F1 alone, or F1 and F2
+    if _over(c, "T2", "chain"):
+        fits = not _over(c, "T2_F1", "chain_F1") or not _over(c, "T2_F1F2", "chain_F1F2")
+    else:
+        fits = True
+    assert fits, "no declared fallback brings the plan under E-326's lines: the text must be re-declared"
+
+
+def test_the_per_phase_stand_in_and_its_re_check_are_declared(text: str) -> None:
+    """The lead's addition to fix round 1 (B-2): Q-297a cannot time a per-phase cell until the screen reads per-phase
+    w, so those cells are costed at a declared conservative stand-in and re-checked against the lines before the
+    screen runs."""
+    s6 = _flat(_section(text, 6))
+    n_per_phase = G // 4 * 3                                   # every archetype but `flat`: 3 of 4, at every level
+    assert f"is not `flat` ({n_per_phase} of the {G})" in s6
+    assert "**the most expensive measured cell's per-unit rate in Q-297a's re-run, per arm, times a margin of 1.5**" in s6
+    assert "**The re-check, before the screen runs:**" in s6 and "goes to the operator under E-326" in s6
 
 
 def test_the_cost_check_finds_a_planted_figure(text: str) -> None:
-    assert cost_problems(text.replace("T(2) = 39.10 hours", "T(2) = 39.20 hours"))
-    assert cost_problems(text.replace("| 38.46 |", "| 38.56 |"))
-    assert cost_problems(text.replace("I(2) + T(2) = 45.78 hours", "I(2) + T(2) = 44.78 hours"))
+    assert cost_problems(text.replace("T(2) = 44.29 hours", "T(2) = 44.39 hours"))
+    assert cost_problems(text.replace("| 7.60 |", "| 7.70 |"))
+    assert cost_problems(text.replace("I(2) + T(2) = 52.45 hours", "I(2) + T(2) = 51.45 hours"))
+    assert cost_problems(text.replace("**At r10's rates F1 is in force**", "**At r10's rates F1 is not needed**"))
+
+
+def test_the_cost_check_finds_a_dropped_or_an_extra_arm(text: str) -> None:
+    rows = [ln for ln in _section(text, 6).splitlines() if ln.strip().startswith("| the re-read: the baselines' real")]
+    assert len(rows) == 1
+    assert any("no cost row" in p for p in cost_problems(text.replace(rows[0] + "\n", "")))
+    extra = "  | the re-read: the stress arms' real paths | C u_r r_d | the finalists | 1.00 |\n"
+    assert any("no formula" in p for p in cost_problems(text.replace(rows[0] + "\n", rows[0] + "\n" + extra)))
+    counts = rows[0].replace("the six baselines", "the four baselines")
+    assert any("six baselines" in p for p in cost_problems(text.replace(rows[0], counts)))
 
 
 # ------------------------------------------------------------------------- the funded dollars and the archetypes
 
 
-def _p16(section: str) -> list[dict[str, str]]:
-    with BUDGET_FILE.open(encoding="utf-8", newline="") as f:
-        return [r for r in csv.DictReader(f) if r["design"] == "p16" and r["arm"] == "verdict"
-                and r["section"] == section]
+def _policy_root() -> dict:
+    """P-16's registered state table, its file checked against the LF sha256 the vendored D-509 script fixes."""
+    import json
+
+    pin = re.search(r'^NOCLOSE_POLICIES_SHA256 = "([0-9a-f]{64})"', POLICY_PIN.read_text(encoding="utf-8"), re.M)
+    assert pin, "a3_brk30_cb20.NOCLOSE_POLICIES_SHA256"
+    raw = POLICY_FILE.read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(raw).hexdigest() == pin.group(1), "the policy file is not the one D-509 fixes"
+    return json.loads(raw.decode("utf-8"))[POLICY_ID]["root"]
 
 
-def _leaf(name: str) -> tuple[float, float]:
-    m = re.fullmatch(r"(?:funded|paid) \$([\d,]+) ([\d.]+)R", name)
-    assert m, name
-    return float(m.group(1).replace(",", "")), float(m.group(2))
+def _decide(node: dict, state: dict) -> dict:
+    """The table's leaf at `state`: each tier node takes its last tier whose threshold the state's value reaches, else
+    its first (the vendored `RiskPolicy._leaf_at`'s walk, re-read here so that no vendored code is imported)."""
+    while True:
+        kind = node.get("type")
+        if kind == "phase":
+            node = node[state["phase"]] if state["phase"] in node else node["funded"]
+        elif kind == "tiers":
+            chosen = node["tiers"][0]["policy"]
+            for tier in node["tiers"]:
+                if float(state[node["on"]]) >= float(tier["from"]):
+                    chosen = tier["policy"]
+            node = chosen
+        else:
+            return node
+
+
+#: the states section 3's S4 rule names: a fresh funded account, and every state a won opening enters
+DRAWDOWN = 2000.0
+
+
+def _fresh() -> dict:
+    return {"phase": "funded", "balance": 0.0, "cushion": DRAWDOWN, "cushion_frac": 1.0, "days_in_state": 0,
+            "win_days": 0, "line_gap": 1e12, "request_day": 0}
 
 
 def funded_dollars() -> dict[str, float]:
-    op = {r["measure"]: float(r["value"]) for r in _p16("opening_trade") if r["group"] == "opened"}
-    risk, rr = op["policy_risk_p50"], op["policy_rr_p50"]
-    assert op["policy_risk_p10"] == risk == op["policy_risk_p90"]
-    leaves = {r["group"]: float(r["value"]) for r in _p16("table_leaves") if r["measure"] == "share_of_funded_days"}
-    opening = next(k for k in leaves if k.startswith("funded ") and _leaf(k) == (risk, rr))
-    funded = max((k for k in leaves if k.startswith("funded ") and k != opening), key=leaves.get)
-    paid = max((k for k in leaves if k.startswith("paid ") and k != "paid no trade"), key=leaves.get)
-    return {"opening": risk, "opening_rr": rr, "after": _leaf(funded)[0], "after_rr": _leaf(funded)[1],
-            "paid": _leaf(paid)[0]}
+    root = _policy_root()
+    fresh = _decide(root, _fresh())
+    opening, opening_rr = float(fresh["risk"]), float(fresh["rr"])
+    won = 3 * opening                                      # the opening's gross win at its R
+    afters = set()
+    for bal in range(int(won) - 500, int(won) + 1, 50):    # every cost up to $500
+        for cushion in (DRAWDOWN, float(bal)):
+            for wd in (0, 1):
+                st = dict(_fresh(), balance=float(bal), cushion=cushion, cushion_frac=cushion / DRAWDOWN,
+                          days_in_state=1, win_days=wd)
+                leaf = _decide(root, st)
+                afters.add((float(leaf["risk"]), float(leaf["rr"])))
+    assert len(afters) == 1, f"the after-opening decision is not one leaf over the declared states: {afters}"
+    after, after_rr = afters.pop()
+    return {"opening": opening, "opening_rr": opening_rr, "after": after, "after_rr": after_rr, "won": won}
 
 
-def test_s4s_dollars_are_p16s_state_table(text: str) -> None:
+def _fresh_legs() -> dict:
+    import yaml
+
+    return yaml.safe_load(PORTFOLIO.read_text(encoding="utf-8"))["state_policy"]["fresh"]
+
+
+def test_s4s_dollars_are_the_registered_tables_rule(text: str) -> None:
     f = funded_dollars()
-    assert f["after"] == f["paid"]
+    legs = _fresh_legs()
+    assert (f["opening"], f["opening_rr"]) == (float(legs["funded_risk"]), float(legs["funded_rr"]))
+    assert f["opening_rr"] == 3 and f["won"] == 3 * f["opening"]           # the rule's "3 x $2,000"
     row = _flat(next(r.strip() for r in _section(text, 3).splitlines() if r.strip().startswith("| S4 |")))
-    assert f"`policy_risk_p50` of P-16's `verdict` rows, ${f['opening']:,.0f})" in row
-    assert f"both ${f['after']:,.0f}" in row
+    assert f"-- ${f['opening']:,.0f} at {f['opening_rr']:g}R, equal to `fv3_corrected_portfolio.yaml`'s" in row
+    assert f"-- ${f['after']:,.0f} at {f['after_rr']:g}R at every such state" in row
+    assert f"every balance from ${f['won'] - 500:,.0f} to ${f['won']:,.0f}" in row
+    assert "u_xfa_day_budget" not in row and "modal" not in row, "no outcome statistic sets S4 (E-411 (2))"
 
 
-def test_the_archetypes_are_grid_points_and_the_state_tables_triple(text: str) -> None:
+def test_no_rule_reads_the_whole_window_budget_file(text: str) -> None:
+    from extended import reader as R
+
+    assert "vendor/stage2/results/u_xfa_day_budget.csv" not in R._deciding_files(text)
+    for n in (3, 6, 7, 9, 10):
+        assert "u_xfa_day_budget" not in _section(text, n), n
+    ledger = _flat(_section(text, 2))
+    for d in ("D-527", "D-423", "D-542", "D-598"):
+        assert d in ledger, d
+    assert "**chosen with the whole-window state table in view**" in ledger
+
+
+def test_the_archetypes_are_grid_points_and_the_registered_triple(text: str) -> None:
     from extended import modes_terms as MT
 
     row = next(r.strip() for r in _section(text, 3).splitlines() if r.strip().startswith("| S2 |"))
@@ -386,9 +567,39 @@ def test_the_archetypes_are_grid_points_and_the_state_tables_triple(text: str) -
     grid = set(MT.grid_w())
     assert all(w in grid for t3 in trip.values() for w in t3)
     f = funded_dollars()
-    assert trip["table"][1] == f["opening_rr"] and trip["table"][2] == f["after_rr"]
+    assert trip["table"] == (float(_fresh_legs()["combine_rr"]), f["opening_rr"], f["after_rr"])
     assert max(w for t3 in trip.values() for w in t3) == 3.0          # S1's w_ref is the largest asked w
-    assert "w_ref,s = min(3, w_max,s)" in row.replace("|", " ") or "w_ref,s = min(3, w_max,s)" in _section(text, 3)
+    assert "w_ref,s = min(3, w_max,s)" in _section(text, 3)
+    assert "the opening the trade taken at exactly" in row          # m-12
+
+
+def test_the_best_day_products_and_line(text: str) -> None:
+    import yaml
+
+    def find(d, key):
+        if isinstance(d, dict):
+            if key in d:
+                return d[key]
+            for v in d.values():
+                got = find(v, key)
+                if got is not None:
+                    return got
+        return None
+
+    rules = yaml.safe_load(RULES.read_text(encoding="utf-8"))
+    frac = float(find(rules, "combine_consistency_max_day_frac")["value"])
+    target = float(find(rules, "combine_profit_target")["value"])
+    s3 = _flat(_section(text, 3))
+    line = frac * target
+    assert f"0.55 x $3,000 = ${line:,.0f}" in s3 and (frac, target) == (0.55, 3000.0)
+    row = next(r.strip() for r in _section(text, 3).splitlines() if r.strip().startswith("| S2 |"))
+    w_eval = [float(a) for _, a in re.findall(r"`(\w+)` (\d(?:\.\d)?) / ", row)]
+    for risk in (1000, 1500, 2000):
+        prods = ", ".join(f"${risk * w:,.0f}" for w in w_eval)
+        assert f"{prods} at ${risk:,.0f}" in s3, (risk, prods)
+    below = sorted((risk, w) for risk in (1000, 1500, 2000) for w in set(w_eval) if risk * w <= line)
+    assert below == [(1000, 1.0), (1000, 1.5), (1500, 1.0)]       # the text's "only ... sit at or below it"
+    assert "`vendor/stage2/propedge/campaign/lockstep.py`" in s3 and "`survey_runner.PROTOCOL_PARAMS`" in s3
 
 
 def test_the_risk_levels_sit_on_the_stop_bands_rows(text: str) -> None:
@@ -470,10 +681,47 @@ def _working_hits(base: Path) -> set[str]:
 def test_the_block_nowhere_else() -> None:
     if not (ROOT / ".git").exists():
         pytest.skip("no git here")
+    allowed = set(DECLARED_USES) | set(QUOTED_USES)
     tracked, working = _git_hits(ROOT), _working_hits(ROOT)
-    assert tracked <= set(DECLARED_USES), sorted(tracked)
-    assert working <= set(DECLARED_USES), sorted(working)
+    assert tracked <= allowed, sorted(tracked)
+    assert working <= allowed, sorted(working)
     assert DECLARED_USES[0] in working, "the scan must find the draft's own table (positive control)"
+
+
+_BLOCK_GIT_RE = r"(^|[^0-9])(" + "|".join(str(s) for s in SEED_BLOCK) + r")([^0-9]|$)"
+
+
+def _history_hits(repo: Path) -> set[str]:
+    """Every path whose change adds or removes a literal of the block, in any ref's history (`git log --all -G`)."""
+    out = _git("log", "--all", "-G", _BLOCK_GIT_RE, "--name-only", "--format=", cwd=repo, check=False).stdout
+    return {ln.strip() for ln in out.splitlines() if ln.strip()}
+
+
+def test_the_block_in_no_refs_history_but_its_uses() -> None:
+    """Every commit of every ref (each branch tip's literals were added by some such commit, a root commit's too)."""
+    if not (ROOT / ".git").exists():
+        pytest.skip("no git here")
+    allowed = set(DECLARED_USES) | set(QUOTED_USES)
+    hits = _history_hits(ROOT)
+    assert hits <= allowed, sorted(hits)
+
+
+def test_the_history_scans_find_a_planted_seed(tmp_path: Path) -> None:
+    _git("init", "-q", cwd=tmp_path)
+    _git("config", "user.email", "t@example.invalid", cwd=tmp_path)
+    _git("config", "user.name", "t", cwd=tmp_path)
+    (tmp_path / "a.md").write_text("nothing here\n", encoding="utf-8")
+    _git("add", "a.md", cwd=tmp_path)
+    _git("commit", "-qm", "one", cwd=tmp_path)
+    (tmp_path / "a.md").write_text(f"a seed {SEED_BLOCK[4]} here\n", encoding="utf-8")
+    _git("commit", "-qam", "two", cwd=tmp_path)
+    (tmp_path / "a.md").write_text("removed again\n", encoding="utf-8")
+    _git("commit", "-qam", "three", cwd=tmp_path)
+    assert _history_hits(tmp_path) == {"a.md"}                # added and removed again: the history still shows it
+    (tmp_path / "b.md").write_text(f"a near miss {SEED_BLOCK[4]}1\n", encoding="utf-8")
+    _git("add", "b.md", cwd=tmp_path)
+    _git("commit", "-qm", "four", cwd=tmp_path)
+    assert _history_hits(tmp_path) == {"a.md"}
 
 
 def test_the_scans_find_a_planted_seed(tmp_path: Path) -> None:
@@ -540,6 +788,32 @@ def test_the_fold_ignores_a_near_miss(fold) -> None:
     assert fold("Q = 2026 * 1000 + 371\nR = int('2026371' + '3')\nT = 'P = 2026 * 1000 + 370'\n") == []
 
 
+# ------------------------------------------------------------------------------------------------ the cited hashes
+
+
+def test_the_cited_hashes_hold(text: str) -> None:
+    """The red team's m-6: every hash the text cites, checked against its file."""
+    f13_blob, f13_lf = "61afea3", "a4b7b9fe18031f0c3994458a60da175e8b275dc141c133724251c36292459c07"
+    h4_lf = "a2c1408e8f22a3d4926248a3bf53f311f65234ce1e15399dc378ed35d4aa913c"
+    raw = {"results/w42_r2_values.csv": "9781e165e1e5840d7d5e8806dda962ec67c2df7ee2e25ede466aa92dbea8afb5",
+           "results/search_calendar.csv": "dfd75dadb697349eea547fc88c1bb18b50828a2e60ac6496366e0e5f4da9a3ba",
+           "results/h4_registered_constants.csv": "7c3884f5445f37be09a09dd838150d34ff468636775a24f96e894e76de1dc413",
+           "results/s1_range.csv": "a9fb2b6ff616de4c9b1036ee016774313c684e6a7d8d4e26dbe04f9525feffe6"}
+    for h in (f13_blob, f13_lf, h4_lf, *raw.values()):
+        assert h in text, h
+    if (ROOT / ".git").exists():
+        blob = subprocess.run(["git", "cat-file", "-p", f13_blob], cwd=ROOT, capture_output=True, check=True).stdout
+        assert hashlib.sha256(blob.replace(b"\r\n", b"\n")).hexdigest() == f13_lf
+    h4 = (ROOT / "prereg" / "H4_rebaseline.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(h4).hexdigest() == h4_lf
+    for rel, sha in raw.items():
+        p = ROOT / rel
+        if not p.is_file():
+            assert rel == "results/s1_range.csv", f"{rel} is missing"   # git-ignored, written by a run
+            continue
+        assert hashlib.sha256(p.read_bytes()).hexdigest() == sha, rel
+
+
 # ------------------------------------------------------------------------------------------------ the never-lines
 
 
@@ -579,7 +853,8 @@ def test_the_deciding_files_are_present_and_cover_the_import_closure(text: str) 
         assert (ROOT / f).is_file(), f
     fs = set(files)
     for need in ("extended/ts_news.py", "extended/tier1_window.py", "extended/dll_election.py",
-                 "vendor/stage2/results/u_xfa_day_budget.csv", "results/w42_r2_values.csv",
+                 "vendor/stage2/results/state_policy_v12_noclose_policies.json", "extended/h3d_rules.py",
+                 "results/w42_r2_values.csv",
                  "extended/survey_route.py", "extended/triggers.py", "extended/plateau.py"):
         assert need in fs, need
     for f in sorted(fs):
