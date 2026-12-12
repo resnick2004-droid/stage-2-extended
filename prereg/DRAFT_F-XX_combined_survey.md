@@ -861,26 +861,37 @@ data not yet read (a purchase or the operator's setup).
   projection is an estimate until Q-297a's rows are in (below). The survey runs in clean parts split by disjoint start
   ranges, each within the house's 8-hour cap at 2 workers (E-287, E-288 (3)); the worker count is E-320 (4)'s on the
   measured peak a worker (r10's `machine` rows), 2 while unmeasured.
-- **Q-297a's measured costs (the lead fills this before the pin; a placeholder, no figure typed):** <...> (awaiting
-  Q-297a, E-410 (10): its result file and raw sha256). **The rule, fixed now:** each new lever's measured per-unit
-  cost ratio against the extended pilot's own control cell (the r10 design re-timed in the same run), per arm
-  (design, real, baselines); a cell's per-unit rate is r10's rate times the product of its levers' ratios (the
-  five-session schedule's, the per-phase w's where the archetype is not `flat`, the election's where A14 is
-  `elected`, A17's where the setting is 2; `rl3`'s for the `rl3` probes; the election's for P-14e and P-16e); the
-  screen's rows summed over the 48 cells at their own rates, every later row at the largest rate among the cells it
-  can read (a bound); **every row of the table above recomputed by the same complete formula**, T(1), T(2), I(2) and
-  the chain with it, the staged fallback's rule applied to those totals, and the test's figures moved to them in the
-  pinning row's commit. **The per-phase cells' stand-in** (Q-297a's first clean run failed at its per-phase cell:
-  `survey_screen.route_table_keys` refuses a per-phase table, Q-203c m-2, so a per-phase rate cannot be measured until
-  the screen reads per-phase w, the head's item 2; its re-run measures every other lever): every cell whose archetype
-  is not `flat` (36 of the 48), and every later row that can read one, is costed at **the most expensive measured
-  cell's per-unit rate in Q-297a's re-run, per arm, times a margin of 1.5**, in place of a per-phase ratio -- a
-  declared conservative stand-in, never lowered after a look. **The re-check, before the screen runs:** once the
-  screen reads per-phase w (the head's item 2), one per-phase cell's cost rows are measured (cost rows only, no
-  outcome, under F-13's pilot role as Q-297a's are), every row is recomputed by the same complete formula with the
-  measured ratio in place of the stand-in, and the staged fallback's rule is applied to those totals against the
-  40-hour and 48-hour lines; a crossing that F1 and F2 cannot cure goes to the operator under E-326 before the screen
-  runs.
+- **Q-297a's measured costs, filled by the rule below** (Q-297a's re-run `q297_pilot_cost_r2`,
+  `results/q297_pilot_cost_r2.csv`, raw sha256 `e5d07eb5ce0178289f5f781e46e46022d9b7ad1120d0c5c7f74f2ca41c183201`,
+  E-411; every figure here computed from that file and r10's by `tests/test_combined_survey_draft.py` (`_filled_rates`,
+  `_cost(filled=True)`), never typed): per arm, design / real, the control cell's per-unit rate 0.304 / 0.469 seconds;
+  the ratios against it -- the five-session schedule (`five`) 1.302 / 1.410, the election (`dll`) 1.128 / 1.123, A17
+  (`a17`) 1.110 / 1.152 -- and `rl3`'s against its twin `ny_p14`, the cell that differs from it in T1 alone, 0.580 /
+  0.566; the per-phase stand-in 1.5 x the most expensive measured cell's rate (`five` in both arms) = 0.594 / 0.991
+  seconds a unit; **at the filled rates** S is 94.38 hours serial, T(1) 94.73 hours, T(2) 47.63 hours, I(2) 8.20 hours
+  and the chain 55.84 hours; F1 saves 12.18 hours serial (T(2) then 41.54 hours, the chain 49.75 hours) and F2 a further
+  15.48 hours serial (T(2) then 33.80 hours, the chain 42.01 hours). **At Q-297a's filled rates F1 and F2 are both in
+  force**. Applied as follows: the 12 `flat` cells at r10's rates times their ratios, the 36 others at the stand-in,
+  every later row at the largest rate among the cells it can read (the stand-in), the `rl3` probes at `rl3`'s ratio,
+  P-14e and P-16e at the election's design-arm ratio (no baseline arm was re-timed per lever), A3 `one`'s ratio
+  (`a3one`) applied to no cell (the rule names it for none; a bound), t, W and the heavy checks r10's. **The rule, fixed
+  now:** each new lever's measured per-unit cost ratio against the extended pilot's own control cell (the r10 design
+  re-timed in the same run), per arm (design, real, baselines); a cell's per-unit rate is r10's rate times the product
+  of its levers' ratios (the five-session schedule's, the per-phase w's where the archetype is not `flat`, the
+  election's where A14 is `elected`, A17's where the setting is 2; `rl3`'s for the `rl3` probes; the election's for
+  P-14e and P-16e); the screen's rows summed over the 48 cells at their own rates, every later row at the largest rate
+  among the cells it can read (a bound); **every row of the table above recomputed by the same complete formula**, T(1),
+  T(2), I(2) and the chain with it, the staged fallback's rule applied to those totals, and the test's figures moved to
+  them in the pinning row's commit. **The per-phase cells' stand-in** (Q-297a's first clean run failed at its per-phase
+  cell: `survey_screen.route_table_keys` refuses a per-phase table, Q-203c m-2, so a per-phase rate cannot be measured
+  until the screen reads per-phase w, the head's item 2; its re-run measures every other lever): every cell whose
+  archetype is not `flat` (36 of the 48), and every later row that can read one, is costed at **the most expensive
+  measured cell's per-unit rate in Q-297a's re-run, per arm, times a margin of 1.5**, in place of a per-phase ratio -- a
+  declared conservative stand-in, never lowered after a look. **The re-check, before the screen runs:** once the screen
+  reads per-phase w (the head's item 2), one per-phase cell's cost rows are measured (cost rows only, no outcome, under
+  F-13's pilot role as Q-297a's are), every row is recomputed by the same complete formula with the measured ratio in
+  place of the stand-in, and the staged fallback's rule is applied to those totals against the 40-hour and 48-hour
+  lines; a crossing that F1 and F2 cannot cure goes to the operator under E-326 before the screen runs.
 - **The staged fallback, in this order, applied to the totals above and again to Q-297a's** (E-333: a redesign before
   any escalation; each a declared option, chosen by the arithmetic alone, never by a reading): a step is in force when
   the totals before it put T(2) above 40 hours or the chain above 48. **(F1) the real path from the deciding size

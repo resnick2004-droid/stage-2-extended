@@ -15,7 +15,10 @@ funded dollars, its seed block and its never-lines, read from the text alone (F-
 * **The cost (section 6, E-333, E-411 (3), E-412 (2)):** every arm's hours, S, T(1), T(2), I(2), the chain and the
   fallbacks' savings recomputed from `results/f13_pilot_cost_r10.csv` by the formulas the text writes (every real-path
   term at h_m = (1 + 1/m) / 2: the as-traded half on one lane), each within 0.005 hours of the text; the per-lane
-  case (item 19's test failing) still fits under a declared fallback; **every arm the text reads has a row** (each size's design and baseline arms, zero-edge and real path,
+  case (item 19's test failing) still fits under a declared fallback; **Q-297a's fill** (the coordinator's, not a
+  fix round): the placeholder filled from `results/q297_pilot_cost_r2.csv` by section 6's rule -- the levers' ratios,
+  the per-phase stand-in, S, T(1), T(2), I(2), the chain, F1's and F2's savings and their state -- each recomputed
+  here and held to the text, with planted figures found; **every arm the text reads has a row** (each size's design and baseline arms, zero-edge and real path,
   the probes, the stresses, the pre-gate reading) and no row lacks a formula; the staged fallback's selection the
   arithmetic's; the cost file's raw sha256 the cited one; planted figures, a planted extra arm and a dropped arm are
   found.
@@ -76,8 +79,10 @@ _PREFIX = 2026 * 1000 + 370
 SEED_BLOCK = tuple(_PREFIX * 10 + i for i in range(10))
 #: the files allowed to hold a literal of the block: the declaration only (the build's seed module joins at the build)
 DECLARED_USES: tuple[str, ...] = ("prereg/DRAFT_F-XX_combined_survey.md",)
-#: the review that quotes the block (its m-1), drawing nothing from it: allowed by name, never as a use
-QUOTED_USES: tuple[str, ...] = ("docs/reviews/COMBINED_DRAFT_REDTEAM_2026-12-12.md",)
+#: the documents that quote the block, drawing nothing from it: allowed by name, never as a use -- the red team's
+#: first read (its m-1) and the lead's fix-1 brief (its item 9 names the reserved ninth seed; on master at 004cd06)
+QUOTED_USES: tuple[str, ...] = ("docs/reviews/COMBINED_DRAFT_REDTEAM_2026-12-12.md",
+                                "docs/briefs/Q-297_fix1_2026-12-12.md")
 #: the files the fold finds the block's arithmetic in: this test only
 DERIVED_USES: tuple[str, ...] = (THIS,)
 
@@ -158,8 +163,7 @@ def test_the_text_carries_the_templates_headings_in_order(text: str) -> None:
     assert got == want, (got, want)
     assert re.search(r"^" + re.escape(MARK) + r"$", text, flags=re.M)
     assert MARK_HT not in text
-    assert "<...> (awaiting" in _section(text, 6) and "Q-297a" in _section(text, 6)   # the lead's placeholder
-    assert text.count("<...>") == 1, "Q-297a's is the one placeholder left (section 9's H3-D placeholder withdrawn)"
+    assert text.count("<...>") == 0, "Q-297a's placeholder, the last, is filled (section 6)"
 
 
 #: every finding of the first read (the red team's and the challenger's), each answered in the head's table
@@ -370,14 +374,53 @@ def test_the_count_check_finds_a_planted_miscount(text: str) -> None:
 # ------------------------------------------------------------------------------------------------ the cost
 
 
-def _cost(broadcast: bool = True) -> dict[str, float]:
-    """Every arm's seconds by section 6's formulas, from r10's rows; the totals and the staged fallback's figures.
-    `broadcast` (E-412 (2)): the real path's `as_traded` half computed on one lane of the m a start (h_m), else
-    every lane (h_m = 1, the case the head's item 19 test failing leaves)."""
+def _rows(path: Path) -> dict[tuple[str, str, str], float | None]:
     rows = {}
-    with COST_FILE.open(encoding="utf-8", newline="") as f:
+    with path.open(encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
             rows[(r["kind"], r["label"], r["metric"])] = float(r["value"]) if r["value"] else None
+    return rows
+
+
+#: Q-297a's re-run (E-411): the file section 6's placeholder is filled from, by the rule written there
+FILL_FILE = ROOT / "results" / "q297_pilot_cost_r2.csv"
+FILL_RAW_SHA = "e5d07eb5ce0178289f5f781e46e46022d9b7ad1120d0c5c7f74f2ca41c183201"
+#: the per-phase stand-in's margin over the most expensive measured cell (section 6, the lead's fix-1 addition)
+STAND_IN_MARGIN = 1.5
+#: the measured cells of Q-297a's re-run (its manifest's `cells`; `phase_w` refused at the screen, unmeasured)
+FILL_CELLS = ("control", "a3one", "dll", "a17", "rl3", "ny_p14", "five", "control_end")
+ARCHETYPES = ("flat", "table", "wide_eval", "flat_open")
+
+
+def _filled_rates() -> dict[str, dict[str, float | str]]:
+    """Section 6's rule on Q-297a's rows, per arm (design, real): each lever's per-unit ratio against the pilot's own
+    control cell (`five`, `dll`, `a17`); `rl3`'s against its twin `ny_p14` (the cell that differs from it in T1
+    alone); the per-phase stand-in, the most expensive measured cell's per-unit rate times the margin."""
+    q = _rows(FILL_FILE)
+
+    def pu(arm: str, cell: str) -> float:
+        label = f"{arm}:screen:{cell}"
+        return q[("call", label, "wall_s")] / q[("call", label, "units")]
+
+    out = {}
+    for arm in ("design", "real"):
+        ctl = pu(arm, "control")
+        top = max(FILL_CELLS, key=lambda c: pu(arm, c))
+        out[arm] = {"five": pu(arm, "five") / ctl, "dll": pu(arm, "dll") / ctl, "a17": pu(arm, "a17") / ctl,
+                    "rl3": pu(arm, "rl3") / pu(arm, "ny_p14"), "control": ctl, "costliest": top,
+                    "stand_in": STAND_IN_MARGIN * pu(arm, top)}
+    return out
+
+
+def _cost(broadcast: bool = True, filled: bool = False) -> dict[str, float]:
+    """Every arm's seconds by section 6's formulas, from r10's rows; the totals and the staged fallback's figures.
+    `broadcast` (E-412 (2)): the real path's `as_traded` half computed on one lane of the m a start (h_m), else
+    every lane (h_m = 1, the case the head's item 19 test failing leaves). `filled`: section 6's Q-297a rule -- each
+    cell at r10's rate times its levers' ratios (the 12 `flat` cells) or at the per-phase stand-in (the 36 others),
+    every later row at the largest rate among the cells it can read, the `rl3` probes at `rl3`'s ratio, P-14e and
+    P-16e at the election's (the design arm's: no baseline arm was re-timed per lever); t, W and the heavy checks
+    r10's."""
+    rows = _rows(COST_FILE)
 
     def pu(label: str) -> float:
         return rows[("call", label, "wall_s")] / rows[("call", label, "units")]
@@ -399,20 +442,51 @@ def _cost(broadcast: bool = True) -> dict[str, float]:
         return (1 + 1 / m) / 2 if broadcast else 1.0
 
     h_s, h_d, h_r = h(SEEDS_SCREEN), h(SEEDS_DECIDING), h(SEEDS_REREAD)
+    ratio_s, ratio_d = r_s / d_s, r_d / d_d                 # a baseline's real path at its zero-edge rate times r / d
+    if filled:
+        fr = _filled_rates()
+        fd, fq = fr["design"], fr["real"]
+        cells = []
+        for arch in ARCHETYPES:
+            for _risk in range(3):
+                for elected in (False, True):
+                    for setting2 in (False, True):
+                        if arch != "flat":
+                            cells.append((fd["stand_in"], fq["stand_in"]))
+                            continue
+                        dc, rc = d_s * fd["five"], r_s * fq["five"]
+                        if elected:
+                            dc, rc = dc * fd["dll"], rc * fq["dll"]
+                        if setting2:
+                            dc, rc = dc * fd["a17"], rc * fq["a17"]
+                        cells.append((dc, rc))
+        assert len(cells) == G
+        # every later row: the largest rate among the cells it can read -- the screen's, and the `flat` cells' own
+        # at r10's deciding rate (the stand-in is a screen-measured rate, so both are taken and the larger kept)
+        flat_top_d = d_d * fd["five"] * fd["dll"] * fd["a17"]
+        flat_top_r = r_d * fq["five"] * fq["dll"] * fq["a17"]
+        d_d = max(max(c[0] for c in cells), flat_top_d)
+        r_d = max(max(c[1] for c in cells), flat_top_r)
+        rho_d, rho_r = fd["rl3"], fq["rl3"]
+        beta_s = b_s * (N_BASELINES_TIMED + 2 * fd["dll"]) / N_BASELINES_TIMED
+        beta_d = b_d * (N_BASELINES_TIMED + 2 * fd["dll"]) / N_BASELINES_TIMED
+    else:
+        cells = [(d_s, r_s)] * G
+        rho_d = rho_r = 1.0
     arms = {
-        "the screen: the cells": G * (t + u_s * d_s),
-        "the screen: the cells' real paths": G * u_s * r_s * h_s,
+        "the screen: the cells": sum(t + u_s * dc for dc, _ in cells),
+        "the screen: the cells' real paths": sum(u_s * rc * h_s for _, rc in cells),
         "the screen: the baselines": u_s * beta_s,
-        "the screen: the baselines' real paths": u_s * beta_s * (r_s / d_s) * h_s,
+        "the screen: the baselines' real paths": u_s * beta_s * ratio_s * h_s,
         "the deciding size: the promoted cells": M * u_d * d_d,
         "the deciding size: their real paths": M * u_d * r_d * h_d,
         "the deciding size: the baselines": u_d * beta_d,
-        "the deciding size: the baselines' real paths": u_d * beta_d * (r_d / d_d) * h_d,
+        "the deciding size: the baselines' real paths": u_d * beta_d * ratio_d * h_d,
         "the re-read: the candidates": C * u_r * d_d,
         "the re-read: their real paths": C * u_r * r_d * h_r,
         "the re-read: the baselines": u_r * beta_d,
-        "the re-read: the baselines' real paths": u_r * beta_d * (r_d / d_d) * h_r,
-        "the `rl3` probes": C * (t + u_r * (d_d + r_d * h_r)),
+        "the re-read: the baselines' real paths": u_r * beta_d * ratio_d * h_r,
+        "the `rl3` probes": C * (t + u_r * (d_d * rho_d + r_d * rho_r * h_r)),
         "the latency probes": C * 2 * (t + u_r * (d_d + r_d * h_r)),
         "the plateau": C * N_PLATEAU * (t + u_p * d_d) + u_p * beta_d,
         "the stress arms": C * 2 * u_d * d_d,
@@ -431,8 +505,9 @@ def _cost(broadcast: bool = True) -> dict[str, float]:
     checks = [w_, n10 * HA.H4_J * b_d, (n_i + 2) * (t + u_s * d_s), (n_c + 2) * t, 5 * RR.MAP_K_POINTS * t,
               arms[PRE_GATE]]
     i2 = sum(v / 2 + w_ * (2 + 3) / 2 for v in checks) / 3600
-    f1 = (G * u_s * r_s + u_s * beta_s * r_s / d_s) * h_s
-    f2 = C * PROBES * (u_r * (d_d + r_d * h_r) - u_d * (d_d + r_d * h_d))
+    f1 = arms["the screen: the cells' real paths"] + arms["the screen: the baselines' real paths"]
+    f2 = C * ((u_r * (d_d * rho_d + r_d * rho_r * h_r) - u_d * (d_d * rho_d + r_d * rho_r * h_d))
+              + (PROBES - 1) * (u_r * (d_d + r_d * h_r) - u_d * (d_d + r_d * h_d)))
     out = {f"arm:{k}": v / 3600 for k, v in arms.items()}
     out.update({"S": s / 3600, "T1": tw(s, 1), "T2": tw(s, 2), "I2": i2, "chain": tw(s, 2) + i2,
                 "F1": f1 / 3600, "T2_F1": tw(s - f1, 2), "chain_F1": tw(s - f1, 2) + i2,
@@ -512,6 +587,55 @@ def cost_problems(t: str) -> list[str]:
         if want not in flat:
             out.append(f"section 6 lacks {want!r}")
     return out
+
+
+def _fill_text() -> str:
+    """Section 6's filled Q-297a sentence, its figures formatted from the files (the one source of the text's
+    figures: the text holds exactly this)."""
+    fr, c = _filled_rates(), _cost(filled=True)
+    fd, fq = fr["design"], fr["real"]
+    assert fd["costliest"] == fq["costliest"]
+    f1_on = _over(c, "T2", "chain")
+    f2_on = f1_on and _over(c, "T2_F1", "chain_F1")
+    state = ("F1 and F2 are both in force" if f2_on else "F1 is in force and F2 is not" if f1_on
+             else "neither F1 nor F2 is in force")
+
+    def pair(k: str) -> str:
+        return f"{fd[k]:.3f} / {fq[k]:.3f}"
+
+    return (f"per arm, design / real, the control cell's per-unit rate {pair('control')} seconds; the ratios against "
+            f"it -- the five-session schedule (`five`) {pair('five')}, the election (`dll`) {pair('dll')}, A17 "
+            f"(`a17`) {pair('a17')} -- and `rl3`'s against its twin `ny_p14`, the cell that differs from it in T1 "
+            f"alone, {pair('rl3')}; the per-phase stand-in {STAND_IN_MARGIN:g} x the most expensive measured cell's "
+            f"rate (`{fd['costliest']}` in both arms) = {pair('stand_in')} seconds a unit; "
+            f"**at the filled rates** S is {c['S']:.2f} hours serial, T(1) {c['T1']:.2f} hours, T(2) {c['T2']:.2f} "
+            f"hours, I(2) {c['I2']:.2f} hours and the chain {c['chain']:.2f} hours; F1 saves {c['F1']:.2f} hours "
+            f"serial (T(2) then {c['T2_F1']:.2f} hours, the chain {c['chain_F1']:.2f} hours) and F2 a further "
+            f"{c['F2']:.2f} hours serial (T(2) then {c['T2_F1F2']:.2f} hours, the chain {c['chain_F1F2']:.2f} "
+            f"hours). **At Q-297a's filled rates {state}**")
+
+
+def test_the_q297a_fill_is_the_files_arithmetic(text: str) -> None:
+    """The coordinator's fill (not a fix round): section 6's placeholder filled from Q-297a's re-run by the declared
+    rule; every figure the text gives recomputed here, the fallback's state the arithmetic's."""
+    assert hashlib.sha256(FILL_FILE.read_bytes()).hexdigest() == FILL_RAW_SHA
+    flat = _flat(_section(text, 6))
+    assert "<...>" not in text, "the placeholder is filled"
+    assert FILL_RAW_SHA in flat and "`results/q297_pilot_cost_r2.csv`" in flat
+    assert _fill_text() in flat
+    c = _cost(filled=True)
+    assert c["T2_F1F2"] < c["T2_F1"] < c["T2"]
+    # the plan the arithmetic selects at the filled rates fits both lines (else the text is re-declared, section 6)
+    assert not _over(c, "T2", "chain") or not _over(c, "T2_F1", "chain_F1") or not _over(c, "T2_F1F2", "chain_F1F2")
+
+
+def test_the_fill_check_finds_a_planted_figure(text: str) -> None:
+    for pat, new in ((r"S\s+is\s+\d+\.\d\d\s+hours\s+serial", "S is 1.00 hours serial"),
+                     (r"At\s+Q-297a's\s+filled\s+rates\s+[^*]+\*\*", "At Q-297a's filled rates F1 is not needed**")):
+        planted, n = re.subn(pat, new, text)
+        assert n == 1, pat
+        with pytest.raises(AssertionError):
+            test_the_q297a_fill_is_the_files_arithmetic(planted)
 
 
 def test_the_cost_projection_is_the_files_arithmetic(text: str) -> None:
