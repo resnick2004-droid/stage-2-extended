@@ -408,6 +408,7 @@ def _filled_rates() -> dict[str, dict[str, float | str]]:
         top = max(FILL_CELLS, key=lambda c: pu(arm, c))
         out[arm] = {"five": pu(arm, "five") / ctl, "dll": pu(arm, "dll") / ctl, "a17": pu(arm, "a17") / ctl,
                     "rl3": pu(arm, "rl3") / pu(arm, "ny_p14"), "control": ctl, "costliest": top,
+                    "drift": 1 - pu(arm, "control_end") / ctl,
                     "stand_in": STAND_IN_MARGIN * pu(arm, top)}
     return out
 
@@ -613,6 +614,59 @@ def _fill_text() -> str:
             f"serial (T(2) then {c['T2_F1']:.2f} hours, the chain {c['chain_F1']:.2f} hours) and F2 a further "
             f"{c['F2']:.2f} hours serial (T(2) then {c['T2_F1F2']:.2f} hours, the chain {c['chain_F1F2']:.2f} "
             f"hours). **At Q-297a's filled rates {state}**")
+
+
+def _fill_notes() -> dict[str, str]:
+    """The final read's f-3 to f-5 (minor; not a fix round), each sentence's figures formatted from the files here."""
+    fr, rows = _filled_rates(), _rows(COST_FILE)
+    fd, fq = fr["design"], fr["real"]
+
+    def pu(label: str) -> float:
+        return rows[("call", label, "wall_s")] / rows[("call", label, "units")]
+
+    # f-4: the costliest composed `flat` cell (r10's screen rate x `five` x `dll` x `a17`) against the stand-in
+    flat_d = pu("design:screen") * fd["five"] * fd["dll"] * fd["a17"]
+    flat_r = pu("real:screen") * fq["five"] * fq["dll"] * fq["a17"]
+    # f-3: item 19 failing (every h_m = 1) at the filled rates, after F1 and F2
+    lane = _cost(broadcast=False, filled=True)
+    crossed = lane["T2_F1F2"] > COST_LINE_H and lane["chain_F1F2"] > CHAIN_LINE_H
+    f3 = (f"**Item 19 is now a feasibility condition** of this text as written: at Q-297a's filled rates with every "
+          f"h_m = 1 (its bit-identity test failing), after F1 and F2 T(2) is {lane['T2_F1F2']:.2f} hours and the chain "
+          f"{lane['chain_F1F2']:.2f} hours, "
+          + ("both over their lines, so a failed item 19 re-declares the text before the screen (the staged "
+             "fallback's last clause)" if crossed else "not both over their lines"))
+    f4 = (f"**The stand-in's margin is thin:** it sits {100 * (fd['stand_in'] / flat_d - 1):.1f} % / "
+          f"{100 * (fq['stand_in'] / flat_r - 1):.1f} % (design / real) above the costliest composed `flat` cell "
+          f"(r10's screen rate x `five` x `dll` x `a17`, {flat_d:.3f} / {flat_r:.3f} seconds a unit), so the 36 "
+          f"per-phase cells carry almost no per-phase premium; **the per-phase re-check below, not the margin, is "
+          f"what bounds them**")
+    f5 = (f"its first timing, the cell `control`, is the divisor, never `control_end`, whose drift "
+          f"({100 * fd['drift']:.1f} % / {100 * fq['drift']:.1f} %, design / real) is printed beside as the timing "
+          f"noise")
+    return {"f-3": f3, "f-4": f4, "f-5": f5, "crossed": str(crossed)}
+
+
+#: the final read's f-1 and f-2: the sentences the fill made stale, re-stated (each checked by its text)
+STALE_FIXED = (
+    (10, "**unless section 6's F1 is in force, as it is at Q-297a's filled rates, where F1 and F2 are both in force"),
+    (10, "under F2, the probes at the deciding size"),
+    (16, "| F1 and F2 in force at Q-297a's filled rates, by the arithmetic (E-333); the `as_traded` reading on one lane |"),
+    (6, "**Under F2** (in force at Q-297a's filled rates) the probes read the deciding size's indices 0 to 15"),
+    (6, "conditions (ii) to (iv) are then read on the selection's seeds and printed with the winner's-curse label"),
+    (6, "the finalist's keep and its place in the fixed sequence's order stay the reference's re-read readings"),
+)
+
+
+def test_the_final_reads_minor_findings_are_answered(text: str) -> None:
+    notes = _fill_notes()
+    assert notes["crossed"] == "True", "f-3: the per-lane case at the filled rates no longer crosses; re-state it"
+    s6 = _flat(_section(text, 6))
+    for k in ("f-3", "f-4", "f-5"):
+        assert notes[k] in s6, k
+    for n, want in STALE_FIXED:
+        assert want in _flat(_section(text, n)), (n, want)
+    assert "which at r10's rates it does not:" not in _flat(_section(text, 10))
+    assert "| neither F1 nor F2 in force;" not in _section(text, 16)
 
 
 def test_the_q297a_fill_is_the_files_arithmetic(text: str) -> None:

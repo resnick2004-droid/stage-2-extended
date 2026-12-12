@@ -773,18 +773,22 @@ data not yet read (a purchase or the operator's setup).
   no plateau; the held-out test bounds the verdict.
 - **The probes and their adoption rule** (E-372 (4), E-411 (1)), F-13 section 6's latency rule, adopted and extended to
   T1. Every finalist is read again **(a) with its NY AM component replaced by `rl3`** (section 3's T1 probe, the other
-  components unchanged), **then (b) with every `p14` component at L = 3, and at L = 2**, each a counted cell of the
-  role `probe:<finalist id>`, paired on the finalist's own re-read (indices 16 to 79, every 5th start), the design arm
-  with its real path, the baselines' re-read shared. **The rule:** a probe is adopted against its reference only when
-  (i) the paired composite difference exceeds delta\* at the point estimate **and** its one-sided check is above zero
-  at z = `wave42.RESOLVE_Z`; (ii) every limit's re-read point estimate is inside; (iii) the floors hold (for the `rl3`
-  probe, its resting component's pair-rule cap and its no-harm and as-traded floors included); (iv) it beats each
-  baseline of its comparison set at the point estimate; (v) its book and gate pass. **The order:** the `rl3` probe
-  against the finalist first; then the latency probes on the finalist as it then stands (on its `rl3` form if (a) was
-  adopted, so no carried design is one no probe read), L = 3 against L = 5, then L = 2 against the adopted one; the
-  finalist carries the adopted trigger and the last adopted L, else `p14` and 5; never below 2; a probe never reorders
-  the finalists. Under zero edge the `rl3` probe reads supply and timing; its real-path lift is reported beside with
-  section 10 (d)'s power.
+  components unchanged), **then (b) with every `p14` component at L = 3, and at L = 2**, each a counted cell of the role
+  `probe:<finalist id>`, paired on the finalist's own re-read (indices 16 to 79, every 5th start), the design arm with
+  its real path, the baselines' re-read shared. **The rule:** a probe is adopted against its reference only when (i) the
+  paired composite difference exceeds delta\* at the point estimate **and** its one-sided check is above zero at z =
+  `wave42.RESOLVE_Z`; (ii) every limit's re-read point estimate is inside; (iii) the floors hold (for the `rl3` probe,
+  its resting component's pair-rule cap and its no-harm and as-traded floors included); (iv) it beats each baseline of
+  its comparison set at the point estimate; (v) its book and gate pass. **The order:** the `rl3` probe against the
+  finalist first; then the latency probes on the finalist as it then stands (on its `rl3` form if (a) was adopted, so no
+  carried design is one no probe read), L = 3 against L = 5, then L = 2 against the adopted one; the finalist carries
+  the adopted trigger and the last adopted L, else `p14` and 5; never below 2; a probe never reorders the finalists.
+  **Under F2** (in force at Q-297a's filled rates) the probes read the deciding size's indices 0 to 15 on every 5th
+  start in place of the re-read's, paired on the finalist's deciding-size reading; an adopted variant's conditions (ii)
+  to (iv) are then read on the selection's seeds and printed with the winner's-curse label of the stress readings below
+  (the red team's m-10); the finalist's keep and its place in the fixed sequence's order stay the reference's re-read
+  readings (indices 16 to 79). Under zero edge the `rl3` probe reads supply and timing; its real-path lift is reported
+  beside with section 10 (d)'s power.
 - **The stress readings, beside, never deciding on the search years:** (a) **the fill and supply stress arms**
   `worse_1` and `missed_0.1` (`three_way_journey.ArmSpec(worse_ticks=1)`, `ArmSpec(missed_q=0.10)`, exactly as H4's
   runner reads them) on every finalist at the deciding size; the held-out stress floor runs this code (section 10
@@ -871,12 +875,19 @@ data not yet read (a purchase or the operator's setup).
   seconds a unit; **at the filled rates** S is 94.38 hours serial, T(1) 94.73 hours, T(2) 47.63 hours, I(2) 8.20 hours
   and the chain 55.84 hours; F1 saves 12.18 hours serial (T(2) then 41.54 hours, the chain 49.75 hours) and F2 a further
   15.48 hours serial (T(2) then 33.80 hours, the chain 42.01 hours). **At Q-297a's filled rates F1 and F2 are both in
-  force**. Applied as follows: the 12 `flat` cells at r10's rates times their ratios, the 36 others at the stand-in,
-  every later row at the largest rate among the cells it can read (the stand-in), the `rl3` probes at `rl3`'s ratio,
-  P-14e and P-16e at the election's design-arm ratio (no baseline arm was re-timed per lever), A3 `one`'s ratio
-  (`a3one`) applied to no cell (the rule names it for none; a bound), t, W and the heavy checks r10's. **The rule, fixed
-  now:** each new lever's measured per-unit cost ratio against the extended pilot's own control cell (the r10 design
-  re-timed in the same run), per arm (design, real, baselines); a cell's per-unit rate is r10's rate times the product
+  force**. **Item 19 is now a feasibility condition** of this text as written: at Q-297a's filled rates with every h_m =
+  1 (its bit-identity test failing), after F1 and F2 T(2) is 42.94 hours and the chain 51.15 hours, both over their
+  lines, so a failed item 19 re-declares the text before the screen (the staged fallback's last clause). **The
+  stand-in's margin is thin:** it sits 8.5 % / 3.7 % (design / real) above the costliest composed `flat` cell (r10's
+  screen rate x `five` x `dll` x `a17`, 0.548 / 0.956 seconds a unit), so the 36 per-phase cells carry almost no
+  per-phase premium; **the per-phase re-check below, not the margin, is what bounds them**. Applied as follows: the 12
+  `flat` cells at r10's rates times their ratios, the 36 others at the stand-in, every later row at the largest rate
+  among the cells it can read (the stand-in), the `rl3` probes at `rl3`'s ratio, P-14e and P-16e at the election's
+  design-arm ratio (no baseline arm was re-timed per lever), A3 `one`'s ratio (`a3one`) applied to no cell (the rule
+  names it for none; a bound), t, W and the heavy checks r10's. **The rule, fixed now:** each new lever's measured
+  per-unit cost ratio against the extended pilot's own control cell (the r10 design re-timed in the same run; its first
+  timing, the cell `control`, is the divisor, never `control_end`, whose drift (4.2 % / 1.0 %, design / real) is printed
+  beside as the timing noise), per arm (design, real, baselines); a cell's per-unit rate is r10's rate times the product
   of its levers' ratios (the five-session schedule's, the per-phase w's where the archetype is not `flat`, the
   election's where A14 is `elected`, A17's where the setting is 2; `rl3`'s for the `rl3` probes; the election's for
   P-14e and P-16e); the screen's rows summed over the 48 cells at their own rates, every later row at the largest rate
@@ -1095,22 +1106,21 @@ martingale-outcome reading for the finalist and every baseline alike.*
   - **(a) The primary pass line is unchanged:** the zero-edge structure (sections 5 and 8), the martingale-outcome
     reading deciding; nothing pinned moves.
   - **(b) Every design and every baseline scored on the real path, beside, on 2020-2023 whole:** every grid cell and
-    every baseline at the screen size (**unless section 6's F1 comes into force, which at r10's rates it does not:
-    the real path would then start at the deciding size**), every promoted cell at the deciding size, every
-    candidate, finalist and probe at the re-read, each on its real path (`AS_TRADED`: the trigger's own sides, no
-    redraw; computed on one lane and broadcast to every seed index once the head's item 19 shows it bit-identical,
-    E-412 (2)) beside its zero-edge reading, on
-    the same units: the real-path journey measures and composite, and per trade **the real win rate, the realised
-    reward-to-risk and the expectancy in R**, each **by phase** (the evaluation, the funded opening, the funded trades
-    after it), and **the predictive lift, real less zero-edge, paired on the same fills** -- F-13 section 10 (b)'s
-    definitions, adopted: per trade the real outcome in R less the zero-edge expectation of the same trade at its own
-    fill, room and costs by section 5's law (for a trade that can reach a forced flatten, R-10's exit-state
-    probabilities from sigma and T read before the fill), and the win-rate lift against P(net > 0) under that law,
-    never P(target) alone; every R outcome net, the gross beside. **The real path reads the search years whole**
+    every baseline at the screen size (**unless section 6's F1 is in force, as it is at Q-297a's filled rates, where F1
+    and F2 are both in force: the real path then starts at the deciding size**; at r10's rates, the history, it was
+    not), every promoted cell at the deciding size, every candidate, finalist and probe at the re-read (under F2, the
+    probes at the deciding size, section 6), each on its real path (`AS_TRADED`: the trigger's own sides, no redraw;
+    computed on one lane and broadcast to every seed index once the head's item 19 shows it bit-identical, E-412 (2))
+    beside its zero-edge reading, on the same units: the real-path journey measures and composite, and per trade **the
+    real win rate, the realised reward-to-risk and the expectancy in R**, each **by phase** (the evaluation, the funded
+    opening, the funded trades after it), and **the predictive lift, real less zero-edge, paired on the same fills** --
+    F-13 section 10 (b)'s definitions, adopted: per trade the real outcome in R less the zero-edge expectation of the
+    same trade at its own fill, room and costs by section 5's law (for a trade that can reach a forced flatten, R-10's
+    exit-state probabilities from sigma and T read before the fill), and the win-rate lift against P(net > 0) under that
+    law, never P(target) alone; every R outcome net, the gross beside. **The real path reads the search years whole**
     (E-410 (1)): its block is 2020-01-02 to 2023-12-29, the horizon embargo at that end; F-13's 2020-2021 restriction
-    and its 2022-2023 refusals are removed for this family (the head's item 10). The six baselines' real paths are
-    read at each size the real path is read at, and reported beside every design there (each a row of section 6's
-    cost).
+    and its 2022-2023 refusals are removed for this family (the head's item 10). The six baselines' real paths are read
+    at each size the real path is read at, and reported beside every design there (each a row of section 6's cost).
   - **(c) The order:** the finalists are ordered for the fixed sequence and shown to the user by the real-path
     composite at the re-read (section 7), best first, ties by the zero-edge composite, then by cell id; the screen's
     map is shown in the same way at the size its real path is first read. It is an order, never a cut. **What the
@@ -1344,7 +1354,7 @@ chosen blind (E-207 (2)); anything added after this search's own reading is expl
 | a paid account's dollars the table's leaf at its own state, its R not read | no reading: the registered table read as config and the red team's n-2 | the lead's ruling (E-412 (3)); "its leaf" read at the account's live state and the leaf's R left to S2, this draft's author's reading (for the lead) | E-412 (3) |
 | the post-window fill only on a bar that trades the level | no reading: the red team's n-3 | the lead's ruling | E-412 (4) |
 | the best-day prints and the equal-winning-day pairing | no reading: the verified rule (8284208) and the engine's code | the lead | E-411 (7) |
-| neither F1 nor F2 in force; the `as_traded` reading on one lane | the recomputed cost arithmetic from r10's cost rows only, and a reading of `three_way_baseline`'s code (no outcome) | the declared rule, by arithmetic; the lead (E-333) | E-411 (3), E-412 (2) |
+| F1 and F2 in force at Q-297a's filled rates, by the arithmetic (E-333); the `as_traded` reading on one lane | the recomputed cost arithmetic from r10's and Q-297a's cost rows only (at r10's rates neither was in force, kept as history), and a reading of `three_way_baseline`'s code (no outcome) | the declared rule, by arithmetic; the lead (E-333) | E-411 (3), E-412 (2) |
 | setting 2 (`longest_waiting`, `floor_target`) | no reading: the built levels and E-405 (3)'s ruling | this draft (for the lead's ruling) | E-410 (5) |
 | the schedule all five, k at the central level at w_ref, one stop band | no outcome reading: E-410 (6), F-13's rules, the stop band's arithmetic | this draft (for the lead's ruling) | E-410 (6) |
 | the sizes and strides | the r10 pilot's cost rows only | the lead (F-13's, E-331 (1)) | E-410 (8) |
