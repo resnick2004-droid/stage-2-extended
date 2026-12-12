@@ -449,7 +449,8 @@ def _working_hits(base: Path) -> set[str]:
 #: lead's addendum): the bounded pilot's rerun `f13-pilot-r10` (`--result f13_pilot_cost_r10`) is a second declared use
 #: of the pilot role's seed, by its exact path, under the same conditions; a later rerun is declared by its own path.
 MANIFEST_USES = {"results/f13_pilot_cost.csv.manifest.json": "pilot",
-                 "results/f13_pilot_cost_r10.csv.manifest.json": "pilot"}
+                 "results/f13_pilot_cost_r10.csv.manifest.json": "pilot",
+                 "results/q297_pilot_cost_r2.csv.manifest.json": "pilot"}  # E-411: Q-297a's cost pilot, the same role
 
 
 def _role_seed(role: str) -> int:
@@ -535,7 +536,8 @@ def test_only_the_declared_manifest_may_carry_its_roles_seed(tmp_path: Path) -> 
     pilot, other = _role_seed("pilot"), F13_BLOCK[ROLES.index("SEED-2")]
     rel = next(iter(MANIFEST_USES))
     r10, r11 = "results/f13_pilot_cost_r10.csv.manifest.json", "results/f13_pilot_cost_r11.csv.manifest.json"
-    assert MANIFEST_USES == {rel: "pilot", r10: "pilot"}                    # the two declared uses, nothing wider
+    q2 = "results/q297_pilot_cost_r2.csv.manifest.json"                     # E-411: Q-297a's cost pilot, the same role
+    assert MANIFEST_USES == {rel: "pilot", r10: "pilot", q2: "pilot"}       # the three declared uses, nothing wider
     cases = {
         "declared": (rel, {"seed": pilot, "parameters": {"role": "survey_topstep_pilot"}}, True),
         "another results manifest": ("results/f13_other.csv.manifest.json", {"seed": pilot}, False),
@@ -547,6 +549,11 @@ def test_only_the_declared_manifest_may_carry_its_roles_seed(tmp_path: Path) -> 
         "r10 the seed twice": (r10, {"seed": pilot, "parameters": {"again": pilot}}, False),
         "r10 not the seed field": (r10, {"seed": None, "parameters": {"s": pilot}}, False),
         "r11 undeclared": (r11, {"seed": pilot, "parameters": {"role": "survey_topstep_pilot"}}, False),
+        "q297 r2 declared": (q2, {"seed": pilot, "parameters": {"role": "survey_topstep_pilot"}}, True),
+        "q297 r2 another role's seed": (q2, {"seed": other}, False),
+        "q297 r2 the seed twice": (q2, {"seed": pilot, "parameters": {"again": pilot}}, False),
+        "q297 r2 not the seed field": (q2, {"seed": None, "parameters": {"s": pilot}}, False),
+        "q297 r1 undeclared": ("results/q297_pilot_cost_r1.csv.manifest.json", {"seed": pilot}, False),
     }
     for name, (path, body, allowed) in cases.items():
         repo = tmp_path / name.replace(" ", "_").replace("'", "")
