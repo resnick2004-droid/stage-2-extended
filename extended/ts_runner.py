@@ -19,7 +19,8 @@ recompute, stage C under `ts_rank`, the short list in its own file) -- against t
 * `context(trigger, day, i)` -- the day's `triggers.DayContext` (the void calendar through `triggers.context_for`, and
   section 5's news windows); production: `extended.ts_news` (E-383's calendars and E-387 (1)'s blocks, Q-294b);
 * `caps()` (`lever_space.stop_caps()`), `fee(stop)` (Stage 2's `atlas_a3.fee_by_stop`, the `assumed` profile) and
-  `rank_sessions()` (the ranking years' calendar sessions, for stage A's supply ceiling).
+  `rank_sessions()` (the ranking years' calendar sessions -- the stored trading days, a closure skipped (Q-294c) --
+  for stage A's supply ceiling).
 
 **Stage A** (section 11, before any excess is read): per S1 session, lo and hi of k by `s1_range`'s rule on the
 choice years' population (`k_bounds`, `k_range` at `SHARE`, the caps), k_1 = lo^(2/3) hi^(1/3), k_2 = lo^(1/3)
@@ -275,15 +276,28 @@ def _prod_context(trigger: Any, day: str, i: int) -> T.DayContext:
     return NW.context(trigger, src, day, int(i), cal)
 
 
-def _prod_rank_sessions() -> int:
-    from extended import day_calendar as DC
-    from extended import lever_space as LS
+def _prod_rank_sessions(src: Any = None, start: str | None = None, end: str | None = None) -> int:
+    """Stage A's supply ceiling's session count (section 11: "the ranking years' calendar sessions"): the stored
+    trading days from `start` to `end` (default `RANK_START` to `RANK_END`) that are neither an FOMC statement day nor
+    a day-wide void (`day_calendar.day_flags`). **Q-294c**: a date the calendar's sources do not hold (`Sources.days`)
+    inside the search years is not a session and is skipped -- run 1 (f15-run1) died asking about Good Friday
+    2022-04-15, a weekday the exchange did not open, when this walked weekdays; any other date is asked, so a held-out
+    day raises `HeldOutDay`, a confirmation-window day `ConfirmationDay`, a date before the search years `KeyError`.
+    `src` is a test's (default `day_calendar.load_sources()`)."""
+    from datetime import timedelta
 
-    src = DC.load_sources()
+    from extended import day_calendar as DC
+
+    src = DC.load_sources() if src is None else src
+    stored = frozenset(src.days)
+    d = date.fromisoformat(str(TSS.RANK_START if start is None else start))
+    z = date.fromisoformat(str(TSS.RANK_END if end is None else end))
     n = 0
-    for d in LS.trading_dates(date.fromisoformat(TSS.RANK_START), date.fromisoformat(TSS.RANK_END)):
-        f = DC.day_flags(src, "NQ", d)
-        n += int(not (f.fomc or f.void))
+    while d <= z:
+        if not (DC.SEARCH_START <= d <= DC.SEARCH_END and d not in stored):     # a closure is not a session
+            f = DC.day_flags(src, "NQ", d)
+            n += int(not (f.fomc or f.void))
+        d += timedelta(days=1)
     return n
 
 
