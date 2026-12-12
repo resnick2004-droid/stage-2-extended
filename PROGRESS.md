@@ -337,3 +337,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-11: F-15's calibration passed, audited holds with caveats (E-404); Q-294b building in wt-features; Q-282 building in wt-levels.
 - 2026-12-11: Q-282 merged (the DLL election; red team stands with readings; four latent minors carried into the combined survey's build) (E-405).
 - 2026-12-11: Q-294b merged after one BLOCK and two fix rounds (the ranking read's once rule across checkouts; k*(1) per lever session); F-15 run 1 next (E-406).
+- 2026-12-12: F-15 run 1 failed on Good Friday 2022-04-15 (a weekday walk); Q-294c merged (stored trading days only, sweep clean); run 1 again (E-407).
