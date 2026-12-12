@@ -1,0 +1,141 @@
+{
+  "columns": [
+    "kind",
+    "label",
+    "metric",
+    "value"
+  ],
+  "description": "Q-297a: the combined survey's per-unit cost pilot (one cell each of per-phase w, the daily loss limit, A17, rl3 and a five-session schedule beside r10's design); cost rows only, no outcome read",
+  "exploratory": false,
+  "git_commit": "6c4c7d4e8cb3d93dbb297fa4a5f579bc6ce701cc",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "cells": {
+      "a17": {
+        "changes": "A17 floor_target",
+        "design_id": "6ec03c5638110613"
+      },
+      "a3one": {
+        "changes": "A3 one",
+        "design_id": "bdaffd18fd23e1e2"
+      },
+      "control": {
+        "changes": "nothing (r10's design)",
+        "design_id": "a5559446d76ce4ed"
+      },
+      "control_end": {
+        "changes": "nothing (the control again, last)",
+        "design_id": "a5559446d76ce4ed"
+      },
+      "dll": {
+        "changes": "A14 elected",
+        "design_id": "9d6a16de78aedf69"
+      },
+      "five": {
+        "changes": "ny_am and ny_pm on, T1 p14",
+        "design_id": "83bd4bf2cebb73b3"
+      },
+      "ny_p14": {
+        "changes": "asia, evening, london off; ny_am on, T1 p14",
+        "design_id": "60e0a23ae58a437d"
+      },
+      "rl3": {
+        "changes": "asia, evening, london off; ny_am on, T1 rl3 (pd, fade, 14:30 CT)",
+        "design_id": "b21568d08db26dec"
+      }
+    },
+    "control_design_id": "a5559446d76ce4ed",
+    "control_source": "results/f13_pilot_cost_r10.csv.manifest.json",
+    "draft": "prereg/DRAFT_F-13_topstep_survey.md",
+    "plan": {
+      "baselines": {
+        "seeds": 16,
+        "starts": 17,
+        "units": 272
+      },
+      "cells": {
+        "a17": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "a3one": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "control": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "control_end": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "dll": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "five": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "ny_p14": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "rl3": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        }
+      },
+      "expected_wall_s": 3012.7572784999793,
+      "start_stride": 64,
+      "units": 2448,
+      "wall_limit_s": 10800.0
+    },
+    "result": "q297_pilot_cost_r2",
+    "stride": 64,
+    "task": "Q-297a",
+    "timers": [
+      "extended.survey_route.build:load",
+      "extended.survey_runner.prepare:load",
+      "extended.survey_route.AccountingDraw.__call__:draw",
+      "extended.survey_runner.run_unit:walk",
+      "extended.survey_route.route_simulate:walk",
+      "extended.survey_replay.simulate:walk",
+      "extended.survey_reading.positions_of:book",
+      "extended.survey_reading.news_log:book",
+      "extended.survey_reading.realised_counts:book",
+      "extended.survey_parts.news_add:book",
+      "extended.survey_reading.unit_rows:read",
+      "extended.survey_reading.matrices:read",
+      "extended.survey_replay.draws_for_window:setup",
+      "extended.survey_replay.causal_offered:setup"
+    ],
+    "timers_missing": []
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q297-pilot-2",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q297-pilot-2"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "q297_pilot_cost_r2.csv",
+  "rows": 477,
+  "script": "scripts/q297_pilot.py",
+  "seed": 20264518,
+  "sha256": "e5d07eb5ce0178289f5f781e46e46022d9b7ad1120d0c5c7f74f2ca41c183201",
+  "timestamp": "2026-12-12T18:35:24+00:00",
+  "variant_count": null
+}
