@@ -5,20 +5,24 @@ funded dollars, its seed block and its never-lines, read from the text alone (F-
 * **The form:** the design-search template's sixteen headings in order, its marker, the template's pinned LF sha256;
   the reader's `design_search_problems` empty (one market line, one firm line, one deciding-files line), with planted
   controls; every one of E-410's rulings mapped to a section; every finding of the first read (B-1 to B-4, m-1 to
-  m-13, C1 to C7) answered in the head's table; the gate this family's own, the H3-D draft named once, as no source.
+  m-13, C1 to C7) and of the re-read (R-1, n-1 to n-8, and E-412 (2)) answered in the head's tables; the power gate a
+  separate declaration (E-412 (1)) whose obligations section 9 states (R-1's world, the pass line's own coin stream,
+  D1 to D3 on their own keys, its price before its pin), the H3-D draft named once, as no source, `SEED-5` reserved.
 * **The count (section 13, E-410 (9) as E-411 (1) re-rules it):** each searched lever's level count read from section
   3's table and the text equals the product's factor, T1 fixed at `p14` with `rl3` a probe; `k_cells` =
   3 x 4 x 2 x 2 = 48 written as a product and a number in sections 0, 6 and 13; the probe bound 48 + 6 = 54; F-15's
   124 and F-14's 372 carried (each held to F-15's own pinned text), in all 550; a planted miscount is found.
-* **The cost (section 6, E-333, E-411 (3)):** every arm's hours, S, T(1), T(2), I(2), the chain and the fallbacks'
-  savings recomputed from `results/f13_pilot_cost_r10.csv` by the formulas the text writes, each within 0.005 hours
-  of the text; **every arm the text reads has a row** (each size's design and baseline arms, zero-edge and real path,
+* **The cost (section 6, E-333, E-411 (3), E-412 (2)):** every arm's hours, S, T(1), T(2), I(2), the chain and the
+  fallbacks' savings recomputed from `results/f13_pilot_cost_r10.csv` by the formulas the text writes (every real-path
+  term at h_m = (1 + 1/m) / 2: the as-traded half on one lane), each within 0.005 hours of the text; the per-lane
+  case (item 19's test failing) still fits under a declared fallback; **every arm the text reads has a row** (each size's design and baseline arms, zero-edge and real path,
   the probes, the stresses, the pre-gate reading) and no row lacks a formula; the staged fallback's selection the
   arithmetic's; the cost file's raw sha256 the cited one; planted figures, a planted extra arm and a dropped arm are
   found.
-* **The funded dollars and the archetypes (section 3, E-411 (2)):** S4's opening and after-opening dollars and R's
-  read from P-16's registered state table (the policy file at the LF sha256 the vendored `a3_brk30_cb20` fixes) at
-  the declared states, by walking its tiers, no outcome file read; the fresh legs equal `fv3_corrected_portfolio.yaml`'s;
+* **The funded dollars and the archetypes (section 3, E-411 (2), E-412 (3)):** S4's opening and after-opening dollars
+  and R's read from P-16's registered state table (the policy file at the LF sha256 the vendored `a3_brk30_cb20`
+  fixes) at the declared states, by walking its tiers, no outcome file read; the paid branch walked at every state the
+  first payout leaves, its leaves' dollars the text's; the fresh legs equal `fv3_corrected_portfolio.yaml`'s;
   the `table` archetype the registered R's; every archetype w a point of RD-05's grid; the risk levels' middle and
   low ends the stop band's Combine and funded rows; the best-day products and line; the lift's power figures.
 * **The seed block:** the text's only seed-shaped literals are section 12's ten rows, in order; no other declaration
@@ -97,8 +101,8 @@ G, M, C, N_PLATEAU, SEEDS_SCREEN, SEEDS_DECIDING, SEEDS_REREAD = 48, 8, 2, 3, 16
 N_BASELINES, N_BASELINES_TIMED = 6, 4
 STRIDE_SCREEN, STRIDE_DECIDING = 10, 5
 COST_LINE_H, CHAIN_LINE_H, TOL_H = 40.0, 48.0, 0.005
-#: the arm the text charges before the gate (in I, not in S)
-PRE_GATE = "before the gate: the pre-gate baseline reading"
+#: the arm the text charges before the go row (in I, not in S)
+PRE_GATE = "before the go row: the pre-gate baseline reading"
 #: section 10 (b)'s arms at each size, each of which must be a cost row (E-411 (3); the red team's B-2)
 SIZES = ("the screen", "the deciding size", "the re-read")
 READ_ARMS = tuple(f"{s}: {a}" for s in SIZES for a in ("the baselines", "the baselines' real paths")) + (
@@ -172,22 +176,91 @@ def test_every_finding_of_the_first_read_is_answered(text: str) -> None:
     assert "**E-411 (lead's fix-1 rulings)**" in _flat(text)
 
 
-def test_the_gate_is_this_familys_own(text: str) -> None:
-    s9 = _flat(_section(text, 9))
-    assert "This family's own (E-411 (6)" in s9 and "**It depends on no H3-D text:**" in s9
-    # the shelved H3-D draft is named once, in the sentence that disowns it, and none of H3's deciding roles is drawn
+#: every finding of the re-read (the red team's R-1 and n-1 to n-8) and the lead's E-333 ruling, each answered
+REREAD = ("R-1",) + tuple(f"n-{i}" for i in range(1, 9)) + ("E-412 (2)",)
+
+
+def test_every_finding_of_the_re_read_is_answered(text: str) -> None:
+    head = text[:text.index("\n## 0. ")]
+    rows = re.findall(r"^\| (R-1|n-\d|E-412 \(2\)) \| [^|]+ \| ([^|]+) \|$", head, flags=re.M)
+    assert [r for r, _ in rows] == list(REREAD)
+    for rid, answer in rows:
+        assert len(answer.strip()) > 8, rid
+    flat = _flat(text)
+    assert "**E-412 (lead's fix-2 rulings)**" in flat
+    assert "`docs/reviews/COMBINED_DRAFT_REREAD_REDTEAM_2026-12-12.md`" in flat
+
+
+#: R-1's construction, each an obligation section 9 lays on the separate gate declaration (E-412 (1))
+GATE_OBLIGATIONS = (
+    "**it declares no calibration and no power gate of its own**",
+    "**The power gate is a separate declaration of this family**",
+    "**pinned before the held-out test's declaration**",
+    "(`prereg/TEMPLATE_heldout_test.md` section 6, H-2",
+    "**No held-out read without it passing:**",
+    "**two histories from distinct keys** -- **one search-shaped**",
+    "**one held-out-shaped**",
+    "**the pass line's J seeds from a separate named stream**, disjoint from every search-stage coin",
+    "(D1, D2 and D3 in H3-D's naming) each on **their own keys** -- histories and coins disjoint",
+    "**Its price under E-333 before its pin:**",
+    "a reduced-form pipeline (its form chosen by projected hours, never its size)",
+)
+
+
+def gate_problems(t: str) -> list[str]:
+    s9 = _flat(_section(t, 9))
+    out = [f"section 9 lacks {o!r}" for o in GATE_OBLIGATIONS if o not in s9]
+    # the in-family gate is gone: none of its declared lines, sizes or streams is left
+    for gone in ("**11 power lines**", "synthetic cells equal to the best baseline", "least_histories",
+                 "The laxity stop", "`three_way_h3a.LEVELS`"):
+        if gone in t:
+            out.append(f"the in-family gate's {gone!r} is still declared")
+    for keep in ("**The pre-gate baseline reading**", "**E-015's re-check, refusing:**",
+                 "**else the search closes by exit (B)**"):
+        if keep not in s9:
+            out.append(f"section 9 lacks {keep!r}")
+    return out
+
+
+def test_the_power_gate_is_a_separate_declaration(text: str) -> None:
+    assert gate_problems(text) == []
+    # the shelved H3-D draft is named once, as no source, and none of H3's deciding roles is drawn
     assert text.count("prereg/DRAFT_H3_three_way_deciding.md") == 1
-    assert "no rule here is drawn from it" in s9
+    assert "no rule here is drawn from it" in _flat(_section(text, 9))
     for role in ("h3d_histories", "h3d_coins", "h3d2_history_null", "h3d3_plants", "h3d_seeds"):
         assert role not in text, role
-    from extended import h3d_rules as RU
+    # SEED-5 reserved, drawn by nothing; its text-2 streams gone (E-412 (1); the red team's n-7)
+    s12 = _flat(_section(text, 12))
+    assert "`SEED-5`: reserved, drawn by nothing" in s12
+    for stream in ("`histories`", "`coins`", "`history_null`", "`plants`", "`probe`"):
+        assert stream not in s12, stream
+    # the run order: the pre-gate reading before the go row, the gate's declaration before the held-out test's
+    s14 = _flat(_section(text, 14))
+    assert "3. **The pre-gate baseline reading** (section 9)" in s14
+    assert "8. **The power gate's declaration** (section 9; E-412 (1))" in s14
+    assert "the calibration and the power gate moved out" in _flat(text).lower()
 
-    assert RU.GATE_POWER_LINES == 11 and "**11 power lines** in all (`h3d_rules.GATE_POWER_LINES`)" in s9
-    assert RU.least_histories() >= RU.SIZE_FLOOR and RU.least_histories(margin=RU.SIZE_MARGIN_FALLBACK) >= RU.SIZE_FLOOR
-    assert "**The pre-gate baseline reading**" in s9 and "**else the search closes by exit (B)**" in s9
-    assert "the lead's default; the lead may revisit before the pin" in s9
-    # the pipeline planted among the grid's other cells: G - 1 synthetic cells
-    assert f"among {G - 1} synthetic cells equal to the best baseline" in s9
+
+def test_the_gate_check_finds_a_dropped_obligation(text: str) -> None:
+    s9 = _section(text, 9)
+    for o in ("**the pass line's J seeds from a separate named stream**", "**one held-out-shaped**"):
+        dropped, n = re.subn(r"\s+".join(re.escape(w) for w in o.split()), "a stream", s9)
+        assert n == 1 and gate_problems(text.replace(s9, dropped)), o
+    assert gate_problems(text + "\n**11 power lines** in all\n")
+
+
+def test_the_n3_n6_answers_are_in_their_sections(text: str) -> None:
+    s4 = _flat(_section(text, 4))
+    assert "**fills only on a bar that trades its level** -- at its level -- **or at that bar's open when the open" in s4
+    assert "fills on the first bar after the window's end" not in s4                 # text 2's stale-price fill
+    s6 = _flat(_section(text, 6))
+    assert "if P-14e or P-16e is the best of the six and sits outside a limit" in s6
+    assert "never a false pass" in s6
+    head = _flat(text[:text.index("\n## 0. ")])
+    assert "19. **The as-traded reading on one lane**" in head
+    assert "**a test of S4's states against the vendored `RiskPolicy` itself**" in head        # n-5
+    for want in ("seed indices 0 to 3 against 5 and 9 and at two coin seeds", "`rec.rel`, `first_pass`, `first_pay`"):
+        assert want in head, want
 
 
 def test_the_reader_reads_one_market_one_firm_and_one_deciding_line(text: str) -> None:
@@ -297,8 +370,10 @@ def test_the_count_check_finds_a_planted_miscount(text: str) -> None:
 # ------------------------------------------------------------------------------------------------ the cost
 
 
-def _cost() -> dict[str, float]:
-    """Every arm's seconds by section 6's formulas, from r10's rows; the totals and the staged fallback's figures."""
+def _cost(broadcast: bool = True) -> dict[str, float]:
+    """Every arm's seconds by section 6's formulas, from r10's rows; the totals and the staged fallback's figures.
+    `broadcast` (E-412 (2)): the real path's `as_traded` half computed on one lane of the m a start (h_m), else
+    every lane (h_m = 1, the case the head's item 19 test failing leaves)."""
     rows = {}
     with COST_FILE.open(encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
@@ -319,21 +394,26 @@ def _cost() -> dict[str, float]:
     n10, n5 = math.ceil(n / STRIDE_SCREEN), math.ceil(n / STRIDE_DECIDING)
     u_s, u_d, u_r = SEEDS_SCREEN * n10, SEEDS_DECIDING * n5, SEEDS_REREAD * n5
     u_p = u_d
+
+    def h(m: int) -> float:
+        return (1 + 1 / m) / 2 if broadcast else 1.0
+
+    h_s, h_d, h_r = h(SEEDS_SCREEN), h(SEEDS_DECIDING), h(SEEDS_REREAD)
     arms = {
         "the screen: the cells": G * (t + u_s * d_s),
-        "the screen: the cells' real paths": G * u_s * r_s,
+        "the screen: the cells' real paths": G * u_s * r_s * h_s,
         "the screen: the baselines": u_s * beta_s,
-        "the screen: the baselines' real paths": u_s * beta_s * r_s / d_s,
+        "the screen: the baselines' real paths": u_s * beta_s * (r_s / d_s) * h_s,
         "the deciding size: the promoted cells": M * u_d * d_d,
-        "the deciding size: their real paths": M * u_d * r_d,
+        "the deciding size: their real paths": M * u_d * r_d * h_d,
         "the deciding size: the baselines": u_d * beta_d,
-        "the deciding size: the baselines' real paths": u_d * beta_d * r_d / d_d,
+        "the deciding size: the baselines' real paths": u_d * beta_d * (r_d / d_d) * h_d,
         "the re-read: the candidates": C * u_r * d_d,
-        "the re-read: their real paths": C * u_r * r_d,
+        "the re-read: their real paths": C * u_r * r_d * h_r,
         "the re-read: the baselines": u_r * beta_d,
-        "the re-read: the baselines' real paths": u_r * beta_d * r_d / d_d,
-        "the `rl3` probes": C * (t + u_r * (d_d + r_d)),
-        "the latency probes": C * 2 * (t + u_r * (d_d + r_d)),
+        "the re-read: the baselines' real paths": u_r * beta_d * (r_d / d_d) * h_r,
+        "the `rl3` probes": C * (t + u_r * (d_d + r_d * h_r)),
+        "the latency probes": C * 2 * (t + u_r * (d_d + r_d * h_r)),
         "the plateau": C * N_PLATEAU * (t + u_p * d_d) + u_p * beta_d,
         "the stress arms": C * 2 * u_d * d_d,
         "the flatten stress": C * u_d * d_d + u_d * beta_d,
@@ -351,8 +431,8 @@ def _cost() -> dict[str, float]:
     checks = [w_, n10 * HA.H4_J * b_d, (n_i + 2) * (t + u_s * d_s), (n_c + 2) * t, 5 * RR.MAP_K_POINTS * t,
               arms[PRE_GATE]]
     i2 = sum(v / 2 + w_ * (2 + 3) / 2 for v in checks) / 3600
-    f1 = G * u_s * r_s + u_s * beta_s * r_s / d_s
-    f2 = C * PROBES * (u_r - u_d) * (d_d + r_d)
+    f1 = (G * u_s * r_s + u_s * beta_s * r_s / d_s) * h_s
+    f2 = C * PROBES * (u_r * (d_d + r_d * h_r) - u_d * (d_d + r_d * h_d))
     out = {f"arm:{k}": v / 3600 for k, v in arms.items()}
     out.update({"S": s / 3600, "T1": tw(s, 1), "T2": tw(s, 2), "I2": i2, "chain": tw(s, 2) + i2,
                 "F1": f1 / 3600, "T2_F1": tw(s - f1, 2), "chain_F1": tw(s - f1, 2) + i2,
@@ -405,10 +485,10 @@ def cost_problems(t: str) -> list[str]:
         "T2": r"(?<!\+ )T\(2\) = ([\d.]+) hours",
         "I2": r"I\(2\) = ([\d.]+) hours",
         "chain": r"I\(2\) \+ T\(2\) = ([\d.]+) hours",
-        "F1": r"r_s / d_s = ([\d.]+) hours serial",
+        "F1": r"r_s / d_s\) h_16 = ([\d.]+) hours serial",
         "T2_F1": r"puts T\(2\) at ([\d.]+) hours and the chain at",
         "chain_F1": r"and the chain at ([\d.]+) hours; \*\*what it costs",
-        "F2": r"\(d_d \+ r_d\) = ([\d.]+) hours serial",
+        "F2": r"\(d_d \+ r_d h_16\)\) = ([\d.]+) hours serial",
         "T2_F1F2": r"after F1, puts T\(2\) at ([\d.]+) hours",
     }
     for key, pat in pats.items():
@@ -424,6 +504,13 @@ def cost_problems(t: str) -> list[str]:
         out.append(f"F1's selection: the arithmetic says {'in' if f1_on else 'not in'} force")
     if f1_on and ("**F2 is not in force**" in flat) == f2_on:
         out.append(f"F2's selection: the arithmetic says {'in' if f2_on else 'not in'} force")
+    if ("**At r10's rates neither F1 nor F2 is in force**" in flat) != (not f1_on):
+        out.append(f"the selection: the arithmetic says F1 is {'in' if f1_on else 'not in'} force")
+    # the declared split of the real path's rate (E-412 (2)) and the per-lane case it falls back to
+    for want in ("**h_m = (1 + 1 / m) / 2, a real-path rate's share at m seed indices a start**",
+                 "**If item 19's bit-identity test fails**, every h_m above is 1"):
+        if want not in flat:
+            out.append(f"section 6 lacks {want!r}")
     return out
 
 
@@ -453,10 +540,20 @@ def test_the_per_phase_stand_in_and_its_re_check_are_declared(text: str) -> None
 
 
 def test_the_cost_check_finds_a_planted_figure(text: str) -> None:
-    assert cost_problems(text.replace("T(2) = 44.29 hours", "T(2) = 44.39 hours"))
-    assert cost_problems(text.replace("| 7.60 |", "| 7.70 |"))
-    assert cost_problems(text.replace("I(2) + T(2) = 52.45 hours", "I(2) + T(2) = 51.45 hours"))
-    assert cost_problems(text.replace("**At r10's rates F1 is in force**", "**At r10's rates F1 is not needed**"))
+    for old, new in (("T(2) = 32.18 hours", "T(2) = 32.28 hours"), ("| 7.60 |", "| 7.70 |"), ("| 6.18 |", "| 11.63 |"),
+                     ("I(2) + T(2) = 40.34 hours", "I(2) + T(2) = 41.34 hours"),
+                     ("**At r10's rates neither F1 nor F2 is in force**", "**At r10's rates F1 is in force**")):
+        assert text.count(old) == 1, old
+        assert cost_problems(text.replace(old, new)), old
+
+
+def test_the_per_lane_case_still_fits_a_declared_fallback() -> None:
+    """E-412 (2): if the head's item 19 test fails, the `as_traded` reading stays on every lane and the staged
+    fallback's rule is applied to those totals; one declared step must still bring the plan under both lines."""
+    c = _cost(broadcast=False)
+    assert c["T2"] > _cost()["T2"]
+    if _over(c, "T2", "chain"):
+        assert not _over(c, "T2_F1", "chain_F1") or not _over(c, "T2_F1F2", "chain_F1F2")
 
 
 def test_the_cost_check_finds_a_dropped_or_an_extra_arm(text: str) -> None:
@@ -524,7 +621,28 @@ def funded_dollars() -> dict[str, float]:
                 afters.add((float(leaf["risk"]), float(leaf["rr"])))
     assert len(afters) == 1, f"the after-opening decision is not one leaf over the declared states: {afters}"
     after, after_rr = afters.pop()
-    return {"opening": opening, "opening_rr": opening_rr, "after": after, "after_rr": after_rr, "won": won}
+    return {"opening": opening, "opening_rr": opening_rr, "after": after, "after_rr": after_rr, "won": won,
+            "paid": paid_leaves(root)}
+
+
+#: the paid branch's balance tiers run from $0 to below $6,000 (the table's own range), walked at $125 steps
+PAID_BALANCES = range(0, 6001, 125)
+
+
+def paid_leaves(root: dict) -> set[tuple[str, float, int]]:
+    """E-412 (3): the table's leaves at every state the first payout leaves -- the floor at $0 (`xfa_lock_at`), so the
+    cushion the balance; no winning day; no profit since the payout (the line gap 0); the request day, then the days
+    after; the balance what the payout leaves, the path's own, so every balance of the paid branch's range. Each leaf
+    as (name, its dollars, its trade limit)."""
+    out = set()
+    for bal in PAID_BALANCES:
+        for request_day in (1, 0):
+            st = dict(_fresh(), phase="paid", balance=float(bal), cushion=float(bal), cushion_frac=bal / DRAWDOWN,
+                      win_days=0, line_gap=0.0, request_day=request_day)
+            leaf = _decide(root, st)
+            limit = leaf.get("max_trades")
+            out.add((str(leaf["name"]), float(leaf["risk"]), 1 if limit is None else int(limit)))
+    return out
 
 
 def _fresh_legs() -> dict:
@@ -543,6 +661,15 @@ def test_s4s_dollars_are_the_registered_tables_rule(text: str) -> None:
     assert f"-- ${f['after']:,.0f} at {f['after_rr']:g}R at every such state" in row
     assert f"every balance from ${f['won'] - 500:,.0f} to ${f['won']:,.0f}" in row
     assert "u_xfa_day_budget" not in row and "modal" not in row, "no outcome statistic sets S4 (E-411 (2))"
+    # E-412 (3), the red team's n-2: a paid account takes the table's leaf at its own state, no simplification
+    paid = f["paid"]
+    assert len(paid) > 1, "the first paid state is one leaf: the text's 'not one leaf' is wrong"
+    trading = sorted({risk for _, risk, limit in paid if limit > 0})
+    assert any(limit == 0 for _, _, limit in paid), "no no-trade leaf at the first paid states"
+    want = " or ".join(f"${r:,.0f}" for r in trading) + ", or no trade"
+    assert f"**the table's paid leaves ask {want}**" in row, want
+    assert "**takes the table's leaf at its own paid state**" in row and "simplification" not in row
+    assert "the leaf's R is not read, S2's third w governing" in row
 
 
 def test_no_rule_reads_the_whole_window_budget_file(text: str) -> None:
@@ -853,10 +980,12 @@ def test_the_deciding_files_are_present_and_cover_the_import_closure(text: str) 
         assert (ROOT / f).is_file(), f
     fs = set(files)
     for need in ("extended/ts_news.py", "extended/tier1_window.py", "extended/dll_election.py",
-                 "vendor/stage2/results/state_policy_v12_noclose_policies.json", "extended/h3d_rules.py",
-                 "results/w42_r2_values.csv",
+                 "vendor/stage2/results/state_policy_v12_noclose_policies.json", "results/w42_r2_values.csv",
                  "extended/survey_route.py", "extended/triggers.py", "extended/plateau.py"):
         assert need in fs, need
+    # E-412 (1), the red team's n-4 re-judged: no power gate's code is this survey's (the gate names its own line)
+    for gone in ("extended/h3d_rules.py", "extended/three_way_h3a.py"):
+        assert gone not in fs, gone
     for f in sorted(fs):
         if f.startswith("extended/") and f.endswith(".py") and not f.endswith("__init__.py"):
             for src in SV.closure_files(f[:-3].replace("/", ".")).values():
