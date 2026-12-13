@@ -162,6 +162,55 @@ class NewsRule:
 
         return fn
 
+    def day_windows(self, day: Any) -> tuple[T.Window, ...]:
+        """Every window the rule reads on `day`, sorted: the calendar's and the closed window (no BLS 07:35 window)."""
+        return self.apply(T.DayContext(0, str(day)[:10])).all_windows()
+
+    def registered_cut(self, trades: Any, *, latency: Mapping[str, int] | int = 0) -> tuple[Any, list[dict]]:
+        """Q-297b part 3b: a registered baseline's trade table under the rule (`scripts/h4_rebaseline.py`
+        `build_registered_bundle`'s hook, duck-typed): the rows `registered_removals` names taken out, the rest in their
+        order (index reset), and the removed rows' dates and decision minutes (never a price)."""
+        drop = registered_removals(trades, self, latency=latency)
+        gone = set(drop)
+        keep = [p for p in range(len(trades)) if p not in gone]
+        kept = trades.iloc[keep].reset_index(drop=True)
+        rows = [{"date": str(trades["date"].iloc[p])[:10],
+                 "decision_slot_minutes": int(trades["decision_slot_minutes"].iloc[p])} for p in drop]
+        return kept, rows
+
+    def baseline_facts(self, facts: Mapping[tuple[int, int], Any], dates: Sequence[str], *,
+                       latency: Mapping[str, int] | int = 0) -> tuple[dict, int]:
+        """Q-297b part 3b: a registered baseline's per-trade facts under the rule. `HOLD`: unchanged (the registered
+        walks end no trade at a window: a position is held with its stop and target working), the same objects.
+        `FLATTEN` (the stress): each trade's time limit cut at the first window that starts after its order went live
+        (its decision plus the baseline's latency), as `triggers.rules_for` cuts a design's walk -- the window's
+        flatten index, where that is before the trade's own limit -- and a historical breakeven exit whose move bar is
+        no longer before the limit read as a flatten (`h4_rebaseline._build_facts_for_trades`' own guard). The race
+        reads the limit; the historical kinds and gross ticks (the as-walked arm, beside) are otherwise kept.
+        Returns (facts, how many limits were cut)."""
+        import dataclasses
+
+        if self.mode == HOLD:
+            return dict(facts), 0
+        lat = int(latency) if not isinstance(latency, Mapping) else 0
+        out, cut = {}, 0
+        for key, f in facts.items():
+            wins = self.day_windows(dates[int(key[0])])
+            live = int(f.decision) + lat
+            nxt = next((w for w in wins if w.first > live), None)
+            if nxt is None or int(nxt.flatten_index) >= int(f.limit):
+                out[key] = f
+                continue
+            lim = int(nxt.flatten_index)
+            if lim < int(f.entry):
+                raise NewsRuleRefused(f"REFUSED: trade {key} fills after a window that started once it was live "
+                                      "(the rule removes it: registered_cut first)")
+            kinds = {R: ("f" if k == "b" and (f.be_open is None or int(f.be_open) >= lim) else k)
+                     for R, k in f.kinds.items()}
+            out[key] = dataclasses.replace(f, limit=lim, kinds=kinds)
+            cut += 1
+        return out, cut
+
 
 @dataclass(frozen=True)
 class DayWindows:
@@ -238,20 +287,80 @@ def flatten_stress(runner: Any, schedule: Mapping[str, Any], protocol: Any, rule
 def registered_removals(trades: Any, rule: NewsRule, *, latency: Mapping[str, int] | int = 0) -> list[int]:
     """The rows of a registered baseline's trade table (`resolved_coin.cell_trades`' schema: `date`, `entry_t` the fill
     bar's end, `decision_slot_minutes`) the rule removes: an order going live inside a window (its decision plus the
-    baseline's registered latency) or a fill bar stamped inside one -- no entry inside any window. Positions are held
+    baseline's registered latency), a fill bar stamped inside one, or a window between the two (a market order's
+    stretch ends at a window: it never fills after it) -- no entry inside any window. Positions are held
     (the registered walks end no trade at a window). The offers the registered calendar removed and the rule admits
     are not here (see the hand-back): only what the rule removes from the registered table."""
     lat = int(latency) if not isinstance(latency, Mapping) else None
     out = []
     for p in range(len(trades)):
         d = str(trades["date"].iloc[p])[:10]
-        wins = list(rule.windows_on(d)) + [T.Window(T.CLOSED_FIRST, T.CLOSED_LAST, "closed", "E-202 (2)(a)")]
+        wins = rule.day_windows(d)
         live = int(trades["decision_slot_minutes"].iloc[p]) + (lat if lat is not None else 0)
         stamp = int(round(float(trades["entry_t"].iloc[p]))) - 1
-        if any(w.contains(live) or w.contains(stamp) for w in wins):
+        # Q-297b part 3b: a window anywhere from the order's live minute to its fill bar's stamp -- live inside it, the
+        # fill inside it, or a market order going live before it and filling only after it (its stretch ends there)
+        if any(w.contains(live) or w.contains(stamp) or live < int(w.first) <= stamp for w in wins):
             out.append(p)
     return out
 
+
+
+def _by_day(trades: Any, facts: Mapping[tuple[int, int], Any], dates: Sequence[str]) -> list[tuple[tuple, Any]]:
+    """Each kept trade's identity (date, decision, entry bar, side) with its facts, in the table's order (the facts'
+    keys are (day index, j) in that order: `h4_rebaseline._build_facts_for_trades`)."""
+    keys = sorted(facts)
+    if len(keys) != len(trades):
+        raise NewsRuleRefused(f"REFUSED: {len(trades)} kept trades against {len(facts)} facts")
+    idx = {str(d)[:10]: i for i, d in enumerate(dates)}
+    out = []
+    for p, k in enumerate(keys):
+        d = str(trades["date"].iloc[p])[:10]
+        if idx[d] != int(k[0]):
+            raise NewsRuleRefused(f"REFUSED: trade {p} ({d}) against facts of day {k[0]}")
+        out.append(((d, int(trades["decision_slot_minutes"].iloc[p]), int(round(float(trades["entry_t"].iloc[p]))),
+                     str(trades["side"].iloc[p]) if "side" in trades.columns else ""), facts[k]))
+    return out
+
+
+def check_rule_bundle(house: tuple[Any, Mapping], ruled: tuple[Any, Mapping], rule: NewsRule, dates: Sequence[str], *,
+                      latency: Mapping[str, int] | int = 0) -> list[str]:
+    """Q-297b part 3b: a registered baseline's (kept trades, facts) under the rule against the house's -- only what the
+    rule names may differ: the rows `registered_removals` names gone, every other row and its facts the house's, but
+    for the limits `baseline_facts` cuts under the flatten stress. The problems found (none: it holds). The lead's heavy
+    identity reads it on the real bundles (`build_bundle(name)` and `build_rule_bundle(name, news_rule=rule)`)."""
+    import pandas as pd
+
+    ht, hf = house
+    rt, rf = ruled
+    gone = set(registered_removals(ht, rule, latency=latency))
+    want_t = ht.iloc[[p for p in range(len(ht)) if p not in gone]].reset_index(drop=True)
+    probs = []
+    try:
+        pd.testing.assert_frame_equal(rt.reset_index(drop=True), want_t, check_exact=True)
+    except AssertionError as e:
+        probs.append(f"the kept trades are not the house's less the rule's removals: {str(e)[:300]}")
+    hs = [x for p, x in enumerate(_by_day(ht, hf, dates)) if p not in gone]
+    rs = _by_day(rt, rf, dates) if not probs else []
+    if not probs:
+        per: dict[int, int] = {}
+        want_f = {}
+        idx = {str(d)[:10]: i for i, d in enumerate(dates)}
+        for ident, f in hs:
+            di = idx[ident[0]]
+            j = per.get(di, 0)
+            per[di] = j + 1
+            want_f[(di, j)] = f
+        want_f, _ = rule.baseline_facts(want_f, dates, latency=latency)
+        if set(want_f) != set(rf):
+            probs.append("the facts' keys are not the house's re-keyed after the removals")
+        else:
+            for k in sorted(want_f):
+                if want_f[k] != rf[k]:
+                    probs.append(f"facts {k} differ from the house's under the rule")
+        if [i for i, _ in rs] != [i for i, _ in hs]:
+            probs.append("the kept trades' identities differ from the house's less the removals")
+    return probs
 
 # ------------------------------------------------------------------------------------------------ M3
 
@@ -461,17 +570,63 @@ def with_keys(args: Mapping[str, Any], *, rule: NewsRule | None = None, m3: M3Sp
     return out
 
 
-def survey_baseline_job(job: Any, *, rule: NewsRule, m3: M3Spec, cap: int = SHARED_CAP) -> Any:
+def survey_baseline_job(job: Any, *, rule: NewsRule, m3: M3Spec | None, cap: int = SHARED_CAP) -> Any:
     """A registered baseline's job (`survey_reading.BaselineJob`) as its survey arm reads it: its arguments with
     section 1's three named keys set (`with_keys`: the shared cap, the calendar's key, M3), checked by the job-diff
-    test against the registered arguments (`check_job_diff`); its sessions, blocks and facts the registered job's.
-    **Not done here** (the hand-back): the blocks and facts rebuilt under the rule's calendar (the registered offers the
-    rule removes, `registered_removals`, and those it adds) -- the job's schedule is the registered one until then."""
+    test against the registered arguments (`check_job_diff`); its sessions, blocks and facts the job's own -- the
+    rule's when `job` is `rule_baseline_job`'s (a bundle built under the rule), the registered ones otherwise."""
     import dataclasses
 
     args = with_keys(job.args, rule=rule, m3=m3, cap=cap)
     check_job_diff(job.args, args)
     return dataclasses.replace(job, args=args)
+
+
+def bundle_rule_mode(bundle: Any) -> str | None:
+    """The rule's mode a baseline bundle (`h4_rebaseline.BaselineBundle`) was built under, None for the house's."""
+    k = (getattr(bundle, "meta", None) or {}).get(NEWS_KEY)
+    return None if k is None else str(k["mode"])
+
+
+def rule_baseline_job(bundle: Any, *, rule: NewsRule, m3: M3Spec | None = None, cap: int = SHARED_CAP) -> Any:
+    """Q-297b part 3b: a baseline's survey job from its bundle built under `rule`
+    (`h4_rebaseline.build_rule_bundle(name, news_rule=rule)`: the registered tables less `registered_removals`, the blocks and
+    facts rebuilt on what is left, the stress's limits cut at the windows; the naive coin's offers under the rule's day
+    context) -- its arguments with section 1's named keys (`survey_baseline_job`), refused unless the bundle was built
+    under this very rule (its calendar key)."""
+    from extended import survey_reading as RD
+
+    if not isinstance(rule, NewsRule):
+        raise NewsRuleRefused(f"REFUSED: a baseline's survey job is built under a NewsRule, got {type(rule).__name__}")
+    k = (getattr(bundle, "meta", None) or {}).get(NEWS_KEY)
+    if k is None or k != {"mode": rule.mode, "files": dict(rule.key["files"])}:
+        raise NewsRuleRefused(f"REFUSED: baseline {getattr(bundle, 'name', '?')}'s bundle was not built under this "
+                              f"rule ({rule.mode}): build_rule_bundle(name, news_rule=rule)")
+    job = RD.BaselineJob(str(bundle.name), tuple(str(d) for d in bundle.dates), list(bundle.blocks),
+                         dict(bundle.args), dict(bundle.facts))
+    return survey_baseline_job(job, rule=rule, m3=m3, cap=cap)
+
+
+def baseline_flatten_stress(job: Any, protocol: Any, *, world: Any, rule: NewsRule) -> dict[str, Any]:
+    """Q-297b part 3b (item 12 for the baselines; section 6 (b)): a baseline's arm under the flatten stress -- `job`
+    `rule_baseline_job`'s from the bundle built under `rule` (`FLATTEN`) -- through the baseline mode's race
+    (`survey_reading.baseline_arm`, its major-news count on every path) on the protocol's starts and seeds, returned
+    under its own arm name (`STRESS_ARM`), **beside only**: nothing here ranks, keeps or refuses anything. The coin
+    field is the deciding reading's (paired); the arm's name keys it apart."""
+    from extended import survey_reading as RD
+
+    if not isinstance(rule, NewsRule) or rule.mode != FLATTEN:
+        raise NewsRuleRefused("REFUSED (item 12): the baselines' flatten stress reads the rule of mode 'flatten'")
+    if (job.args.get(NEWS_KEY) or {}).get("mode") != FLATTEN:
+        raise NewsRuleRefused(f"REFUSED (item 12): baseline {job.name}'s job is not the flatten stress's "
+                              "(rule_baseline_job on a bundle built under it)")
+    RD.check_protocol(protocol)
+    starts = RD.starts_of(job.dates, protocol)
+    seeds = tuple(int(c) for c in protocol.seeds)
+    news: dict = {}
+    arm = RD.baseline_arm(job, starts, seeds, world=world, news_out=news)
+    return {"arm": stress_key(STRESS_ARM), "baseline": job.name, "starts": tuple(s.date for s in starts),
+            "seeds": seeds, "values": arm, "news": news, "deciding": False, "calendar": dict(job.args[NEWS_KEY])}
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -516,4 +671,5 @@ def check_job_diff(registered: Mapping[str, Any], survey: Mapping[str, Any],
 __all__ = ["TASK", "HOLD", "FLATTEN", "MODES", "STRESS_ARM", "NEWS_KEY", "M3_KEY", "CAP_KEYS", "SHARED_CAP",
            "NAMED_KEYS", "NewsRuleRefused", "calendar_files", "calendar_key", "NewsRule", "DayWindows",
            "route_context", "post_window_fill", "stress_key", "stress_world", "flatten_stress", "registered_removals", "M3Spec", "check_m3", "M3Draw",
-           "m3_wrap", "M3_COUNT", "publish_m3", "m3_count", "with_keys", "survey_baseline_job", "job_diff", "check_job_diff"]
+           "m3_wrap", "M3_COUNT", "publish_m3", "m3_count", "with_keys", "survey_baseline_job", "bundle_rule_mode", "rule_baseline_job",
+           "baseline_flatten_stress", "check_rule_bundle", "job_diff", "check_job_diff"]
