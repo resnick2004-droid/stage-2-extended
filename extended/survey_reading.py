@@ -99,6 +99,10 @@ REAL_OUTCOMES = {"as_traded": "rebooked", "reflected": "as_walked"}
 #: each baseline's registered latency (F-13 section 1: P-14 at five minutes, P-15 and P-16 latency-free, the coin at
 #: L = 5), H4's (`scripts/h4_rebaseline.py` `BASELINE_LATENCY`; a test holds the two equal)
 BASELINE_LATENCY = {"naive_coin": 5.0, "p14": 5.0, "p15": 0.0, "p16": 0.0}
+#: Q-297b item 14 (E-411 (4)): the combined survey's matched baselines, each its registered baseline with the DLL
+#: election (`combined_baselines.elect`), read at its registered baseline's latency and causal threshold; the only
+#: baseline jobs the baseline mode admits with the election
+MATCHED_BASELINES = {"p14e": "p14", "p16e": "p16"}
 #: a table row's side (`design_trades`' `side` column, the design's own trigger side) as a position's
 SIDES = {"long": 1, "short": -1}
 #: the firm whose positions the book holds
@@ -150,6 +154,9 @@ class World:
     #: Q-246 (the lead's follow-up): the major-news calendar the floor reads (`survey_parts.NewsCalendar`); a real
     #: world carries one (`load_world`), a synthetic world may not
     news: Any = field(default=None, repr=False)
+    #: Q-297b part 2: a family's coin source, (role, synthetic) -> (seed, part), issuing and checking its own block's
+    #: seed (`combined_seeds`' `world_coin`); None: F-13's roles (`survey_seeds`)
+    coin_source: Callable[[str, bool], Any] | None = field(default=None, repr=False)
 
     @property
     def dates(self) -> tuple[str, ...]:
@@ -160,6 +167,11 @@ class World:
         tests' role and part SV-T -- issued by `survey_seeds` and checked by its `check_use` to draw coin keys in that
         part (the red team's m-4: the race builds the keys through `three_way_keys`, which guards H3's and H4's blocks
         only, so the survey block's role and part are checked here, before any draw)."""
+        if self.coin_source is not None:              # Q-297b part 2: a family's own block, issued and checked there
+            got = self.coin_source(self.coin_role, self.synthetic)
+            if got is None:
+                raise ReadingRefused(f"REFUSED: the world's coin source issues no field for {self.coin_role!r}")
+            return got
         if self.coin_role == SVS.COIN_ROLE and not self.synthetic:
             seed, part = SVS.issue(SVS.COIN_ROLE), SVS.PARTS["SV-C"]
         elif self.coin_role == SVS.PILOT_ROLE and not self.synthetic:     # Q-247: the runtime pilot's own draws
@@ -621,9 +633,14 @@ def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int]
 
     if not isinstance(job, BaselineJob):
         raise ReadingRefused(f"REFUSED: a baseline arm reads a registered baseline's job, got {type(job).__name__}")
+    reg = MATCHED_BASELINES.get(job.name, job.name)
+    if (job.args.get("dll_election") is not None) != (job.name in MATCHED_BASELINES):
+        raise ReadingRefused(f"REFUSED (Q-282, Q-297b item 14): the baseline mode carries the DLL election for exactly "
+                             f"{sorted(MATCHED_BASELINES)}; {job.name!r} "
+                             f"{'carries it' if job.args.get('dll_election') is not None else 'does not'}")
     seed, part = world.coin()
     cal = calendar_set(job.dates)
-    min_rpc = RN.arm_min_rpc(job.name, world.tick_value)
+    min_rpc = RN.arm_min_rpc(reg, world.tick_value)
     lag = int(job.args["path"]["payout_lag_days"])
     lv = SRP.levers_of({})
     keys = required_keys()
@@ -633,7 +650,7 @@ def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int]
                            dates=list(job.dates), min_rpc=min_rpc, seed=seed, part=part, history=0,
                            block_sessions=len(job.dates), calendar=cal, keep_paths=True, log=True)
         per.append(kept(unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
-                                  latency=BASELINE_LATENCY[job.name], lag=lag), keys))      # Q-264 round 9 (2)
+                                  latency=BASELINE_LATENCY[reg], lag=lag), keys))      # Q-264 round 9 (2)
         del rec
     return matrices(per, keys)
 
@@ -855,7 +872,8 @@ def h4_runner(root: Path | None = None) -> Any:
     return load_script(Path(root or ROOT) / "scripts" / "h4_rebaseline.py", H4_RUNNER_MODULE)
 
 
-def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> World:
+def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE, *, coin_source: Any = None,
+               base_seed: Any = None) -> World:
     """**Heavy**: the real world on the search years -- the bars inside `extended.search_cut` (as
     `identity/screen_identity.py` reads them), the void calendar, the day kinds, the fee by stop and the stop band (as
     H4's runner reads them), no news window reaching Topstep's accounts (F-13 section 4), the major-news floor's
@@ -917,18 +935,21 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> Worl
     sb = h4._load_nq_stop_band(root)                     # the Combine band, as H4's gate (F-13's gate reads each
                                                          # design's own, `table_band`; Q-264 round 2)
     band = (float(sb["combine_lo"]), float(sb["combine_hi"]))
-    base = RN.base_job(seed=SVS.issue(coin_role), bankroll=banks.pop())
+    seed = SVS.issue(coin_role) if coin_source is None else base_seed    # Q-297b part 2: a family's own block
+    if seed is None:
+        raise ReadingRefused("REFUSED: a world with a family's coin source names its base job's seed (base_seed)")
+    base = RN.base_job(seed=seed, bankroll=banks.pop())
     data = {rel: raw_sha(root / rel) for rel in (HA.H4_SEARCH_CALENDAR_REL, HA.H4_REG_CONSTANTS_REL)}
     from extended import survey_parts as SP
 
     w = World(hist=hist, cal=cal, day_kinds=kinds, news_windows=lambda i: (), fee_for_stop=fee, tick_value=tv,
               market_entry_ticks=float(cfg["slip_ticks"]), band=band, base=base, baselines=jobs, data=data,
-              coin_role=coin_role, news=SP.load_news())
+              coin_role=coin_role, news=SP.load_news(), coin_source=coin_source)
     check_world(w, coin_role)
     return w
 
 
-__all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
+__all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "MATCHED_BASELINES", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
            "max_size_micros", "news_log", "Start", "starts_of", "calendar_set",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",

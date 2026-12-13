@@ -130,6 +130,23 @@ def issue(role: str) -> CombinedSeed:
     return CombinedSeed(ROLES[role], role, _ISSUER)
 
 
+#: Q-297b part 2: the roles whose seed labels a role of the survey's cell ledger (`search_space.CellLedger.begin` takes
+#: an explicit integer a role) -- each drawn by nothing (section 12), so the label never keys a draw: `seed_key`
+#: refuses it (not issued)
+LEDGER_LABELS = ("combined_grid", "combined_surrogate", "combined_plateau")
+
+
+def ledger_label(role: str) -> int:
+    """The ledger label of a role drawn by nothing (`LEDGER_LABELS`), a plain integer that no key accepts."""
+    if role not in LEDGER_LABELS:
+        raise ProvenanceRefused(f"REFUSED: {role!r} labels no ledger role; the labels are {LEDGER_LABELS}")
+    if drawn_by_nothing(role):
+        return int(ROLES[role])
+    if STATUS[role].startswith("ledger:"):                       # the plateau's ledger seed, issued, drawing no key
+        return int(issue(role))
+    raise ProvenanceRefused(f"REFUSED: the role {role!r} draws, so it is issued, never a label")
+
+
 def is_issued(seed: object) -> bool:
     return isinstance(seed, CombinedSeed) and ROLES.get(getattr(seed, "role", ""), None) == int(seed) \
         and not drawn_by_nothing(seed.role)
@@ -158,6 +175,16 @@ def coin(role: str = COIN_ROLE) -> tuple[CombinedSeed, int]:
     seed = issue(role)
     check_use(seed, "coin", PARTS[part])
     return seed, PARTS[part]
+
+
+def world_coin(role: str, synthetic: bool) -> tuple[CombinedSeed, int]:
+    """Q-297b part 2: a world's coin source (`survey_reading.World.coin_source`): a real world draws the survey's coin
+    field or the identities' (`coin`), a synthetic world the tests' alone; any other pairing refused."""
+    allowed = (TESTS_ROLE,) if synthetic else (COIN_ROLE, IDENTITY_ROLE)
+    if role not in allowed:
+        raise ProvenanceRefused(f"REFUSED: a {'synthetic' if synthetic else 'real'} world draws the coin roles "
+                                f"{allowed}, got {role!r}")
+    return coin(role)
 
 
 def seed_key(seed: Any, kind: str, **fields: int) -> list[int]:
@@ -241,6 +268,6 @@ check_disjoint()                                            # at import: the dis
 
 __all__ = ["TASK", "ProvenanceRefused", "DECLARATION_REL", "ROLE_ORDER", "ROLES", "BLOCK", "STATUS", "PARTS",
            "ROLE_USE", "TESTS_ROLE", "COIN_ROLE", "IDENTITY_ROLE", "PLATEAU_ROLE", "INDEX_RANGES", "PRE_GATE_SIZE",
-           "PLATEAU_SEED_COUNT", "START_STRIDE", "CombinedSeed", "drawn_by_nothing", "issue", "is_issued",
+           "PLATEAU_SEED_COUNT", "START_STRIDE", "CombinedSeed", "drawn_by_nothing", "LEDGER_LABELS", "ledger_label", "world_coin", "issue", "is_issued",
            "check_use", "coin", "seed_key", "index_range", "plateau_range", "pre_gate_range", "ranges_problems",
            "collisions", "check_disjoint", "section_12_rows"]

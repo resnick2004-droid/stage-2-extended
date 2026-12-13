@@ -1108,11 +1108,11 @@ class DesignRunner:
     def __init__(self, *, coin_role: str, side_rules: Mapping[str, Any], source_params: Mapping[str, Mapping[str, Any]],
                  world: Any = None, evaluator: str = DEFAULT_EVALUATOR, audit_spec: str | None = None,
                  stops: Any = None):
-        from extended import survey_seeds as SVS
         from extended import walker as W
 
-        if coin_role not in (SVS.COIN_ROLE, SVS.PILOT_ROLE):      # Q-247: the pilot's own role (never a survey's:
-            raise RunnerRefused(f"REFUSED: the coin role is {SVS.COIN_ROLE!r}, got {coin_role!r}")   # check_spec_seeds)
+        roles = self.coin_roles()
+        if coin_role not in roles:                       # Q-247: the pilot's own role (never a survey's:
+            raise RunnerRefused(f"REFUSED: the coin role is {roles[0]!r}, got {coin_role!r}")   # check_spec_seeds)
         if dict(side_rules) != SIDE_RULES:
             raise RunnerRefused(f"REFUSED: the side rules are F-13's {SIDE_RULES}, got {dict(side_rules)}")
         want = {"rl3": {"kind": RL3_KIND, "cutoff": W.slot(14, 30)}}
@@ -1162,6 +1162,13 @@ class DesignRunner:
             except RNG.RangeRefused as e:
                 raise RunnerRefused(str(e)) from None
         self._world, self._prepared, self._tables = w, RD.Prepared(), RD.Prepared()
+
+    @staticmethod
+    def coin_roles() -> tuple[str, ...]:
+        """The coin roles this runner reads: F-13's survey role and the pilot's (Q-247); a family's runner its own."""
+        from extended import survey_seeds as SVS
+
+        return (SVS.COIN_ROLE, SVS.PILOT_ROLE)
 
     def job(self, schedule: Mapping[str, Any], base: BaseJob) -> DesignJob:
         """The design's job from the schedule builder's output (`survey_parts.make_schedule`), its route-space design

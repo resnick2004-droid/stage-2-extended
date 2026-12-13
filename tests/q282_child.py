@@ -730,7 +730,6 @@ def refusals() -> dict:
         "fast evaluator": _refused(lambda: SF.run_units(prep, [(0, (0,), 1)], evaluator="fast", audit_spec="any",
                                                         seed=RC.coin_seed(), part=0, history=0),
                                    RN.RunnerRefused, "Q-282"),
-        "playbook": _refused(lambda: PBW.write(prep.job), PBW.PlaybookRefused, "Q-282"),
         "the baseline mode's replay": _refused(
             lambda: SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, 0, [0], 2,
                                       dates=list(prep.dates), levers=None), SR.RouteRefused, "Q-282"),
@@ -739,6 +738,15 @@ def refusals() -> dict:
         "A14 unknown": _refused(lambda: job(sp, rsp, b, dll="on"), RN.RunnerRefused, "A14 is one of"),
     }
     problems = [f"not refused: {k}" for k, v in got.items() if not v]
+    # Q-297b item 2 lifts the playbook's election refusal: the page states the election, read from the job
+    e = prep.args["dll_election"]
+    page = PBW.render(PBW.write(prep.job))
+    for piece in (f"- A14 = elected: elect the {e.dll:g} dollar daily loss limit",
+                  f"The {e.dll:g} dollar daily loss limit is elected"):
+        if piece not in page:
+            problems.append(f"the playbook does not state the election: {piece!r}")
+    if "No daily loss limit is elected" in page:
+        problems.append("the elected page says no limit is elected")
     return {"ok": not problems, "problems": problems, "refusals": got}
 
 

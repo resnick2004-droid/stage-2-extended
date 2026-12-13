@@ -928,6 +928,47 @@ data not yet read (a purchase or the operator's setup).
   finalist's. The build prints both MDEs and the keep rule's power at sigma = 1 and at H4-B's search-year sigma
   (W42-R2's `power`) from the pinned calendar's E_h counts at these strides, beside delta\*.
 
+- **The run spec** (E-414 (2)): the values of sections 3, 6 and 12 above, transcribed into the form the driver reads,
+  nothing decided here; each seed by its role's name (section 12); the build-bound values (the hashes, the rows, the
+  parts) are the driver's, bound at the pin and never typed here; `tests/test_combined_survey.py` holds every value to
+  the prose.
+
+```survey-spec
+{
+  "prereg_id": "F-XX",
+  "survey": {"n": 48, "method": "grid", "seed": "combined_grid", "max_proposals": 48},
+  "grid": {"order": ["S3", "S2", "A14", "A15_A17"],
+           "S3": [1000, 1500, 2000],
+           "S2": [["flat", [1, 1, 1]], ["table", [1.5, 3, 1]], ["wide_eval", [2, 3, 1]], ["flat_open", [1.5, 1, 1]]],
+           "A14": ["off", "elected"],
+           "A15_A17": [[1, "longest_waiting", "none"], [2, "longest_waiting", "floor_target"]],
+           "fixed": {"T1": "p14", "T2": ["evening", "asia", "london", "ny_am", "ny_pm"], "T4": 5, "T5": "market",
+                     "A3": "one", "A4": "standard", "A5": "standard", "A6": 5, "A7": 5, "A8": "off", "A9": "exp_none",
+                     "A10": "replace", "A11": 20, "A12": 0, "A18": "elig", "S5": "mixed", "band": "one"},
+           "control": {"S3": 2000, "S2": "table", "A14": "off", "A15_A17": 1}},
+  "screen": {"seeds": [80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95], "start_stride": 10, "start_offset": 0,
+             "roles": ["survey"], "promote": 8},
+  "rounds": {"count": 0, "seed": "combined_surrogate"},
+  "protocol": {"measure": "composite", "blocks": [["2020-01-02", "2023-12-29"]],
+               "seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "horizon": 0, "start_stride": 5, "start_offset": 0},
+  "objective": {"rule_id": "W42-R2"},
+  "baselines": {"names": ["naive_coin", "p14", "p15", "p16", "p14e", "p16e"],
+                "comparison_sets": {"off": ["naive_coin", "p14", "p15", "p16"],
+                                    "elected": ["naive_coin", "p14", "p15", "p16", "p14e", "p16e"]}},
+  "finalists": {"candidates": 2,
+                "reread_seeds": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79],
+                "z": "wave42.RESOLVE_Z"},
+  "no_harm": {"margin": "delta_star"},
+  "plateau": {"rule": {"steps": "S3", "radius": 1, "tolerance_se": "plateau.critical_value(0.05, 2, 16)",
+                       "margin": "delta_star", "side": "worse", "min_neighbours": 1, "min_per_lever": 1,
+                       "neighbourhood": "axes", "draws": 0, "categoricals": "beside"},
+              "seed": "combined_plateau", "box_seed": null,
+              "seeds": [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]},
+  "fallback": {"F1": true, "F2": true},
+  "probes": {"order": ["rl3", "L3", "L2"], "latencies": [3, 2]}
+}
+```
+
 ## 7. The pinning row: every input of 3.8 and 3.9, in one row, before the survey
 
 *Every input below is set from the search years only, in one lead's row, before the survey runs; none is changed

@@ -89,6 +89,7 @@ class StopRule:
     tick: float
     band_lo_ticks: int
     band_hi_ticks: int
+    one_band: bool = False                         # Q-297b item 2: the family's one band for every design (item 9)
 
     def stop(self, trail_pts: float) -> tuple[int | None, str]:
         if not math.isfinite(float(trail_pts)):
@@ -120,6 +121,20 @@ class SizeRule:
     room_capped: tuple[str, ...]                   # D-313's kinds
     mode: str                                      # the registered tier mode (`current_tier`)
     floor_rpc: float = 0.0                         # the causal end's threshold: the smallest issuable stop's risk a micro
+    #: Q-297b item 2: S4 by phase -- a funded account at its start balance (its opening trade next) asks `risk`'s
+    #: funded dollars, at any other balance `funded_after` (None: one figure); `funded_start` the class's start balance
+    funded_after: float | None = None
+    funded_start: float | None = None
+    #: Q-297b item 2: the DLL election's limit (None: none elected); the engine hands the room min(the room above the
+    #: floor, the limit plus the day's net), which the page states
+    elected_dll: float | None = None
+
+    def risk_of(self, kind: str, session_balance: float) -> float:
+        """The dollars at the stop the account asks at its state (S3; S4's opening or after, by the balance)."""
+        if kind == "funded" and self.funded_after is not None \
+                and float(session_balance) != float(self.funded_start):
+            return float(self.funded_after)
+        return float(self.risk[kind])
 
     def _kind(self, kind: str) -> None:
         if kind not in KINDS:
@@ -141,7 +156,7 @@ class SizeRule:
     def contracts(self, kind: str, session_balance: float, room: float, stop_ticks: int) -> tuple[int, str]:
         """(micros, "") or (0, why) at the account's state (the module docstring's size)."""
         self._kind(kind)
-        r = float(self.risk[kind])
+        r = self.risk_of(kind, session_balance)
         rpc = int(stop_ticks) * float(self.tick_value)
         if not rpc > 0:
             raise PlaybookRefused(f"REFUSED: a stop of {stop_ticks!r} ticks")
@@ -173,6 +188,8 @@ class Component:
     w: float
     stop: StopRule
     params: Mapping[str, Any] = field(default_factory=dict)
+    #: Q-297b item 2: (evaluation, funded opening, after) w when the design reads a w for each phase (None: one w)
+    phase_w: tuple[float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -224,15 +241,26 @@ def size_rule(job: Any) -> SizeRule:
     if not float(getattr(job, "min_rpc", 0.0)) > 0:
         raise PlaybookRefused("REFUSED: the job declares no causal out-of-room threshold (E-321 ruling 1)")
     lad = rule.ladder
+    from extended import survey_parts as SP
     from extended import survey_runner as RN
 
+    after = start = None
+    if str(getattr(job.args["path"]["risk_policy"], "id", "")).endswith(":s4"):    # Q-297b item 2: S4 by phase
+        if (getattr(job, "design", None) or {}).get(SP.PAID_KEY) is not None:
+            raise PlaybookRefused("REFUSED (Q-297b item 2): a paid account reads the registered table's leaf at its own "
+                                  "state, which the page's size rule does not state yet (the refusing log check holds "
+                                  "no paid state)")
+        after = float(job.design.get(SP.FUNDED_AFTER_KEY) or proto.funded_risk)
+        start = float(SR.funded_start_balance(job.args["path"].get("funded_account_cls")))
+    e = job.args.get("dll_election")
     return SizeRule(risk={"combine": float(proto.combine_risk), "funded": float(proto.funded_risk)},
                     tick_value=RN.micro_tick_value(), combine_micros=int(rule.combine_limit_micros),
                     tiers=tuple((float(t), int(m) * int(lad.micros_per_mini)) for t, m in zip(lad.thresholds,
                                                                                                 lad.minis)),
                     headroom=float(rule.headroom_frac),
                     stand_aside={k: (float(s), float(f)) for k, s, f in rule.stand_aside},
-                    room_capped=tuple(rule.room_cap), mode=str(rule.mode), floor_rpc=float(job.min_rpc))
+                    room_capped=tuple(rule.room_cap), mode=str(rule.mode), floor_rpc=float(job.min_rpc),
+                    funded_after=after, funded_start=start, elected_dll=None if e is None else float(e.dll))
 
 
 def _num(x: Any) -> str:
@@ -246,16 +274,16 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
 
     a, lv, d = job.args, job.levers, job.design
     pr, path = a["draws"]["protocol"], a["path"]
+    from extended import survey_parts as SP
+
     rrs = {float(lf.rr) for lf, _ in SR._policy_leaves(path["risk_policy"]) if lf.rr is not None}
-    if getattr(getattr(job, "route", None), "phase_w", None) is not None or len(rrs) > 1:
-        raise PlaybookRefused("REFUSED (Q-203c): the page states one target multiple for both modes; a design with a "
-                              f"w for each phase ({sorted(rrs)}) is not stated yet")
-    if str(getattr(path["risk_policy"], "id", "")).endswith(":s4"):      # Q-297b item 3: not stated yet
-        raise PlaybookRefused("REFUSED (Q-297b item 3): the page states one funded dollar figure; a design with the "
-                              "funded dollars by phase and the registered table's paid leaves is not stated yet")
-    if a.get("dll_election") is not None:            # Q-282: the page states no election yet
-        raise PlaybookRefused("REFUSED (Q-282): the page states that no daily loss limit is elected; a design with the "
-                              "DLL election (A14) is not stated yet")
+    pw = getattr(getattr(job, "route", None), "phase_w", None)
+    if pw is None and len(rrs) > 1:
+        raise PlaybookRefused(f"REFUSED (Q-203c): the policy reads the w {sorted(rrs)} with no per-phase w on the route")
+    if pw is not None and rrs - {float(pw.evaluation), float(pw.funded_open), float(pw.funded_after)}:
+        raise PlaybookRefused(f"REFUSED (Q-297b item 2): the policy reads the w {sorted(rrs)}, not the route's phases")
+    s4 = str(getattr(path["risk_policy"], "id", "")).endswith(":s4")
+    election = a.get("dll_election")
     sub, act = path["subscription"], path["activation"]
     k, win = path["purchase_budget"]
     a3 = str(d["A3"])
@@ -284,10 +312,26 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
     a8 = "off" if path["stop_buying_when_queued"] else "on"
     a15 = RN.routing_level(a["draws"].get("routing_rule"))
     a17 = SRP.state_level(SRP.check_state_sizing(a.get("state_sizing")))
+    if pw is None:
+        s2 = ("S2", _num(pr.combine_rr), f"the target is {_num(pr.combine_rr)} x the stop, both modes")
+    else:                                            # Q-297b item 2: the target by phase
+        s2 = ("S2", _num(pw.evaluation),
+              f"the target is {_num(pw.evaluation)} x the stop in an evaluation, {_num(pw.funded_open)} x on a funded "
+              f"account's opening trade and {_num(pw.funded_after)} x on its trades after it")
+    if not s4:
+        s4_row = ("S4", _num(pr.funded_risk), f"risk {_num(pr.funded_risk)} dollars at the stop in a funded account")
+    else:                                            # Q-297b item 2: S4 by phase
+        after = float(job.design.get(SP.FUNDED_AFTER_KEY) or pr.funded_risk)
+        paid = job.design.get(SP.PAID_KEY)
+        s4_row = ("S4", _num(pr.funded_risk),
+                  f"risk {_num(pr.funded_risk)} dollars at the stop on a funded account's opening trade (its balance "
+                  f"still the activation's), {_num(after)} dollars on every trade after it"
+                  + (f"; once paid, the registered table's dollars at the account's state ({RN.POLICY_ID})"
+                     if paid is not None else ""))
     rows = [
-        ("S2", _num(pr.combine_rr), f"the target is {_num(pr.combine_rr)} x the stop, both modes"),
+        s2,
         ("S3", _num(pr.combine_risk), f"risk {_num(pr.combine_risk)} dollars at the stop in an evaluation"),
-        ("S4", _num(pr.funded_risk), f"risk {_num(pr.funded_risk)} dollars at the stop in a funded account"),
+        s4_row,
         ("A3", a3, a3_text),
         ("A4", str(d["A4"]), f"the {d['A4']} price path: subscription {_num(sub)}, activation {_num(act)}"),
         ("A5", str(pr.payout_path), f"choose the {pr.payout_path} payout path at each activation"),
@@ -316,6 +360,15 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
         ("S5", RN.HELD_CELLS["S5"], "as many NQ minis as fit, the rest in MNQ micros"),
     ]
     want = set(RN.RUNNER_MAP) | set(RN.HELD_CELLS) | set(RN.DECLARED_READINGS)
+    if election is not None:                         # Q-297b item 2: the election's row (A14)
+        from extended import dll_election as DE
+
+        rows.append((DE.DESIGN_KEY, DE.ELECTED,
+                     f"elect the {_num(election.dll)} dollar daily loss limit at each evaluation's checkout, carried "
+                     f"into its funded account: a day's net loss reaching it ends that account's day (not a failure); "
+                     f"both payout caps doubled ({_num(election.std_cap)} Standard, {_num(election.cons_cap)} "
+                     "Consistency)"))
+        want.add(DE.DESIGN_KEY)
     if {r[0] for r in rows} != want:
         raise PlaybookRefused(f"REFUSED: the page's levers {sorted(r[0] for r in rows)} are not the design's "
                               f"{sorted(want)}")
@@ -331,11 +384,15 @@ def write(job: Any) -> Playbook:
     caps = SR.limits(job.route)
     comps = []
     for sl in job.route.slots:
+        pw = getattr(job.route, "phase_w", None)
         comps.append(Component(sl.name, sl.session, sl.source, sl.side_rule, (int(sl.first), int(sl.last)),
                                sl.latency, sl.entry, float(sl.w),
                                StopRule(float(sl.k), S1R.LEVER_SESSIONS[sl.session], int(caps["floor_ticks"]),
                                         int(caps["cap_ticks"]), float(W.TICK), int(caps["band_lo_ticks"]),
-                                        int(caps["band_hi_ticks"])), dict(sl.params)))
+                                        int(caps["band_hi_ticks"]), bool(getattr(job.route, "one_band", False))),
+                               dict(sl.params),
+                               None if pw is None else (float(pw.evaluation), float(pw.funded_open),
+                                                        float(pw.funded_after))))
     gap = job.args["draws"].get("one_at_a_time")
     if gap is None:
         raise PlaybookRefused("REFUSED: the job's draws hold no one-position-at-a-time rule (D-429)")
@@ -352,7 +409,9 @@ def _ct(slot: int) -> str:
 def component_lines(c: Component) -> list[str]:
     lat = "latency-free" if c.latency is None else f"{c.latency} minutes from alert to order"
     out = [f"- {c.name}: {c.source} in {c.session}, window {c.window[0]}..{c.window[1]} minutes after the session's "
-           f"start, side {c.side_rule}, {c.entry} entry, {lat}; target {c.w:g} x the stop."]
+           f"start, side {c.side_rule}, {c.entry} entry, {lat}; target {c.w:g} x the stop"
+           + ("." if c.phase_w is None else f" in an evaluation, {c.phase_w[1]:g} x on a funded account's opening "
+              f"trade, {c.phase_w[2]:g} x after it.")]
     for key in sorted(c.params):
         v = c.params[key]
         shown = f"{v} ({_ct(v)})" if key == "cutoff" else f"{v}"
@@ -360,7 +419,9 @@ def component_lines(c: Component) -> list[str]:
     out.append(f"  Stop: {c.stop.k:g} x the {c.stop.session} trailing range (20 prior walked sessions), in whole "
                f"ticks half up; stand aside when the range is undefined, below {c.stop.floor_ticks} ticks or above "
                f"{c.stop.cap_ticks} ticks, or when the stop in ticks is below {c.stop.band_lo_ticks} or above "
-               f"{c.stop.band_hi_ticks} (the stop band at this design's risks).")
+               f"{c.stop.band_hi_ticks} "
+               + ("(the one stop band, the same for every design of the family)." if c.stop.one_band
+                  else "(the stop band at this design's risks)."))
     return out
 
 
@@ -379,7 +440,10 @@ def render(pb: Playbook) -> str:
         cap = (f"{s.combine_micros} micros" if kind == "combine" else
                "the scaling tier of the balance at the session's start: " +
                ", ".join(f"from {lo:g}: {m} micros" for lo, m in s.tiers))
-        out.append(f"- {kind}: {s.risk[kind]:g} dollars / (stop ticks x {s.tick_value:g}), rounded down, at most "
+        risk = (f"{s.risk[kind]:g}" if kind != "funded" or s.funded_after is None else
+                f"{s.risk[kind]:g} (at the activation's balance {s.funded_start:g}: the opening trade; at any other "
+                f"balance {s.funded_after:g})")
+        out.append(f"- {kind}: {risk} dollars / (stop ticks x {s.tick_value:g}), rounded down, at most "
                    f"{s.headroom:g} x {cap}{room}; stand aside when a micro risks under {sa[1]:g} dollars"
                    f"{'' if not sa or sa[0] == 0 else f' or the size carries under {sa[0]:g} of the risk'}.")
     out += ["", "Routing and the end:",
@@ -395,7 +459,12 @@ def render(pb: Playbook) -> str:
     srcs = {(c.source, c.session) for c in pb.components}
     if any(src == "rl3" for src, _ in srcs) and any(ses == "ny_pm" for _, ses in srcs):
         out.append("- Skip NY PM alerts while an RL3 ticket or its position is live.")
-    out += ["- No daily loss limit is elected (not modelled)."]
+    if s.elected_dll is None:
+        out += ["- No daily loss limit is elected (not modelled)."]
+    else:                                            # Q-297b item 2: the election, in the user's words
+        out += [f"- The {s.elected_dll:g} dollar daily loss limit is elected: the room above the floor is at most the "
+                f"limit plus today's net (a day's net loss at {s.elected_dll:g} ends that account's day, not a "
+                "failure)."]
     out += ["", "Levers:"] + [f"- {lever} = {value}: {text}." for lever, value, text in pb.levers]
     return "\n".join(out) + "\n"
 
@@ -533,7 +602,8 @@ def page_problems(pb: Playbook, job: Any, text: str) -> list[str]:
             "A8": "off" if path["stop_buying_when_queued"] else "on",
             "A10": {"off": "replace", "stop": "house_stop", "zero": "house_zero"}[lv.house],
             "A11": str(path["purchase_budget"][0]), "A12": str(lv.reactivations),
-            "A18": "lock" if path.get("funded_account_cls") is not None else "elig"}
+            "A18": "lock" if getattr(path.get("funded_account_cls"), "LOCK", False) else "elig"}   # Q-297b item 2:
+    # an elected funded class is no lock class (lever_lines' own rule)
     out = [f"the page lacks '{k} = {v}:'" for k, v in want.items() if f"- {k} = {v}: " not in text]
     for k in ("A9", "A19", "A15", "A16", "A17", "A20", "A21", "A1", "A2", "T7", "S5"):
         if f"- {k} = " not in text:
@@ -549,6 +619,24 @@ def page_problems(pb: Playbook, job: Any, text: str) -> list[str]:
                       f"{sl.k:g} x the {S1R.LEVER_SESSIONS[sl.session]} trailing range", f"target {sl.w:g} x"):
             if piece not in text:
                 out.append(f"the page lacks {sl.name}'s '{piece}'")
+    # Q-297b item 2: the per-phase lines, each read again from the job
+    from extended import survey_parts as SP
+
+    pw = getattr(job.route, "phase_w", None)
+    if pw is not None and (f"{_num(pw.funded_open)} x on a funded account's opening trade and {_num(pw.funded_after)} "
+                           "x on its trades after it") not in text:
+        out.append("the page lacks the target by phase")
+    if str(getattr(path["risk_policy"], "id", "")).endswith(":s4"):
+        after = float(job.design.get(SP.FUNDED_AFTER_KEY) or pr.funded_risk)
+        if f"{_num(after)} dollars on every trade after it" not in text:
+            out.append("the page lacks S4's after-opening dollars")
+    e = a.get("dll_election")
+    if e is not None and (f"- A14 = elected: elect the {_num(e.dll)} dollar daily loss limit" not in text
+                          or "No daily loss limit is elected" in text):
+        out.append("the page does not state the election")
+    if getattr(job.route, "one_band", False) and "(the one stop band, the same for every design of the family)" \
+            not in text:
+        out.append("the page does not state the one band")
     if f"T6 = {int(T.LIMIT_WINDOW)}:" not in text:
         out.append("the page lacks T6")
     if f"under {_num(job.min_rpc)} dollars" not in text:

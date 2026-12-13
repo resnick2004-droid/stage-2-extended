@@ -141,3 +141,22 @@ def test_the_module_writes_no_literal_of_the_block():
     src = inspect.getsource(CSS)
     for s in CSS.BLOCK:
         assert str(s) not in src
+
+
+def test_part2_ledger_labels_and_the_world_coin():
+    """Q-297b part 2: the cell ledger's role labels are the three roles section 12 draws by nothing or by the ledger,
+    each the role's own block value, never a key; a world's coin source issues only its declared roles."""
+    got = {r: CSS.ledger_label(r) for r in CSS.LEDGER_LABELS}
+    assert got == {r: CSS.ROLES[r] for r in CSS.LEDGER_LABELS}
+    assert sorted(v % 10 for v in got.values()) == [1, 3, 4]
+    for planted in ("combined_coins", "combined_tests", "no_such_role"):          # a drawing role is no label
+        with pytest.raises(CSS.ProvenanceRefused):
+            CSS.ledger_label(planted)
+    with pytest.raises(CSS.ProvenanceRefused):
+        CSS.seed_key(got["combined_grid"], "coin", part=CSS.PARTS["CS-C"])       # a label never keys a draw
+    seed, part = CSS.world_coin(CSS.TESTS_ROLE, True)
+    assert (seed.role, part) == (CSS.TESTS_ROLE, CSS.PARTS["CS-T"])
+    assert CSS.world_coin(CSS.COIN_ROLE, False)[1] == CSS.PARTS["CS-C"]
+    for role, synthetic in ((CSS.COIN_ROLE, True), (CSS.TESTS_ROLE, False), ("combined_plateau", False)):
+        with pytest.raises(CSS.ProvenanceRefused):
+            CSS.world_coin(role, synthetic)

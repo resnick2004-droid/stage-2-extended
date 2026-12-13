@@ -368,6 +368,6 @@ def test_the_carried_minors_end_to_end():
     assert out["unbooked_openings"] > 0
 
 
-def test_the_fast_evaluator_and_the_playbook_refuse_the_election():
+def test_the_fast_evaluator_refuses_and_the_playbook_states_the_election():
     out = _child("refusals")
     assert out["ok"], out
