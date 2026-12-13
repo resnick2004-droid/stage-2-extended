@@ -1712,6 +1712,20 @@ def news_check_arms(ctx: Context, reports: Mapping[str, Any]) -> None:
         _news_one(ctx, rep, f" (stress arm {arm})")
 
 
+def news_check_baselines(ctx: Context, reports: Mapping[str, Any], names: Sequence[str] | None = None) -> None:
+    """Q-297b item 7 (E-411 (5); the combined survey's section 1): the floor on every baseline arm's report
+    (`survey_reading.baseline_output(..., news_out=)`), each as `news_check` reads the design's -- refusing: a
+    violation in any baseline's arm refuses as conduct tier 1, and a baseline of `names` (default every one of
+    `BASELINES`) reporting no count refuses as a defect for the Topstep runner."""
+    if not isinstance(reports, Mapping):
+        raise SurveyRefused(f"the baselines' major-news reports are a mapping by baseline, got {reports!r}")
+    want = tuple(BASELINES if names is None else names)
+    for name in want:
+        _news_one(ctx, reports.get(name), f" (baseline {name})")
+    for name in sorted(set(reports) - set(want)):
+        _news_one(ctx, reports[name], f" (baseline {name})")
+
+
 def _news_one(ctx: Context, rep: Any, where: str) -> None:
     from extended import survey_parts as SP
 
@@ -2896,7 +2910,7 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
 __all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
            "PRUNE", "PRUNE_ROLES", "NO_FLOOR_ROLES", "PLATEAU_OPTIONAL", "prunes", "prune_report", "prune_why", "prune_audit",
            "checkpoint_header", "resume_once_problems",
-           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
+           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "news_check_baselines", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",
            "ONCE_FILE", "INVOCATION_ENV", "VALUES_NAME", "DRIVER_MODULE", "PART_NAMES",

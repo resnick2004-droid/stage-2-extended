@@ -107,6 +107,8 @@ FIRM = "topstep_50k"
 TESTS_ROLE = "survey_topstep_tests"
 #: a year of sessions, every start's longest horizon (H4-B's `min(JM.YEAR, sessions left)`)
 YEAR = 252
+#: Q-297b item 7: M3's stand-asides on a path and in a major-news report (`combined_news.M3_COUNT`, held equal)
+M3_COUNT = "m3_stood_aside"
 #: the prepared designs kept between `table_keys`, `design_run` and the real path's thunk (most recent first)
 KEEP = 4
 
@@ -505,6 +507,8 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
                     SP.news_add(news, news_log(u, st, prep.dates, sizing), world.news, f"{st.date}|{int(c)}")
                 except SP.NewsRefused as e:         # an uncovered day or a malformed row: a defect, never a pass
                     raise ReadingRefused(f"REFUSED (the major-news floor): {e}") from e
+        if news is not None:                        # Q-297b item 7: M3's stand-asides beside the count
+            m3_add(news, run.records.paths)
         per.append(kept(lanes, keys))               # Q-264 round 9 (2): the ledgers released with the start
         del run, lanes
     arm = matrices(per, keys)
@@ -517,6 +521,14 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     if missing:
         raise ReadingRefused(f"REFUSED: the design's arm lacks the gate's keys {missing}")
     return arm, pos, news
+
+
+def m3_add(report: dict, paths: Sequence[Any]) -> None:
+    """Q-297b item 7: M3's stand-asides of the paths (`combined_news.publish_m3`) added to a major-news report under
+    `M3_COUNT` (beside the refusing count; a path read without M3 adds nothing)."""
+    n = [getattr(p, M3_COUNT, None) for p in paths]
+    if any(x is not None for x in n):
+        report[M3_COUNT] = int(report.get(M3_COUNT, 0)) + sum(int(x or 0) for x in n)
 
 
 def stress_news(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
@@ -612,11 +624,14 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
     return out
 
 
-def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int], *, world: World
-                 ) -> dict[str, np.ndarray]:
+def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
+                 news_out: dict | None = None) -> dict[str, np.ndarray]:
     """One baseline's arm: its registered job through the baseline mode's race (`survey_replay.simulate`, every
     lever off), at the causal threshold of its own declared rule (`survey_runner.arm_min_rpc`), on the design's
-    units and coin field."""
+    units and coin field. **Q-297b item 7** (E-411 (5)): with `news_out` (a dict), the major-news floor's count on
+    every path of the arm, as `design_arm` counts the design's (`survey_parts.news_report`, `news_log`), filled into
+    it; the world's calendar is then required (the floor is never skipped)."""
+    from extended import survey_parts as SP
     from extended import survey_replay as SRP
 
     if not isinstance(job, BaselineJob):
@@ -627,14 +642,32 @@ def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int]
     lag = int(job.args["path"]["payout_lag_days"])
     lv = SRP.levers_of({})
     keys = required_keys()
+    rep = None
+    if news_out is not None:
+        check_news(world)
+        if world.news is None:
+            raise ReadingRefused(f"REFUSED: baseline {job.name}'s major-news count needs the world's calendar")
+        rep = SP.news_report(world.news)
+        sizing = job.args["draws"]["sizing"]
     per = []
     for st in starts:
         rec = SRP.simulate(job.blocks, job.args, job.facts, st.index, list(seeds), st.horizon, levers=lv,
                            dates=list(job.dates), min_rpc=min_rpc, seed=seed, part=part, history=0,
                            block_sessions=len(job.dates), calendar=cal, keep_paths=True, log=True)
-        per.append(kept(unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
-                                  latency=BASELINE_LATENCY[job.name], lag=lag), keys))      # Q-264 round 9 (2)
-        del rec
+        lanes = unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
+                          latency=BASELINE_LATENCY[job.name], lag=lag)
+        if rep is not None:                         # Q-297b item 7: the floor on every baseline path
+            for c, u in zip(seeds, lanes):
+                try:
+                    SP.news_add(rep, news_log(u, st, job.dates, sizing), world.news, f"{job.name}|{st.date}|{int(c)}")
+                except SP.NewsRefused as e:
+                    raise ReadingRefused(f"REFUSED (the major-news floor, baseline {job.name}): {e}") from e
+            m3_add(rep, rec.paths)
+        per.append(kept(lanes, keys))               # Q-264 round 9 (2)
+        del rec, lanes
+    if rep is not None:
+        news_out.clear()
+        news_out.update(rep)
     return matrices(per, keys)
 
 
@@ -783,15 +816,23 @@ def _built_table(runner: Any, schedule: Mapping[str, Any]) -> Any:
     return keep.get(design_id(schedule), make)
 
 
-def baseline_output(runner: Any, protocol: Any) -> tuple[tuple[str, ...], dict[str, dict[str, np.ndarray]]]:
-    """(the starts, {baseline: arm}): every survey baseline on the protocol's starts and seeds, no design read."""
+def baseline_output(runner: Any, protocol: Any, news_out: dict | None = None
+                    ) -> tuple[tuple[str, ...], dict[str, dict[str, np.ndarray]]]:
+    """(the starts, {baseline: arm}): every survey baseline on the protocol's starts and seeds, no design read.
+    With `news_out` (a dict; Q-297b item 7), each baseline's major-news report filled into it by name, for
+    `survey.news_check_baselines`."""
     from extended import survey as SV
 
     check_protocol(protocol)
     w = runner.world
     starts = starts_of(w.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
-    arms = {b: baseline_arm(w.baselines[b], starts, seeds, world=w) for b in SV.BASELINES}
+    arms = {}
+    for b in SV.BASELINES:
+        rep: dict | None = None if news_out is None else {}
+        arms[b] = baseline_arm(w.baselines[b], starts, seeds, world=w, news_out=rep)
+        if news_out is not None:
+            news_out[b] = rep
     return tuple(s.date for s in starts), arms
 
 
@@ -930,7 +971,7 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> Worl
 
 __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
-           "max_size_micros", "news_log", "Start", "starts_of", "calendar_set",
+           "max_size_micros", "news_log", "M3_COUNT", "m3_add", "Start", "starts_of", "calendar_set",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",

@@ -483,6 +483,9 @@ def build_naive_coin_trades(
                 offers_unfilled += 1
                 continue
             fb = int(pres[0])
+            if getattr(ctx, "hold", False) and any(w.contains(fb - 1) for w in ctx.all_windows()):
+                offers_unfilled += 1                      # Q-297b item 6: the hold rule fills nothing inside a window
+                continue
             sr = alert_sigma_detail(day_closes, sess_idx, int(off.decision), tick=tick)
             sig = sr.sigma
             if sig is None:

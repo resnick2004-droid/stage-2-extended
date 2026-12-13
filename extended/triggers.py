@@ -64,6 +64,13 @@ it is re-written after a window (RL3 4.6) and, for an offer the source voids, th
   stop where that extreme reaches it) -- **E-223 M-4 ruling (lead)**, RL3 4.6 / 5.4's convention, the as-walked
   convention for every source until the search template pins one (`window_flatten_trade`); for an unscheduled release,
   known only from its minute, at the first bar after that minute.
+* **The hold rule** (Q-297b item 6; the combined survey's section 4, E-372 (6), E-410 (7), E-413 (4)): a day context
+  with `hold` set (only `extended.combined_news.NewsRule` sets it; every other caller leaves it False, so every other
+  family's walk is the one above) keeps the no-entry rule and drops the flatten -- no window ends a walk
+  (`rules_for` returns the base walk), and a resting order is not cancelled at a window's start: it works on, fills
+  on no bar inside the window and resumes from the minute after it (`segments`), where it fills by the post-window
+  rule (`post_window_fill`, n-3). `execute` refuses a hold context (the schedule builder,
+  `design_trades`, is the one that fills it).
 * **The closed window**, 08:30-08:59 CT (bars stamped 08:30 to 08:59), every day and **for every source**: a window of
   kind `closed` under the same rules (E-202 (2)(a): "RL3's 08:30-08:59 fill window stays closed"), applied to every
   source as a conservative floor -- **E-223 M-8 ruling (lead)**, which the lead records in a row.
@@ -279,6 +286,8 @@ class DayContext:
     void: bool = False
     prior_void: bool = False
     windows: tuple[Window, ...] = ()
+    #: Q-297b item 6: the hold rule (the module docstring) -- set only by `combined_news.NewsRule`
+    hold: bool = False
 
     def all_windows(self) -> tuple[Window, ...]:
         """The verified windows, the closed 08:30-08:59 window and, on a BLS day, the report window to 07:35, sorted."""
@@ -695,7 +704,10 @@ def segments(offer: Offer, ctx: DayContext) -> list[tuple[int, int | None]]:
     """The stretches an offer's order works, [(live, last)] (fills on bars stamped live .. last; last None to the
     walk's end): from its live slot to the earliest of its expiry and the next window's start; a re-written offer
     (RL3) again from the minute after a news or closed window ends, never past its expiry. An order that would go live
-    inside a window works nothing (or, re-written, from the window's end)."""
+    inside a window works nothing (or, re-written, from the window's end). Under the hold rule (`ctx.hold`):
+    `_hold_segments`."""
+    if getattr(ctx, "hold", False):
+        return _hold_segments(offer, ctx)
     wins = ctx.all_windows()
     end = offer.expires
     cur = int(offer.live)
@@ -716,9 +728,79 @@ def segments(offer: Offer, ctx: DayContext) -> list[tuple[int, int | None]]:
     return out
 
 
+def _hold_segments(offer: Offer, ctx: DayContext) -> list[tuple[int, int | None]]:
+    """Q-297b item 6, the hold rule's stretches: a market order works from its live slot to the bar before the next
+    window (it is never sent inside one: `admit` refuses an order going live inside a window); a resting order (a
+    limit or a ticket) is not cancelled at a window: it works every stretch between windows from its live slot (a
+    ticket going live inside a window, from the minute after it) to its expiry, and fills on no bar inside a window.
+    A stretch that does not start at the offer's live slot starts right after a window (the post-window fill rule)."""
+    wins = ctx.all_windows()
+    end = offer.expires
+    cur = int(offer.live)
+    resting = offer.entry != MARKET
+    out: list[tuple[int, int | None]] = []
+    while end is None or cur <= int(end):
+        inside = [w for w in wins if w.contains(cur)]
+        if inside:
+            if not resting or (cur == int(offer.live) and not offer.rewrite):
+                break
+            cur = max(w.last for w in inside) + 1
+            continue
+        nxt = next((w for w in wins if w.first > cur), None)
+        last = end if nxt is None else (nxt.first - 1 if end is None else min(int(end), nxt.first - 1))
+        out.append((cur, None if last is None else int(last)))
+        if nxt is None or not resting:
+            break
+        cur = nxt.last + 1
+    return out
+
+
+def post_window_fill(order: W.Order, o, h, l, c, *, tick: float = W.TICK, slip_ticks: float = W.SLIP_TICKS,
+                     rules: W.Rules = JOURNEY) -> W.Fill:
+    """Q-297b item 6, the red team's n-3 (E-412 (4); `extended/combined_news.py`): a resting leg live again from a
+    window's end under the hold rule. On the
+    present bars stamped from `order.live` to its cutoff (the walk's end): the first bar whose open is already beyond
+    the level fills at that open (a stop leg with its slippage, as the walker's gap fill), else the first bar that
+    trades the level fills at it (a limit by a tick through, at its price; a stop on a touch, at its price plus the
+    slippage). Never void: a level the market left during the window fills nothing for it. Reads no bar after the
+    fill bar (and none before `order.live`)."""
+    if order.kind == W.MARKET:
+        raise TriggerRefused("REFUSED: a market order is never resumed after a window (it is not sent inside one)")
+    o, h, l, c = (np.asarray(x, dtype=float) for x in (o, h, l, c))
+    nan = float("nan")
+    ref = W.price_at(o, c, int(order.live))
+    end = W.walk_end(o, rules)
+    if end is None:
+        return W.Fill("cancelled", "end", W.NONE, nan, False, True, W.NONE, ref)
+    js, why = W._window(o, order, end)
+    P, d = float(order.price), int(order.side)
+    W._on_grid(P, tick)
+    eps = W.EPS
+    touch_bar = W.NONE
+    for j in js:
+        j = int(j)
+        op = float(o[j])
+        if order.kind == W.STOP_ENTRY:
+            if d * (op - P) > eps:                                    # opened beyond the stop: at the open (worse)
+                return W.Fill("filled", "", j, op + d * float(slip_ticks) * float(tick), True, True, j, ref, op)
+            if (h[j] >= P - eps) if d > 0 else (l[j] <= P + eps):
+                return W.Fill("filled", "", j, P + d * float(slip_ticks) * float(tick), False, True, j, ref, P)
+            continue
+        if touch_bar == W.NONE and ((l[j] <= P + eps) if d > 0 else (h[j] >= P - eps)):
+            touch_bar = j
+        if d * (P - op) > eps:                                        # opened beyond the limit: at the open (better)
+            return W.Fill("filled", "", j, op, True, True, j if touch_bar == W.NONE else touch_bar, ref, op)
+        if (l[j] <= P - tick + eps) if d > 0 else (h[j] >= P + tick - eps):
+            return W.Fill("filled", "", j, P, False, True, touch_bar, ref, P - d * float(tick))
+    return W.Fill("cancelled", why, W.NONE, nan, False, True, touch_bar, ref)
+
+
 def rules_for(live: int, ctx: DayContext, base: W.Rules = JOURNEY) -> W.Rules:
     """The walk for an order going live at `live`: `base`, or -- when a window starts after `live` and before the
-    base's end -- walked to that window's flatten index and closed there at the price (`flatten="close"`)."""
+    base's end -- walked to that window's flatten index and closed there at the price (`flatten="close"`). Under the
+    hold rule (`ctx.hold`) always `base`: no window ends a walk."""
+    if getattr(ctx, "hold", False):
+        return base
     nxt = next((w for w in ctx.all_windows() if w.first > int(live)), None)
     if nxt is None or nxt.flatten_index >= int(base.walk_end):
         return base
@@ -865,6 +947,9 @@ def execute(offer: Offer, side: int, hist: History, i: int, ctx: DayContext, sto
     position open at a window's start is booked by `window_flatten_trade`."""
     if offer.void:
         raise TriggerRefused(f"a void offer ({offer.void}) is not traded")
+    if getattr(ctx, "hold", False):
+        raise TriggerRefused("REFUSED (Q-297b item 6): a hold-rule context is filled by the schedule builder "
+                             "(design_trades, its post-window fill rule), never by execute")
     segs = segments(offer, ctx)
     if not segs:
         raise TriggerRefused("an offer with no working stretch is not traded (admit refuses it)")
@@ -962,7 +1047,7 @@ def coin_side(unit: CoinUnit, offer: Offer) -> int:
 
 
 __all__ = ["TASK", "LATENCIES", "REFERENCE_L", "LIMIT_WINDOW", "MARK_STEP", "ENTRIES", "MARKET", "LIMIT", "TICKET",
-           "RTH_OPEN", "LIVE_0900", "CLOSED_FIRST", "CLOSED_LAST", "BLS_CLEAR", "SESSION_END", "GAP_MINUTES",
+           "post_window_fill", "RTH_OPEN", "LIVE_0900", "CLOSED_FIRST", "CLOSED_LAST", "BLS_CLEAR", "SESSION_END", "GAP_MINUTES",
            "JOURNEY", "P14_K", "P14_LAST", "RL3_KINDS", "RL3_CUTOFFS", "RL3_SUBS", "PRIOR_RTH", "WINDOW_KINDS", "REWRITE_AFTER",
            "H2_ROW", "OvernightRefused", "TriggerRefused", "decision_rows", "overnight_allowed", "require_overnight",
            "History", "Window", "release_window", "DayContext", "Offer", "check_latency", "breakout_events",
