@@ -83,8 +83,9 @@ DECLARED_USES: tuple[str, ...] = ("prereg/DRAFT_F-XX_combined_survey.md",)
 #: first read (its m-1) and the lead's fix-1 brief (its item 9 names the reserved ninth seed; on master at 004cd06)
 QUOTED_USES: tuple[str, ...] = ("docs/reviews/COMBINED_DRAFT_REDTEAM_2026-12-12.md",
                                 "docs/briefs/Q-297_fix1_2026-12-12.md")
-#: the files the fold finds the block's arithmetic in: this test only
-DERIVED_USES: tuple[str, ...] = (THIS,)
+#: the files the fold finds the block's arithmetic in: this test and the family's seed module (Q-297b item 11, which
+#: builds the block by the same arithmetic and writes no literal of it)
+DERIVED_USES: tuple[str, ...] = (THIS, "extended/combined_seeds.py")
 
 TEMPLATE_LF_SHA = "876be096402fc7d024037a9a81a2bef1fd2852f7ba1714c3389c23007b4ddc09"      # E-284's pin
 COST_RAW_SHA = "e4245972392fa24b78b0a391ec43ceb452b8fc872fe0cd17f4ebf4280ae49d45"          # r10, E-368
@@ -1075,8 +1076,9 @@ def test_the_fold_finds_the_construction_only_here(fold) -> None:
         p = ROOT / f
         if p.is_file() and VENDOR_DATA not in p.parents and fold(p.read_text("utf-8", errors="replace")):
             found.add(f)
-    if _git("ls-files", THIS).stdout.strip():
-        assert THIS in found, "the fold must find this file's own construction of the block (positive control)"
+    for use in DERIVED_USES:
+        if _git("ls-files", use).stdout.strip():
+            assert use in found, f"the fold must find {use}'s own construction of the block (positive control)"
     assert found <= set(DERIVED_USES), f"the block is built by arithmetic outside its declared uses: {found}"
 
 
