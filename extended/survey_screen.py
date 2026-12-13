@@ -171,13 +171,18 @@ def route_table_keys(rt_trades: Any, *, years: Sequence[str], band: tuple[float,
     gives supply 0, a gate refusal; the reference arm's `prepare` refuses the same design as a defect instead (the
     module docstring's exception (b): the screen governs).
 
-    **A per-phase table is refused by name** (Q-203c's red team m-2): its `flat` and the kind read at `aux["rr"]` are
-    the evaluation's w, so a funded trade at another phase's w would be keyed as if taken at the evaluation's -- until
-    the screen states per-phase keys."""
-    if getattr(rt_trades, "phase_w", None) is not None:
-        raise ScreenRefused("REFUSED (Q-203c m-2): the screen's unresolved_share and pair_share read every row at the "
-                            "evaluation's w (`flat`, the kind at aux['rr']); a per-phase table's funded trades are "
-                            "read at their own phase's w, which the screen does not state yet")
+    **A per-phase table** (Q-297b item 2, lifting Q-203c's red team m-2's refusal): which phase takes an offer is the
+    accounts' (decided after the table), and every row carries every phase's w (`survey_route.build`), so each
+    phase's `unresolved_share` and `pair_share` read every row at that phase's own w (`phase_table_keys`: the flatten
+    and the pair kind from `o_<w>`) and the key is the largest over the phases -- a property of the table alone, the
+    same on every unit, above its line on every unit when any phase's is. `supply` and `stop_band` do not depend on w."""
+    pw = getattr(rt_trades, "phase_w", None)
+    if pw is not None:
+        by = phase_table_keys(rt_trades, years=years, band=band)
+        first = next(iter(by.values()))
+        return {"supply": first["supply"], "stop_band": first["stop_band"],
+                "unresolved_share": float(max(v["unresolved_share"] for v in by.values())),
+                "pair_share": float(max(v["pair_share"] for v in by.values()))}
     t, a = rt_trades.trades, rt_trades.aux
     if not len(t):
         return {"supply": 0, "unresolved_share": 0.0, "stop_band": 0, "pair_share": 0.0}
@@ -191,6 +196,37 @@ def route_table_keys(rt_trades: Any, *, years: Sequence[str], band: tuple[float,
             "stop_band": stop_band_key(a["stop_ticks"].to_numpy(float), *band),
             "pair_share": pair_share_key(a["component"].astype(str).tolist(), a["resting"].to_numpy(bool),
                                          kind == "a")}
+
+
+def phase_table_keys(rt_trades: Any, *, years: Sequence[str], band: tuple[float, float]) -> dict[str, dict[str, float]]:
+    """Q-297b item 2: a per-phase table's keys phase by phase ({phase: keys}, `survey_route.PHASE_NAMES`' order), every
+    row read at that phase's w -- its flatten `o_<w>` = 'f' (the walk's forced flatten at w, as `flat` is at the
+    evaluation's: `h4_coin_source`), its pair kind `o_<w>` = 'a'. Printed beside the screen (section 11's per-phase
+    readings); refused on a one-w table and on a table whose rows lack a phase's w."""
+    pw = getattr(rt_trades, "phase_w", None)
+    if pw is None:
+        raise ScreenRefused("REFUSED (Q-297b item 2): a one-w table has no phases (route_table_keys reads it)")
+    t, a = rt_trades.trades, rt_trades.aux
+    phases = pw.as_dict()
+    if not len(t):
+        return {ph: {"supply": 0, "unresolved_share": 0.0, "stop_band": 0, "pair_share": 0.0} for ph in phases}
+    if len(t) != len(a) or list(t["date"].astype(str)) != list(a["date"].astype(str)):
+        raise ScreenRefused("the route's trades and aux frame are not row for row")
+    if not np.all(a["rr"].astype(float).to_numpy() == float(pw.evaluation)):
+        raise ScreenRefused("REFUSED (Q-297b item 2): a per-phase table's rows are not at the evaluation's w")
+    dates = t["date"].astype(str).tolist()
+    supply = supply_key(dates, years)
+    sb = stop_band_key(a["stop_ticks"].to_numpy(float), *band)
+    comps, resting = a["component"].astype(str).tolist(), a["resting"].to_numpy(bool)
+    out = {}
+    for ph, w in phases.items():
+        col = f"o_{float(w):g}"
+        if col not in t:
+            raise ScreenRefused(f"REFUSED (Q-297b item 2): the table carries no kind at {ph}'s w {w:g} ({col})")
+        kind = t[col].astype(str).to_numpy(dtype=object)
+        out[ph] = {"supply": supply, "unresolved_share": unresolved_key(dates, kind == "f", years), "stop_band": sb,
+                   "pair_share": pair_share_key(comps, resting, kind == "a")}
+    return out
 
 
 def table_hash(rt_trades: Any) -> str:
@@ -397,5 +433,5 @@ class BaselineCache:
 
 
 __all__ = ["TASK", "TABLE_KEYS", "PATH_KEYS", "ScreenRefused", "supply_key", "unresolved_key", "stop_band_key",
-           "pair_share_key", "route_table_keys", "table_hash", "search_years", "TableReport", "route_report",
+           "phase_table_keys", "pair_share_key", "route_table_keys", "table_hash", "search_years", "TableReport", "route_report",
            "table_view", "table_problems", "first_refused", "Deferred", "LazyArms", "units_of", "ScreenStats", "BaselineCache"]

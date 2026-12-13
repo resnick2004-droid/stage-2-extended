@@ -250,6 +250,9 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
     if getattr(getattr(job, "route", None), "phase_w", None) is not None or len(rrs) > 1:
         raise PlaybookRefused("REFUSED (Q-203c): the page states one target multiple for both modes; a design with a "
                               f"w for each phase ({sorted(rrs)}) is not stated yet")
+    if str(getattr(path["risk_policy"], "id", "")).endswith(":s4"):      # Q-297b item 3: not stated yet
+        raise PlaybookRefused("REFUSED (Q-297b item 3): the page states one funded dollar figure; a design with the "
+                              "funded dollars by phase and the registered table's paid leaves is not stated yet")
     if a.get("dll_election") is not None:            # Q-282: the page states no election yet
         raise PlaybookRefused("REFUSED (Q-282): the page states that no daily loss limit is elected; a design with the "
                               "DLL election (A14) is not stated yet")

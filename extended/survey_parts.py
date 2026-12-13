@@ -347,7 +347,15 @@ def slots_of(design: Mapping[str, Any]) -> dict[str, int]:
 #: that differ only there apart: the per-phase w (a mapping of `survey_route.PHASE_NAMES`) and A14, the DLL election
 PHASE_W_KEY = "phase_w"
 DLL_KEY = "A14"
-JOB_KEYS = (PHASE_W_KEY, DLL_KEY)
+#: Q-297b item 3 (E-411 (2), E-412 (3)): the funded dollars by phase -- the asked risk after the funded opening (S4 is
+#: the opening's) and a paid account's read of the registered state table (`survey_runner.PAID_TABLE`)
+FUNDED_AFTER_KEY = "S4_after"
+PAID_KEY = "S4_paid"
+#: Q-297b item 5: A15 and A17, wired (Q-203b) but held by the space (`lever_space.HELD_UNTIL_WIRED`), carried as job
+#: keys (the channel Q-297a's pilot named); a design without them is read at the held cells, as before
+ROUTING_KEY = "A15"
+STATE_KEY = "A17"
+JOB_KEYS = (PHASE_W_KEY, DLL_KEY, FUNDED_AFTER_KEY, PAID_KEY, ROUTING_KEY, STATE_KEY)
 
 
 def expand(rspace: SS.Space, design: Mapping[str, Any]) -> dict[str, Any]:

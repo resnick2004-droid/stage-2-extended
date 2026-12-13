@@ -447,7 +447,7 @@ def table_band(rt_trades: Any, route: Any) -> tuple[float, float]:
     if getattr(rt_trades, "at_caps", False) or getattr(route, "at_caps", False):
         raise ReadingRefused("REFUSED: a route table built at the caps alone (survey_route.at_caps) is never gated: "
                              "its band is not the design's (Q-264)")
-    want = LS.design_band(*SR.risks(route))
+    want = LS.stop_band() if getattr(route, "one_band", False) else LS.design_band(*SR.risks(route))   # Q-297b item 9
     if (float(b[0]), float(b[1])) != (float(want["lo_ticks"]), float(want["hi_ticks"])):
         raise ReadingRefused("REFUSED: the route table's stop band is not lever_space.design_band at the route's "
                              "own S3 and S4 (Q-264, the red team's m-3)")
@@ -569,9 +569,21 @@ def design_latency(prep: Any) -> float:
     return max(lat) if lat else 0.0
 
 
-def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World) -> dict[str, dict]:
+#: Q-297b item 19 (E-412 (2)): the readings that draw no coin, so one lane of a start is every lane's -- the as-traded
+#: reading (`rebooked`: `three_way_baseline.RaceOver._law` returns through `_rebooked` before any coin is read). Each
+#: is computed on its start's first seed index and broadcast to the others; the `reflected` reading reads the side coin
+#: (`K.SIDE`) lane by lane and stays on every lane. Justified by the build test that holds the lanes bit-identical on a
+#: synthetic world (`tests/combined_child.py lanes`: indices 0 to 3 against 5 and 9, at two coin seeds; every lane's
+#: `rel`, `first_pass`, `first_pay`, balances and logs equal); `one_lane=False` reads every lane (the reference).
+ONE_LANE_READINGS = frozenset({"as_traded"})
+
+
+def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
+              one_lane: bool = True) -> dict[str, dict]:
     """The real path's two readings (`REAL_OUTCOMES`) on the same units, through the route's accounting at the
-    design's own causal threshold and levers, the deciding `off` arm."""
+    design's own causal threshold and levers, the deciding `off` arm. A reading of `ONE_LANE_READINGS` is computed on
+    each start's first seed index and broadcast to every seed index of that start (Q-297b item 19), unless
+    `one_lane` is false."""
     from extended import survey_route as SR
 
     seed, part = world.coin()
@@ -583,14 +595,18 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
     out = {}
     for reading, outcome in REAL_OUTCOMES.items():
         per = []
+        lanes = list(seeds)[:1] if (one_lane and reading in ONE_LANE_READINGS and len(seeds)) else list(seeds)
         for st in starts:
-            rec, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, st.index, list(seeds),
+            rec, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, st.index, lanes,
                                        st.horizon, dates=list(prep.dates), levers=prep.job.levers, seed=seed,
                                        part=part, history=0, block_sessions=len(prep.dates), calendar=cal,
                                        arm=RN.ARMS[RN.POINT], keep_paths=True, min_rpc=float(prep.job.min_rpc),
                                        outcome=outcome)
-            per.append(kept(unit_rows(rec, st, seeds, name="design", arm=reading, blocks=prep.blocks,
-                                      facts=prep.facts, latency=lat, lag=lag), keys))      # Q-264 round 9 (2)
+            rows = kept(unit_rows(rec, st, lanes, name="design", arm=reading, blocks=prep.blocks,
+                                  facts=prep.facts, latency=lat, lag=lag), keys)            # Q-264 round 9 (2)
+            if len(lanes) < len(seeds):                 # Q-297b item 19: the one lane broadcast to every seed index
+                rows = [dict(rows[0]) for _ in seeds]
+            per.append(rows)
             del rec
         out[reading] = matrices(per, keys)
     return out
