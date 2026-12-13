@@ -735,7 +735,13 @@ def rr_grid(rt: Route) -> tuple[float, ...]:
 def _context(trigger: Any, cal: DC.Sources, hist: T.History, i: int,
              news_windows: Callable[[int], Sequence[T.Window]] | None) -> T.DayContext:
     wins = tuple(news_windows(i)) if news_windows is not None else ()
-    return T.context_for(trigger, cal, _date(hist.days[i]), i, wins, market=MARKET_NAME, rules=T.JOURNEY)
+    ctx = T.context_for(trigger, cal, _date(hist.days[i]), i, wins, market=MARKET_NAME, rules=T.JOURNEY)
+    rule = getattr(news_windows, "news_rule", None)          # Q-297b item 6: a family's news rule (combined_news)
+    if rule is None:
+        return ctx
+    if not getattr(type(rule), "IS_NEWS_RULE", False):
+        raise RouteRefused(f"REFUSED: the route's news windows carry a {type(rule).__name__}, not a news rule")
+    return rule.apply(ctx, windows=ctx.windows)
 
 
 def _plans(rt: Route, hist: T.History, st: Mapping[str, list[tuple[int | None, str]]]

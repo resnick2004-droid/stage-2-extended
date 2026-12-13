@@ -435,8 +435,8 @@ def base_draw(draw: Any) -> Any:
     """The vendored draw under any `StateSizedDraw` (and, Q-282, any `dll_election.ElectedDraw`)."""
     from extended import dll_election as DE
 
-    while isinstance(draw, (StateSizedDraw, DE.ElectedDraw)):
-        draw = draw.wrapped_draw
+    while isinstance(draw, (StateSizedDraw, DE.ElectedDraw)) or getattr(type(draw), "IS_M3_DRAW", False):
+        draw = draw.wrapped_draw                          # Q-297b item 7: and M3's (combined_news.M3Draw)
     return draw
 
 
@@ -683,7 +683,14 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     book: dict = {"alerts": set(), "held": {}}
     built: list = []
 
+    m3, m3_draws = args.get("m3"), []                    # Q-297b item 7: M3 on every account's draw (combined_news)
+    if m3 is not None and not getattr(type(m3), "IS_M3_SPEC", False):
+        raise ReplayRefused(f"REFUSED: the job's 'm3' key is an M3 spec (combined_news.M3Spec), got {type(m3).__name__}")
+
     def own(draw):                                       # E-323 m2-1: every draw on the shared declared cache
+        if m3 is not None:                               # Q-297b item 7: M3, inside the race's wrapper
+            draw = m3.wrap(draw, unit=unit, dates=dates, sizing=args["draws"]["sizing"])
+            m3_draws.append(draw)
         if cache is not None:
             check_shared([draw], cache)
             built.append(draw)
@@ -712,6 +719,8 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
                                   **kw, levers=lv)
     got = LP.take_published()
+    if m3 is not None:                                   # Q-297b item 7: M3's stand-asides, counted by reason
+        m3.publish(p, m3_draws, got)
     if lifted:
         check_vacuous(sd, log)
     if cache is not None:
