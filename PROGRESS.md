@@ -342,3 +342,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-12: F-15 run 2 done (clean run of 54d263d), audited holds with caveats; the short list is empty, so the screen closes and the combined survey takes p14 and rl3 (E-409). Next: the combined survey's declaration (Q-297).
 - 2026-12-12: the combined survey's open dials ruled (E-410); Q-297's draft (wt-features) and its cost pilot Q-297a (wt-survey) dispatched.
 - 2026-12-12: Q-297a merged and run (r1 failed at the per-phase cell, kept; r2 written); the draft blocked twice by the red team, escalated (E-326), the lead's fix rulings E-411 and E-412; the last fix round running.
+- 2026-12-12: Q-297's draft filled with the pilot's rates and passed the red team's final read (minors answered); the gatekeeper refused the pin until the pre-pin build lands (E-413); Q-297b dispatched on wt-features.
