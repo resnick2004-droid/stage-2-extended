@@ -346,3 +346,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-13: Q-297b part 1 handed back (9 of 18 build items); the rest split into part 2 (driver, spec block, reporting, matched baselines; wt-features) and part 3 (news rule, M3, flatten stress; wt-levels), in parallel (E-414).
 - 2026-12-13: Q-297b parts 2 (driver, spec, baselines, pre-gate runner) and 3 (news rule, M3, flatten stress) handed back; leftovers dispatched as 2b and 3b (E-415).
 - 2026-12-14: Q-297b merged (E-416: BLOCK, two fix rounds, fix check and diff read passed with minors); item 8 and item 16's identities held, the B-I runner running (E-417).
+- 2026-12-14: E-418: the operator's rulings (48 h a review line; the checkpoint; the stop-width dial); the readiness and look-back reviews; Q-298 to Q-303 queued; Q-299 and Q-300 dispatched.
