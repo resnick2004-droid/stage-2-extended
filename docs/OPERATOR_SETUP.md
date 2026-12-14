@@ -18,6 +18,7 @@ until it is done. **Nothing is ever bought without the operator's explicit yes.*
 | 11 | **Alpha Futures' $50K terms, and Lucid's $50K prices, read by hand** (E-197) -- screenshots of public pages, saved unedited | Alpha's terms forbid automated access (E-020 (2)), and Lucid's, as modified on 2026-11-13, forbid copying or monitoring its content "by automated or unauthorized means", and an agent driving the operator's browser is still automated access, so no session reads Alpha's site | Alpha is carried as unread: no contract, no zero-edge map, no sizing grid; Lucid stays on Stage 2's verified LucidFlex record, unpriced for the other plans | open |
 | 12 | **The Mac as a second run host** (Apple M4, 16 GB; the operator's choice, E-298) | a second machine runs heavy parts beside this one, if its results match this machine's digit for digit | every heavy run on this machine, one at a time | **done** -- the Mac's exact H4 slice matched this machine's file for file (E-301) |
 | 13 | **Start the Mac run agent** (E-301) -- one hand start, then a timer | the Mac runs the heavy parts the lead assigns it, by itself, one at a time | those parts wait for this machine | open -- see below |
+| 14 | **The PC for the long run** (E-418): before the combined survey's go row -- Windows Update paused, the PC plugged in and never sleeping, memory-heavy apps closed | a run of a day or more on this PC; a restart or sleep kills it, and low memory slows every step | the run takes the lock only with its declared memory free; save-and-resume (Q-299) | open -- steps in item 14 below |
 
 ## Item 6 -- the repository outside OneDrive
 
@@ -174,3 +175,12 @@ order, never touches `master`, never re-runs a failed part. In Terminal, on the 
    `launchctl bootout gui/$(id -u)/com.stage2x.mac-agent; python scripts/mac_agent.py --plist > ~/Library/LaunchAgents/com.stage2x.mac-agent.plist && plutil -lint ~/Library/LaunchAgents/com.stage2x.mac-agent.plist && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.stage2x.mac-agent.plist`.
    From then on the agent updates itself, reports its state to the lead by itself (`mac/status`), and diagnoses a run
    that died; nothing on the Mac needs watching.
+
+## Item 14 -- the PC for the long run (E-418)
+
+Do these just before the lead says the combined survey is starting (the lead tells you when); undo them after.
+
+1. **Pause updates:** Settings -> Windows Update -> Pause updates -> pause for 1 week (or more).
+2. **Never sleep on power:** Settings -> System -> Power & battery -> Screen, sleep & hibernate timeouts -> "When plugged in, put my device to sleep after" -> Never. Keep the PC plugged in.
+3. **Free memory:** close programs you are not using (browsers with many tabs, Discord, games, other editors). Leave the editor this lead runs in open.
+4. **Do not restart or shut down** the PC until the lead reports the run finished.
