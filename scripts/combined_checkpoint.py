@@ -71,12 +71,29 @@ def preflight(a: argparse.Namespace) -> dict:
     CK.check_dates([d for b in spec.blocks for d in b], "the spec's blocks")
     if a.size not in CK.SIZES or a.size not in spec.sizes:
         raise CK.CheckpointRefused(f"REFUSED: --size is one of {CK.SIZES}, got {a.size!r}")
+    cell = CK.first_cell(spec)
+    # Q-298 fix round 1: every export name the run can write, checked before the world loads (seconds, not minutes)
+    b0, b1 = (str(x) for x in spec.blocks[0])
+    days = [d for d in _calendar_days() if b0 <= d <= b1] or [b0, b1]
+    CK.check_export_names(CK.export_names(CK.export_name(CV.cell_id(cell)), days, spec.sizes[a.size][0]))
     sha = json.loads(Path(str(a.map) + ".manifest.json").read_text(encoding="utf-8"))["sha256"]
     base, bad = CBS.declared_base(spec.raw["grid"]["fixed"], a.map, sha)
     if bad or base is None:
         raise CK.CheckpointRefused(f"REFUSED: the base design: {bad}")
     return {"spec": spec, "base": base, "map_sha256": sha, "base_sha256": CBS.base_sha256(base),
-            "cell": CK.first_cell(spec), "target": target}
+            "cell": cell, "target": target}
+
+
+def _calendar_days() -> list[str]:
+    """The search calendar's days (light: the pinned calendar file), for the export names' start dates."""
+    try:
+        from extended import h4_audit as HA
+
+        import pandas as pd
+
+        return [str(d)[:10] for d in pd.read_csv(ROOT / HA.H4_SEARCH_CALENDAR_REL)["date"]]
+    except Exception:                                        # noqa: BLE001 -- the block's ends stand in
+        return []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -147,10 +164,10 @@ def main(argv: list[str] | None = None) -> int:
     prot = CE.size_protocol(spec, a.size)
     starts = RD.starts_of(rn.world.dates, prot)
     keys = [(int(s.index), int(c)) for s in starts for c in prot.seeds]
-    name = f"checkpoint_{rid}"
+    name = CK.export_name(rid)                                # file-safe; the real cell id in README and manifest
     files, journeys = CK.journey_files(rn, sched, CK.draw(keys, name), starts, name)
     full = CK.taken_columns(table, journeys)
-    files["README.txt"] = (f"{LABEL}\nDesign {rid} (the grid's first cell), size {a.size}; three journeys drawn by the "
+    files["README.txt"] = (f"{LABEL}\nDesign {rid} (the grid's first cell; its files are named {name}), size {a.size}; three journeys drawn by the "
                            f"checkpoint's draw salt. Upload each trade log with its day set to the Campaign Studio. "
                            f"{SIGNALS}: one row a signal of the design, walked at w {list(CK.W_GRID)}.\n")
     files[SIGNALS] = full.to_csv(index=False, lineterminator="\n")
@@ -165,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     rows += [{"section": "floor", "measure": str(k), "key": "", "value": float(bool(v))}
              for k, v in dict(getattr(reading, "floors", {}) or {}).items()]
     seed = int(CKS.issue(CKS.COIN_ROLE))
-    params = {"task": TASK, "label": LABEL, "declaration": Path(a.declaration).as_posix(), "cell": rid,
+    params = {"task": TASK, "label": LABEL, "declaration": Path(a.declaration).as_posix(), "cell": rid, "export_name": name,
               "size": a.size, "map_sha256": pf["map_sha256"], "base_sha256": pf["base_sha256"],
               "coin_role": CKS.COIN_ROLE, "draw_role": CKS.DRAW_ROLE, "w_grid": list(CK.W_GRID),
               "refused": reading.refused, "starts": len(starts), "seeds": list(prot.seeds),

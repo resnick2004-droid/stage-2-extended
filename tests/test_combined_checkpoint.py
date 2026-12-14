@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
 
 from extended import checkpoint_seeds as CKS  # noqa: E402
 from extended import combined_seeds as CSS  # noqa: E402
+from extended import studio_export as SE  # noqa: E402
 
 
 def _env():
@@ -64,6 +65,48 @@ def test_the_checkpoint_on_the_toy_world(tmp_path):
     assert not any("price" in c or c.endswith(("_open", "_high", "_low", "_close")) for c in got["columns"])
     assert got["timestamp_findings"] == ["timestamp"]           # why the table sits in the guarded folder
     assert len([f for f in got["files"] if not f.endswith("_days.csv")]) == 2
+    # Q-298 fix round 1: the real grid's first cell id (with '|') names the files through its file-safe stem
+    assert "|" in got["cell_id"] and all(f.startswith("zero-edge_" + got["export_name"]) for f in got["files"])
+    assert all(SE.illegal_name(f) is None for f in got["files"])
+
+
+def test_windows_illegal_names_are_refused_before_the_folder_is_made(tmp_path):
+    from extended import combined_checkpoint as CK
+
+    for bad in ("a|b.csv", "a?.csv", "a:b", "x.", "x ", "CON.csv", "t\tab"):
+        assert SE.illegal_name(bad), bad
+    assert SE.illegal_name("zero-edge_checkpoint_S3=1000__S2=flat_start-2021-01-04_seed-0.csv") is None
+    with pytest.raises(SE.ExportRefused, match="Windows"):
+        SE.write_export(tmp_path / "e", {"ok.csv": "x\n", "zero-edge_S3=1000|S2=flat.csv": "x\n"})
+    assert not (tmp_path / "e").exists()                    # nothing made: the folder is created after the check
+    stem = CK.export_name("S3=1000|S2=flat|A14=off|set=1")
+    assert stem == "checkpoint_S3=1000__S2=flat__A14=off__set=1"
+    CK.check_export_names(CK.export_names(stem, ["2020-01-02", "2023-12-29"], range(80, 96)))
+    with pytest.raises(CK.CheckpointRefused, match="Windows refuses"):
+        CK.check_export_names(CK.export_names("checkpoint_S3=1000|S2=flat", ["2020-01-02"], [80]))
+
+
+PLANT = r'''
+import importlib.util, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root))
+from extended import combined_checkpoint as CK
+CK.export_name = lambda rid: "checkpoint_" + rid           # planted: the unsafe stem of eacf56c
+spec = importlib.util.spec_from_file_location("ck_script", root / "scripts" / "combined_checkpoint.py")
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+sys.exit(mod.main(sys.argv[2:]))
+'''
+
+
+def test_the_preflight_refuses_a_planted_illegal_name_before_the_world(tmp_path):
+    drv = tmp_path / "plant.py"
+    drv.write_text(PLANT, encoding="utf-8")
+    out = tmp_path / "studio"
+    r = subprocess.run([sys.executable, str(drv), str(ROOT), "--preflight", "--out", str(out), "--results-dir",
+                        str(tmp_path / "res")], cwd=str(ROOT), env=_env(), capture_output=True, text=True, timeout=600)
+    assert r.returncode == 2 and "Windows refuses" in r.stdout, (r.stdout[-1500:], r.stderr[-1500:])
+    assert not out.exists()
 
 
 @pytest.mark.parametrize("args", [["--last", "2024-01-02"], ["--out", str(ROOT / "studio_here")]])

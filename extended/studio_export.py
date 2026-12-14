@@ -426,11 +426,34 @@ def guard_out_dir(path: Path | str) -> Path:
     return p
 
 
+#: the characters Windows refuses in a file name, and its reserved device names (Q-298 fix round 1)
+WINDOWS_FORBIDDEN = frozenset('<>:"/\\|?*')
+WINDOWS_RESERVED = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                              *(f"LPT{i}" for i in range(1, 10))})
+
+
+def illegal_name(name: str) -> str | None:
+    """Why `name` is not a file name Windows accepts (a forbidden character, a control character, a trailing dot or
+    space, a reserved device name), or None."""
+    bad = sorted({c for c in str(name) if c in WINDOWS_FORBIDDEN or ord(c) < 32})
+    if bad:
+        return f"{name!r} holds the character(s) {bad}, which Windows refuses in a file name"
+    if str(name).endswith((".", " ")):
+        return f"{name!r} ends with a dot or a space, which Windows drops"
+    if str(name).split(".")[0].upper() in WINDOWS_RESERVED:
+        return f"{name!r} is a Windows device name"
+    return None
+
+
 def write_export(out_dir: Path | str, files: Mapping[str, str]) -> Path:
-    """Write `files` (name -> text) into the guarded folder, each new (never over a file)."""
+    """Write `files` (name -> text) into the guarded folder, each new (never over a file); every name checked before
+    the folder is made (a plain file name that Windows accepts, `illegal_name`)."""
     for name in files:
         if Path(name).name != name or name in ("", ".", ".."):
             raise ExportRefused(f"REFUSED: {name!r} is not a plain file name")
+        why = illegal_name(name)
+        if why:
+            raise ExportRefused(f"REFUSED: {why}")
     p = guard_out_dir(out_dir)
     p.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():

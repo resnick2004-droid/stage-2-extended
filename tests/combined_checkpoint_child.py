@@ -26,7 +26,15 @@ from extended import combined_seeds as CSS  # noqa: E402
 from extended import survey_reading as RD  # noqa: E402
 from extended import survey_runner as RN  # noqa: E402
 
-NAME = "checkpoint_toy"
+DRAFT = ROOT / "prereg" / "DRAFT_F-XX_combined_survey.md"
+
+
+def _name() -> tuple[str, str]:
+    """(the real grid's first cell id, its file-safe export stem): the id carries '|' (Q-298 fix round 1)."""
+    from extended import combined_survey as CV
+
+    rid = CV.cell_id(CK.first_cell(CV.load_spec(DRAFT.read_bytes())))
+    return rid, CK.export_name(rid)
 
 
 def _runner(w):
@@ -95,6 +103,10 @@ def main(out_dir: str) -> dict:
         if not set(table[f"result_w{x:g}"]) <= set(CK.RESULT_KIND.values()):
             problems.append(f"an unknown result at w {x:g}: {sorted(set(table[f'result_w{x:g}']))}")
     # (2) the journeys: drawn by the checkpoint's salt, written as the Studio's logs, reconciled
+    rid, NAME = _name()
+    out["cell_id"], out["export_name"] = rid, NAME
+    if "|" not in rid or "|" in NAME or "__" not in NAME:
+        problems.append(f"the export stem {NAME!r} of {rid!r} is not the file-safe slug")
     prot = P2._light(rn.world)
     starts = RD.starts_of(rn.world.dates, prot)
     keys = [(int(s.index), int(c)) for s in starts for c in prot.seeds]

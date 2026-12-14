@@ -201,6 +201,39 @@ def signal_table(runner: Any, schedule: Mapping[str, Any], grid: Sequence[float]
 # ------------------------------------------------------------------------------------------------ the journeys
 
 
+def export_name(cell_id: str) -> str:
+    """The journeys' file-name stem for a cell (Q-298 fix round 1): `checkpoint_` and the cell id with each `|` made
+    `__` and any other character Windows refuses in a file name made `_` (`studio_export.WINDOWS_FORBIDDEN`, control
+    characters); `=` kept. The real cell id stays in the README and the result's manifest."""
+    from extended import studio_export as SE
+
+    out = str(cell_id).replace("|", "__")
+    out = "".join("_" if (c in SE.WINDOWS_FORBIDDEN or ord(c) < 32) else c for c in out)
+    return f"checkpoint_{out}".rstrip(". ")
+
+
+def export_names(name: str, dates: Sequence[str], seeds: Sequence[int]) -> list[str]:
+    """Every file name the export can write for the stem `name`: each journey's log and day set at every start date of
+    `dates` and seed index of `seeds` (`studio_export.log_name`), the README and the signal table."""
+    from extended import studio_export as SE
+
+    out = ["README.txt", "signals.csv"]
+    for d in dates:
+        for c in seeds:
+            base = SE.log_name(name, str(d), int(c))
+            out += [f"{base}.csv", f"{base}_days.csv"]
+    return out
+
+
+def check_export_names(names: Sequence[str]) -> None:
+    """Refuse any name Windows would refuse (`studio_export.illegal_name`), before a world is loaded."""
+    from extended import studio_export as SE
+
+    bad = [w for w in (SE.illegal_name(n) for n in names) if w]
+    if bad:
+        raise CheckpointRefused(f"REFUSED (Q-298): {len(bad)} export file name(s) Windows refuses, first: {bad[0]}")
+
+
 def draw(keys: Sequence[tuple[int, int]], name: str, n: int | None = None) -> list[tuple[int, int]]:
     """Every unit in the rank order of `studio_export.draw_journeys`' rule under the checkpoint's draw salt (sha256 of
     'salt|name|start|seed index', ascending), held equal to `draw_journeys`' own first `N_JOURNEYS`; the caller takes
@@ -301,4 +334,5 @@ def taken_columns(table: pd.DataFrame, journeys: Sequence[Mapping[str, Any]]) ->
 
 __all__ = ["TASK", "W_GRID", "SEARCH_LAST", "HELD_OUT_FIRST", "N_JOURNEYS", "SIZES", "RESULT_KIND", "SIGNAL_COLUMNS",
            "CheckpointRefused", "check_dates", "CheckpointRunner", "first_cell", "route_trades", "signal_table",
-           "draw", "unit_rows", "journey_files", "taken_columns"]
+           "draw", "unit_rows", "journey_files", "taken_columns", "export_name", "export_names",
+           "check_export_names"]
