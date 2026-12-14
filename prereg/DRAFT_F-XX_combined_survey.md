@@ -824,6 +824,13 @@ data not yet read (a purchase or the operator's setup).
   warm start: none** (every registered plan was chosen on data reaching into 2024-2026). **The evaluator: the replay**
   (`survey_runner.DEFAULT_EVALUATOR`): the fast evaluator refuses a per-phase design and A17 by name (E-402 (1),
   E-374), so it is not an option here.
+- **The flatten smoke and the once-record** (Q-299): after every construction (the reader, the pre-gate rows) and before
+  the once-record, the flatten stress's code is read once on `combined_engine.smoke_protocol` -- the deciding size's
+  first two seed indices (`SEED-1`'s 0 and 1, section 12) on the calendar's first start -- the four registered bundles
+  built under the flatten rule and the beside-only flatten arms of the control cell and the six baselines read and
+  scored: **the values discarded**, nothing kept but that it held, never a reading (it runs again on each resume, before
+  the header check). **The once-record is written only after it**, so a construction or a smoke that fails spends
+  nothing; the checkpoint folder is refused if it exists before a fresh once-record.
 - **The cost (E-333, before any plan; E-411 (3): every arm read has a row)** -- every term a row of
   `results/f13_pilot_cost_r10.csv` (raw sha256 `e4245972392fa24b78b0a391ec43ceb452b8fc872fe0cd17f4ebf4280ae49d45`, clean
   run `f13-pilot-r10` of `aa12409`, E-368), kind `call`, a per-unit cost the row's `wall_s` over its `units`, as
@@ -874,11 +881,17 @@ data not yet read (a purchase or the operator's setup).
   figure here and below is recomputed by the same formulas, the staged fallback's rule applied to those totals.
   **A bound and an estimate:** the rates are one pilot design's (three sessions on,
   one w, no election, no A17, no `rl3`), and every cell here is a five-session cell with new levers -- so the
-  projection is an estimate until Q-297a's rows are in (below). The survey runs as one clean run at the worker count
-  `survey_parallel.WORKERS_ENV` sets (Q-299: `combined_engine.CachedReader`, the reader's calls computed ahead in
-  workers and journaled, byte-identical at any count, one worker the serial run at T(1)), resumed after a kill from
-  its checkpoint (`survey_parallel.RESUME_ENV`); the worker count is E-320 (4)'s on the measured peak a worker (r10's
-  `machine` rows), 2 while unmeasured, the survey's own process holding one world beside its workers.
+  projection is an estimate until Q-297a's rows are in (below). **The survey is one clean run of T(w) hours at the
+  worker count of record** -- the count `survey_parallel.WORKERS_ENV` sets (Q-299: `combined_engine.CachedReader`, the
+  reader's calls computed ahead in workers and journaled, byte-identical at any count, one worker the serial run at
+  T(1)) -- resumed after a kill from its checkpoint (`survey_parallel.RESUME_ENV`), never begun again; the worker count
+  is E-320 (4)'s on the measured peak a worker (`results/q297_pilot_cost_r2.csv`'s rows that
+  `scripts/combined_survey_run.py`'s `MEM_ROWS` reads, the larger of the two), 2 while unmeasured, the survey's own
+  process holding one world beside its workers. **The projection that governs is T(w) at the count of record, read
+  against E-326's 48-hour line, a review line (E-418, the operator's ruling)**; no part cap applies (E-288 (3)'s 8-hour
+  cap was H4's own cut rule). An interrupt (Ctrl-C) leaves the run resumable as a kill does (the run is spent only by an
+  `Exception`: a refusal or a defect); while a once-recorded combined run is neither resumed to its end nor closed by a
+  closing row, the preflight refuses every new combined run, under any declaration (Q-299 fix round 1, m-2).
 - **Q-297a's measured costs, filled by the rule below** (Q-297a's re-run `q297_pilot_cost_r2`,
   `results/q297_pilot_cost_r2.csv`, raw sha256 `e5d07eb5ce0178289f5f781e46e46022d9b7ad1120d0c5c7f74f2ca41c183201`,
   E-411; every figure here computed from that file and r10's by `tests/test_combined_survey_draft.py` (`_filled_rates`,
@@ -1267,6 +1280,10 @@ A fresh block of ten, written here and nowhere else in the repository: the guard
   tracked file; the block is not a three-way block (`three_way_seeds.in_block`). `tests/test_combined_survey_draft.py`
   refuses the block in any other declaration or tracked file and folds every tracked `.py` for its arithmetic
   construction (the design note's section 7), finding it only in itself.
+- **The flatten smoke** (section 6; Q-299) reads `SEED-1`'s indices 0 and 1 -- the deciding size's first two, under the
+  stress arms' keys -- on one start, before the once-record: the beside-only flatten arms of the control cell and the
+  six baselines, **values discarded**; the same keys the deciding flatten stress reads, so it draws nothing new and
+  decides nothing.
 - **Keys of fixed length per draw kind**, passed to a counter-based generator (the design note's 1.5); other streams
   are children of a named seed, never the seed plus an offset (E-171).
 - The design and every baseline read the same keys (the pairing). A seed chosen after a result is a variant.
@@ -1341,11 +1358,15 @@ A fresh block of ten, written here and nowhere else in the repository: the guard
    in the template's form (its section 14 step 4; `prereg/TEMPLATE_heldout_test.md`'s closed list). Refusing at every
    later step: this file still hashing to its pin (`tests/test_declarations_fixed.py`), the go row present, a clean
    checkout, the run lock held -- **Refusals first**, each refusing.
-5. **The survey** on the search years only, one clean run in parts by disjoint start ranges (section 6), from the go
-   row's runner commit: the screen of 48 cells and the six baselines, the baselines' deciding-size reading (equal to
-   the pre-gate reading, refusing) and its limit check, the promotion, the deciding size, the candidates' re-read, the
-   plateau, the probes (`rl3`, then the latency probes), the stress readings; its gates before its measures; logged;
-   each part watched to its exit.
+5. **The survey** on the search years only, **one clean run** (section 6: the worker count the lead sets in
+   `survey_parallel.WORKERS_ENV`, E-320 (4)'s on `results/q297_pilot_cost_r2.csv`'s measured peak a worker,
+   byte-identical at any count; `run.lock` taken at the `--mem-gb` that `--mem-plan` prints), from the go row's runner
+   commit, its once-record written after every construction and the flatten smoke: the screen of 48 cells and the six
+   baselines, the baselines' deciding-size reading (equal to the pre-gate reading, refusing) and its limit check, the
+   promotion, the deciding size, the candidates' re-read, the plateau, the probes (`rl3`, then the latency probes), the
+   stress readings; its gates before its measures; logged; watched to its exit -- **a run killed by the machine is
+   resumed from its checkpoint (`survey_parallel.RESUME_ENV`), never begun again, and each resume is watched to its
+   exit**.
 6. **The rounds:** none.
 7. **The finalists' row**: the ordered finalists (section 7's order), their playbooks' rules, written as a finalists'
    list file outside `prereg/` before the row, and the row in Q-158's token form (the template's section 14 step 7),

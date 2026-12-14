@@ -34,20 +34,24 @@ the go row names the map's sha256 too, and the pre-gate's record names the same 
 is never skipped -- `survey._news_one` refuses every count while BEA's calendar is undeclared; Q-297b item 7, the
 lead's ruling); `run.lock` is held by this clean run and the tree is clean (`survey.lock_problem`,
 `survey.tree_problems`); no output of this run's names exists; the once-record outside the checkout holds no run of
-this declaration (`survey.check_once_record`).
+this declaration (`survey.check_once_record`), and no earlier combined run, under any declaration, is open
+(Q-299 fix round 1, m-2, `open_run_problems`: a once-line with neither a closing row nor its checkpoint's end mark --
+a run killed or interrupted and never resumed to its end; the resume of that same run is allowed).
 
 **The run** (`main`, then `run`): **every construction first** (Q-299 (2): the reader, `combined_engine.real_reader` --
 the news rule, M3, the runner, W42-R2's rule, objective and calendar --, the pre-gate rows), then **the flatten smoke**
 (Q-299 (3), `combined_engine.flatten_smoke`: the flatten rule's bundles built and the stress's code read on one start,
-nothing kept), and only then the once-record, just before the procedure (`survey.record_once`, its line printed), so a
-construction's failure spends nothing; the checkpoint begun with it (`survey_parallel.Journal` at
+nothing kept), and only then -- the checkpoint folder refused if it already exists (m-4) -- the once-record, just
+before the procedure (`survey.record_once`, its line printed), so a construction's failure spends nothing; the checkpoint begun with it (`survey_parallel.Journal` at
 `RUNS_DIR/survey_checkpoints/<sha256>/`, its header binding the declaration, the commit, the entry script, the spec, the
 coin seed, the go row, the pre-gate's and the map's sha256, the base, the reader's part, the name and the once-line);
-every reader call journaled in the procedure's order through `combined_engine.CachedReader`. A run killed by the machine
+every reader call journaled in the procedure's order through `combined_engine.CachedReader`; one BLAS thread forced
+in the survey's process and its workers and bound in the header (m-9). A run killed by the machine
 (or a worker's death, `survey_parallel.WorkerCrashed`; or an interrupt) writes no failure and no end mark: it is
 **resumed**, not spent -- the resume binds to its once-record (`survey.resume_once_problems`) and to every header field
 (`survey_parallel.resume_problems`), refusing any difference, replays the journal and computes on. A run that raised (a
-refusal, a defect) is spent: its end mark, its failure record. The runner under the deciding news rule and M3
+refusal, a defect) is spent: its end mark, its failure record, its closing row in the once-record (m-2; a run that
+held closes it too). The read-ledger lines beside the result are counted by the run's ids across its resumes (m-3). The runner under the deciding news rule and M3
 (`combined_news`); W42-R2's scoring on the pinned calendar; the gate on its declared keys at the spec's pair cap
 (`survey_parts.make_gate(pair_cap=spec.pair_cap)`, section 5); the no-harm floor from the design's real path (O-4's
 form: the as-traded composite less the reflected one, not below -delta*); the pre-gate reading read back from its rows
@@ -74,9 +78,9 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-if __name__ == "__main__":
+if __name__ == "__main__":                               # Q-299 fix round 1 (m-9): forced, before numpy loads
     for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
-        os.environ.setdefault(_k, "1")
+        os.environ[_k] = "1"
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -110,9 +114,64 @@ def once_path() -> Path:
     return Path(RUNS_DIR) / ONCE_NAME
 
 
+ENV_RESUME_HINT = "survey_parallel.RESUME_ENV set to its sha256"
+
+
+def checkpoints_path() -> Path:
+    from extended import RUNS_DIR
+    from extended import survey_parallel as SPL
+
+    return Path(RUNS_DIR) / SPL.CHECKPOINTS
+
+
+def closing_row(once: Path, sha: str, how: str) -> str:
+    """Q-299 fix round 1 (m-2): the once-record's closing row of a run of this declaration (`how`: "done", "refused", or
+    a decision row's id when the lead closes an abandoned run by hand), appended, never rewritten."""
+    from datetime import datetime, timezone
+
+    from extended import survey as SV
+
+    line = json.dumps({"declaration_sha256": sha, "closed": str(how), "run_id": os.environ.get(SV.RUN_ID_ENV),
+                       "when": datetime.now(timezone.utc).isoformat(timespec="seconds")}, sort_keys=True)
+    with open(once, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(line + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    return line
+
+
+def open_runs(once: Path, checkpoints: Path) -> list[str]:
+    """Q-299 fix round 1 (m-2): the declarations (sha256) whose run the once-record opened and nothing closed -- no
+    closing row in the log (`closing_row`) and no end mark in its checkpoint (`ended.json`) -- in the log's order. A
+    run killed or interrupted (an interrupt leaves a run resumable, as a kill does) stays open until it is resumed to
+    its end or closed by hand."""
+    from extended import survey as SV
+
+    recs = SV._once_records(Path(once)) if Path(once).is_file() else []
+    closed = {r["declaration_sha256"] for r in recs if "closed" in r}
+    out: list[str] = []
+    for r in recs:
+        s_ = r["declaration_sha256"]
+        if "closed" in r or r.get("resume") or s_ in closed or s_ in out:
+            continue
+        if not os.path.lexists(Path(checkpoints) / s_ / "ended.json"):
+            out.append(s_)
+    return out
+
+
+def open_run_problems(once: Path, checkpoints: Path, sha: str | None, resuming: bool) -> list[str]:
+    """m-2's refusal: no new combined run, under any declaration, while an earlier run is open; the resume of that same
+    run (its own declaration, `resuming`) still allowed."""
+    left = [s_ for s_ in open_runs(once, checkpoints) if not (resuming and s_ == sha)]
+    return [f"the once-record {once} holds a combined run never ended (declaration {s_[:12]}: no closing row, no end "
+            f"mark in {Path(checkpoints) / s_}): resume it ({ENV_RESUME_HINT}) or close it under a decision row (a "
+            f"closing row, `closing_row`) before any other combined run (Q-299 fix round 1, m-2)" for s_ in left]
+
+
+
 def preflight(declaration: Path, go_row: str, pre_gate: Path, map_path: Path, map_sha256: str, *, lock: bool = True,
               decisions_text: str | None = None, results_dir: Path | None = None, once: Path | None = None,
-              space: Any = None, resuming: bool = False) -> dict:
+              space: Any = None, resuming: bool = False, checkpoints: Path | None = None) -> dict:
     """The light refusals (the module docstring): {"holds", "problems", "sha", "base", "base_sha256"}; `space` a
     test's survey space (default `combined_base.survey_space`). `resuming` (Q-299): the once-record holds the killed
     run's line by design, so its check is the resume's binding (`run`: `survey.resume_once_problems`), not this one."""
@@ -195,6 +254,11 @@ def preflight(declaration: Path, go_row: str, pre_gate: Path, map_path: Path, ma
             SV.check_once_record(sha, o)
     except SV.RunRepeated as e:
         problems.append(str(e))
+    try:                                                 # m-2: no new combined run while an earlier one is open
+        problems += open_run_problems(o, checkpoints_path() if checkpoints is None else Path(checkpoints), sha,
+                                      resuming)
+    except SV.RunRepeated as e:
+        problems.append(str(e))
     return {"holds": not problems, "problems": problems, "sha": sha, "base": base, "base_sha256": bsha}
 
 
@@ -259,6 +323,8 @@ def _dumps(x: Any) -> str:
     return json.dumps(_jsonable(x), sort_keys=True, default=str)
 
 
+# TODO(m-8, the Q-299 red team's; the lead records it): `beside` is keyed by a reading's id only, so a cell read at
+# several sizes carries its last read's news, D-429 count and supply on every row -- beside only; key by (id, size).
 def readings_frame(rec: Recorder, beside: Mapping[str, Mapping[str, Any]]) -> Any:
     """`<name>_readings`: one row a reading, in the order read."""
     import pandas as pd
@@ -418,6 +484,37 @@ def mem_plan(cost: Path, workers: int) -> dict[str, Any]:
             "source": str(cost)}
 
 
+def run_ids(once: Path, sha: str) -> list[Any]:
+    """Q-299 fix round 1 (m-3): the run ids of this declaration's run in the once-record -- its opening line's and each
+    resume's -- in the log's order (None where a line names none: a run outside `scripts/run_clean.py`)."""
+    from extended import survey as SV
+
+    recs = SV._once_records(Path(once)) if Path(once).is_file() else []
+    return [r.get("run_id") for r in recs if r["declaration_sha256"] == sha and "closed" not in r]
+
+
+def ledger_count(ledger: Path, ids: Sequence[Any], at_start: int) -> dict[str, Any]:
+    """m-3: the read ledger's lines this run wrote -- by its run ids across every resume when each of its once-lines
+    names one (every process of the run, its constructions and the smoke included, the killed segments too); else
+    (a run outside a clean checkout) the lines since this process's first act, `at_start`. Beside, deciding nothing."""
+    from extended import combined_reading as CR
+
+    if ids and all(isinstance(i, str) and i for i in ids):
+        want, n = set(ids), 0
+        p = Path(ledger)
+        if p.is_file():
+            for ln in p.read_text(encoding="utf-8").splitlines():
+                try:
+                    rec = json.loads(ln) if ln.strip() else None
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and (rec.get("who") or {}).get("run_id") in want:
+                    n += 1
+        return {"read_ledger_lines": n, "read_ledger_basis": {"run_ids": sorted(want)}}
+    return {"read_ledger_lines": CR.ledger_lines(ledger) - int(at_start),
+            "read_ledger_basis": "this process's lines since its first act (no run id)"}
+
+
 def _finish(inner: Any, out: Any, spec: Any, base: Mapping[str, Any]) -> tuple[dict[str, str], dict[str, Any]]:
     """Each finalist's carried design and its playbook page (on the survey's own reader: its runner's job and world)."""
     from extended import combined_survey as CV
@@ -437,7 +534,8 @@ def run(pf: Mapping[str, Any], *, declaration: Path | str, go_row: str, pre_gate
         writer: Callable[..., Any] | None = None, variants_writer: Callable[..., Any] | None = None,
         results_dir: Path | None = None, once: Path | None = None, checkpoints: Path | None = None,
         process: Mapping[str, str] | None = None, smoke: Callable[[Any], Any] | None = None,
-        finish: Callable[..., Any] | None = None, log: Callable[[str], None] | None = None) -> int:
+        finish: Callable[..., Any] | None = None, log: Callable[[str], None] | None = None,
+        ledger: Path | None = None) -> int:
     """The run after a preflight that held (the module docstring): `workers` and `resume` the environment's
     (`main`). The keyword pieces after them default to the run's own (the real reader's part, the results writer, the
     checkout's `results`, the once-record and checkpoints outside the checkout, the commit and entry script, the
@@ -456,6 +554,9 @@ def run(pf: Mapping[str, Any], *, declaration: Path | str, go_row: str, pre_gate
     from extended import survey as SV
     from extended import survey_parallel as SPL
 
+    ledger = ROOT / RDR.LEDGER_REL if ledger is None else Path(ledger)
+    at_start = CR.ledger_lines(ledger)                   # m-3: the first act, before any construction reads
+    threads = CE.force_one_thread()                      # m-9: forced (the entry forced it before numpy), bound below
     sha, decl = str(pf["sha"]), Path(declaration)
     if resume is not None and resume != sha:
         raise RunRefused(f"REFUSED: {SPL.RESUME_ENV} names {str(resume)[:12]!r}, not this declaration ({sha[:12]}): a "
@@ -481,8 +582,6 @@ def run(pf: Mapping[str, Any], *, declaration: Path | str, go_row: str, pre_gate
     smoked = (CE.flatten_smoke if smoke is None else smoke)(inner)          # Q-299 (3): before the once-record
     say(f"combined-survey-smoke: {json.dumps(smoked, sort_keys=True, default=str)}")
     seed, coin_part = CSS.coin(CSS.COIN_ROLE)
-    ledger = ROOT / RDR.LEDGER_REL
-    at_start = CR.ledger_lines(ledger)
 
     def header(once_line: Any) -> dict[str, Any]:
         return SPL.header_of(declaration_sha256=sha, commit=process["commit"], entry_sha256=process["entry_sha256"],
@@ -491,14 +590,14 @@ def run(pf: Mapping[str, Any], *, declaration: Path | str, go_row: str, pre_gate
                              go_row=go_row, pre_gate_sha256=SPL.file_sha256(Path(pre_gate)),
                              map_sha256=str(map_sha256), base_sha256=pf.get("base_sha256"), part=part, name=NAME,
                              results_dir="<checkout>/results" if results_dir is None else str(out_dir),
-                             once_line=once_line)
+                             blas_threads=threads, once_line=once_line)
 
     params = {"task": TASK, "declaration": decl.as_posix(), "declaration_sha256": sha, "go_row": go_row,
               "pre_gate": str(pre_gate), "map": str(map_path), "map_sha256": str(map_sha256),
               "base_design": json.loads(json.dumps(base, default=str)), "base_sha256": pf.get("base_sha256"),
               **CE.reader_params(inner),
               "baselines": "build_rule_bundle(name, news_rule=rule) (Q-297b part 3b)", "pair_cap": spec.pair_cap,
-              "coin_role": CSS.COIN_ROLE}
+              "coin_role": CSS.COIN_ROLE, "blas_threads": threads}
     if resuming:                                         # Q-299 (1): the run recorded once, resumed
         for mark in ("ended.json", SPL.EMITTING):
             if os.path.lexists(ckpt / mark):
@@ -524,6 +623,10 @@ def run(pf: Mapping[str, Any], *, declaration: Path | str, go_row: str, pre_gate
         say(f"combined-survey-resume: {once_line} (checkpoint {ckpt}, {journal.records} calls replayed first, their "
             f"sha256 {journal.prefix_sha256})")
     else:                                                # Q-299 (2): just before the procedure, nothing left to build
+        if os.path.lexists(ckpt):                        # m-4: refused before the once-record, never after it
+            raise RunRefused(f"REFUSED (Q-299 fix round 1, m-4): the checkpoint folder {ckpt} exists before this "
+                             "fresh run's once-record (a stale checkpoint, or a resume launched without "
+                             f"{SPL.RESUME_ENV}): nothing recorded; the lead looks")
         once_line = SV.record_once(sha, once, {"prereg_id": spec.raw["prereg_id"], "declaration": decl.as_posix(),
                                                "go_row": go_row, "entry": ENTRY, "name": NAME,
                                                "commit": process["commit"], "run_id": os.environ.get(SV.RUN_ID_ENV),
@@ -541,24 +644,28 @@ def run(pf: Mapping[str, Any], *, declaration: Path | str, go_row: str, pre_gate
     try:
         out = CV.run_procedure(rec, spec, go_row=go_row, pre_gate=pre)
         pages, carried = (_finish if finish is None else finish)(inner, out, spec, base)
-        params["read_ledger_lines"] = CR.ledger_lines(ledger) - at_start          # counted last, before the write
+        params.update(ledger_count(ledger, run_ids(once, sha), at_start))     # m-3: counted last, before the write
         SV._emitting(ckpt, journal, params)              # an emit begun is never resumed (m-5's form)
         got = emit(out, rec, spec=spec, sha=sha, params=params, pages=pages, carried=carried, writer=writer,
                    variants_writer=variants_writer, results_dir=out_dir, seed=int(seed))
     except SPL.WorkerCrashed as exc:                     # a dead worker is a crash: no end mark, no failure, resumable
         say(f"combined-survey-crashed: {exc}")
         raise
-    except Exception as e:                               # a refusal or a defect: the run is spent
-        try:
+    except Exception as e:                               # a refusal or a defect: the run is spent; an interrupt
+        try:                                             # (BaseException) is not caught: resumable, as a kill is
             SV._ended(ckpt, journal, "refused", e)
         finally:
-            emit_failure(e, rec, spec=spec, sha=sha, params=params, writer=writer, variants_writer=variants_writer,
-                         results_dir=out_dir, seed=int(seed))
+            try:
+                emit_failure(e, rec, spec=spec, sha=sha, params=params, writer=writer,
+                             variants_writer=variants_writer, results_dir=out_dir, seed=int(seed))
+            finally:
+                closing_row(once, sha, "refused")        # m-2: the once-record closed
         raise
     finally:
         cached.close()
         say(f"combined-survey-counts: {json.dumps(cached.counts, sort_keys=True)}")
     SV._ended(ckpt, journal, "done", None)
+    closing_row(once, sha, "done")                       # m-2: the once-record closed
     say(json.dumps({"written": {k: str(v) for k, v in got.items()}, "exit": out.exit, "counts": out.counts},
                    default=str))
     return EXIT_B if out.exit else EXIT_DONE

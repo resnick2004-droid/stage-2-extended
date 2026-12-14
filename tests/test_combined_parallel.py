@@ -19,6 +19,12 @@ temporary one; never the bar store, never an outcome.
   once-line and no checkpoint; a run that holds writes its once-line after the smoke.
 * **Q-299 (3)**: the flatten smoke on the toy world (`smoke`), and the real reader's construction (`realbuild`).
 * **Q-299 (5)**: one `combined-survey-rss:` line a call computed; the lock's `--mem-gb` from the cost file's rows.
+* **Q-299 fix round 1** (the red team's minors, the lead's rulings): m-1 the draft names no run in parts; m-2 a run's
+  once-record closed by its end (a closing row), a killed run open until resumed to its end, an open run refusing every
+  new combined run at the preflight (`openrun`); m-3 the read-ledger lines counted by the run's ids across a resume,
+  a construction's read included; m-4 a stale checkpoint folder refused before the once-record; m-7 the engine reader
+  itself at one and two workers, its cached baselines and a runner's refusal (`engine`); m-9 one BLAS thread forced and
+  bound in the header; m-11 a base that is not plain JSON refused.
 
 No seed: the synthetic world draws nothing.
 """
@@ -45,10 +51,12 @@ SHA = hashlib.sha256(DRAFT.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 OOM_CELL = "S3=2000|S2=flat|A14=off|set=2"
 
 
-def child(cmd: str, tmp: Path, out: Path | None = None, *args: str) -> tuple[int, str, dict]:
+def child(cmd: str, tmp: Path, out: Path | None = None, *args: str,
+          env_over: dict | None = None) -> tuple[int, str, dict]:
     argv = [sys.executable, str(CHILD), cmd, "--tmp", str(tmp)] + (["--out", str(out)] if out else []) + list(args)
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
-    for k in ("S2X_SURVEY_WORKERS", "S2X_SURVEY_RESUME"):
+    env.update(env_over or {})
+    for k in ("S2X_SURVEY_WORKERS", "S2X_SURVEY_RESUME", "S2X_RUN_ID"):
         env.pop(k, None)
     log = tmp / f"{cmd}_{(out.parent.name if out else 'x')}_{len(list(tmp.glob('*.log')))}.log"
     with open(log, "w", encoding="utf-8") as fh:               # a file, never a pipe (a worker could hold it open)
@@ -94,6 +102,8 @@ def runs(tmp_path_factory):
     r["kill_wrote"] = sorted(p.name for p in res.glob("*")) if res.exists() else []
     r["kill_marks"] = sorted(p.name for p in ck.glob("*.json"))
     r["killed_workers"] = json.loads((t / "res" / "ck" / f"{SHA}.killed_workers.json").read_text(encoding="utf-8"))
+    S = _script()
+    r["open_after_kill"] = S.open_runs(t / "res" / "once" / "combined_survey_once.jsonl", t / "res" / "ck")
     r["orphans"] = _left_alive(r["killed_workers"])
     r["held"] = child("run", t, res, "--resume", "self")
     (ck / "running.json").unlink()                        # the lead checks the holder is dead and removes it by hand
@@ -106,6 +116,7 @@ def runs(tmp_path_factory):
     marker.write_bytes(good)
     r["resume"] = child("run", t, res, "--resume", "self", "--workers", "2")
     r["once_log"] = (t / "res" / "once" / "combined_survey_once.jsonl").read_text(encoding="utf-8")
+    r["open_after_resume"] = S.open_runs(t / "res" / "once" / "combined_survey_once.jsonl", t / "res" / "ck")
     r["again"] = child("run", t, res, "--resume", "self")
     r["ended_ser"] = child("run", t, t / "ser" / "out", "--resume", "self")
     # a worker's death (its MemoryError) at two workers, then resumed serially
@@ -126,6 +137,20 @@ def runs(tmp_path_factory):
     r["fail_build"] = child("run", t, t / "fb" / "out", "--world-kw", json.dumps({"fail_build": True}))
     r["fail_smoke"] = child("run", t, t / "fs" / "out", "--smoke-fail")
     r["fail_pregate"] = child("run", t, t / "fp" / "out", "--no-pregate")
+    # fix round 1, m-4: a checkpoint folder there before a fresh run's once-record
+    (t / "stale" / "ck" / SHA).mkdir(parents=True)
+    r["stale"] = child("run", t, t / "stale" / "out")
+    # m-3: a construction's read under each run id, the run killed and resumed; another run's line counted by none
+    led = t / "led"
+    led.mkdir()
+    ledger = led / "ledger.jsonl"
+    ledger.write_text(json.dumps({"who": {"run_id": "other@0"}, "what": "planted"}) + "\n", encoding="utf-8")
+    lk = ("--ledger", str(ledger), "--plant-read")
+    r["led_kill"] = child("run", t, led / "out", "--kill-after", str(KILL_AFTER), "--run-id", "r@1", *lk)
+    (led / "ck" / SHA / "running.json").unlink()
+    r["led_resume"] = child("run", t, led / "out", "--resume", "self", "--run-id", "r@2", *lk)
+    # m-9: launched with two BLAS threads, the run forces one and binds it
+    r["thr"] = child("run", t, t / "thr" / "out", env_over={"OMP_NUM_THREADS": "2", "OPENBLAS_NUM_THREADS": "2"})
     yield r
 
 
@@ -166,7 +191,10 @@ def test_a_killed_run_writes_nothing_and_resumes_from_its_whole_records(runs):
     assert code == 0, log[-3000:]
     assert f"{KILL_AFTER} calls replayed first" in log
     lines = [json.loads(x) for x in runs["once_log"].splitlines() if x.strip()]
-    assert len(lines) == 2 and lines[1]["resume"] is True and lines[1]["replay_records"] == KILL_AFTER
+    assert len(lines) == 3 and lines[1]["resume"] is True and lines[1]["replay_records"] == KILL_AFTER
+    assert lines[2]["closed"] == "done" and lines[2]["declaration_sha256"] == SHA          # m-2: closed at its end
+    assert runs["open_after_kill"] == [SHA] and runs["open_after_resume"] == [], (runs["open_after_kill"],
+                                                                                  runs["open_after_resume"])
     counts = json.loads(next(ln for ln in log.splitlines() if ln.startswith("combined-survey-counts: ")).split(": ", 1)[1])
     assert counts["replayed"] == KILL_AFTER, counts
 
@@ -211,6 +239,8 @@ def test_a_late_refusal_is_spent_and_keeps_its_readings(runs):
     assert (t / "out" / "combined_survey_failure.csv").is_file() and (t / "out" / "variants.jsonl").is_file()
     ended = json.loads((t / "ck" / SHA / "ended.json").read_text(encoding="utf-8"))
     assert ended["how"] == "refused"
+    last = json.loads((t / "once" / "combined_survey_once.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert last == {**last, "declaration_sha256": SHA, "closed": "refused"}                # m-2: a spent run closed
     code, log, out = runs["late_resume"]
     assert code == 3 and "ended run" in out["message"], log[-2000:]
 
@@ -227,6 +257,71 @@ def test_a_construction_that_fails_spends_nothing(runs):
     log = runs["ser"][1]
     assert (t / "ser" / "once" / "combined_survey_once" / f"{SHA}.json").is_file()
     assert log.index("combined-survey-smoke:") < log.index("combined-survey-once:")
+
+
+def test_a_stale_checkpoint_folder_is_refused_before_the_once_record(runs):
+    t = runs["t"] / "stale"
+    code, log, out = runs["stale"]
+    assert code == 3 and "m-4" in out["message"] and "exists before" in out["message"], log[-2000:]
+    assert not (t / "once").exists() and "combined-survey-once:" not in log
+    assert sorted(p.name for p in (t / "ck" / SHA).iterdir()) == []                      # nothing written into it
+
+
+def test_the_read_ledger_lines_are_counted_by_the_runs_ids_across_its_resume(runs):
+    t = runs["t"] / "led"
+    assert runs["led_kill"][0] == 9 and runs["led_resume"][0] == 0, runs["led_resume"][1][-3000:]
+    params = json.loads((t / "out" / "combined_survey_outcome.csv.manifest.json").read_text(encoding="utf-8"))[
+        "parameters"]
+    # one construction's read a segment (the smoke's, before the old count's start), the other run's line not counted
+    assert params["read_ledger_lines"] == 2 and params["read_ledger_basis"] == {"run_ids": ["r@1", "r@2"]}, params
+    ser = json.loads((runs["t"] / "ser" / "out" / "combined_survey_outcome.csv.manifest.json").read_text(
+        encoding="utf-8"))["parameters"]
+    assert ser["read_ledger_basis"].startswith("this process's lines since its first act"), ser["read_ledger_basis"]
+
+
+def test_one_blas_thread_is_forced_and_bound_in_the_header(runs):
+    import re
+
+    one = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+    for k in ("ser", "thr"):
+        assert runs[k][0] == 0, runs[k][1][-2000:]
+        head = json.loads((runs["t"] / k / "ck" / SHA / "header.json").read_text(encoding="utf-8"))
+        assert head["blas_threads"] == one, (k, head.get("blas_threads"))
+    for rel in ("extended/combined_engine.py", "scripts/combined_survey_run.py"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert not re.search(r'environ\.setdefault\(\s*_?k\s*,\s*"1"\s*\)', text), rel
+    from extended import combined_engine as CE
+
+    saved = {k: os.environ.get(k) for k in one}
+    try:
+        os.environ["OMP_NUM_THREADS"] = "2"
+        assert CE.force_one_thread() == one and os.environ["OMP_NUM_THREADS"] == "1"
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def test_an_open_run_refuses_every_new_combined_run(tmp_path):
+    code, log, out = child("openrun", tmp_path)
+    assert code == 0 and out.get("ok"), (out.get("problems"), log[-3000:])
+
+
+def test_the_engine_reader_itself_at_one_and_two_workers(tmp_path):
+    code, log, out = child("engine", tmp_path)
+    assert code == 0 and out.get("ok"), (out.get("problems"), log[-3000:])
+
+
+def test_a_base_that_is_not_plain_json_is_refused():
+    from extended import combined_engine as CE
+
+    base = {"a.on": "on", "b": 1.5, "c": 2, "d": None}
+    assert CE.real_part("prereg/x.md", base)["kwargs"]["base"] == base
+    for bad in ({**base, "e": (1, 2)}, {**base, "f": float("nan")}, {**base, 3: "int key"}):
+        with pytest.raises(CE.EngineRefused, match="m-11"):
+            CE.real_part("prereg/x.md", bad)
 
 
 def test_one_rss_line_a_call_computed(runs):
@@ -283,9 +378,21 @@ def test_the_locks_mem_gb_is_read_from_the_measured_peak(tmp_path):
 
 
 def test_the_drafts_wall_clock_line_names_the_worker_count_the_code_supports():
+    import re
+
     flat = " ".join(DRAFT.read_text(encoding="utf-8").split())
     assert "`survey_parallel.WORKERS_ENV`" in flat and "`combined_engine.CachedReader`" in flat
-    assert "The survey runs in clean parts split by disjoint start ranges" not in flat
+    # fix round 1, m-1: no run in parts anywhere -- one clean run, resumed, its T(w) read against the review line
+    bad = re.findall(r"[^.]{0,60}(?:\bin parts\b|\beach part\b|clean parts|disjoint start ranges)[^.]{0,40}", flat)
+    assert not bad, bad
+    assert "5. **The survey** on the search years only, **one clean run**" in flat
+    assert "never begun again, and each resume is watched to its exit" in flat
+    assert "**The survey is one clean run of T(w) hours at the worker count of record**" in flat
+    assert "read against E-326's 48-hour line, a review line (E-418" in flat
+    assert "(r10's `machine` rows)" not in flat and "`results/q297_pilot_cost_r2.csv`'s rows that" in flat
+    # m-2 and m-6: the interrupt's status, the smoke and the once-record named
+    assert "An interrupt (Ctrl-C) leaves the run resumable" in flat
+    assert "**The flatten smoke and the once-record** (Q-299)" in flat and "- **The flatten smoke** (section 6" in flat
 
 
 def test_a_reader_key_is_canonical_and_names_its_call():

@@ -469,8 +469,30 @@ def real_part(declaration: str, base: Mapping[str, Any]) -> dict[str, Any]:
     """Q-299: the run's reader as a part a worker builds (`build_reader`): the declaration's path and the base design
     the preflight built in code (the red team's B-2) -- plain values, pickled to each worker and bound in the
     checkpoint's header."""
+    try:
+        plain = json_plain(base)
+    except (TypeError, ValueError) as e:                 # e.g. keys of mixed types: not sortable plain JSON
+        raise EngineRefused(f"REFUSED (Q-299, m-11): the base design is not plain JSON values ({e})") from e
+    if plain != base:                                    # Q-299 fix round 1 (m-11): a worker reads the base the
+        raise EngineRefused("REFUSED (Q-299, m-11): the base design is not plain JSON values (a tuple, a numpy value "
+                            "or a NaN would reach each worker changed): the base the preflight built differs from "
+                            "the one a worker builds")
     return {"factory": "extended.combined_engine:real_reader",
-            "kwargs": {"declaration": str(declaration), "base": json_plain(base)}}
+            "kwargs": {"declaration": str(declaration), "base": plain}}
+
+
+def force_one_thread() -> dict[str, str]:
+    """Q-299 fix round 1 (m-9): one BLAS thread, forced (never a default the caller's environment overrides), in the
+    survey's process and in each worker -- the run's values never depend on a thread count; returns the three
+    variables as set, which the checkpoint's header binds. Set before numpy loads where it can be (the entry script
+    and the workers' environment, inherited at their spawn)."""
+    import os
+
+    from extended import BLAS_VARS
+
+    for k in BLAS_VARS:
+        os.environ[k] = "1"
+    return {k: os.environ[k] for k in BLAS_VARS}
 
 
 def json_plain(x: Any) -> Any:
@@ -647,12 +669,9 @@ _WORKER: dict[str, Any] = {}
 
 
 def _init_reader(part: Mapping[str, Any], gate: Any = None) -> None:
-    import os
-
     from extended import survey_parallel as SPL
 
-    for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
-        os.environ.setdefault(k, "1")
+    force_one_thread()                                   # m-9: inherited forced from the parent; forced again here
     SPL._watch_parent()
     _WORKER["reader"] = build_reader(dict(part))
     rn = getattr(_WORKER["reader"], "rn", None)
@@ -868,11 +887,9 @@ class CachedReader:
     def _pool_(self) -> Any:
         if self._pool is None:
             import multiprocessing as mp
-            import os
             from concurrent.futures import ProcessPoolExecutor
 
-            for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
-                os.environ.setdefault(k, "1")
+            force_one_thread()                           # m-9: the workers inherit it at their spawn, before numpy
             ctx = mp.get_context("spawn")
             self._gate = ctx.Lock() if self.stagger_loads else None
             self._pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=ctx, initializer=_init_reader,
@@ -902,6 +919,6 @@ class CachedReader:
 
 
 __all__ = ["TASK", "SIZES", "P14", "STRESS_SIZE", "SHARED_CAP_TEXT", "news_context", "EngineRefused", "CombinedRunner",
-           "size_protocol", "Scorer", "latency_probe", "EngineReader", "real_part", "json_plain", "build_reader",
+           "size_protocol", "Scorer", "latency_probe", "EngineReader", "real_part", "force_one_thread", "json_plain", "build_reader",
            "real_reader", "SMOKE_SEEDS", "smoke_protocol", "flatten_smoke", "reader_params", "READER_CALLS",
            "reader_key", "compute", "CachedReader"]

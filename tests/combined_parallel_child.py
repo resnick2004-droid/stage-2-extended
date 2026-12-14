@@ -6,9 +6,14 @@ world (`tests/combined_part2_child.py`'s). Never the bar store, never an outcome
     python tests/combined_parallel_child.py pregate --tmp T                 # the pre-gate rows of the world
     python tests/combined_parallel_child.py plain --tmp T --out O [--world-kw JSON]   # no wrapper: the serial bytes
     python tests/combined_parallel_child.py run --tmp T --out O [--workers 2] [--resume SHA|self] [--kill-after N]
-        [--commit C] [--world-kw JSON] [--smoke-fail] [--no-pregate]
+        [--commit C] [--world-kw JSON] [--smoke-fail] [--no-pregate] [--run-id ID --ledger L --plant-read]
     python tests/combined_parallel_child.py smoke                           # the flatten smoke on the toy world
     python tests/combined_parallel_child.py realbuild                       # the real reader's construction, stubbed
+    python tests/combined_parallel_child.py engine                          # m-7: the toy EngineReader at 1 and 2 workers
+    python tests/combined_parallel_child.py openrun --tmp T                 # m-2: an open run refuses a new one
+
+`--run-id` sets the run id (`extended.RUN_ID_ENV`) a clean run would; `--ledger` a temporary read ledger the run counts;
+`--plant-read` a ledger line written by the smoke (a construction's read, before the old count's start) under the run id.
 
 `--kill-after N` kills the run after its N-th journal record (`tests/survey_parallel_child.kill_after`: a torn record
 left, `os._exit`, no handler run). Each run's once-record and checkpoints live in its own `--out`'s parent folder.
@@ -130,13 +135,26 @@ def run(a) -> dict:
     def bad_smoke(inner):
         raise RuntimeError("planted: the flatten smoke fails")
 
+    def reading_smoke(inner):                            # m-3: a construction's read, before the procedure
+        from extended import RUN_ID_ENV
+
+        with open(a.ledger, "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps({"who": {"run_id": os.environ.get(RUN_ID_ENV)}, "what": "planted read"}) + "\n")
+        return {"smoke": "planted read"}
+
+    if a.run_id:
+        from extended import RUN_ID_ENV
+
+        os.environ[RUN_ID_ENV] = a.run_id
+
     pg = Path(a.tmp) / ("none.csv" if a.no_pregate else "pregate.csv")
     code = S.run({"sha": s, "base": {}, "base_sha256": "b" * 64}, declaration=DRAFT, go_row="E-999", pre_gate=pg,
                  map_path=Path(a.tmp) / "map.csv", map_sha256="0" * 64, workers=a.workers, resume=resume,
                  part=PW.part(**kw), writer=writer, variants_writer=variants, results_dir=Path(a.out),
                  once=home / "once" / "combined_survey_once.jsonl", checkpoints=home / "ck",
                  process={"commit": a.commit, "entry_sha256": "e" * 64},
-                 smoke=bad_smoke if a.smoke_fail else None, finish=finish)
+                 smoke=bad_smoke if a.smoke_fail else (reading_smoke if a.plant_read else None), finish=finish,
+                 ledger=Path(a.ledger) if a.ledger else None)
     return {"ok": True, "code": code}
 
 
@@ -255,7 +273,153 @@ def realbuild(a) -> dict:
     return {"ok": not problems, "problems": problems}
 
 
-COMMANDS = {"pregate": pregate, "plain": plain, "run": run, "smoke": smoke, "realbuild": realbuild}
+def _canon(x):
+    """Plain, exact and ordered: the identity's bytes (a float by its repr, an array by its dtype, shape and bytes)."""
+    import dataclasses
+
+    import numpy as np
+
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        return ["dc", type(x).__qualname__, [[f.name, _canon(getattr(x, f.name))] for f in dataclasses.fields(x)]]
+    if isinstance(x, np.ndarray):
+        return ["nd", str(x.dtype), list(x.shape), x.tobytes().hex() if x.dtype != object else _canon(x.tolist())]
+    if isinstance(x, np.generic):
+        return ["np", str(x.dtype), repr(x.item())]
+    if isinstance(x, dict):
+        return ["map", [[str(k), _canon(v)] for k, v in sorted(x.items(), key=lambda kv: str(kv[0]))]]
+    if isinstance(x, (list, tuple)):
+        return ["seq", [_canon(v) for v in x]]
+    if isinstance(x, float):
+        return ["f", repr(x)]
+    if isinstance(x, (str, int, bool)) or x is None:
+        return x
+    if hasattr(x, "__dict__"):
+        return ["obj", type(x).__qualname__, _canon(dict(vars(x)))]
+    return ["repr", repr(x)]
+
+
+def engine(a) -> dict:
+    """Q-299 fix round 1 (m-7): `combined_engine.EngineReader` itself on the toy world (`combined_parallel_world.
+    toy_engine`) -- the bare reader, `CachedReader` at one worker and at two (prefetched and sent) read the same calls
+    and give the same values, `beside` and `baseline_beside`, byte for byte; the calls cover **the cached baselines**
+    (a size's baselines read twice: the second served from the reader's cache, its entry untouched) and **a runner's
+    refusal** (a cell refused at the deciding size: `beside` keeps its screen entry); a worker's record of each untouched
+    entry is None (`_work_reader`, in this process)."""
+    import copy
+
+    import combined_parallel_world as PW
+    from extended import combined_engine as CE
+    from extended import combined_space as CSP
+    from extended import combined_survey as CV
+
+    problems: list[str] = []
+    c1, c2 = CSP.Cell(2000.0, "table", "off", 1), CSP.Cell(1500.0, "table", "off", 2)
+    refuse = [(CV.cell_id(c1), "deciding")]
+    part = PW.toy_engine_part(refuse)
+    calls = [("baselines", ("screen",)), ("cell", (c1, "screen")), ("cell", (c2, "screen")),
+             ("baselines", ("deciding",)), ("cell", (c1, "deciding")), ("baselines", ("deciding",)),
+             ("cell", (c2, "deciding"))]
+    # the bare reader
+    rd = CE.build_reader(part)
+    bare, snap = [], None
+    for i, (m, args) in enumerate(calls):
+        bare.append(getattr(rd, m)(*args))
+        if i == 2:
+            snap = copy.deepcopy(rd.beside[CV.cell_id(c1)])
+    want = _canon([bare, rd.beside, rd.baseline_beside])
+    if not str(bare[4].refused or "").startswith("runner: planted (m-7)"):
+        problems.append(f"the planted runner refusal did not refuse: {bare[4].refused!r}")
+    if _canon(rd.beside[CV.cell_id(c1)]) != _canon(snap):
+        problems.append("the runner's refusal moved the cell's beside entry")
+    if bare[5] is not bare[3]:
+        problems.append("the second deciding baselines were not served from the reader's cache")
+    if set(rd.baseline_beside) != {"screen", "deciding"} or set(rd.beside) != {CV.cell_id(c1), CV.cell_id(c2)}:
+        problems.append(f"the bare reader's beside: {sorted(rd.beside)}, {sorted(rd.baseline_beside)}")
+    out: dict = {}
+    for workers in (1, 2):
+        cr = CE.CachedReader(CE.build_reader(part), part=part, workers=workers, log=lambda s_: None)
+        try:
+            if workers > 1:
+                cr.prefetch([list(calls[:3]), list(calls[3:5])])
+            got = [getattr(cr, m)(*args) for m, args in calls]
+        finally:
+            cr.close()
+        out[workers] = dict(cr.counts)
+        if _canon([got, cr.beside, cr.baseline_beside]) != want:
+            problems.append(f"at {workers} worker(s) the values or beside differ from the bare reader's")
+    if out[2]["prefetched"] < 5 or out[2]["sent"] < 1 or out[2]["computed"] != 0 or out[1]["computed"] != len(calls):
+        problems.append(f"the calls were not read where they should be: {out}")
+    # a worker's records, in this process: the untouched entries are None
+    CE._WORKER["reader"] = CE.build_reader(part)
+    try:
+        rec = CE._work_reader([("baselines", ("deciding",)), ("baselines", ("deciding",)), ("cell", (c1, "screen")),
+                               ("cell", (c1, "deciding"))])
+    finally:
+        CE._WORKER.pop("reader", None)
+    sides = [r[1][1] if r[0] == "ok" else None for r in rec]
+    if [r[0] for r in rec] != ["ok"] * 4 or sides[0]["baseline_beside"]["deciding"] is None \
+            or sides[1]["baseline_beside"] != {"deciding": None} or sides[2]["beside"][CV.cell_id(c1)] is None \
+            or sides[3]["beside"] != {CV.cell_id(c1): None}:
+        problems.append(f"a worker's records of the untouched entries: {[r[0] for r in rec]}")
+    return {"ok": not problems, "problems": problems, "counts": out}
+
+
+def openrun(a) -> dict:
+    """Q-299 fix round 1 (m-2): a once-recorded combined run neither ended nor closed refuses every new combined run,
+    under any declaration, at the preflight; the resume of that same run is allowed; a resume line does not close it,
+    its checkpoint's end mark or a closing row does; the preflight on the draft names the refusal (and drops it when the
+    open run is the one resuming)."""
+    S = script()
+    t = Path(a.tmp)
+    problems: list[str] = []
+    ck = t / "ck"
+    one, two = "a" * 64, "b" * 64
+    once = t / "o1" / "combined_survey_once.jsonl"
+    once.parent.mkdir(parents=True)
+    once.write_text(json.dumps({"declaration_sha256": one, "run_id": "r@1"}) + "\n", encoding="utf-8")
+    if S.open_runs(once, ck) != [one]:
+        problems.append(f"an opened run is not open: {S.open_runs(once, ck)}")
+    for sha_, resuming, refused in ((two, False, True), (two, True, True), (one, True, False), (one, False, True)):
+        got = S.open_run_problems(once, ck, sha_, resuming)
+        if bool(got) is not refused or (got and "m-2" not in got[0]):
+            problems.append(f"open_run_problems({sha_[:1]}, resuming={resuming}): {got}")
+    with open(once, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"declaration_sha256": one, "resume": True, "run_id": "r@2"}) + "\n")
+    if S.open_runs(once, ck) != [one]:
+        problems.append("a resume line closed the run")
+    (ck / one).mkdir(parents=True)
+    (ck / one / "ended.json").write_text("{}", encoding="utf-8")
+    if S.open_runs(once, ck) != []:
+        problems.append("the checkpoint's end mark does not close the run")
+    once2 = t / "o2" / "combined_survey_once.jsonl"
+    once2.parent.mkdir(parents=True)
+    once2.write_text(json.dumps({"declaration_sha256": two}) + "\n", encoding="utf-8")
+    line = json.loads(S.closing_row(once2, two, "E-999"))
+    if S.open_runs(once2, ck) != [] or line.get("closed") != "E-999":
+        problems.append(f"a closing row does not close the run: {S.open_runs(once2, ck)}")
+    # the preflight on the draft (light: no pin, no go row, no pre-gate, no map -- refused on those too)
+    once3 = t / "o3" / "combined_survey_once.jsonl"
+    once3.parent.mkdir(parents=True)
+    once3.write_text(json.dumps({"declaration_sha256": sha()}) + "\n", encoding="utf-8")
+    kw = dict(lock=False, decisions_text="", results_dir=t, checkpoints=ck)
+    pf = S.preflight(DRAFT, "E-1", t / "none.csv", t / "map.csv", "0" * 64, once=once, **kw)
+    if any("m-2" in p_ for p_ in pf["problems"]):
+        problems.append(f"an ended run refuses the preflight: {pf['problems']}")
+    pf = S.preflight(DRAFT, "E-1", t / "none.csv", t / "map.csv", "0" * 64, once=once3, **kw)
+    if pf["holds"] or not any("m-2" in p_ for p_ in pf["problems"]):
+        problems.append(f"an open run does not refuse the preflight: {pf['problems']}")
+    pf = S.preflight(DRAFT, "E-1", t / "none.csv", t / "map.csv", "0" * 64, once=once3, resuming=True, **kw)
+    if any("m-2" in p_ for p_ in pf["problems"]):
+        problems.append(f"the open run's own resume is refused: {pf['problems']}")
+    with open(once3, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"declaration_sha256": two}) + "\n")
+    pf = S.preflight(DRAFT, "E-1", t / "none.csv", t / "map.csv", "0" * 64, once=once3, resuming=True, **kw)
+    if not any("m-2" in p_ and two[:12] in p_ for p_ in pf["problems"]):
+        problems.append(f"another declaration's open run does not refuse a resume: {pf['problems']}")
+    return {"ok": not problems, "problems": problems}
+
+
+COMMANDS = {"openrun": openrun, "pregate": pregate, "plain": plain, "run": run, "smoke": smoke, "realbuild": realbuild, "engine": engine}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -270,6 +434,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--world-kw")
     ap.add_argument("--smoke-fail", action="store_true")
     ap.add_argument("--no-pregate", action="store_true")
+    ap.add_argument("--run-id")
+    ap.add_argument("--ledger")
+    ap.add_argument("--plant-read", action="store_true")
     a = ap.parse_args(argv)
     from extended import survey_parallel as SPL
 

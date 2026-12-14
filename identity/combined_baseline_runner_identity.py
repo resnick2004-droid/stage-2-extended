@@ -462,6 +462,9 @@ def preflight(root: Path = ROOT) -> dict[str, Any]:
         refuse_held_out([d for b in p.blocks for d in b], "B-I3's protocol block")
         key_classes(required_keys())
         check_merge_parse()                                     # the B-I3 fix: the merge's parse reproduced here
+        import pandas as pd
+
+        out["pandas"] = pd.__version__                          # Q-299 fix round 1 (m-5): the parser's version, beside
         if not isinstance(SRP.VENDORED_D318, str):
             raise IdentityRefused("REFUSED: survey_replay.VENDORED_D318 is not the identities' name")
         reg = constants(root)

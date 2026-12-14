@@ -118,3 +118,83 @@ def reader(**kw) -> World:
 
 def part(**kw) -> dict:
     return {"factory": "combined_parallel_world:reader", "kwargs": dict(kw)}
+
+
+# ------------------------------------------------------------- Q-299 fix round 1 (m-7): the toy world's engine reader
+
+
+def _arm_digest(arm) -> "np.ndarray":
+    """A reading's composite on the toy engine: each arm key's sha256 (its dtype, shape and bytes) as an exact float --
+    so two readings are equal only when their arms are byte for byte."""
+    out = []
+    for k in sorted(arm):
+        a = np.ascontiguousarray(np.asarray(arm[k]))
+        h = hashlib.sha256(f"{k}|{a.dtype}|{a.shape}|".encode("utf-8") + (a.tobytes() if a.dtype != object
+                                                                         else repr(a.tolist()).encode("utf-8")))
+        out.append(float(int(h.hexdigest()[:12], 16)))
+    return np.asarray(out or [0.0], dtype=float)
+
+
+class _DigestScorer:
+    """The toy engine's scorer: the reading carries its arm's digest (`_arm_digest`), so the identity reads the arms."""
+
+    def reading(self, rid, arm, starts, no_harm=None, refused=None, size=None, seeds=None):
+        from extended import combined_survey as CV
+
+        prov = {} if size is None else {"size": size, "seeds": tuple(seeds or ()), "starts": tuple(starts)}
+        return CV.Reading(rid, _arm_digest(arm), {}, {} if no_harm is None else {"no_harm": bool(no_harm)}, refused,
+                          **prov)
+
+
+_ORIG: dict = {}
+
+
+def toy_engine(refuse=None):
+    """m-7: `combined_engine.EngineReader` itself on the toy world (`tests/combined_part2_child.py`'s: its runner, its
+    bundles stood in, the light protocol a size -- an offset each, so every size reads other starts), the band set
+    aside so the toy route trades (as part 2b's wiring test does), every cell the toy design; `refuse` the (reading
+    id, size) pairs whose run the runner refuses (planted: `EngineReader._read` returns before it writes `beside`).
+    The module patches are this process's (a worker builds its own through the same call)."""
+    import combined_part2_child as P2
+
+    from extended import combined_engine as CE
+    from extended import combined_survey as CV
+    from extended import survey_parts as SP
+    from extended import survey_runner as RN
+
+    for k, v in _ORIG.items():                           # the spec loads against the module as declared
+        setattr(CE, k, v) if k == "size_protocol" else setattr(CE.CSP, k, v)
+    _ORIG.setdefault("size_protocol", CE.size_protocol)
+    _ORIG.setdefault("design_of", CE.CSP.design_of)
+    _ORIG.setdefault("BAND", CE.CSP.BAND)
+    spec = CV.load_spec(DRAFT.read_bytes())
+    rule, m3 = P2._news()
+    w = P2.RDC.world()
+    d = P2.RDC.toy(P2.RDC._W["sp"])
+    rn = P2._runner(w, rule, m3)
+    offsets = {"screen": 0, "deciding": 1, "reread": 2, "plateau": 3}
+    CE.size_protocol = lambda s, size: P2._light(rn.world, offsets[size])
+    CE.CSP.design_of = lambda cell, base, *x: d
+    CE.CSP.BAND = None
+    planted = {tuple(x) for x in (refuse or ())}
+
+    class ToyEngine(CE.EngineReader):
+        def _read(self, rid, design, size):
+            if (rid, size) not in planted:
+                return super()._read(rid, design, size)
+
+            def refused(*a, **k):
+                raise RN.RunnerRefused(f"planted (m-7): the runner refuses {rid} at {size}")
+
+            self.rn.design_run = refused
+            try:
+                return super()._read(rid, design, size)
+            finally:
+                del self.rn.design_run
+
+    return ToyEngine(rn, spec, _DigestScorer(), base_design=d, gate=lambda v: None, gate_keys=(),
+                     news_ctx=P2._toy_ctx(), schedule_of=SP.make_schedule())
+
+
+def toy_engine_part(refuse=None) -> dict:
+    return {"factory": "combined_parallel_world:toy_engine", "kwargs": {"refuse": [list(x) for x in (refuse or ())]}}
