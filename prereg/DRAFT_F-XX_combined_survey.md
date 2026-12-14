@@ -300,8 +300,11 @@ new question is a new declaration. Every setting above is classed fixed, searche
   `wave42_r2.REQUIRED` and `net_month_12`: counts, shares and day counts exactly, a dollar key within a millionth of a
   dollar. **The job-diff test** holds each survey baseline arm's job equal to its registered job key for key but **the
   three named keys (the cap, the calendar, M3)** -- and, for P-14e and P-16e, the election as a fourth -- any other
-  difference refusing (E-411 (5)); B-I3 runs at the registered keys, M3 and the election off. Each has no held-out
-  part (L-1; E-259); the registered rows are reported beside.
+  difference refusing (E-411 (5)); B-I3 runs at the registered keys, M3 and the election off. The registered
+  baselines' rows on the designs' common data-void days (`day_calendar.day_flags` for an overnight reader: data
+  defects, H2's overnight voids, a missing last bar) are removed with the calendar key's removals, the naive coin's
+  already being; `rl3`'s own voids (the previous day, the 08:29 bar) stay that trigger's (fix round 2, f-1). Each has
+  no held-out part (L-1; E-259); the registered rows are reported beside.
 - **The measures** are `docs/MEASURES.md`'s, every one by the function that file names, each a distribution over
   start days (median, p10, p90) and over coin seeds, read on the common start set `E_h` at its horizon (MEASURES.md
   1.1). The composite's six dimensions and the seven limits are W42-R2's (`docs/plans/WAVE42_SETTING_RULE_R2.md`,

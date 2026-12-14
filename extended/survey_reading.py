@@ -29,7 +29,12 @@ synthetic world only), and each lane's measures are H4's own per-unit function, 
 `three_way_baseline`'s race on each registered job's blocks, arguments and facts), with one difference, ruled: the
 out-of-room end is causal (E-323 m2-3, E-325 (2)) -- through `survey_replay.simulate`, every lever off (the vendored
 path bit for bit, `levers_path`'s (0)), at `survey_runner.arm_min_rpc(name)`, the least stop the arm's own declared
-rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identity names.
+rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identity names. **B-I3's door** (Q-297b
+item 16; `identity_arm`): `baseline_arm(..., min_rpc=survey_replay.VENDORED_D318)` -- that value and no other besides
+the default -- reads a registered baseline's arm as H4-B read it, only under H4-B's coin role (`IDENTITY_COIN_ROLE`,
+`h4b_coins` in part H4-B, issued by the identity's world) on a real world or the tests' role on a synthetic one, and
+only on a registered job carrying none of the election, the news rule, M3 or A17's state rule; H4-B's coin role at the
+causal threshold refuses too, so that role reads nothing but B-I3.
 
 **The gate's keys on the design's arm** (`survey_parts.GATE_KEYS`): the table keys (`survey_screen.TABLE_KEYS`) from
 the runner's own table, `survey_screen.route_table_keys` on the protocol's years and the design's stop band (`table_band`), broadcast
@@ -111,6 +116,12 @@ FIRM = "topstep_50k"
 TESTS_ROLE = "survey_topstep_tests"
 #: a year of sessions, every start's longest horizon (H4-B's `min(JM.YEAR, sessions left)`)
 YEAR = 252
+#: Q-297b item 16 (F-13's B-I3, E-325 (2)): the one coin role read at the vendored out-of-room threshold -- H4-B's own
+#: (`scripts/h4_rebaseline.py` `run_h4_b`: role `h4b_coins`, part H4-B) -- and only there (`identity_arm`)
+IDENTITY_COIN_ROLE = "h4b_coins"
+#: the job keys B-I3 runs without (the draft's section 1: "the registered keys, M3 and the election off"; A17's state
+#: rule, which no registered job carries, refused alike)
+IDENTITY_OFF_KEYS = ("dll_election", "news_rule", "m3", "state_sizing")
 #: Q-297b item 7: M3's stand-asides on a path and in a major-news report (`combined_news.M3_COUNT`, held equal)
 M3_COUNT = "m3_stood_aside"
 #: the prepared designs kept between `table_keys`, `design_run` and the real path's thunk (most recent first)
@@ -666,14 +677,46 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
     return out
 
 
+def identity_arm(job: BaselineJob, world: World, min_rpc: Any) -> bool:
+    """Whether a baseline arm is B-I3's (the module docstring): False for the default (`min_rpc` None, the causal
+    threshold), refused under H4-B's coin role; True for `survey_replay.VENDORED_D318` under that role on a real world
+    (the tests' role on a synthetic one) on a registered job with every key of `IDENTITY_OFF_KEYS` absent; any other
+    value or pairing refuses."""
+    from extended import survey_replay as SRP
+
+    h4_role = world.coin_role == IDENTITY_COIN_ROLE and not world.synthetic
+    if min_rpc is None:
+        if world.coin_role == IDENTITY_COIN_ROLE:
+            raise ReadingRefused(f"REFUSED (Q-297b item 16): H4-B's coin role {IDENTITY_COIN_ROLE!r} is read only by "
+                                 f"B-I3, at {SRP.VENDORED_D318!r}")
+        return False
+    if isinstance(min_rpc, bool) or not isinstance(min_rpc, str) or min_rpc != SRP.VENDORED_D318:
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): a baseline arm's threshold is its declared rule's (min_rpc "
+                             f"None) or B-I3's {SRP.VENDORED_D318!r}, got {min_rpc!r}")
+    if not (h4_role or (world.synthetic and world.coin_role == TESTS_ROLE)):
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): B-I3 reads H4-B's coin role {IDENTITY_COIN_ROLE!r} on a real "
+                             f"world (the tests' role on a synthetic one), got {world.coin_role!r} "
+                             f"({'synthetic' if world.synthetic else 'real'})")
+    if job.name not in BASELINE_LATENCY:
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): B-I3 reads a registered baseline {sorted(BASELINE_LATENCY)}, "
+                             f"got {job.name!r}")
+    on = [k for k in IDENTITY_OFF_KEYS if job.args.get(k) is not None]
+    if on:
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): B-I3 runs at the registered keys, M3 and the election off; "
+                             f"the job carries {on}")
+    return True
+
+
 def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
-                 news_out: dict | None = None, busy_out: dict | None = None) -> dict[str, np.ndarray]:
+                 news_out: dict | None = None, busy_out: dict | None = None,
+                 min_rpc: Any = None) -> dict[str, np.ndarray]:
     """One baseline's arm: its registered job through the baseline mode's race (`survey_replay.simulate`, every
     lever off), at the causal threshold of its own declared rule (`survey_runner.arm_min_rpc`), on the design's
     units and coin field. **Q-297b item 7** (E-411 (5)): with `news_out` (a dict), the major-news floor's count on
     every path of the arm, as `design_arm` counts the design's (`survey_parts.news_report`, `news_log`), filled into
     it; the world's calendar is then required (the floor is never skipped). **Q-297b item 13:** with `busy_out`, the
-    race router's D-429 count over every path filled into it (`busy_add`)."""
+    race router's D-429 count over every path filled into it (`busy_add`). **Q-297b item 16:** `min_rpc` is None (the
+    causal threshold, every survey reading) or B-I3's `survey_replay.VENDORED_D318` (`identity_arm`)."""
     from extended import survey_parts as SP
     from extended import survey_replay as SRP
 
@@ -684,9 +727,10 @@ def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int]
         raise ReadingRefused(f"REFUSED (Q-282, Q-297b item 14): the baseline mode carries the DLL election for exactly "
                              f"{sorted(MATCHED_BASELINES)}; {job.name!r} "
                              f"{'carries it' if job.args.get('dll_election') is not None else 'does not'}")
+    identity = identity_arm(job, world, min_rpc)        # Q-297b item 16: B-I3's door, refused before any draw
     seed, part = world.coin()
     cal = calendar_set(job.dates)
-    min_rpc = RN.arm_min_rpc(reg, world.tick_value)
+    min_rpc = SRP.VENDORED_D318 if identity else RN.arm_min_rpc(reg, world.tick_value)
     lag = int(job.args["path"]["payout_lag_days"])
     lv = SRP.levers_of({})
     keys = required_keys()
@@ -1030,6 +1074,7 @@ __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "MATCHED
            "max_size_micros", "news_log", "M3_COUNT", "m3_add", "BUSY_KEYS", "busy_of", "busy_add", "Start", "starts_of", "calendar_set",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
+           "IDENTITY_COIN_ROLE", "IDENTITY_OFF_KEYS", "identity_arm",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
            "real_output", "check_evaluator", "prune_report", "H4_RUNNER_MODULE", "load_script", "h4_runner",
            "raw_sha", "load_world"]

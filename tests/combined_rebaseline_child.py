@@ -43,7 +43,7 @@ def blocks() -> dict:
     kw = dict(tick_value=0.5, entry_ticks=1.0, rr_cols=rr, gate_blocks=gate, design="p14")
     hk, _hf, hb, _hs = H4R.registered_parts(t, list(F.DAYS), F.arrays(), list(raw), **kw)
     house_rebuilt = bool(calls)
-    rk, rf, rb, rs = H4R.registered_parts(t, list(F.DAYS), F.arrays(), list(raw), news_rule=rule, **kw)
+    rk, rf, rb, rs = H4R.registered_parts(t, list(F.DAYS), F.arrays(), list(raw), news_rule=rule, voids={}, **kw)
     used = calls[-1] if calls else -1
     problems = []
     if hb is not raw and list(hb) != list(raw):
@@ -176,7 +176,73 @@ def p14gen() -> dict:
             "registered": int(len(t_raw)), "refused": refused}
 
 
-SECTIONS = {"blocks": blocks, "bstress": bstress, "p14gen": p14gen}
+def p14events() -> dict:
+    """f-2: A1's event code (`combined_additions.a1_events` with `prior_ranges`, as the FOMC days' additions call it)
+    against A1's cached events (`check_events`): the cached table stood in by A1's own code run day by day on the
+    synthetic bars with the prior carried as `atlas_walk.walk_days` carries it, in A1's dtypes; each planted change to
+    one event of P-14's pattern refuses, a change to another pattern's is not read."""
+    import numpy as np
+    import pandas as pd
+
+    import combined_news_fixtures as F
+
+    from extended import combined_additions as CA
+    from scripts import h4_rebaseline as H4R
+
+    H4R._setup_vendor()
+    from propedge.outcomes import atlas_core as AC
+    from propedge.research import atlas_walk as AW
+
+    arrs = F.arrays()
+    days = list(F.DAYS)
+    kinds = {d: ("b" if i == 1 else "o" if i == 2 else "n") for i, d in enumerate(days)}
+    P = {"patterns": [{"kind": "brk", "k": 30}, {"kind": "brk", "k": 15}], "first_slot": 0, "last_slot": 1260}
+    walked = [d for d in days if kinds[d] in ("n", "b")]
+    # the cached stand-in: walk_days' own loop (every kind but x updates the prior; events on n and b only)
+    rows, prior = [], None
+    for d in days:
+        o, h, l, c = (list(None if np.isnan(x) else float(x) for x in a) for a in arrs[d])
+        if kinds[d] in ("n", "b"):
+            for pid, t, sd in AC.a_events(o, h, l, c, {**P, "prior": prior}):
+                rows.append((d, pid, t, sd))
+        rng = AC.a_rth_range(o, h, l, int(AW.RTH_OPEN), int(AW.C_FLAT))
+        if rng is not None:
+            prior = rng
+    cached = pd.DataFrame(rows, columns=["date", "pattern", "slot", "side"]).astype(
+        {"pattern": "int16", "slot": "int16", "side": "int8"})
+    pri = CA.prior_ranges(days, lambda d: arrs[d], kinds, rth_range=AC.a_rth_range, rth_open=int(AW.RTH_OPEN),
+                           c_flat=int(AW.C_FLAT))
+    got = CA.a1_events(walked, lambda d: arrs[d], P, pri, AC.a_events)
+    pid = 0
+    ok = CA.check_events(got, cached, walked, pid)
+    mine = cached.index[cached["pattern"] == pid]
+    plants = {
+        "moved": lambda t: t.__setitem__("slot", t["slot"].where(t.index != mine[0], t.loc[mine[0], "slot"] + 1)),
+        "side": lambda t: t.__setitem__("side", t["side"].where(t.index != mine[1], -t.loc[mine[1], "side"])),
+        "dropped": lambda t: t.drop(index=mine[2], inplace=True),
+        "extra": lambda t: t.loc.__setitem__(len(t) + 1000, [walked[0], pid, 7, 1]),
+    }
+    refused = []
+    for name, fn in sorted(plants.items()):
+        bad = cached.copy()
+        fn(bad)
+        try:
+            CA.check_events(got, bad, walked, pid)
+        except CA.AdditionRefused:
+            refused.append(name)
+    other = cached.copy()
+    j = other.index[other["pattern"] != pid][0]
+    other.loc[j, "slot"] = int(other.loc[j, "slot"]) + 1
+    try:
+        CA.check_events(got, other, walked, pid)
+        ignored = True
+    except CA.AdditionRefused:
+        ignored = False
+    return {"ok": len(mine) >= 3 and refused == ["dropped", "extra", "moved", "side"] and ignored,
+            "compared": ok["events_compared"], "refused": refused, "other_pattern_ignored": ignored}
+
+
+SECTIONS = {"blocks": blocks, "bstress": bstress, "p14gen": p14gen, "p14events": p14events}
 
 
 def main(argv: list[str]) -> int:

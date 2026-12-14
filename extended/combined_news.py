@@ -44,6 +44,15 @@ reason (`m3`), counted (`m3_stood_aside`). Decided at entry from the clock, the 
 account's state at the session's start: nothing after the entry is read. The refusing count (`survey.news_check`)
 stays on every arm read, designs' and baselines' alike.
 
+**The designs' common data voids on the baselines (Q-297b fix round 2; the red team's f-1, the lead's ruling:
+symmetry).** A design's `p14` slot stands aside on every day the void calendar voids for an overnight reader that
+does not read the 08:29 bar (`day_calendar.day_flags(..., reads_overnight=True, reads_0829=False)` under the
+designs' walk rules, `triggers.JOURNEY`: a data-defect candidate, an early end of the bars, a scheduled close before
+the walk's last bar, no bar at the walk's last stamp, H2's overnight voids). The registered baselines lose their rows
+on those days by the same mechanism as the rule's removals (`baseline_voids`, `NewsRule.void_cut`; the naive coin
+already reads this calendar through its day context). The voids only `rl3` reads (`TRIGGER_ONLY`: the previous day's
+voids, the 08:29 bar) stay trigger-specific and never reach a baseline.
+
 **The job's named keys (items 6, 7; section 1).** `with_keys` adds the keys `news_rule` (the rule's mode and the
 sha256 of every calendar file it reads) and `m3` (the spec) to a job's arguments; `job_diff` lists the keys two jobs
 differ in, so the job-diff test admits exactly section 1's named keys (`NAMED_KEYS`).
@@ -81,6 +90,11 @@ SHARED_CAP = 5
 #: section 1's named keys of a survey baseline's job against its registered job (the job-diff test admits exactly
 #: these; P-14e's and P-16e's election is a fourth, part 2's)
 NAMED_KEYS = (("path", "max_total_accounts"), (NEWS_KEY,), (M3_KEY,))
+#: Q-297b fix round 2 (f-1): the void calendar's reading the baselines take -- (reads overnight, reads the 08:29 bar),
+#: a `p14` slot's that reads overnight -- and the void reasons only a trigger reading the previous day or the 08:29 bar
+#: (`rl3`) takes, never applied to a baseline
+VOID_READS = (True, False)
+TRIGGER_ONLY = ("no_0829_bar", "prior_day_void")
 
 
 class NewsRuleRefused(ValueError):
@@ -177,6 +191,27 @@ class NewsRule:
         rows = [{"date": str(trades["date"].iloc[p])[:10],
                  "decision_slot_minutes": int(trades["decision_slot_minutes"].iloc[p])} for p in drop]
         return kept, rows
+
+    def baseline_voids(self, cal_src: Any, days: Sequence[str]) -> dict[str, tuple[str, ...]]:
+        """f-1: the designs' common data voids on `days` (`baseline_voids`; `h4_rebaseline.build_registered_bundle`'s
+        hook, duck-typed)."""
+        return baseline_voids(cal_src, days)
+
+    def void_cut(self, trades: Any, voids: Mapping[str, Sequence[str]]) -> tuple[Any, list[dict]]:
+        """f-1: a registered baseline's rows on a void day (`voids`, `baseline_voids`) taken out, the rest in their
+        order (index reset), and each removed row's date, decision minute and the day's void reasons (never a price):
+        the same mechanism as `registered_cut`."""
+        drop = void_removals(trades, voids)
+        gone = set(drop)
+        kept = trades.iloc[[p for p in range(len(trades)) if p not in gone]].reset_index(drop=True)
+        rows = [{"date": str(trades["date"].iloc[p])[:10],
+                 "decision_slot_minutes": int(trades["decision_slot_minutes"].iloc[p]),
+                 "void": tuple(voids[str(trades["date"].iloc[p])[:10]])} for p in drop]
+        return kept, rows
+
+    def row_keys(self, trades: Any) -> list[str]:
+        """Each row's full identity (`_row_keys`), for the build's record of the rows the sigma drop took (f-6)."""
+        return _row_keys(trades)
 
     def registered_additions(self, design: str, **build: Any) -> Any:
         """Q-297b fix round 1 (B-1): the offers this rule admits that a registered baseline's table lacks, by its own
@@ -314,6 +349,35 @@ def registered_removals(trades: Any, rule: NewsRule, *, latency: Mapping[str, in
 
 
 
+def baseline_voids(cal_src: Any, days: Sequence[str], *, rules: Any = T.JOURNEY, market: str = "NQ"
+                   ) -> dict[str, tuple[str, ...]]:
+    """f-1 (the module docstring): {day: its void reasons} for every day of `days` a design's overnight-reading `p14`
+    slot is voided on (`day_calendar.day_flags` at `VOID_READS`, the designs' walk rules); days with no void are left
+    out. A trigger-only reason (`TRIGGER_ONLY`) refuses; a held-out or confirmation-window day refuses in the calendar."""
+    from extended import day_calendar as DC
+
+    ro, r0829 = VOID_READS
+    out: dict[str, tuple[str, ...]] = {}
+    for d in days:
+        day = str(d)[:10]
+        f = DC.day_flags(cal_src, market, date.fromisoformat(day), reads_overnight=ro, reads_0829=r0829, rules=rules)
+        why = tuple(str(x) for x in f.void)
+        bad = [x for x in why if x.split(":")[0] in TRIGGER_ONLY]
+        if bad:
+            raise NewsRuleRefused(f"REFUSED (f-1): {day}'s void reasons {bad} are a trigger's own, never a baseline's")
+        if why:
+            out[day] = why
+    return out
+
+
+def void_removals(trades: Any, voids: Mapping[str, Sequence[str]]) -> list[int]:
+    """f-1: the rows of a registered baseline's table on a void day (`baseline_voids`), by position."""
+    if not len(trades) or not voids:
+        return []
+    on = {str(d)[:10] for d in voids}
+    return [p for p in range(len(trades)) if str(trades["date"].iloc[p])[:10] in on]
+
+
 def _row_keys(trades: Any) -> list[str]:
     """Each row's identity: its every column, as one CSV line (floats at full precision)."""
     if not len(trades):
@@ -338,15 +402,17 @@ def _facts_in_order(trades: Any, facts: Mapping[tuple[int, int], Any], dates: Se
 
 
 def check_rule_bundle(house: tuple[Any, Mapping], ruled: tuple[Any, Mapping], rule: NewsRule, dates: Sequence[str], *,
-                      latency: Mapping[str, int] | int = 0, additions: Any = None,
-                      dropped: Sequence[Mapping[str, Any]] = ()) -> list[str]:
-    """Q-297b part 3b and fix round 1 (B-1): a registered baseline's (kept trades, facts) under the rule against the
-    house's -- **the house's rows less the rule's removals, plus exactly the admitted additions**: every house row the
-    rule does not remove kept with its facts (but for the limits `baseline_facts` cuts under the flatten stress); every
-    other row one of `additions` (the registered generator's, `combined_additions`) that the rule admits; every
-    admitted addition present unless the sigma drop took it (`dropped`, the build's `dropped_sigma_rows`: date and
-    decision minute). The problems found (none: it holds). The lead's heavy identity reads it on the real bundles
-    (`build_bundle(name)` and `build_rule_bundle(name, news_rule=rule)`, `scripts/combined_baseline_identity.py`)."""
+                      latency: Mapping[str, int] | int = 0, additions: Any = None, dropped: Sequence[str] = (),
+                      voids: Mapping[str, Sequence[str]] | None = None) -> list[str]:
+    """Q-297b part 3b and fix rounds 1 (B-1) and 2 (f-1, f-5, f-6): a registered baseline's (kept trades, facts) under
+    the rule against the house's -- **the house's rows less the rule's removals less the void removals, plus exactly
+    the admitted additions** (an addition on a void day removed too): every house row the rule keeps and on no void day
+    (`voids`, `baseline_voids`; None: no void day) kept with its facts (but for the limits `baseline_facts` cuts under
+    the flatten stress), **in the house's order** (an in-order subsequence of the ruled table, f-5); no row on a void
+    day; every other row one of `additions` (the registered generator's, `combined_additions`) that the rule admits;
+    every admitted addition present unless the sigma drop took **that very row** (`dropped`: the build's
+    `rule_sigma_dropped_rows`, each a full row's key, `_row_keys`; f-6). The problems found (none: it holds). The
+    lead's heavy identity reads it on the real bundles (`scripts/combined_baseline_identity.py`)."""
     from collections import Counter
 
     ht, hf = house
@@ -355,34 +421,42 @@ def check_rule_bundle(house: tuple[Any, Mapping], ruled: tuple[Any, Mapping], ru
     cols = list(ht.columns)
     if list(rt.columns) != cols:
         return ["the ruled table's columns are not the house's"]
-    gone = set(registered_removals(ht, rule, latency=latency))
+    if any(not isinstance(x, str) for x in dropped):
+        return ["the sigma drop's rows are given by their full row keys (f-6), not by date and decision minute"]
+    voids = dict(voids or {})
+    gone = set(registered_removals(ht, rule, latency=latency)) | set(void_removals(ht, voids))
     h_rows = _row_keys(ht)
     h_keep = [r for p, r in enumerate(h_rows) if p not in gone]
     r_rows = _row_keys(rt)
     add = additions if additions is not None else ht.iloc[0:0]
     if len(add) and list(add.columns) != cols:
         return ["the additions' columns are not the house's"]
-    a_gone = set(registered_removals(add, rule, latency=latency)) if len(add) else set()
+    a_gone = (set(registered_removals(add, rule, latency=latency)) | set(void_removals(add, voids))) if len(add) \
+        else set()
     a_rows = _row_keys(add)
     a_keep = Counter(r for p, r in enumerate(a_rows) if p not in a_gone)
+    on_void = len(void_removals(rt, voids))
+    if on_void:
+        probs.append(f"{on_void} rows remain on a void day (f-1)")
     hk = Counter(h_keep)
     rc = Counter(r_rows)
     from_house = rc & hk
     if from_house != hk:
-        probs.append(f"{sum((hk - rc).values())} house rows the rule does not remove are missing")
+        probs.append(f"{sum((hk - rc).values())} house rows the rule and the voids do not remove are missing")
+    else:
+        j = 0                                           # f-5: the kept house rows, in the house's order
+        for r in r_rows:
+            if j < len(h_keep) and r == h_keep[j]:
+                j += 1
+        if j != len(h_keep):
+            probs.append("the kept house rows are not in the house's order (f-5)")
     extra = rc - hk
     unknown = extra - a_keep
-    if unknown:
+    if unknown and not on_void:
         probs.append(f"{sum(unknown.values())} rows are neither the house's nor an admitted addition")
     missing = a_keep - extra
-    drop = Counter()
     if missing:
-        dk = {(str(x["date"])[:10], int(x["decision_slot_minutes"])) for x in dropped}
-        for p, r in enumerate(a_rows):
-            if p not in a_gone and r in missing:
-                if (str(add["date"].iloc[p])[:10], int(add["decision_slot_minutes"].iloc[p])) in dk:
-                    drop[r] += 1
-        left = missing - drop
+        left = missing - Counter(dropped)               # f-6: excused only by the very row the sigma drop took
         if left:
             probs.append(f"{sum(left.values())} admitted additions are missing (not taken by the sigma drop)")
     if probs:
@@ -713,6 +787,7 @@ def check_job_diff(registered: Mapping[str, Any], survey: Mapping[str, Any],
 
 __all__ = ["TASK", "HOLD", "FLATTEN", "MODES", "STRESS_ARM", "NEWS_KEY", "M3_KEY", "CAP_KEYS", "SHARED_CAP",
            "NAMED_KEYS", "NewsRuleRefused", "calendar_files", "calendar_key", "NewsRule", "DayWindows",
-           "route_context", "post_window_fill", "stress_key", "stress_world", "flatten_stress", "registered_removals", "M3Spec", "check_m3", "M3Draw",
+           "route_context", "post_window_fill", "stress_key", "stress_world", "flatten_stress", "registered_removals",
+           "VOID_READS", "TRIGGER_ONLY", "baseline_voids", "void_removals", "M3Spec", "check_m3", "M3Draw",
            "m3_wrap", "M3_COUNT", "publish_m3", "m3_count", "with_keys", "survey_baseline_job", "bundle_rule_mode", "rule_baseline_job",
            "baseline_flatten_stress", "check_rule_bundle", "job_diff", "check_job_diff"]

@@ -74,9 +74,11 @@ class _Gate:
         return [("block", len(trades))], len(trades)
 
 
-def _parts(table, news_rule=None, design="p14", gate=None):
+def _parts(table, news_rule=None, design="p14", gate=None, voids=None):
+    if news_rule is not None and voids is None:
+        voids = {}                                   # f-1: a rule's bundle names its void days (none here)
     return H4R.registered_parts(table, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0, rr_cols=RR,
-                                gate_blocks=gate or _Gate(), design=design, news_rule=news_rule)
+                                gate_blocks=gate or _Gate(), design=design, news_rule=news_rule, voids=voids)
 
 
 # ------------------------------------------------------------------------------------------------ the house's path
@@ -226,13 +228,13 @@ def test_the_house_rows_less_the_removals_plus_exactly_the_admitted_additions(mo
     house = _parts(t, None)
     g = _Gate()
     kt, kf, _b, st = H4R.registered_parts(t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0,
-                                          rr_cols=RR, gate_blocks=g, design="p14", news_rule=r, additions=add)
+                                          rr_cols=RR, gate_blocks=g, design="p14", news_rule=r, additions=add, voids={})
     a_gone = CN.registered_removals(add, r, latency=lat)
     assert st["rule_added"] == len(add) - len(a_gone) > 0 and st["rule_added_removed"] == len(a_gone) > 0
     assert F.DAYS[2] in set(kt["date"].astype(str)) and g.calls == [len(kt)]
     assert list(kt["date"].astype(str)) == sorted(kt["date"].astype(str))
     assert CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat, additions=add,
-                                dropped=st["dropped_sigma_rows"]) == []
+                                dropped=st["rule_sigma_dropped_rows"]) == []
 
 
 @pytest.mark.parametrize("plant", ["extra_addition", "missing_addition", "removed_addition", "alien_row"])
@@ -245,7 +247,7 @@ def test_a_planted_extra_or_missing_addition_is_caught(plant):
     lat = H4R.BASELINE_LATENCY["p14"]
     house = _parts(t, None)
     kt, kf, _b, st = H4R.registered_parts(t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0,
-                                          rr_cols=RR, gate_blocks=_Gate(), design="p14", news_rule=r, additions=add)
+                                          rr_cols=RR, gate_blocks=_Gate(), design="p14", news_rule=r, additions=add, voids={})
     a_gone = CN.registered_removals(add, r, latency=lat)
     given = add
     if plant == "extra_addition":                    # the ruled table holds one addition the generator did not make
@@ -263,11 +265,11 @@ def test_a_planted_extra_or_missing_addition_is_caught(plant):
         x["decision_slot_minutes"] = int(x["decision_slot_minutes"].iloc[0]) + 1
         kt = pd.concat([kt, x], ignore_index=True)
     assert CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat, additions=given,
-                                dropped=st["dropped_sigma_rows"])
+                                dropped=st["rule_sigma_dropped_rows"])
     assert CN.check_rule_bundle(house[:2], H4R.registered_parts(
         t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0, rr_cols=RR, gate_blocks=_Gate(),
-        design="p14", news_rule=r, additions=add)[:2], r, F.DAYS, latency=lat, additions=add,
-        dropped=st["dropped_sigma_rows"]) == []
+        design="p14", news_rule=r, additions=add, voids={})[:2], r, F.DAYS, latency=lat, additions=add,
+        dropped=st["rule_sigma_dropped_rows"]) == []
 
 
 def test_additions_are_the_rules_alone():
@@ -417,3 +419,173 @@ def test_the_p14_generator_reproduces_the_registered_rows_and_adds_the_rest():
     planted change to the registered rows refuses."""
     out = _child("p14gen")
     assert out["compared"] > 0 and out["added_fomc"] > 0 and out["added_bls"] > 0 and out["refused"] is True
+
+
+# ------------------------------------------------------------------------------------------------ fix round 2
+
+
+def _ruled(t, r, add, voids):
+    return H4R.registered_parts(t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0, rr_cols=RR,
+                                gate_blocks=_Gate(), design="p14", news_rule=r, additions=add, voids=voids)
+
+
+#: f-1's fixture: a data-defect day carrying house rows and a FOMC day carrying additions, both void
+VOIDS = {F.DAYS[3]: ("data_defect",), F.DAYS[2]: ("h2_void:gap",)}
+
+
+@pytest.mark.parametrize("mode", [CN.HOLD, CN.FLATTEN])
+def test_the_void_days_are_removed_from_house_rows_and_additions(mode):
+    """f-1 (the lead's ruling: symmetry): under the rule every row on a void day -- registered or added -- is taken
+    out after the rule's removals by the same mechanism, counted by reason, and `check_rule_bundle` holds with the
+    voids; without them it fails (the house's void rows are missing)."""
+    t = _house_table()
+    r = rule(mode)
+    add = _additions(t)
+    lat = H4R.BASELINE_LATENCY["p14"]
+    house = _parts(t, None)
+    kt, kf, _b, st = _ruled(t, r, add, VOIDS)
+    on = set(kt["date"].astype(str))
+    assert not on & set(VOIDS)
+    after_rule = t.iloc[[p for p in range(len(t)) if p not in set(CN.registered_removals(t, r, latency=lat))]]
+    n_void = int(after_rule["date"].astype(str).isin(set(VOIDS)).sum())
+    assert st["void_removed"] == n_void > 0 and st["void_days"] == len(VOIDS)
+    assert st["void_removed_by_reason"] == {"data_defect": int((after_rule["date"].astype(str) == F.DAYS[3]).sum())}
+    assert st["void_added_removed"] > 0                    # the FOMC day's additions, void
+    assert CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat, additions=add,
+                                dropped=st["rule_sigma_dropped_rows"], voids=VOIDS) == []
+    assert CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat, additions=add,
+                                dropped=st["rule_sigma_dropped_rows"])          # the voids not named: it fails
+
+
+@pytest.mark.parametrize("plant", ["void_row_kept", "void_addition_kept", "wrong_row_removed"])
+def test_a_planted_void_mistake_is_caught(plant):
+    """f-1's plants: a house row on a void day left in, an addition on a void day left in, a row on a day with no void
+    removed."""
+    t = _house_table()
+    r = rule()
+    add = _additions(t)
+    lat = H4R.BASELINE_LATENCY["p14"]
+    house = _parts(t, None)
+    kt, kf, _b, st = _ruled(t, r, add, VOIDS)
+    if plant == "void_row_kept":
+        x = _ruled(t, r, add, {F.DAYS[2]: VOIDS[F.DAYS[2]]})[0]            # the data-defect day's rows kept
+        extra = x[x["date"].astype(str) == F.DAYS[3]]
+        assert len(extra)
+        kt = pd.concat([kt, extra], ignore_index=True).sort_values(["date", "entry_t"], kind="stable")
+        kt = kt.reset_index(drop=True)
+    elif plant == "void_addition_kept":
+        x = add[add["date"].astype(str) == F.DAYS[2]]
+        x = x.iloc[[p for p in range(len(x)) if p not in set(CN.registered_removals(x, r, latency=lat))][:1]]
+        assert len(x)
+        kt = pd.concat([kt, x], ignore_index=True)
+    else:
+        d = F.DAYS[4]
+        p = int(kt.index[kt["date"].astype(str) == d][0])
+        kt = kt.drop(index=p).reset_index(drop=True)
+    probs = CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat, additions=add,
+                                 dropped=st["rule_sigma_dropped_rows"], voids=VOIDS)
+    assert probs
+    if plant != "wrong_row_removed":
+        assert any("void day" in x for x in probs)
+
+
+def test_the_voids_are_the_rules_alone_and_always_named():
+    """f-1: the house's path takes no void day; a rule's bundle names its void days (an empty mapping for none)."""
+    t = _house_table()
+    with pytest.raises(Exception, match="void days"):
+        H4R.registered_parts(t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0, rr_cols=RR,
+                             gate_blocks=_Gate(), design="p14", news_rule=None, voids={})
+    with pytest.raises(Exception, match="void days"):
+        H4R.registered_parts(t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0, rr_cols=RR,
+                             gate_blocks=_Gate(), design="p14", news_rule=rule(), voids=None)
+
+
+def test_the_baselines_voids_are_the_designs_p14_voids():
+    """f-1: `baseline_voids` names exactly the days a design's overnight-reading `p14` slot is voided on (its day
+    context's `void`, `triggers.context_for`), with their reasons; the previous day's void (rl3's) never reaches it."""
+    from extended import day_calendar as DC
+
+    ds = [date.fromisoformat(d) for d in F.DAYS]
+    flags = {d: {"day": d.isoformat(), "verdict": "OK", "void": "", "missing_after_reopen": "0", "special": ""}
+             for d in ds}
+    flags[ds[2]] = {**flags[ds[2]], "verdict": "VOID", "void": "gap"}
+    cal = {ds[3]: {"date": F.DAYS[3], "kind": "data_defect_candidate", "close_ct": ""}}
+    src = DC.Sources(ds, cal, frozenset(), frozenset(), {d: "15:59" for d in ds}, frozenset(), frozenset(), flags, None)
+    got = CN.baseline_voids(src, F.DAYS)
+    assert got == {F.DAYS[2]: ("h2_void:gap",), F.DAYS[3]: ("data_defect",)}
+    trig = T.P14Breakout()                                   # P-14's span from 17:00 CT: an overnight reader
+    assert trig.calendar_reads() == CN.VOID_READS
+    want = {d for i, d in enumerate(F.DAYS) if T.context_for(trig, src, ds[i], i).void}
+    assert set(got) == want
+    assert T.context_for(trig, src, ds[4], 4).prior_void and F.DAYS[4] not in got      # rl3's prior void: not here
+
+
+def test_the_kept_house_rows_keep_the_houses_order():
+    """f-5: two kept house rows swapped in the ruled table (the same rows, another order) is caught."""
+    t = _house_table()
+    r = rule()
+    lat = H4R.BASELINE_LATENCY["p14"]
+    house = _parts(t, None)
+    kt, kf = _parts(t, r)[:2]
+    assert CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat) == []
+    order = list(range(len(kt)))
+    order[0], order[1] = order[1], order[0]
+    swapped = kt.iloc[order].reset_index(drop=True)
+    assert CN._row_keys(swapped) != CN._row_keys(kt)
+    probs = CN.check_rule_bundle(house[:2], (swapped, kf), r, F.DAYS, latency=lat)
+    assert any("order" in x for x in probs)
+
+
+def test_the_sigma_drop_excuses_only_the_very_row():
+    """f-6: a missing admitted addition is excused only by the sigma drop's own row (its full key); another row of the
+    same date and decision minute excuses nothing; the old (date, decision) form is refused."""
+    t = _house_table()
+    r = rule()
+    add = _additions(t)
+    lat = H4R.BASELINE_LATENCY["p14"]
+    house = _parts(t, None)
+    kt, kf, _b, st = _ruled(t, r, add, {})
+    a_gone = set(CN.registered_removals(add, r, latency=lat))
+    p = [q for q in range(len(add)) if q not in a_gone][0]
+    key = CN._row_keys(add.iloc[[p]])[0]
+    rows = CN._row_keys(kt)
+    assert rows.count(key) == 1
+    q = rows.index(key)
+    kt2 = kt.drop(index=q).reset_index(drop=True)
+    kf2 = {k: v for k, v in kf.items() if k != sorted(kf)[q]}      # the row and its facts both gone
+    base = list(st["rule_sigma_dropped_rows"])
+    assert CN.check_rule_bundle(house[:2], (kt2, kf2), r, F.DAYS, latency=lat, additions=add, dropped=base)
+    twin = add.iloc[[p]].copy()
+    twin["fee_micro_eq"] = float(twin["fee_micro_eq"].iloc[0]) + 0.01            # same date and decision minute
+    probs = CN.check_rule_bundle(house[:2], (kt2, kf2), r, F.DAYS, latency=lat, additions=add,
+                                 dropped=base + CN._row_keys(twin))
+    assert any("admitted additions are missing" in x for x in probs)
+    assert CN.check_rule_bundle(house[:2], (kt2, kf2), r, F.DAYS, latency=lat, additions=add,
+                                dropped=base + [key]) == []                     # the very row: excused
+    old = [{"date": str(add["date"].iloc[p]), "decision_slot_minutes": int(add["decision_slot_minutes"].iloc[p])}]
+    assert any("full row" in x for x in CN.check_rule_bundle(house[:2], (kt2, kf2), r, F.DAYS, latency=lat,
+                                                              additions=add, dropped=old))
+
+
+def test_the_sigma_rows_are_recorded_whole():
+    """f-6: the build records each row the sigma drop took as its full row key (`rule_sigma_dropped_rows`), exactly the
+    rows of the cut table the kept table lacks."""
+    from collections import Counter
+
+    t = _house_table()
+    r = rule()
+    add = _additions(t)
+    kt, _kf, _b, st = _ruled(t, r, add, {})
+    rows = st["rule_sigma_dropped_rows"]
+    assert all(isinstance(x, str) for x in rows)
+    assert len(rows) == int(st["dropped_sigma_lt_2"]) + int(st["dropped_sigma_zero"])
+    assert not (Counter(rows) & Counter(CN._row_keys(kt)))
+
+
+def test_a1s_event_path_is_checked_against_its_cached_events():
+    """f-2 (its own process, the vendored event code on synthetic bars): A1's event code with the carried prior range
+    reproduces the cached events of P-14's pattern on the normal and BLS days; a moved, a dropped, a side-flipped and an
+    extra event each refuse; another pattern's difference is not read."""
+    out = _child("p14events")
+    assert out["compared"] > 0 and out["refused"] == ["dropped", "extra", "moved", "side"]
+    assert out["other_pattern_ignored"] is True

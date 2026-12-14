@@ -19,7 +19,11 @@ counts them, light):
 
 **Faithful, checked in every build** (`Additions.identity`): the same generator run the same way on the BLS days'
 rows the registered table **does** hold (P-14: the events at or after the cut; P-15, P-16: the marks the cuts keep)
-must give those rows exactly, column for column -- else the build refuses (`AdditionRefused`). The additions are
+must give those rows exactly, column for column -- else the build refuses (`AdditionRefused`). **P-14's event path
+too** (Q-297b fix round 2, the red team's f-2): A1's event code as the FOMC days' additions call it (`a1_events` with
+the carried prior-range state, `prior_ranges`) must reproduce A1's cached events of P-14's pattern on every normal and
+BLS day of the build (`check_events`), or the build refuses -- the only path the FOMC days alone use is held to A1's
+own output on the days that have it. The additions are
 then cut by the rule like the registered rows (`registered_removals`) and keyed, faced and blocked like them
 (`h4_rebaseline.registered_parts`).
 
@@ -134,6 +138,32 @@ def a1_events(days: Sequence[str], arrays: Callable[[str], tuple], P: Mapping[st
     return pd.DataFrame(rows, columns=["date", "pattern", "slot", "side"])
 
 
+EVENT_COLUMNS = ("date", "pattern", "slot", "side")
+
+
+def check_events(got: pd.DataFrame, cached: pd.DataFrame, days: Sequence[str], pid: int) -> dict[str, Any]:
+    """f-2: A1's events of pattern `pid` on `days` by `a1_events` (`got`) against A1's cached events (`cached`), the
+    four columns `EVENT_COLUMNS` (date as text, the rest whole numbers), every row; refused on any difference."""
+    on = {str(d) for d in days}
+
+    def norm(t: pd.DataFrame) -> pd.DataFrame:
+        missing = [c for c in EVENT_COLUMNS if c not in t.columns]
+        if missing:
+            raise AdditionRefused(f"REFUSED (f-2): an event table lacks {missing}")
+        t = t[list(EVENT_COLUMNS)].copy()
+        t["date"] = t["date"].astype(str).str[:10]
+        for c in EVENT_COLUMNS[1:]:
+            t[c] = t[c].astype(int)
+        return t[(t["pattern"] == int(pid)) & t["date"].isin(on)].reset_index(drop=True)
+
+    a, b = norm(got), norm(cached)
+    probs = same_rows(a, b)
+    if probs:
+        raise AdditionRefused(f"REFUSED (f-2, P-14): A1's event code with the carried prior range does not reproduce "
+                              f"A1's cached events on the normal and BLS days: {probs}")
+    return {"events_compared": int(len(b)), "event_days": len(on)}
+
+
 def p14_rows(events: pd.DataFrame, days: Sequence[str], kinds: Mapping[str, str], arrays: Callable[[str], tuple], *,
              pid: int, walk_minutes: Callable[..., pd.DataFrame], cell_trades: Callable[..., pd.DataFrame],
              delay: int, tick: float, stops: Sequence[int], rrs: Sequence[float], cell_args: Mapping[str, Any]
@@ -244,15 +274,20 @@ def registered(design: str, *, t_raw: pd.DataFrame, days: Sequence[str], arrays:
         pri = prior_ranges(list(days), arrays, kinds, rth_range=AC.a_rth_range, rth_open=int(AW.RTH_OPEN),
                            c_flat=int(AW.C_FLAT))
         f_ev = a1_events(fomc, arrays, P, pri, AC.a_events)
+        walked = [d for d in days if kinds.get(str(d)) in (NORMAL, BLS)]            # f-2: the event path, checked
+        ev_check = check_events(a1_events(walked, arrays, P, pri, AC.a_events), L["events"], walked,
+                                int(B.pattern_id(cfg)))
         gen = {"pid": int(B.pattern_id(cfg)), "walk_minutes": A.walk_minutes, "cell_trades": A.cell_trades,
                "delay": int(cfg["screen_delay_min"]), "tick": float(cfg["contract"]["tick"]), "stops": A.stops(cfg),
                "rrs": A.rrs(cfg),
                "cell_args": {"rule": B.RULE, "rung": L["rung"], "offered": L["offered"], "fees": L["fees"],
                              "rr_grid": A.rrs(cfg), "fresh_rr": B.fresh_rr(L)[0], "tick_value": float(L["tv"]),
                              "entry_ticks": float(cfg["slip_ticks"])}}
-        return p14_additions(t_raw=t_raw, days=list(days), kinds=kinds, arrays=arrays,
-                             cached_events=L["events"].assign(date=L["events"]["date"].astype(str)),
-                             fomc_events=f_ev, cut=int(A.CUT), gen=gen, pad=zd.pad, keys=keys)
+        out = p14_additions(t_raw=t_raw, days=list(days), kinds=kinds, arrays=arrays,
+                            cached_events=L["events"].assign(date=L["events"]["date"].astype(str)),
+                            fomc_events=f_ev, cut=int(A.CUT), gen=gen, pad=zd.pad, keys=keys)
+        out.identity.update(ev_check)
+        return out
     if design not in ("p15", "p16"):
         raise AdditionRefused(f"REFUSED: no registered generator for {design!r}")
     from propedge.research import resolved_coin as rc
@@ -271,4 +306,4 @@ def registered(design: str, *, t_raw: pd.DataFrame, days: Sequence[str], arrays:
                           pad=zd.pad, keys=keys)
 
 __all__ = ["TASK", "NORMAL", "BLS", "FOMC", "EARLY", "AdditionRefused", "Additions", "same_rows", "prior_ranges",
-           "a1_events", "p14_rows", "p14_additions", "coin_additions", "registered"]
+           "a1_events", "EVENT_COLUMNS", "check_events", "p14_rows", "p14_additions", "coin_additions", "registered"]

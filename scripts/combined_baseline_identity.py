@@ -13,8 +13,13 @@ For each registered baseline (P-14, P-15, P-16):
    house's rows less the rule's removals plus exactly the admitted additions (B-1: the offers the registered calendar
    excluded, by the registered generator, `combined_additions`, whose in-build identity reproduces the BLS days'
    registered rows), every house row's facts the house's, the limits cut only under the flatten stress -- and the
-   blocks one to one with the facts; the additions reported by day kind.
-For the naive coin under each mode: no entry (its order's live minute or its fill bar) inside any window of the rule.
+   blocks one to one with the facts; the additions reported by day kind. **Q-297b fix round 2 (f-1):** the designs'
+   common data voids (`combined_news.baseline_voids` on the void calendar's metadata, recomputed here apart from the
+   build's own) removed too -- house rows and additions on a void day -- and the rows so removed counted per
+   baseline, by void reason (`void_removed`, `void_removed_by_reason`, `void_added_removed`); the sigma drop's excuse
+   read from the build's whole rows (f-6); the kept house rows in the house's order (f-5).
+For the naive coin under each mode: no entry (its order's live minute or its fill bar) inside any window of the rule,
+and no row on a void day (its day context already reads the void calendar; f-1's symmetry, checked).
 Counts only (rows, removals, limits cut): never a price, never an outcome.
 """
 from __future__ import annotations
@@ -40,6 +45,14 @@ def _blocks_match(bundle) -> bool:
     return sum(per.values()) == len(bundle.trades)
 
 
+def void_days(rule, dates) -> dict:
+    """f-1: the designs' common data voids on `dates`, from the void calendar's metadata (no bar), apart from the
+    build's own computation."""
+    from scripts import h4_rebaseline as H4R
+
+    return rule.baseline_voids(H4R.rule_void_sources(H4R.ROOT, H4R._setup_vendor()), dates)
+
+
 def check_registered(name: str, rules: dict) -> dict:
     from extended import combined_news as CN
     from scripts import h4_rebaseline as H4R
@@ -51,9 +64,12 @@ def check_registered(name: str, rules: dict) -> dict:
     for mode, rule in rules.items():
         b = H4R.build_rule_bundle(name, news_rule=rule)
         add = b.rule_additions
+        voids = void_days(rule, house.dates)
         probs = CN.check_rule_bundle((house.trades, house.facts), (b.trades, b.facts), rule, house.dates,
                                      latency=H4R.BASELINE_LATENCY[name], additions=add,
-                                     dropped=b.meta.get("dropped_sigma_rows", ()))
+                                     dropped=b.meta.get("rule_sigma_dropped_rows", ()), voids=voids)
+        if int(b.meta.get("void_days", -1)) != len(voids):
+            probs.append("the build's void days are not the void calendar's")
         if b.trades_sha256 != house.trades_sha256:
             probs.append("the raw table's sub-hash moved under the rule")
         if not _blocks_match(b):
@@ -68,6 +84,9 @@ def check_registered(name: str, rules: dict) -> dict:
                               "limits_cut": b.meta["rule_limits_cut"], "added": b.meta.get("rule_added"),
                               "added_removed": b.meta.get("rule_added_removed"),
                               "generated_by_kind": {str(k): int(v) for k, v in kinds.items()},
+                              "void_days": len(voids), "void_removed": b.meta.get("void_removed"),
+                              "void_removed_by_reason": b.meta.get("void_removed_by_reason"),
+                              "void_added_removed": b.meta.get("void_added_removed"),
                               "identity_rows_compared": ident.get("rows_compared"), "problems": probs}
     out["seconds"] = round(time.perf_counter() - t0, 1)
     out["ok"] = all(not m["problems"] for m in out["modes"].values())
@@ -75,6 +94,7 @@ def check_registered(name: str, rules: dict) -> dict:
 
 
 def check_coin(rules: dict) -> dict:
+    from extended import combined_news as CN
     from scripts import h4_rebaseline as H4R
 
     t0 = time.perf_counter()
@@ -83,14 +103,17 @@ def check_coin(rules: dict) -> dict:
     for mode, rule in rules.items():
         b = H4R.build_rule_bundle("naive_coin", news_rule=rule)
         t = b.trades
+        on_void = len(CN.void_removals(t, void_days(rule, b.dates)))
         inside = 0
         for p in range(len(t)):
             d = str(t["date"].iloc[p])[:10]
             live = int(t["decision_slot_minutes"].iloc[p]) + lat
             stamp = int(round(float(t["entry_t"].iloc[p]))) - 1
             inside += any(w.contains(live) or w.contains(stamp) for w in rule.day_windows(d))
-        out["modes"][mode] = {"rows": len(t), "inside": int(inside),
-                              "problems": [] if inside == 0 else [f"{inside} entries inside a window"]}
+        probs = [] if inside == 0 else [f"{inside} entries inside a window"]
+        if on_void:
+            probs.append(f"{on_void} rows on a void day (f-1)")
+        out["modes"][mode] = {"rows": len(t), "inside": int(inside), "on_void_day": int(on_void), "problems": probs}
     out["seconds"] = round(time.perf_counter() - t0, 1)
     out["ok"] = all(not m["problems"] for m in out["modes"].values())
     return out
