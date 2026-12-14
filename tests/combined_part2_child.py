@@ -350,8 +350,9 @@ def _refused_pb(fn, PBW) -> str | None:
 class _Sc:
     """A stand-in scorer: the wiring under test is the reader's, not W42-R2's scoring."""
 
-    def reading(self, rid, arm, starts, no_harm=None, refused=None):
-        return CV.Reading(rid, np.zeros(1), {}, {}, refused)
+    def reading(self, rid, arm, starts, no_harm=None, refused=None, size=None, seeds=None):
+        prov = {} if size is None else {"size": size, "seeds": tuple(seeds or ()), "starts": tuple(starts)}
+        return CV.Reading(rid, np.zeros(1), {}, {}, refused, **prov)       # the real scorer's provenance (m-3)
 
 
 def wiring() -> dict:
@@ -517,6 +518,30 @@ def wiring() -> dict:
             problems.append("a bundle's argument outside the named keys is not caught by the job-diff test")
         if _refused(lambda: CB.survey_jobs(rn.world, rule=CN.NewsRule.load(CN.FLATTEN), m3=m3)) is None:
             problems.append("the flatten rule without its bundles is not refused")
+        # fix round 1, the red team's m-2: a bundle on other session dates than the world's is refused
+        p14b = hold_b["p14"]
+        shifted = {**hold_b, "p14": NS(**{**vars(p14b), "dates": tuple(p14b.dates[1:])})}
+        why = _refused(lambda: CB.survey_jobs(rn.world, rule=rule, m3=m3, bundles=shifted))
+        if why is None or "m-2" not in why:
+            problems.append(f"a bundle on other session dates is not refused (m-2): {why}")
+        # the red team's m-4: the baseline mode's replay (levers None) refuses a job carrying M3
+        from extended import survey_route as SR
+
+        try:
+            SR.route_simulate(None, [], {"m3": m3, "path": {}}, {}, 0, [0], 0, dates=[])
+            why = None
+        except SR.RouteRefused as e:
+            why = str(e)
+        if why is None or "m-4" not in why:
+            problems.append(f"route_simulate without levers does not refuse M3 (m-4): {why}")
+        # fix round 1, the lead's point 7: the real world's floor (combined_floor) and M3 on its minutes go together
+        from extended import combined_floor as CFL
+
+        fm3 = CFL.m3_spec()
+        if _refused(lambda: _runner(dataclasses.replace(w, news=CFL.floor_calendar()), rule, fm3)) is not None:
+            problems.append("the runner refuses the floor's calendar with M3 on it")
+        if _refused(lambda: _runner(w, rule, fm3)) is None:
+            problems.append("M3 on the floor's minutes over a world on load_news alone is not refused")
     finally:
         CE.size_protocol = orig
         CE.CSP.BAND = band0
@@ -564,8 +589,10 @@ class _StubReader:
 
 def runscript() -> dict:
     """Part 2b (leftover 1): the survey's run script (`scripts/combined_survey_run.py`) without the engine: the
-    preflight refuses the draft (not a pinned family file, no go row, no pre-gate, BEA's state) and a pre-gate result
-    naming another declaration or edited after its manifest; the pre-gate rows read back round-trip exact
+    preflight refuses the draft (not a pinned family file, no go row, no pre-gate, no re-run map) and a pre-gate result
+    naming another declaration, read on another map or base, or edited after its manifest; the base is built in code
+    from grid.fixed and the map's region (fix round 1, B-2: a hand region on the synthetic S1 reading), a planted
+    grid.fixed refused; the pre-gate rows read back round-trip exact
     (`combined_pregate.from_rows`), a missing or doubled seed row refused; the recorder keeps every reading once by
     role, the emit writes the three results and the variants rows (one a role and id, each under its role's ledger
     label), a held-out id refused; the failure path writes the variants rows and the failure record. Writes only to a
@@ -577,31 +604,66 @@ def runscript() -> dict:
     from extended import results as XR
     from extended import survey as SV
 
+    import survey_route_world as RW
+
+    from extended import combined_base as CBS
+    from extended import resolution_range as RES
+    from extended import search_space as SS
+
     S = _run_script()
     problems: list[str] = []
     out: dict = {}
     spec = CV.load_spec(DRAFT.read_bytes())
-    with tempfile.TemporaryDirectory() as td:
+    msha = "0" * 64
+    with tempfile.TemporaryDirectory() as td, RW.s1_loaded():
         t = Path(td)
-        base = t / "base.json"
-        base.write_text(json.dumps({"A1": 1}), encoding="utf-8")
+        mp = t / "map.csv"
         once = t / "logs" / "once.jsonl"
         once.parent.mkdir()
-        # (1) the preflight on the draft
-        pf = S.preflight(DRAFT, "E-1", t / "none.csv", base, lock=False, decisions_text="", results_dir=t, once=once)
-        want = ("is not a pinned family file", "go row E-1", "no pre-gate result", "BEA")
+        # (1) the preflight on the draft: no map at the path refuses the base (B-2)
+        pf = S.preflight(DRAFT, "E-1", t / "none.csv", mp, msha, lock=False, decisions_text="", results_dir=t,
+                         once=once)
+        want = ("is not a pinned family file", "go row E-1", "no pre-gate result", "the base design: ")
         miss = [w for w in want if not any(w in p for p in pf["problems"])]
         if pf["holds"] or miss or len(pf["problems"]) != len(want):
             problems.append(f"the draft's preflight: {pf['problems']} (missing {miss})")
+        # the base built in code on a hand region (the map's shape on the synthetic S1 reading)
+        sp = CBS.survey_space()
+        s2 = sp.dim("S2")
+        ws = RES.w_grid(float(s2.lo), float(s2.hi))
+        boxes = {sl.session: (float(sp.dim(SS.slot_dim(sl.name, "S1")).lo),
+                              float(sp.dim(SS.slot_dim(sl.name, "S1")).hi)) for sl in sp.slots}
+        region = RES.Region(boxes, tuple(ws), {s: tuple(lo + f * (hi - lo) for f in (0.6, 0.5, 0.4, 0.3, 0.2))
+                                               for s, (lo, hi) in boxes.items()})
+        load0 = CBS.load_region
+        CBS.load_region = lambda path, sha: region
+        try:
+            pfb = S.preflight(DRAFT, "E-1", t / "none.csv", mp, msha, lock=False, decisions_text="", results_dir=t,
+                              once=once, space=sp)
+            bsha = pfb["base_sha256"]
+            if any("the base design" in p for p in pfb["problems"]) or pfb["base"] is None \
+                    or bsha != CBS.base_sha256(CBS.build_base(spec.raw["grid"]["fixed"], region, sp)):
+                problems.append(f"the base is not built from grid.fixed and the region: {pfb['problems']}")
+            raw = DRAFT.read_text(encoding="utf-8")
+            t4 = t / "t4.md"
+            t4.write_text(raw.replace('"T4": 5,', '"T4": 3,', 1), encoding="utf-8")
+            pft = S.preflight(t4, "E-1", t / "none.csv", mp, msha, lock=False, decisions_text="", results_dir=t,
+                              once=once, space=sp)
+            if pft["holds"] or not any("T4" in p for p in pft["problems"]) or pft["base"] is not None:
+                problems.append(f"a planted grid.fixed T4 = 3 is not refused: {pft['problems']}")
+        finally:
+            CBS.load_region = load0
         # (2) the pre-gate rows read back, round-trip exact; its manifest's declaration and verdict
         got = {b: _StubReader._r(b, 5 + i) for i, b in enumerate(CV.BASELINES)}
         got["p14"].composite = np.asarray([1 / 3, np.pi / 10, -np.e / 11], dtype=float)
         rows = PG.rows(got)
         rel = "prereg/DRAFT_F-XX_combined_survey.md"
-        for name, decl, verdict in (("pg_other", "prereg/F-99_combined_survey.md", "holds"), ("pg_mine", rel, "holds"),
-                                    ("pg_failed", rel, "exit_b")):
+        for name, decl, verdict, b_ in (("pg_other", "prereg/F-99_combined_survey.md", "holds", bsha),
+                                        ("pg_mine", rel, "holds", bsha), ("pg_failed", rel, "exit_b", bsha),
+                                        ("pg_base", rel, "holds", "1" * 64)):
             XR.write_result(pd.DataFrame(rows, columns=list(PG.ROW_KEYS)), name, script="tests", seed=None,
-                            parameters={"declaration": decl, "verdict": verdict}, results_dir=t,
+                            parameters={"declaration": decl, "verdict": verdict, "map_sha256": msha,
+                                        "base_sha256": b_}, results_dir=t,
                             description="the run script's test", require_seed=False)
         back = PG.from_rows(pd.read_csv(t / "pg_mine.csv", float_precision="round_trip").to_dict("records"))
         if not CR.recompute_equality({b: {"c": back[b].composite} for b in back},
@@ -614,14 +676,24 @@ def runscript() -> dict:
         for planted in ([r for r in rows if r is not seeds[1]], rows + [seeds[0]]):
             if _refused(lambda: PG.from_rows(planted)) is None:
                 problems.append("a missing or doubled seed row is not refused")
-        for name, want_bad in (("pg_other", True), ("pg_mine", False), ("pg_failed", True)):
-            pf2 = S.preflight(DRAFT, "E-1", t / f"{name}.csv", base, lock=False, decisions_text="", results_dir=t,
-                              once=once)
-            if any("pre-gate result names" in p for p in pf2["problems"]) is not want_bad:
-                problems.append(f"the pre-gate manifest check on {name}: {pf2['problems']}")
+        CBS.load_region = lambda path, sha: region
+        try:
+            for name, want_bad in (("pg_other", True), ("pg_mine", False), ("pg_failed", True)):
+                pf2 = S.preflight(DRAFT, "E-1", t / f"{name}.csv", mp, msha, lock=False, decisions_text="",
+                                  results_dir=t, once=once, space=sp)
+                if any("pre-gate result names" in p for p in pf2["problems"]) is not want_bad \
+                        or any("was read on the map" in p for p in pf2["problems"]):
+                    problems.append(f"the pre-gate manifest check on {name}: {pf2['problems']}")
+            for name, m_ in (("pg_base", msha), ("pg_mine", "2" * 64)):     # planted: another base, another map
+                pf4 = S.preflight(DRAFT, "E-1", t / f"{name}.csv", mp, m_, lock=False, decisions_text="",
+                                  results_dir=t, once=once, space=sp)
+                if not any("was read on the map" in p for p in pf4["problems"]):
+                    problems.append(f"a pre-gate read on another map or base is not caught ({name}): {pf4['problems']}")
+        finally:
+            CBS.load_region = load0
         edited = t / "pg_mine.csv"
         edited.write_text(edited.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-        pf3 = S.preflight(DRAFT, "E-1", edited, base, lock=False, decisions_text="", results_dir=t, once=once)
+        pf3 = S.preflight(DRAFT, "E-1", edited, mp, msha, lock=False, decisions_text="", results_dir=t, once=once)
         if not any("does not match its manifest" in p for p in pf3["problems"]):
             problems.append(f"an edited pre-gate result is not caught: {pf3['problems']}")
         # (3) the recorder and the emit

@@ -339,3 +339,104 @@ def test_the_survey_repeats_the_pre_gate_reading_or_refuses(spec):
     lim = dict(Synthetic(spec).baselines("deciding"))
     lim["p14"] = CV.Reading("p14", lim["p14"].composite, {LIMIT[0]: (0.2, LIMIT[1], LIMIT[2])})
     assert not CV.readings_equal(lim, Synthetic(spec).baselines("deciding"))["equal"]     # a limit differs
+
+
+# ------------------------------------------------------------------------------------------------ fix round 1
+
+
+class _Stated(Synthetic):
+    """The synthetic reader whose readings state their size, seed indices and starts as the engine's do (m-3), and whose
+    planted refusals are engine-shaped: an empty composite with the gate's reason (m-1)."""
+
+    def __init__(self, spec, *, eng_refused=None, **kw):
+        super().__init__(spec, **kw)
+        self.eng_refused = dict(eng_refused or {})       # {(cell id or probe id, size): reason}
+
+    def _reading(self, rid, level, size, refused=None, floors=None):
+        r = super()._reading(rid, level, size, refused, floors)
+        prov = {"size": size, "seeds": tuple(int(i) for i in self._idx(size)), "starts": tuple(self._starts)}
+        why = self.eng_refused.get((rid, size))
+        if why is not None:
+            return CV.Reading(rid, np.zeros(0), refused=why, **prov)
+        return CV.Reading(r.id, r.composite, r.limits, r.floors, r.refused, **prov)
+
+
+def _run_stated(r, spec, **kw):
+    twin = _Stated(spec, base=r.base, limit_out=r.limit_out, starts=r._starts)
+    return CV.run_procedure(r, spec, pre_gate=twin.baselines("deciding"), **kw)
+
+
+PAIR_CAP_WHY = "pair_share above the pair cap 0.05"      # survey_parts.make_gate's refusal, verbatim
+
+
+def test_m1_a_refused_probe_is_not_adopted_and_recorded(spec):
+    probes = {"rl3": 3.0, "L3": 0.0, "L2": 5.0}
+    plain = _run_stated(_Stated(spec, levels=_flat_levels(), probe_levels=probes), spec, go_row="E-999")
+    assert plain.finalists[0]["carries"] == {"T1_ny_am": "rl3", "L": 2}
+    psize = "deciding" if spec.f2 else "reread"
+    rid = f"{CV.cell_id(WIN)}:rl3"
+    r = _Stated(spec, levels=_flat_levels(), probe_levels=probes, eng_refused={(rid, psize): PAIR_CAP_WHY})
+    out = _run_stated(r, spec, go_row="E-999")                  # the finalist's rl3 fails the pair cap: no raise
+    f = out.finalists[0]
+    assert f["cell"] == CV.cell_id(WIN) and f["probe_rl3"]["adopted"] is False
+    assert f["probe_rl3"]["refused"] == PAIR_CAP_WHY and f["probe_rl3"]["fill_beside"] == CV.RL3_FILL_BESIDE
+    assert f["carries"] == {"T1_ny_am": "p14", "L": 2}           # the latencies read on p14, the refused form never
+    lat = [c for c in r.calls if c[0] == "probe" and c[1] == CV.cell_id(WIN)][1:3]
+    assert [(c[2], c[4]) for c in lat] == [("L3", "p14"), ("L2", "p14")]
+    bad = CV.Reading("p", np.zeros(0), refused=PAIR_CAP_WHY)
+    ok, inf = CV.adopt_probe(CV.Reading("r", np.ones(3)), bad, {}, (), delta_star=0.05, z_check=2.0)
+    assert not ok and inf == {"adopted": False, "refused": PAIR_CAP_WHY}
+    with pytest.raises(CV.CombinedRefused, match="paired"):     # what the probe would have met unguarded
+        CV.paired(bad, CV.Reading("r", np.ones(3)))
+
+
+def test_m1_a_refused_reread_or_plateau_candidate_is_not_kept(spec):
+    rr = _Stated(spec, levels=_flat_levels(), eng_refused={(CV.cell_id(WIN), "reread"): PAIR_CAP_WHY})
+    out = _run_stated(rr, spec, go_row="E-999")
+    assert CV.cell_id(WIN) not in [f["cell"] for f in out.finalists]
+    nk = [x for x in out.beside["not_kept"] if x["id"] == CV.cell_id(WIN)]
+    assert nk and nk[0]["refused"] == f"at the re-read: {PAIR_CAP_WHY}"
+    pl = _Stated(spec, levels=_flat_levels(), eng_refused={(CV.cell_id(WIN), "plateau"): PAIR_CAP_WHY})
+    out = _run_stated(pl, spec, go_row="E-999")
+    assert CV.cell_id(WIN) not in [f["cell"] for f in out.finalists]
+    nk = [x for x in out.beside["not_kept"] if x["id"] == CV.cell_id(WIN)]
+    assert nk and nk[0]["plateau"].startswith("the candidate's plateau reading is refused") and PAIR_CAP_WHY in \
+        nk[0]["plateau"]
+    ok, why, info = CV.plateau(CV.Reading("c", np.zeros(0), refused=PAIR_CAP_WHY), {}, delta_star=0.05, crit=2.0)
+    assert not ok and info == {"candidate": PAIR_CAP_WHY}
+
+
+def test_m3_paired_compares_size_seeds_and_starts():
+    s = ("2020-01-02", "2023-12-28")
+
+    def rd(i, size="deciding", seeds=(1, 2, 3), starts=s):
+        return CV.Reading(i, np.array([1.0, 2.0, 4.0]), size=size, seeds=seeds, starts=starts)
+
+    assert CV.paired(rd("a"), rd("b"))[0] == 0.0
+    for b, word in ((rd("b", size="screen"), "read at"), (rd("b", seeds=(1, 2, 4)), "seed indices"),
+                    (rd("b", seeds=(3, 2, 1)), "seed indices"), (rd("b", starts=s[:1] + ("2023-12-27",)), "starts"),
+                    (CV.Reading("b", np.array([1.0, 2.0, 4.0])), "provenance is missing")):
+        with pytest.raises(CV.CombinedRefused, match="m-3"):
+            CV.paired(rd("a"), b)
+        assert word in CV.provenance_problem(rd("a"), b)
+    assert CV.paired(rd("a", size="plateau"), rd("b", size="reread"))[0] == 0.0       # the declared cross-pairing
+    assert CV.paired(CV.Reading("a", np.ones(3)), CV.Reading("b", np.ones(3))) == (0.0, 0.0)   # neither states
+
+
+def test_m3_the_procedure_pairs_only_stated_alike_readings(spec):
+    plain = _run(Synthetic(spec, levels=_flat_levels(), probe_levels={"rl3": 3.0, "L3": 0.0, "L2": 5.0}), spec,
+                 go_row="E-999")
+    out = _run_stated(_Stated(spec, levels=_flat_levels(), probe_levels={"rl3": 3.0, "L3": 0.0, "L2": 5.0}), spec,
+                      go_row="E-999")
+    assert [f["cell"] for f in out.finalists] == [f["cell"] for f in plain.finalists]
+    assert [f["carries"] for f in out.finalists] == [f["carries"] for f in plain.finalists] and \
+        out.counts == plain.counts
+
+    class _OtherStarts(_Stated):                              # one arm read on other starts: refused, not compared
+        def probe(self, c, kind, size, base_kind):
+            r = super().probe(c, kind, size, base_kind)
+            return CV.Reading(r.id, r.composite, r.limits, r.floors, r.refused, size=r.size, seeds=r.seeds,
+                              starts=("2020-01-02", "2023-12-27"))
+
+    with pytest.raises(CV.CombinedRefused, match="m-3"):
+        _run_stated(_OtherStarts(spec, levels=_flat_levels()), spec, go_row="E-999")

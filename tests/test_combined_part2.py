@@ -264,6 +264,37 @@ def test_the_reader_refuses_and_reads(spec):
     assert tuple(p.seeds) == tuple(range(16, 32)) and p.starts == (5, 0)
 
 
+def test_fix1_readings_state_their_provenance_and_the_rl3_fill_beside(spec, monkeypatch):
+    """The red team's m-3 (each reading states its size, seed indices and starts; a run on other starts than its
+    size's refuses) and m-6 (the rl3 ticket's fill stated beside the probe's reading)."""
+    from extended import combined_probe as CP
+
+    arm = {"c": np.array([[0.4, 0.6]]), "x": np.array([[0.1]]), "g": np.array([[1.0]])}
+    cell = CSP.Cell(2000.0, "table", "off", 1)
+    rd = _reader(spec, _Runner(arm=arm))
+    r = rd.cell(cell, "screen")
+    assert (r.size, r.seeds, r.starts) == ("screen", tuple(spec.sizes["screen"][0]), ("2020-01-02",))
+    rf = _reader(spec, _Runner(arm=arm), gate=lambda v: "pair share").cell(cell, "deciding")
+    assert rf.refused == "pair share" and rf.composite.size == 0       # an engine-shaped refusal, its provenance kept
+    assert (rf.size, rf.seeds, rf.starts) == ("deciding", tuple(spec.sizes["deciding"][0]), ("2020-01-02",))
+    rd.baseline_arms = lambda size: (("2020-01-02",), {x: arm for x in CV.BASELINES})   # the arms stood in
+    b = rd.baselines("screen")
+    assert all((x.size, x.seeds, x.starts) == (r.size, r.seeds, r.starts) for x in b.values())
+    CV.paired(r, b["p14"])
+    with pytest.raises(CV.CombinedRefused, match="m-3"):
+        CV.paired(r, rd.cell(cell, "deciding"))
+    with pytest.raises(CE.EngineRefused, match="m-3"):                  # planted: the run read another start
+        _reader(spec, _Runner(starts=("2020-01-03",), arm=arm)).cell(cell, "screen")
+    monkeypatch.setattr(CP, "rl3_probe", lambda d: dict(d))
+    pr = rd.probe(cell, "rl3", "screen", None)
+    rid = f"{CV.cell_id(cell)}|probe=rl3"
+    assert pr.refused is None and rd.beside[rid]["rl3_fill"] == CV.RL3_FILL_BESIDE
+    assert "fills at the open" in CV.RL3_FILL_BESIDE and "never void" in CV.RL3_FILL_BESIDE
+    rd.base = {"london.0.on": SS.ON, "london.0.T1": "p14", "london.0.T4": 5}
+    rd.probe(cell, "L3", "screen", "p14")
+    assert "rl3_fill" not in rd.beside[f"{CV.cell_id(cell)}|probe=L3"]
+
+
 # ------------------------------------------------------------------------------------------------ part 2b
 
 
@@ -291,17 +322,24 @@ def test_part2b_the_reader_reads_the_major_news_floor_on_every_design_reading(sp
     assert CE.news_context().spec.parts["runner"]["id"] == SV.TOPSTEP_RUNNER
 
 
-def test_part2b_item7_m3s_calendar_and_the_floor_at_beas_undeclared_state():
-    """Item 7: with BEA undeclared, M3's calendar runs on BLS and FOMC (the floor's own), and the floor's check under
-    the Topstep runner -- the combined reader's default context -- refuses at BEA's state (survey._news_one), as the
-    pre-gate and the survey would: the finding reported to the lead."""
-    from extended import combined_news as CN
+def test_part2b_item7_m3s_calendar_and_the_floor_at_beas_state(monkeypatch):
+    """Item 7, BEA landed (fix round 1, the red team's m-5): M3's calendar runs on the floor's own minutes (BLS, FOMC,
+    BEA and Topstep's Tier 1 events, `combined_floor`), the floor's check under the Topstep runner -- the combined
+    reader's default context -- reads a report on the declared calendars; at BEA's undeclared state it still refuses
+    (survey._news_one), as the pre-gate and the survey would."""
+    from extended import combined_floor as CFL
     from extended import survey as SV
     from extended import survey_parts as SP
 
-    assert SP.BEA_DECLARED is False and SP.news_sources() == ("bls", "fomc")
-    m3, cal = CN.M3Spec.load(), SP.load_news()
-    assert m3.calendars == ("bls", "fomc") and m3.minutes == tuple(int(x) for x in cal.minutes) and len(m3.minutes) > 100
+    assert SP.BEA_DECLARED is True and SP.news_sources() == ("bls", "fomc", "bea")
+    m3, cal = CFL.m3_spec(), CFL.floor_calendar()
+    assert m3.calendars == ("bea", "bls", "fomc") and m3.minutes == tuple(int(x) for x in cal.minutes)
+    assert set(SP.load_news().minutes) < set(m3.minutes) and len(m3.minutes) > 100
+    SV.news_check(CE.news_context(), SimpleNamespace(news=_report()))
+    SV.news_check_baselines(CE.news_context(), {b: _report() for b in CV.BASELINES}, names=CV.BASELINES)
+    with pytest.raises(SV.SurveyRefused, match="calendars"):           # a count on BLS and FOMC alone: a defect
+        SV.news_check(CE.news_context(), SimpleNamespace(news={**_report(), "calendars": ["bls", "fomc"]}))
+    monkeypatch.setattr(SP, "BEA_DECLARED", False)
     with pytest.raises(SV.SurveyRefused, match="BEA"):
         SV.news_check(CE.news_context(), SimpleNamespace(news=_report()))
     with pytest.raises(SV.SurveyRefused, match="BEA"):
@@ -375,10 +413,46 @@ def _pregate_script():
     return mod
 
 
-def test_item15_the_runs_preflight_refuses(tmp_path):
+def _hand_region():
+    """A region shaped like the re-run map's on the synthetic S1 reading (`survey_route_world.K_RANGES`)."""
+    from extended import combined_base as CBS
+    from extended import resolution_range as RES
+
+    sp = CBS.survey_space()
+    s2 = sp.dim("S2")
+    ws = RES.w_grid(float(s2.lo), float(s2.hi))
+    boxes = {sl.session: (float(sp.dim(SS.slot_dim(sl.name, "S1")).lo), float(sp.dim(SS.slot_dim(sl.name, "S1")).hi))
+             for sl in sp.slots}
+    envs = {s: tuple(lo + f * (hi - lo) for f in (0.6, 0.5, 0.4, 0.3, 0.2)) for s, (lo, hi) in boxes.items()}
+    return sp, RES.Region(boxes, tuple(ws), envs)
+
+
+def test_item15_the_runs_preflight_refuses(tmp_path, monkeypatch):
+    import survey_route_world as RW
+
+    from extended import combined_base as CBS
+    from extended import survey_parts as SP
+
     S = _pregate_script()
-    got0 = S.preflight(DRAFT, lock=False)                          # part 2b: only BEA's state (item 7) refuses it
-    assert not got0["holds"] and len(got0["problems"]) == 1 and "BEA" in got0["problems"][0]
+    got0 = S.preflight(DRAFT, lock=False)                          # fix round 1: no map cited refuses (B-2)
+    assert not got0["holds"] and got0["problems"] == ["the base design: no re-run map cited (--map, --map-sha256)"]
+    got1 = S.preflight(DRAFT, tmp_path / "none.csv", "0" * 64, lock=False)
+    assert not got1["holds"] and len(got1["problems"]) == 1 and "no resolution map" in got1["problems"][0]
+    with RW.s1_loaded():
+        sp, region = _hand_region()
+        monkeypatch.setattr(CBS, "load_region", lambda path, sha: region)
+        ok = S.preflight(DRAFT, tmp_path / "map.csv", "0" * 64, lock=False, space=sp)
+        assert ok["holds"], ok["problems"]
+        assert ok["base_sha256"] == CBS.base_sha256(ok["base"]) and ok["base"]["ny_am.0.T4"] == 5
+        raw = DRAFT.read_text(encoding="utf-8")                    # planted: grid.fixed's T4 at 3
+        t4 = tmp_path / "t4.md"
+        t4.write_text(raw.replace('"T4": 5,', '"T4": 3,', 1), encoding="utf-8")
+        assert t4.read_text(encoding="utf-8") != raw
+        bad = S.preflight(t4, tmp_path / "map.csv", "0" * 64, lock=False, space=sp)
+        assert not bad["holds"] and any("T4" in p for p in bad["problems"])
+        monkeypatch.setattr(SP, "BEA_DECLARED", False)            # BEA undeclared still refuses (item 7)
+        got = S.preflight(DRAFT, tmp_path / "map.csv", "0" * 64, lock=False, space=sp)
+        assert not got["holds"] and any("BEA" in p for p in got["problems"])
     assert not S.preflight(tmp_path / "none.md", lock=False)["holds"]
     raw = DRAFT.read_text(encoding="utf-8")
     bad = tmp_path / "planted.md"                                  # planted: the deciding size at every 10th start

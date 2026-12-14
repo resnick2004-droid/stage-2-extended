@@ -178,6 +178,9 @@ def survey_jobs(world: Any, *, rule: Any, m3: Any, cap: int | None = None, bundl
             if tuple(sorted(bundles)) != tuple(sorted(REGISTERED)):
                 raise BaselineRefused(f"REFUSED (Q-297b part 3b): the rule's bundles are {sorted(bundles)}, not the "
                                       f"registered four {sorted(REGISTERED)}")
+            off = [b for b in REGISTERED if tuple(str(d) for d in bundles[b].dates) != tuple(str(d) for d in world.dates)]
+            if off:                                      # the red team's m-2: a start's index is the world's day
+                raise BaselineRefused(f"REFUSED (m-2): the bundles {off}' session dates are not the world's")
             reg = {b: CN.rule_baseline_job(bundles[b], rule=rule, m3=m3, cap=c) for b in REGISTERED}
             jobs = {**reg, **{m: elect(reg[r]) for m, r in MATCHED.items()}}
     except CN.NewsRuleRefused as e:

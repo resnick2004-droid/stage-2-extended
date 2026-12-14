@@ -12,8 +12,8 @@ toy world), the vendored tree on its path, never the bar store. Prints one JSON 
 
 **The synthetic world** (`world`): the toy bars, calendar and day kinds of `survey_runner_child`, a stop band wide
 enough for every toy stop (the route's own stood in at the caps, Q-264: `survey_route_world.band_at_caps`), no news
-window, the major-news floor's calendar as the floor reads it before F-13's pin
-(`survey_parts.load_news`: the vendored BLS and FOMC files, BEA undeclared; Q-246's follow-up), the toy fee, and the
+window, the major-news floor's calendar as `survey_parts.load_news` reads it (the vendored BLS and FOMC files and
+BEA's landed calendar, declared since F-16's build, Q-297b fix round 1; Q-246's follow-up), the toy fee, and the
 four baselines stood in by toy design jobs (each its
 own S3: their engines and causal thresholds are the real baseline path's, their schedules the toy route's). Its coin
 field is the tests' role's (`survey_seeds`' `survey_topstep_tests`, part SV-T). **The designs** are declared here, before
@@ -386,11 +386,22 @@ def news_floor(w: RD.World, rn, schedule, pr, out, problems: list[str]) -> dict:
     except SV._Refused as e:
         caught["violation"] = e.cls == "tier1" and e.reason.startswith("major news")
     for name, bad in {"no count": None, "BEA undeclared": rep}.items():
+        declared0 = SP.BEA_DECLARED
+        if name == "BEA undeclared":                     # BEA landed with F-16's build (Q-297b fix round 1): the
+            SP.BEA_DECLARED = False                      # undeclared state planted, its refusal still read
         try:
             SV.news_check(top, dataclasses.replace(out, news=bad))
             caught[name] = False
         except SV.SurveyRefused:
             caught[name] = True
+        finally:
+            SP.BEA_DECLARED = declared0
+    try:                                                 # and at the declared state the same report reads
+        SV.news_check(top, dataclasses.replace(out, news=rep))
+        caught["BEA declared reads"] = SP.BEA_DECLARED is True and sorted(rep["calendars"]) == \
+            sorted(SP.news_sources())
+    except SV.SurveyRefused:
+        caught["BEA declared reads"] = False
     # m-3: a full-size fill at the open of the bar stamped 07:30 CT is in the market at the release instant
     caught["open of the release bar"] = count(lane(WK.bar_of(7, 30), WK.slot(7, 45)))["violations"] == 1
     # m-4: the stress arms counted through the same door (`DesignRunner.stress_news`), every booked trade

@@ -1319,6 +1319,9 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
     if levers is None and args.get("dll_election") is not None:
         raise RouteRefused("REFUSED (Q-282): the DLL election's draw is installed by the survey's replay (levers "
                            "given); the baseline mode's replay would drop it")
+    if levers is None and args.get("m3") is not None:
+        raise RouteRefused("REFUSED (Q-297b, the red team's m-4): M3 is installed by the survey's replay (levers "
+                           "given); the baseline mode's replay would drop it")
     report = check_policy_reads(args["path"]["risk_policy"], rt_trades,
                                 funded_cls=args["path"].get("funded_account_cls"))
     own = own_rr(rt_trades, dates)

@@ -4,6 +4,7 @@ vendored tree on its path, never the bar store. Prints one JSON line last.
 
     python tests/combined_rebaseline_child.py blocks    # score_fv3_grid.gate_blocks on the house's and the rule's rows
     python tests/combined_rebaseline_child.py bstress   # a toy baseline's arm under the flatten stress, and its refusals
+    python tests/combined_rebaseline_child.py p14gen    # P-14's additions by the vendored generator on synthetic bars
 """
 from __future__ import annotations
 
@@ -115,7 +116,67 @@ def bstress() -> dict:
             "news_checked": int(st["news"].get("checked", -1))}
 
 
-SECTIONS = {"blocks": blocks, "bstress": bstress}
+def p14gen() -> dict:
+    """P-14's additions by the vendored generator on synthetic bars (`combined_additions.p14_additions`)."""
+    import pandas as pd
+
+    import combined_news_fixtures as F
+
+    from extended import combined_additions as CA
+    from scripts import h4_rebaseline as H4R
+
+    H4R._setup_vendor()
+    import atlas_a3 as A
+    import atlas_cells as ac
+
+    from propedge.outcomes import atlas_core as AC
+    from propedge.research import atlas_walk as AW
+
+    arrs = F.arrays()
+    days = list(F.DAYS)
+    kinds = {d: ("b" if i == 1 else "o" if i == 2 else "n") for i, d in enumerate(days)}
+    P = {"patterns": [{"kind": "brk", "k": 30}], "first_slot": 0, "last_slot": 1260}
+    pri = CA.prior_ranges(days, lambda d: arrs[d], kinds, rth_range=AC.a_rth_range, rth_open=int(AW.RTH_OPEN),
+                           c_flat=int(AW.C_FLAT))
+    walked = [d for d in days if kinds[d] in ("n", "b")]          # A1 finds events on these kinds only
+    ev = CA.a1_events(walked, lambda d: arrs[d], P, pri, AC.a_events)
+    f_ev = CA.a1_events([d for d in days if kinds[d] == "o"], lambda d: arrs[d], P, pri, AC.a_events)
+    rr, stops = (1.0, 1.5), (50, 100)
+    cell_args = {"rule": "follow", "rung": {ac.hour_label(m): 50 for m in range(0, 1441)},
+                 "offered": {ac.hour_label(m): rr for m in range(0, 1441)}, "fees": {50: 1.0, 100: 1.0},
+                 "rr_grid": rr, "fresh_rr": 1.5, "tick_value": 0.5, "entry_ticks": 1.0}
+    mins = ev[["date", "slot"]].drop_duplicates().assign(day_kind=ev["date"].map(kinds))
+    walks = A.walk_minutes(mins.sort_values(["date", "slot"]).reset_index(drop=True), lambda d: arrs[d], 5, 0.25,
+                           stops, rr)
+    days_df = pd.DataFrame({"date": days, "day_kind": [kinds[d] for d in days]})
+    t_raw = A.cell_trades(ev, walks, days_df, 0, **cell_args)    # the registered mode: the BLS cut applies
+    gen = {"pid": 0, "walk_minutes": A.walk_minutes, "cell_trades": A.cell_trades, "delay": 5, "tick": 0.25,
+           "stops": stops, "rrs": rr, "cell_args": cell_args}
+    kw = dict(days=days, kinds=kinds, arrays=lambda d: arrs[d], cached_events=ev, fomc_events=f_ev, cut=int(A.CUT),
+              gen=gen, pad=lambda t, k: t, keys=())
+    out = CA.p14_additions(t_raw=t_raw, **kw)
+    a = out.table
+    problems = []
+    if (a.loc[a["date"] == days[1], "decision_slot_minutes"] >= int(A.CUT)).any():
+        problems.append("a BLS-day addition at or after the cut (the registered table holds those)")
+    if set(a["date"]) - {days[1], days[2]}:
+        problems.append("an addition on a day the registered calendar does not exclude")
+    if set(a.loc[a["date"] == days[2], "day_kind"]) != {"o"}:
+        problems.append("the FOMC day's kind is not restored")
+    bad = t_raw.copy()
+    i = bad.index[bad["date"] == days[1]][0]
+    bad.loc[i, "fee_micro_eq"] = float(bad.loc[i, "fee_micro_eq"]) + 0.01
+    refused = False
+    try:
+        CA.p14_additions(t_raw=bad, **kw)
+    except CA.AdditionRefused:
+        refused = True
+    return {"ok": not problems and refused, "problems": problems, "compared": out.identity["rows_compared"],
+            "added_fomc": int((a["date"] == days[2]).sum()), "added_bls": int((a["date"] == days[1]).sum()),
+            "registered": int(len(t_raw)), "refused": refused}
+
+
+SECTIONS = {"blocks": blocks, "bstress": bstress, "p14gen": p14gen}
 
 
 def main(argv: list[str]) -> int:

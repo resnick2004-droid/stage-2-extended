@@ -4,7 +4,7 @@ protocol from the run spec, the rule's scoring of an arm into a `combined_survey
 
     from extended import combined_engine as CE
     rn = CE.CombinedRunner(coin_role=CSS.COIN_ROLE, side_rules=RN.SIDE_RULES, source_params=PARAMS,
-                           news_rule=CN.NewsRule.load(CN.HOLD), m3=CN.M3Spec.load())   # coin role, band, news, M3
+                           news_rule=CN.NewsRule.load(CN.HOLD), m3=CFL.m3_spec())   # coin role, band, news, M3
     p = CE.size_protocol(spec, "deciding")          # SEED-1's indices 0 to 15 on every 5th start of 2020-2023
     sc = CE.Scorer(W, objective, sessions_left)     # W42-R2's composite and limits by the rule's own functions
     rd = CE.EngineReader(rn, spec, sc, base_design=base, gate=gate, checks=(...,), no_harm=fn)
@@ -132,8 +132,10 @@ class CombinedRunner(RN.DesignRunner):
         if getattr(self, "_world", None) is None:
             from extended import survey_reading as RD
 
-            self.world = RD.load_world(coin_role=self.coin_role, coin_source=CSS.world_coin,
-                                       base_seed=CSS.issue(self.coin_role))
+            from extended import combined_floor as CFL
+
+            w = RD.load_world(coin_role=self.coin_role, coin_source=CSS.world_coin, base_seed=CSS.issue(self.coin_role))
+            self.world = dataclasses.replace(w, news=CFL.floor_calendar())   # fix round 1: the Tier 1 events counted
         return self._world
 
     @world.setter
@@ -190,9 +192,16 @@ class Scorer:
         self.W, self.obj, self.sessions_left = W, objective, sessions_left
 
     def reading(self, rid: str, arm: Mapping[str, Any], starts: Sequence[str], *, no_harm: bool | None = None,
-                refused: str | None = None) -> CV.Reading:
+                refused: str | None = None, size: str | None = None, seeds: Sequence[int] | None = None
+                ) -> CV.Reading:
+        """The arm's reading; with `size` (and the protocol's `seeds`) it states what it was read on, its size, seed
+        indices and `starts` (the red team's m-3: `combined_survey.paired` holds two readings to them)."""
+        prov: dict[str, Any] = {}
+        if size is not None:
+            prov = {"size": str(size), "seeds": tuple(int(s) for s in (seeds or ())),
+                    "starts": tuple(str(s) for s in starts)}
         if refused is not None:
-            return CV.Reading(rid, np.zeros(0), refused=str(refused))
+            return CV.Reading(rid, np.zeros(0), refused=str(refused), **prov)
         sl = [int(x) for x in np.asarray(self.sessions_left(starts)).ravel()]
         comp = np.asarray(self.W.composite_per_seed(self.obj.values, sl, arm), float).ravel()
         lims = {}
@@ -202,7 +211,7 @@ class Scorer:
         floors = {CV.DO_NOTHING: bool(self.W.above_floor(float(comp.mean()), float(self.obj.floor)))}
         if no_harm is not None:
             floors[CV.NO_HARM] = bool(no_harm)
-        return CV.Reading(rid, comp, lims, floors)
+        return CV.Reading(rid, comp, lims, floors, **prov)
 
 
 def latency_probe(design: Mapping[str, Any], L: int) -> dict[str, Any]:
@@ -258,14 +267,18 @@ class EngineReader:
         from extended import survey as SV
 
         p = size_protocol(self.spec, size)
+        st = tuple(self.starts(size))                     # the red team's m-3: every reading states its starts
+        prov = {"size": size, "seeds": tuple(p.seeds)}
         sched = self.schedule_of(design)
         busy: dict = {}
         combined = isinstance(self.rn, CombinedRunner)
         try:
             out = self.rn.design_run(sched, p, busy_out=busy) if combined else self.rn.design_run(sched, p)
         except RN.RunnerRefused as e:
-            return self.sc.reading(rid, {}, (), refused=f"runner: {e}")
+            return self.sc.reading(rid, {}, st, refused=f"runner: {e}", **prov)
         CV.check_starts(out.starts)
+        if tuple(str(s) for s in out.starts) != st:
+            raise EngineRefused(f"REFUSED (m-3): {rid}'s run read other starts than its size's protocol")
         side: dict[str, Any] = {"news": None if out.news is None else dict(out.news),
                                 "busy": dict(busy) if busy else None}
         if combined:
@@ -274,21 +287,21 @@ class EngineReader:
         try:
             SV.book_check(out)
         except SV._Refused as e:                          # tier 1 or an overlap: the cell refused, counted
-            return self.sc.reading(rid, {}, (), refused=str(e))
+            return self.sc.reading(rid, {}, st, refused=str(e), **prov)
         try:
             SV.news_check(self.news_ctx, out)             # the major-news floor: a defect (SurveyRefused) refuses
         except SV._Refused as e:                          # the run; a violation the reading, as conduct tier 1
-            return self.sc.reading(rid, {}, (), refused=str(e))
+            return self.sc.reading(rid, {}, st, refused=str(e), **prov)
         arm = out.arms[SV.DESIGN_ARM]
         why = self.gate({k: np.asarray(arm[k]) for k in self.gate_keys})
         for chk in self.checks:
             why = why or chk(out)
         if why:
-            return self.sc.reading(rid, {}, (), refused=str(why))
+            return self.sc.reading(rid, {}, st, refused=str(why), **prov)
         nh = None
         if self.no_harm is not None and not (size == "screen" and self.spec.f1):
             nh = bool(self.no_harm(out))
-        return self.sc.reading(rid, arm, out.starts, no_harm=nh)
+        return self.sc.reading(rid, arm, st, no_harm=nh, **prov)
 
     def _supply(self, schedule: Any, busy: Mapping[str, Any]) -> dict[str, Any]:
         """Item 13's supply beside a design (`combined_reading.supply_beside`): the route's counts on the world's
@@ -316,7 +329,11 @@ class EngineReader:
             d = latency_probe(d, int(kind[1:]))
         elif kind != "rl3":
             raise EngineRefused(f"REFUSED: the probes are {CV.PROBE_ORDER}, got {kind!r}")
-        return self._read(f"{CV.cell_id(cell)}|probe={kind}", d, size)
+        rid = f"{CV.cell_id(cell)}|probe={kind}"
+        r = self._read(rid, d, size)
+        if base_kind == "rl3" or kind == "rl3":            # the red team's m-6: the ticket's fill, stated beside
+            self.beside.setdefault(rid, {})["rl3_fill"] = CV.RL3_FILL_BESIDE
+        return r
 
     def baseline_arms(self, size: str) -> tuple[tuple[str, ...], dict[str, Mapping[str, Any]]]:
         """The six baselines' arms at the size (section 1), on the size's protocol: the same call the pre-gate
@@ -350,7 +367,9 @@ class EngineReader:
             starts, arms = self.baseline_arms(size)
             CV.check_starts(starts)
             self.arms[size] = arms
-            self._base_cache[size] = {b: self.sc.reading(b, a, starts) for b, a in arms.items()}
+            seeds = tuple(size_protocol(self.spec, size).seeds)
+            self._base_cache[size] = {b: self.sc.reading(b, a, starts, size=size, seeds=seeds)
+                                      for b, a in arms.items()}
         return self._base_cache[size]
 
     def flatten_stress(self, cell: CSP.Cell) -> dict[str, Any]:

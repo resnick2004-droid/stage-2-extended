@@ -35,8 +35,12 @@ neighbour is refused or inert); the categorical neighbours and **the equal-winni
 on the paired difference above delta* with its one-sided check above zero at `RESOLVE_Z`, every limit inside, the
 floors, each baseline of the set beaten); at most 2 finalists; then **the flatten-at-window stress** on each finalist
 (item 12, section 6 (b): `reader.flatten_stress`, read once at the deciding size, **beside only** -- recorded on the
-finalist, never a refusal, a rank or a keep). Nothing here reads a bar or an outcome file: a reader hands it readings,
-and the tests' reader is synthetic.
+finalist, never a refusal, a rank or a keep). **Fix round 1** (the red team's m-1, m-3, m-6, m-8): a refused probe is
+not adopted, a refused re-read not kept and a refused plateau candidate not accepted -- each recorded with its reason,
+never paired; a reading states its size, seed indices and starts (`Reading.size`, `seeds`, `starts`) and `paired`
+refuses two that differ (the plateau against the re-read alone across sizes, `CROSS_PAIRED`); the `rl3` probe's fill
+is stated beside it (`RL3_FILL_BESIDE`); `spec_problems` holds every key of `grid.fixed` (`combined_base.check_fixed`).
+Nothing here reads a bar or an outcome file: a reader hands it readings, and the tests' reader is synthetic.
 """
 from __future__ import annotations
 
@@ -128,9 +132,9 @@ def spec_problems(s: Mapping[str, Any]) -> list[str]:
     for k, v in want_grid.items():
         if got_grid[k] != v:
             bad.append(f"grid.{k} {got_grid[k]!r}, declared {v!r}")
-    fx = g.get("fixed", {})
-    if fx.get("T1") != "p14" or fx.get("A3") != CSP.A3_FIXED or fx.get("band") != CSP.BAND or fx.get("A12") != 0:
-        bad.append(f"grid.fixed {fx!r}")
+    from extended import combined_base as CBS
+
+    bad += [f"grid.fixed: {x}" for x in CBS.check_fixed(g.get("fixed", {}))]      # m-8: every key, section 3's value
     c = g.get("control", {})
     ctl = CSP.Cell(float(c.get("S3", 0)), c.get("S2"), c.get("A14"), c.get("A15_A17"))
     if ctl != CSP.Cell(2000.0, "table", "off", 1):
@@ -208,6 +212,11 @@ class Reading:
     limits: Mapping[str, tuple[float, float, str]] = field(default_factory=dict)
     floors: Mapping[str, bool] = field(default_factory=dict)
     refused: str | None = None
+    #: the red team's m-3: what the reading was read on -- its size, its seed indices and its start dates (None: not
+    #: stated, a synthetic reader's); `paired` refuses two readings whose stated ones differ
+    size: str | None = None
+    seeds: tuple[int, ...] | None = None
+    starts: tuple[str, ...] | None = None
 
     @property
     def value(self) -> float:
@@ -237,8 +246,41 @@ def passes_floors(r: Reading, *, no_harm: bool) -> tuple[bool, str]:
     return True, ""
 
 
+#: the red team's m-6 (E-415 (2) accepts the fill as stated): stated beside the `rl3` probe's reading, never deciding
+RL3_FILL_BESIDE = ("an rl3 ticket whose 09:00 CT live falls inside a news window starts working at the window's end "
+                   "and fills at the open when the open is already beyond its level, never void "
+                   "(triggers.post_window_fill); on a day with no window at 09:00 the same ticket is void when the "
+                   "price at live is already through (walker.fill_order): whether a marketable ticket fills depends "
+                   "on the day's calendar, a supply difference only under zero edge")
+#: the one declared pairing across sizes (section 6): the plateau's indices are the re-read's first 16 on its starts
+CROSS_PAIRED = frozenset({"plateau", "reread"})
+
+
+def provenance_problem(a: Reading, b: Reading) -> str | None:
+    """The red team's m-3: two readings' stated sizes, seed indices and starts against each other -- the same size
+    (or the plateau against the re-read, `CROSS_PAIRED`), the same seed indices in order, the same starts; a reading
+    stating them against one that does not refuses. None when they pair."""
+    sa = (a.size, a.seeds, a.starts)
+    sb = (b.size, b.seeds, b.starts)
+    if sa == (None, None, None) and sb == (None, None, None):
+        return None
+    if None in sa or None in sb:
+        return f"{a.id} states {sa[0]!r} and {b.id} {sb[0]!r}: one reading's provenance is missing"
+    if a.size != b.size and {a.size, b.size} != CROSS_PAIRED:
+        return f"{a.id} is read at {a.size!r} and {b.id} at {b.size!r}"
+    if tuple(a.seeds) != tuple(b.seeds):
+        return f"{a.id} and {b.id} are read on other seed indices ({tuple(a.seeds)[:3]}..., {tuple(b.seeds)[:3]}...)"
+    if tuple(a.starts) != tuple(b.starts):
+        return f"{a.id} and {b.id} are read on other starts"
+    return None
+
+
 def paired(a: Reading, b: Reading) -> tuple[float, float]:
-    """(mean of a - b, its standard error) over the paired seeds; refused when they are not paired."""
+    """(mean of a - b, its standard error) over the paired seeds; refused when they are not paired: their stated
+    sizes, seed indices and starts (`provenance_problem`, m-3), and their shapes."""
+    why = provenance_problem(a, b)
+    if why is not None:
+        raise CombinedRefused(f"REFUSED (m-3): {a.id} and {b.id} are not paired: {why}")
     x, y = np.asarray(a.composite, float), np.asarray(b.composite, float)
     if x.shape != y.shape or x.size < 2:
         raise CombinedRefused(f"REFUSED: {a.id} and {b.id} are not paired on the same seeds ({x.shape}, {y.shape})")
@@ -358,6 +400,8 @@ def plateau(cand: Reading, neighbours: Mapping[CSP.Cell, Reading], *, delta_star
     (a paired se of zero with no difference) count for nothing; accepted when at least one is read and every read
     one holds, refused as unreadable when none is."""
     info, read = {}, 0
+    if cand.refused is not None:                         # the red team's m-1: the candidate's own reading refused
+        return False, f"the candidate's plateau reading is refused ({cand.refused})", {"candidate": cand.refused}
     for c, r in neighbours.items():
         if r.refused is not None:
             info[cell_id(c)] = {"refused": r.refused}
@@ -379,7 +423,11 @@ def plateau(cand: Reading, neighbours: Mapping[CSP.Cell, Reading], *, delta_star
 def adopt_probe(ref: Reading, probe: Reading, base: Mapping[str, Reading], names: Sequence[str], *,
                 delta_star: float, z_check: float) -> tuple[bool, dict[str, Any]]:
     """The probe adoption rule (i)-(iv): the paired composite difference above delta* with its one-sided check above
-    zero at `z_check`; every limit inside; the floors; each baseline of the set beaten at the point estimate."""
+    zero at `z_check`; every limit inside; the floors; each baseline of the set beaten at the point estimate. A refused
+    probe (condition (v): a gate's refusal, an engine-shaped reading with no composite) is not adopted, its reason
+    recorded, never paired (the red team's m-1)."""
+    if probe.refused is not None:
+        return False, {"adopted": False, "refused": str(probe.refused)}
     d, se = paired(probe, ref)
     z = (d - 0.0) / se if se > 0 else (math.inf if d > 0 else -math.inf)
     lim_ok, _ = limits_inside(probe)
@@ -516,6 +564,10 @@ def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Map
         rr = reader.cell(c, "reread")
         log.append(("reread", cell_id(c)))
         names = comparison_set(c)
+        if rr.refused is not None:                       # the red team's m-1: not kept, recorded, never paired
+            beside.setdefault("not_kept", []).append({"id": cell_id(c), "set": names,
+                                                      "refused": f"at the re-read: {rr.refused}"})
+            continue
         b_ok, gaps = beats(rr, base_re, names, zc)
         l_ok, each = limits_inside(rr)
         f_ok, first = passes_floors(rr, no_harm=True)
@@ -551,7 +603,7 @@ def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Map
         pr = reader.probe(c, "rl3", psize, None)
         log.append(("probe", cell_id(c), "rl3"))
         ok_rl3, inf = adopt_probe(ref, pr, base_p, comparison_set(c), delta_star=ds, z_check=zc)
-        f["probe_rl3"] = inf
+        f["probe_rl3"] = {**inf, "fill_beside": RL3_FILL_BESIDE}        # the red team's m-6, beside the probe
         if ok_rl3:
             adopted_t1, ref = "rl3", pr
         for kind, lat in (("L3", 3), ("L2", 2)):
@@ -580,7 +632,7 @@ __all__ = ["TASK", "SPEC_KEYS", "PAIR_CAP", "PAIR_CAP_PHRASE", "REGISTERED", "MA
            "COMPARISON_SETS", "CONTROL_KEYS", "PROMOTE", "CANDIDATES", "MAX_FINALISTS", "PROBE_ORDER", "HELD_OUT_FROM",
            "EXIT_B", "EVERY_FAILED",
            "CombinedRefused", "CombinedSpec", "spec_problems", "load_spec", "Reading", "limits_inside",
-           "passes_floors", "paired", "cell_id", "comparison_set", "control_reproduces", "best_baseline_check",
+           "passes_floors", "RL3_FILL_BESIDE", "CROSS_PAIRED", "provenance_problem", "paired", "cell_id", "comparison_set", "control_reproduces", "best_baseline_check",
            "promote", "candidates", "beats", "s3_neighbours", "categorical_neighbours", "equal_winning_day_pair",
            "plateau", "adopt_probe", "check_go", "check_starts", "Reader", "Outcome", "readings_equal",
            "run_procedure"]

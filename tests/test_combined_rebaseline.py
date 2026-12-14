@@ -202,6 +202,144 @@ def test_the_hold_rule_keeps_every_limit_and_the_stress_guards_breakeven():
         assert set(got[k0].kinds.values()) == {want}
 
 
+# ------------------------------------------------------------------------------------------------ B-1: the additions
+
+
+def _additions(t_house: pd.DataFrame) -> pd.DataFrame:
+    """Stand-in additions in the registered table's columns: the bare table's rows on the FOMC day (day 2) and on the
+    BLS day (day 1) before 07:35 CT -- the offers the house's calendar excludes."""
+    b = _bare_table()
+    d = b["date"].astype(str)
+    m = b["decision_slot_minutes"].astype(int)
+    add = b[(d == F.DAYS[2]) | ((d == F.DAYS[1]) & (m < W.slot(7, 35)))].reset_index(drop=True)
+    return add[list(t_house.columns)]
+
+
+@pytest.mark.parametrize("mode", [CN.HOLD, CN.FLATTEN])
+def test_the_house_rows_less_the_removals_plus_exactly_the_admitted_additions(mode):
+    """B-1: under the rule the kept rows are the house's less the rule's removals plus every addition the rule admits
+    (none it removes), in date and fill order; the blocks rebuilt; `check_rule_bundle` holds with the additions."""
+    t = _house_table()
+    r = rule(mode)
+    add = _additions(t)
+    lat = H4R.BASELINE_LATENCY["p14"]
+    house = _parts(t, None)
+    g = _Gate()
+    kt, kf, _b, st = H4R.registered_parts(t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0,
+                                          rr_cols=RR, gate_blocks=g, design="p14", news_rule=r, additions=add)
+    a_gone = CN.registered_removals(add, r, latency=lat)
+    assert st["rule_added"] == len(add) - len(a_gone) > 0 and st["rule_added_removed"] == len(a_gone) > 0
+    assert F.DAYS[2] in set(kt["date"].astype(str)) and g.calls == [len(kt)]
+    assert list(kt["date"].astype(str)) == sorted(kt["date"].astype(str))
+    assert CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat, additions=add,
+                                dropped=st["dropped_sigma_rows"]) == []
+
+
+@pytest.mark.parametrize("plant", ["extra_addition", "missing_addition", "removed_addition", "alien_row"])
+def test_a_planted_extra_or_missing_addition_is_caught(plant):
+    """B-1's two plants and two more: an addition the generator did not make, an admitted addition left out, an
+    addition the rule removes kept, a row that is neither the house's nor an addition."""
+    t = _house_table()
+    r = rule()
+    add = _additions(t)
+    lat = H4R.BASELINE_LATENCY["p14"]
+    house = _parts(t, None)
+    kt, kf, _b, st = H4R.registered_parts(t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0,
+                                          rr_cols=RR, gate_blocks=_Gate(), design="p14", news_rule=r, additions=add)
+    a_gone = CN.registered_removals(add, r, latency=lat)
+    given = add
+    if plant == "extra_addition":                    # the ruled table holds one addition the generator did not make
+        given = add.drop(index=[p for p in range(len(add)) if p not in a_gone][0]).reset_index(drop=True)
+    elif plant == "missing_addition":                # an admitted addition missing from the ruled table
+        keep_add = [p for p in range(len(add)) if p not in a_gone]
+        gone_key = CN._row_keys(add.iloc[[keep_add[1]]])[0]
+        rows = CN._row_keys(kt)
+        assert gone_key in rows
+        kt = kt.iloc[[p for p, x in enumerate(rows) if x != gone_key]].reset_index(drop=True)
+    elif plant == "removed_addition":                # an addition the rule removes, kept
+        kt = pd.concat([kt, add.iloc[[a_gone[0]]]], ignore_index=True)
+    else:                                            # a row nobody made
+        x = kt.iloc[[0]].copy()
+        x["decision_slot_minutes"] = int(x["decision_slot_minutes"].iloc[0]) + 1
+        kt = pd.concat([kt, x], ignore_index=True)
+    assert CN.check_rule_bundle(house[:2], (kt, kf), r, F.DAYS, latency=lat, additions=given,
+                                dropped=st["dropped_sigma_rows"])
+    assert CN.check_rule_bundle(house[:2], H4R.registered_parts(
+        t, list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0, rr_cols=RR, gate_blocks=_Gate(),
+        design="p14", news_rule=r, additions=add)[:2], r, F.DAYS, latency=lat, additions=add,
+        dropped=st["dropped_sigma_rows"]) == []
+
+
+def test_additions_are_the_rules_alone():
+    with pytest.raises(Exception, match="news rule's alone"):
+        H4R.registered_parts(_house_table(), list(F.DAYS), F.arrays(), ["raw"], tick_value=0.5, entry_ticks=1.0,
+                             rr_cols=RR, gate_blocks=_Gate(), design="p14", news_rule=None,
+                             additions=_additions(_house_table()))
+
+
+KINDS = {d: ("b" if i == 1 else "o" if i == 2 else "n") for i, d in enumerate(F.DAYS)}
+
+
+def _coin_build(days_df, marks, coins, **kw):
+    from extended import h4_coin_source as CS
+
+    arrs = F.arrays()
+    return CS.build_p16_i5_trades(days_df, lambda d: arrs[d], marks, coins, fee_micro_eq=1.22, rr_grid=RR,
+                                  fresh_rr=1.5, stop_ticks=150, **kw)
+
+
+def _coin_world():
+    marks = list(range(0, W.slot(14, 0), 30))
+    coins = {(d, m): (1 if (i + m // 30) % 2 else -1) for i, d in enumerate(F.DAYS) for m in marks}
+    reg_days = pd.DataFrame({"date": list(F.DAYS), "day_kind": [KINDS[d] for d in F.DAYS]})
+    t_raw = _coin_build(reg_days, marks, coins)        # the registered mode: FOMC day out, BLS cuts on
+    return marks, coins, t_raw
+
+
+def test_the_coin_generator_reproduces_the_registered_rows_and_adds_the_rest():
+    """P-15's and P-16's additions on synthetic bars: I-5's builder in the registered mode gives the 'registered'
+    table; `coin_additions` reproduces its BLS days' rows (the identity) and adds exactly the FOMC day's rows and the BLS
+    day's marks before the cut and before 07:35 CT; a planted change to the registered rows refuses."""
+    from extended import combined_additions as CA
+    from extended import h4_coin_source as CS
+
+    marks, coins, t_raw = _coin_world()
+    arrs = F.arrays()
+    out = CA.coin_additions("p16", t_raw=t_raw, days=list(F.DAYS), kinds=KINDS, arrays=lambda d: arrs[d],
+                            marks=marks, coins=coins, cut=int(CS.BLS_CUT_SLOT), clear=int(CS.RELEASE_CLEAR_SLOT),
+                            build=lambda df, a, mk, cn, **kw: _coin_build(df, mk, cn),
+                            build_args={}, pad=lambda t, k: t, keys=())
+    a = out.table
+    assert out.identity["rows_compared"] == int((t_raw["date"] == F.DAYS[1]).sum()) > 0
+    assert set(a["date"]) == {F.DAYS[1], F.DAYS[2]}
+    assert (a.loc[a["date"] == F.DAYS[1], "decision_slot_minutes"] < CS.RELEASE_CLEAR_SLOT).all()
+    assert set(a.loc[a["date"] == F.DAYS[2], "day_kind"]) == {"o"}
+    assert not len(set(CN._row_keys(a)) & set(CN._row_keys(t_raw)))
+    bad = t_raw.copy()
+    i = bad.index[bad["date"] == F.DAYS[1]][0]
+    bad.loc[i, "fee_micro_eq"] = float(bad.loc[i, "fee_micro_eq"]) + 0.01
+    with pytest.raises(CA.AdditionRefused, match="identity"):
+        CA.coin_additions("p16", t_raw=bad, days=list(F.DAYS), kinds=KINDS, arrays=lambda d: arrs[d], marks=marks,
+                          coins=coins, cut=int(CS.BLS_CUT_SLOT), clear=int(CS.RELEASE_CLEAR_SLOT),
+                          build=lambda df, a, mk, cn, **kw: _coin_build(df, mk, cn), build_args={},
+                          pad=lambda t, k: t, keys=())
+
+
+def test_the_prior_ranges_are_a1s():
+    """A1's prior-range state: each day's is the last earlier day's RTH range (none for the first)."""
+    from extended import combined_additions as CA
+
+    arrs = F.arrays()
+    seen = []
+
+    def rng(o, h, l, a, b):
+        seen.append(len(o))
+        return (max(x for x in h if x is not None), len(seen))
+
+    pri = CA.prior_ranges(list(F.DAYS), lambda d: arrs[d], KINDS, rth_range=rng, rth_open=0, c_flat=1)
+    assert pri[F.DAYS[0]] is None and [pri[d][1] for d in F.DAYS[1:]] == [1, 2, 3, 4, 5]
+
+
 # ------------------------------------------------------------------------------------------------ the naive coin
 
 
@@ -270,3 +408,12 @@ def test_the_baselines_flatten_stress_is_keyed_apart():
     assert out["arm"] == CN.STRESS_ARM and out["deciding"] is False and out["cut"] > 0
     assert out["refused"] == ["house_bundle", "hold_job", "other_rule"]
     assert out["job_diff"] == [["m3"], ["news_rule"], ["path", "max_total_accounts"]]
+
+
+def test_the_p14_generator_reproduces_the_registered_rows_and_adds_the_rest():
+    """P-14's additions with the vendored generator (its own process): A1's event code on synthetic bars, A3's rung
+    walk and `atlas_a3.cell_trades` -- the 'registered' table built as A1 and A3 build it (FOMC day without events, BLS
+    day cut at 07:30) is reproduced on the BLS day, the additions are the FOMC day's and the BLS morning's, and a
+    planted change to the registered rows refuses."""
+    out = _child("p14gen")
+    assert out["compared"] > 0 and out["added_fomc"] > 0 and out["added_bls"] > 0 and out["refused"] is True

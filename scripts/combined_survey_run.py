@@ -4,17 +4,20 @@ from a clean checkout of a committed commit under `run.lock`, after the pin, the
 **Heavy** (the search years' bars); never run by a test.
 
     python scripts/combined_survey_run.py --declaration prereg/F-NN_combined_survey.md --go-row E-NNN \\
-        --pre-gate results/combined_pregate.csv --base-design <the base design's JSON> --preflight   # light only
+        --pre-gate results/combined_pregate.csv --map results/combined_resolution_map.csv --map-sha256 <its raw sha256> \\
+        --preflight                                                                                     # light only
     python scripts/run_clean.py --name combined-survey --new --task Q-297b --hours <section 6's row> --mem-gb 3 -- \\
-        python scripts/combined_survey_run.py --declaration ... --go-row ... --pre-gate ... --base-design ...
+        python scripts/combined_survey_run.py --declaration ... --go-row ... --pre-gate ... --map ... --map-sha256 ...
 
 **The preflight** (`preflight`, light, no bar read; refusing): the declaration is a pinned family file
 (`prereg/F-<n>_combined_survey.md`, never the draft, its LF sha256 the one decision row pins, `reader.pins`) and its
 run spec loads (`combined_survey.load_spec`); the go row exists in the decision log and names that sha256; the
 pre-gate result exists, matches its manifest (`results.verify_result`), names this declaration and held (its verdict
-`holds`, section 9); the base design (every lever but the grid's at its fixed value and S1's stops from the re-run
-map, section 3 -- the lead's, set from `combined_resolution_map`'s result, never typed here) is a JSON object; **the
-major-news floor can read** (`survey_parts.BEA_DECLARED`: under the Topstep runner -- the reader's context, so the floor
+`holds`, section 9); **the base design is built in code** (fix round 1, the red team's B-2: `combined_base.
+declared_base` -- every lever but the grid's four at the spec's `grid.fixed`, S1's stops from the re-run map's result,
+`--map`, verified against its cited raw sha256 `--map-sha256` and its clean run's manifest; never a file handed over),
+the go row names the map's sha256 too, and the pre-gate's record names the same map and the same base
+(`combined_base.base_sha256`); **the major-news floor can read** (`survey_parts.BEA_DECLARED`: under the Topstep runner -- the reader's context, so the floor
 is never skipped -- `survey._news_one` refuses every count while BEA's calendar is undeclared; Q-297b item 7, the
 lead's ruling); `run.lock` is held by this clean run and the tree is clean (`survey.lock_problem`,
 `survey.tree_problems`); no output of this run's names exists; the once-record outside the checkout holds no run of
@@ -82,9 +85,12 @@ def once_path() -> Path:
     return Path(RUNS_DIR) / ONCE_NAME
 
 
-def preflight(declaration: Path, go_row: str, pre_gate: Path, base_design: Path, *, lock: bool = True,
-              decisions_text: str | None = None, results_dir: Path | None = None, once: Path | None = None) -> dict:
-    """The light refusals (the module docstring): {"holds", "problems", "sha"}."""
+def preflight(declaration: Path, go_row: str, pre_gate: Path, map_path: Path, map_sha256: str, *, lock: bool = True,
+              decisions_text: str | None = None, results_dir: Path | None = None, once: Path | None = None,
+              space: Any = None) -> dict:
+    """The light refusals (the module docstring): {"holds", "problems", "sha", "base", "base_sha256"}; `space` a
+    test's survey space (default `combined_base.survey_space`)."""
+    from extended import combined_base as CBS
     from extended import combined_survey as CV
     from extended import reader as R
     from extended import results as XR
@@ -94,13 +100,20 @@ def preflight(declaration: Path, go_row: str, pre_gate: Path, base_design: Path,
     problems: list[str] = []
     p, out_dir = Path(declaration), Path(results_dir or ROOT / "results")
     if not p.is_file():
-        return {"holds": False, "problems": [f"no declaration at {p}"], "sha": None}
+        return {"holds": False, "problems": [f"no declaration at {p}"], "sha": None, "base": None, "base_sha256": None}
     raw = p.read_bytes()
     sha = _sha_lf(raw)
+    spec = None
     try:
-        CV.load_spec(raw)
+        spec = CV.load_spec(raw)
     except CV.CombinedRefused as e:
         problems.append(str(e))
+    base, bsha = None, None
+    if spec is not None:                                 # the red team's B-2: the base built in code, checked
+        base, bad = CBS.declared_base(spec.raw["grid"]["fixed"], map_path, str(map_sha256), space=space)
+        problems += [f"the base design: {x}" for x in bad]
+        base = None if bad else base
+        bsha = None if base is None else CBS.base_sha256(base)
     try:
         rel = p.resolve().relative_to(ROOT.resolve()).as_posix()
     except ValueError:
@@ -115,6 +128,8 @@ def preflight(declaration: Path, go_row: str, pre_gate: Path, base_design: Path,
         rows = [ln for ln in text.splitlines() if R.ROW.match(ln) and R.ROW.match(ln).group(1) == go_row]
         if not rows or not any(sha in ln for ln in rows):
             problems.append(f"the go row {go_row} is not in the decision log naming the declaration's sha256")
+        elif not any(str(map_sha256) in ln for ln in rows if sha in ln):
+            problems.append(f"the go row {go_row} does not name the re-run map's sha256 {str(map_sha256)[:12]}")
     except CV.CombinedRefused as e:
         problems.append(str(e))
     pg = Path(pre_gate)
@@ -129,12 +144,10 @@ def preflight(declaration: Path, go_row: str, pre_gate: Path, base_design: Path,
         if not Path(str(params.get("declaration", ""))).as_posix().endswith(rel) or params.get("verdict") != "holds":
             problems.append(f"the pre-gate result names {params.get('declaration')!r} with verdict "
                             f"{params.get('verdict')!r}, not this declaration holding")
-    try:
-        base = json.loads(Path(base_design).read_text(encoding="utf-8"))
-        if not isinstance(base, dict) or not base:
-            problems.append("the base design is not a JSON object of levers")
-    except (OSError, ValueError) as e:
-        problems.append(f"the base design cannot be read: {e}")
+        if params.get("map_sha256") != str(map_sha256) or (bsha is not None and params.get("base_sha256") != bsha):
+            problems.append(f"the pre-gate result was read on the map {str(params.get('map_sha256'))[:12]} and the base "
+                            f"{str(params.get('base_sha256'))[:12]}, not this run's ({str(map_sha256)[:12]}, "
+                            f"{str(bsha)[:12]})")
     if not SP.BEA_DECLARED:                              # Q-297b item 7: the floor refuses under the Topstep runner
         problems.append("the major-news floor's check refuses every count under the Topstep runner while BEA's "
                         "calendar is undeclared (survey._news_one, survey_parts.BEA_DECLARED False): the lead's ruling "
@@ -155,7 +168,7 @@ def preflight(declaration: Path, go_row: str, pre_gate: Path, base_design: Path,
         SV.check_once_record(sha, o)
     except SV.RunRepeated as e:
         problems.append(str(e))
-    return {"holds": not problems, "problems": problems, "sha": sha}
+    return {"holds": not problems, "problems": problems, "sha": sha, "base": base, "base_sha256": bsha}
 
 
 class Recorder:
@@ -332,10 +345,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--declaration", required=True)
     ap.add_argument("--go-row", required=True)
     ap.add_argument("--pre-gate", required=True)
-    ap.add_argument("--base-design", required=True)
+    ap.add_argument("--map", required=True, help="the re-run map's result (results/combined_resolution_map.csv)")
+    ap.add_argument("--map-sha256", required=True, help="its raw sha256, as the go row names it")
     ap.add_argument("--preflight", action="store_true", help="the light refusals only, then exit")
     a = ap.parse_args(argv)
-    pf = preflight(Path(a.declaration), a.go_row, Path(a.pre_gate), Path(a.base_design))
+    pf = preflight(Path(a.declaration), a.go_row, Path(a.pre_gate), Path(a.map), a.map_sha256)
     print(json.dumps({k: pf[k] for k in ("holds", "problems")}, sort_keys=True), flush=True)
     if a.preflight or not pf["holds"]:
         return EXIT_DONE if pf["holds"] else EXIT_REFUSED
@@ -346,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     import pandas as pd
 
     from extended import combined_engine as CE
+    from extended import combined_floor as CFL
     from extended import combined_news as CN
     from extended import combined_pregate as PG
     from extended import combined_reading as CR
@@ -363,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sha, decl = pf["sha"], Path(a.declaration)
     spec = CV.load_spec(decl.read_bytes())
-    base = json.loads(Path(a.base_design).read_text(encoding="utf-8"))
+    base = dict(pf["base"])                              # the red team's B-2: built in code, checked by the preflight
     ledger = ROOT / RDR.LEDGER_REL
     at_start = CR.ledger_lines(ledger)
     once_line = SV.record_once(sha, once_path(), {"prereg_id": spec.raw["prereg_id"], "declaration": decl.as_posix(),
@@ -371,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
                                                   "run_id": os.environ.get(SV.RUN_ID_ENV),
                                                   "when": datetime.now(timezone.utc).isoformat(timespec="seconds")})
     print(f"combined-survey-once: {once_line}", flush=True)
-    rule, m3 = CN.NewsRule.load(CN.HOLD), CN.M3Spec.load()
+    rule, m3 = CN.NewsRule.load(CN.HOLD), CFL.m3_spec()       # fix round 1: Tier 1 counted
     rn = CE.CombinedRunner(coin_role=CSS.COIN_ROLE, side_rules=RN.SIDE_RULES,
                            source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
                            news_rule=rule, m3=m3)
@@ -397,8 +412,8 @@ def main(argv: list[str] | None = None) -> int:
     pre = PG.from_rows(pd.read_csv(a.pre_gate, float_precision="round_trip").to_dict("records"))
     seed, _part = CSS.coin(CSS.COIN_ROLE)
     params = {"task": TASK, "declaration": decl.as_posix(), "declaration_sha256": sha, "go_row": a.go_row,
-              "pre_gate": str(a.pre_gate), "base_design": str(a.base_design),
-              "base_design_sha256": hashlib.sha256(Path(a.base_design).read_bytes()).hexdigest(),
+              "pre_gate": str(a.pre_gate), "map": str(a.map), "map_sha256": str(a.map_sha256),
+              "base_design": json.loads(json.dumps(base, default=str)), "base_sha256": pf["base_sha256"],
               "news_rule": dict(rule.key), "m3_calendars": list(m3.calendars),
               "baselines": "build_rule_bundle(name, news_rule=rule) (Q-297b part 3b)", "pair_cap": spec.pair_cap,
               "coin_role": CSS.COIN_ROLE, "objective_values_sha256": obj.values_sha256, "once_record": once_line}

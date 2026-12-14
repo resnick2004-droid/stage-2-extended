@@ -1681,13 +1681,13 @@ def gate_check(ctx: Context, out: RunOutput) -> None:
 
 def check_bea_declared(ctx: Context) -> None:
     """The red team's m-2, at the run's start (`run_survey`, before any reading and before the once record): a Topstep
-    run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False; F-13's pin row lands it);
+    run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False; F-16's build landed it);
     `_news_one` repeats the check on every count. Another runner (the tests' worlds) is exempt."""
     from extended import survey_parts as SP
 
     if _topstep(ctx) and not SP.BEA_DECLARED:
         raise SurveyRefused("a Topstep run reads only once BEA's GDP calendar is declared (survey_parts.BEA_DECLARED, "
-                            "landed by F-13's pin row): the major-news floor cannot fire without it (m-2)")
+                            "landed by F-16's build): the major-news floor cannot fire without it (m-2)")
 
 
 def news_check(ctx: Context, out: RunOutput) -> None:
@@ -1699,7 +1699,7 @@ def news_check(ctx: Context, out: RunOutput) -> None:
     run -- the floor is never skipped. Another runner (the tests' worlds) may report none. **The red team's m-2:** a
     Topstep run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False) -- on BLS and FOMC
     days the void calendar keeps every position out of the release minute, so BEA's is the minute the floor exists
-    for, and F-13's pin row must land it."""
+    for, and F-16's build landed it."""
     _news_one(ctx, out.news, "")
 
 
@@ -1739,7 +1739,7 @@ def _news_one(ctx: Context, rep: Any, where: str) -> None:
         raise SurveyRefused(f"the runner's major-news count{where} is not survey_parts.news_report's: {rep!r}")
     if topstep and not SP.BEA_DECLARED:
         raise SurveyRefused("a Topstep run reads only once BEA's GDP calendar is declared (survey_parts.BEA_DECLARED, "
-                            "landed by F-13's pin row): the major-news floor cannot fire without it (m-2)")
+                            "landed by F-16's build): the major-news floor cannot fire without it (m-2)")
     if topstep and tuple(sorted(rep["calendars"])) != tuple(sorted(SP.news_sources())):
         raise SurveyRefused(f"the major-news count{where} read the calendars {sorted(rep['calendars'])}, not the "
                             f"declared {sorted(SP.news_sources())} (BEA_DECLARED {SP.BEA_DECLARED})")

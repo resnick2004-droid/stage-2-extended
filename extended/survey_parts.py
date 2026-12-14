@@ -838,16 +838,18 @@ def bound_problems(values: Mapping[str, Any], arm_f: Mapping[str, Any], arm_b: M
 #: section 4's declared reading of "a scheduled major news event" (`prohibited_strategy_max_size_into_major_news`):
 #: every BLS 08:30 ET release day at 08:30 ET, every scheduled FOMC statement at its statement minute (the files
 #: `features.load_calendars` reads), and BEA's GDP releases -- whose derived calendar (`BEA_CALENDAR`, from the verified
-#: `config/calendar_bea_gdp_releases.csv` by `scripts/bea_gdp_derive.py`) lands with F-13's pin row, which flips
-#: `BEA_DECLARED` with it (`load_news`)
+#: `config/calendar_bea_gdp_releases.csv` by `scripts/bea_gdp_derive.py`) landed with F-16's build (the combined
+#: survey, Q-297b fix round 1, the red team's m-5: the lead's ruling to land it in that round, not at the pin), which
+#: flipped `BEA_DECLARED` with it (`load_news`); F-13, shelved (E-384 (1)), never landed it
 BLS_FILES = ("data/release_days_0830_2009_2025.csv", "data/release_days_0830_2026.csv")
 FOMC_FILES = ("config/sources/fomc_statements.csv", "config/sources/fomc_statements_2020_2024q1.csv",
               "config/sources/fomc_statements_2026q3.csv")
 BEA_CALENDAR = "config/calendar_bea_gdp.csv"
-#: Q-246 (the lead's follow-up): whether BEA's derived calendar is declared -- False until F-13's pin row lands the file
-#: and flips this with it. `load_news` (no explicit file) refuses either half alone: declared and absent, or present
-#: and undeclared; undeclared and absent, the floor reads BLS and FOMC and its report says so (`news_report`)
-BEA_DECLARED = False
+#: Q-246 (the lead's follow-up): whether BEA's derived calendar is declared -- True since F-16's build (the combined
+#: survey's, Q-297b fix round 1) landed the file and flipped this with it. `load_news` (no explicit file) refuses either
+#: half alone: declared and absent, or present and undeclared; undeclared and absent, the floor reads BLS and FOMC and
+#: its report says so (`news_report`)
+BEA_DECLARED = True
 #: the calendars the floor reads at each state (`news_check` in `extended/survey.py` refuses a report on others)
 NEWS_SOURCES = ("bls", "fomc")
 BLS_MINUTE = (8, 30)
@@ -957,7 +959,7 @@ def load_news(root: Path | None = None, bea: Path | None = None) -> NewsCalendar
     BEA's published schedules, verified under its own row, never invented). **BEA's state** (Q-246, the lead's
     follow-up): with no explicit `bea` file, `BEA_DECLARED` governs the repository's `BEA_CALENDAR` -- declared and
     absent refuses (a declared calendar is never silently skipped), present and undeclared refuses (a calendar lands
-    only with its declaration), undeclared and absent reads BLS and FOMC alone (the floor before F-13's pin row, its
+    only with its declaration), undeclared and absent reads BLS and FOMC alone (the floor before F-16's build, its
     report naming the calendars read); an explicit `bea` file is read as declared (the tests' stand-ins)."""
     from extended import ROOT, VENDOR_STAGE2
 
@@ -973,7 +975,7 @@ def load_news(root: Path | None = None, bea: Path | None = None) -> NewsCalendar
                               "exist: a declared calendar is never skipped")
         if p.is_file() and not BEA_DECLARED:
             raise NewsRefused(f"REFUSED (item 7): {BEA_CALENDAR} exists but is not declared (BEA_DECLARED is False): it "
-                              "lands with F-13's pin row, which declares it")
+                              "lands only with its declaration (BEA_DECLARED)")
         bea_p = p if BEA_DECLARED else None
     b_m, b_s = bls_minutes([base / x for x in BLS_FILES])
     f_m, f_s = fomc_minutes([base / x for x in FOMC_FILES])
