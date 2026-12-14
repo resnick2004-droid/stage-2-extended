@@ -25,7 +25,17 @@ checkout under `run.lock`, H4-B's four units files supplied; built here, never r
   `protocol`) and every H4 seed index (0 .. `h4_audit.H4_J` - 1), each unit's `wave42_r2.REQUIRED` keys
   (`net_month_12` among them) against H4-B's deciding arm `off` in `results/h4_units_<baseline>.csv`: counts, shares
   and day counts exactly, a dollar key (`DOLLAR_KEYS`) within a millionth of a dollar (`DOLLAR_TOL`); a blank on one
-  side is a blank on the other.
+  side is a blank on the other. **The stored value is the merge's default parse of the written value; the runner's is
+  put through the same parse** (`merge_parse`, the B-I3 fix after the clean run q297b-bi at 3bb2d45): H4-B's merge
+  re-read its part files with pandas' default float parser (`scripts/h4_rebaseline.py` `pd.read_csv(up)` and
+  `_verified_read`; `scripts/h4_merge_memory.py`), which is not correctly rounded, and wrote what it read -- so a
+  stored ratio (`taken_mean` = k/126, `share_months_positive` = m/12) is that parser's reading of `repr` of the exact
+  quotient, an ulp or two from it. Each exact key's matrix of the runner (`MERGE_PARSED`: every non-dollar key; the
+  merge parsed every column, and a whole number parses to itself) is written as `repr` and read back by that same
+  default parse before the exact compare; the stored column is still read round trip (the numbers compared are the
+  stored ones); no tolerance is added, and a genuine difference of one unit (k against k + 1) still differs. The parse
+  is checked on its reference value before any comparison (`check_merge_parse`: `repr(449 / 126)` must read back as
+  `MERGE_PARSE_REFERENCE`), refusing in an environment whose parser does not reproduce the merge's.
 
 **Refusing before any comparison** (each prints one line and the run exits 1): the registered constants' raw sha256;
 the search calendar (its manifest) and any held-out date (after 2023-12-29) in the protocol's block, the calendar
@@ -85,6 +95,10 @@ DOLLAR_KEYS = frozenset({"net_month_1", "net_month_2", "net_month_3", "net_month
                          "peak_month_3", "spent_before_first_payout", "cash_to_first_pass", "peak_oop_12_months"})
 EXACT_KEYS = frozenset({"first_pass_days", "first_payout_days", "share_months_positive", "orders_max", "accounts_max",
                         "taken_mean"})
+#: the B-I3 fix: the runner's keys put through H4-B's merge's default parse before the exact compare (every non-dollar
+#: key; the dollar keys keep `DOLLAR_TOL`), and the parse's reference -- `repr(449 / 126)` as that parser reads it
+MERGE_PARSED = EXACT_KEYS
+MERGE_PARSE_REFERENCE = (449, 126, 3.563492063492064)
 #: H4-B's units files, by the name H4-C and W42-R2 read them under
 UNITS_NAME = "h4_units_{baseline}.csv"
 #: where W42-R2 recorded the four units files' sha256 (its manifest's parameters, `units_files_sha256`)
@@ -270,6 +284,40 @@ def matrices_of(rows: Any, starts: Sequence[int], seeds: Sequence[int], keys: Se
     return out
 
 
+def merge_parse(a: Any) -> np.ndarray:
+    """`a` as H4-B's merge stored it (the module docstring): each cell written as `repr(float(v))` (a blank for NaN) and
+    read back by pandas' default float parser (`pd.read_csv`, no `float_precision`), the shape kept. Each cell is a
+    row beside its index (`i,v`), as in the merge's many-column rows: a blank cell is never a blank line (which
+    `read_csv` would skip); the index read back must be every row's, in order."""
+    import io
+
+    import pandas as pd
+
+    x = np.asarray(a, dtype=float)
+    flat = x.ravel()
+    if not flat.size:
+        return x.copy()
+    text = "i,v\n" + "".join(f"{i},{'' if math.isnan(v) else repr(float(v))}\n" for i, v in enumerate(flat))
+    df = pd.read_csv(io.StringIO(text))
+    if df["i"].tolist() != list(range(flat.size)):
+        raise IdentityRefused(f"REFUSED: the merge's parse read {len(df)} rows back of {flat.size}, or out of order")
+    return df["v"].to_numpy(dtype=float).reshape(x.shape)
+
+
+def check_merge_parse() -> None:
+    """The parse reproduces H4-B's merge on its reference value (`MERGE_PARSE_REFERENCE`), else refused."""
+    k, d, want = MERGE_PARSE_REFERENCE
+    got = float(merge_parse(np.array([k / d]))[0])
+    if got != want:
+        raise IdentityRefused(f"REFUSED: the default parse reads repr({k}/{d}) as {got!r}, not {want!r}: this "
+                              "environment's parser does not reproduce H4-B's merge")
+
+
+def merge_parsed(got: Mapping[str, np.ndarray], classes: Mapping[str, str]) -> dict[str, np.ndarray]:
+    """The runner's matrices with every `MERGE_PARSED` exact key put through `merge_parse`; the others as they are."""
+    return {k: (merge_parse(v) if k in MERGE_PARSED and classes.get(k) == "exact" else v) for k, v in got.items()}
+
+
 def compare(got: Mapping[str, np.ndarray], want: Mapping[str, np.ndarray], classes: Mapping[str, str],
             starts: Sequence[int], seeds: Sequence[int]) -> dict[str, Any]:
     """B-I3's comparison (the module docstring), counts only: per key the cells differing (an exact key unequal, a
@@ -393,7 +441,8 @@ def b_i3(job: Any, rows_index: Any, rows: Any, *, world: Any, dates: Sequence[st
     keys = required_keys()
     classes = key_classes(keys)
     want = matrices_of(rows, [s.index for s in starts], seeds, keys)
-    got = run_arm(job, starts, seeds, world=world)
+    check_merge_parse()
+    got = merge_parsed(run_arm(job, starts, seeds, world=world), classes)     # the stored values' own parse
     out = compare(got, want, classes, [s.index for s in starts], seeds)
     return {"identity": "B-I3", "baseline": job.name, **st, "registered_rows": int(out["units"]), **out}
 
@@ -412,6 +461,7 @@ def preflight(root: Path = ROOT) -> dict[str, Any]:
         p = protocol()
         refuse_held_out([d for b in p.blocks for d in b], "B-I3's protocol block")
         key_classes(required_keys())
+        check_merge_parse()                                     # the B-I3 fix: the merge's parse reproduced here
         if not isinstance(SRP.VENDORED_D318, str):
             raise IdentityRefused("REFUSED: survey_replay.VENDORED_D318 is not the identities' name")
         reg = constants(root)
