@@ -116,8 +116,19 @@ def mapping() -> dict:
             problems.append(f"A17 {rule} moved more than the state sizing")
         if dict((r[0], r[1:]) for r in PBW.lever_lines(a))["A17"] != (rule, SRP.STATE_TEXT[rule]):
             problems.append(f"A17 {rule}: the playbook's line")
-        if not _refused(lambda: PBW.size_rule(a), PBW.PlaybookRefused, "Q-203b"):
-            problems.append(f"A17 {rule}: the playbook's size rule stated without the state rule")
+        # Q-297b part 2b: the size rule states the job's state rule (no longer refused), the trade's risk its own
+        # function's; the log check, whose records hold no balance at a sized call, refuses it by name
+        sr = PBW.size_rule(a)
+        if sr.state is not st:
+            problems.append(f"A17 {rule}: the playbook's size rule does not carry the job's state rule")
+        kw = dict(balance=100.0, room=900.0, stop_ticks=12, rr=1.5)
+        if sr.state_risk("combine", 400.0, **kw) != st.risk("combine", 400.0, **kw):
+            problems.append(f"A17 {rule}: the page's risk is not the state rule's")
+        if not _refused(lambda: PBW.log_problems(types.SimpleNamespace(size=sr), [], None, (), 0, {}, {}),
+                        PBW.PlaybookRefused, "Q-297b part 2b"):
+            problems.append(f"A17 {rule}: the log check reads a state rule it holds no state for")
+        if PBW.size_rule(base_job).state is not None:
+            problems.append("the base's size rule carries a state rule")
     refusals = {
         "closest_to_target with consistency": _refused(
             lambda: job_with(sp, rsp, b, a15="closest_to_target", A5="consistency"), RN.RunnerRefused,

@@ -359,7 +359,6 @@ def conduct() -> dict:
         "fast evaluator": _refused(lambda: SF.run_units(prep, [(0, (0,), 1)], evaluator="fast", audit_spec="any",
                                                         seed=RC.coin_seed(), part=0, history=0),
                                    RN.RunnerRefused, "Q-203c"),
-        "playbook": _refused(lambda: PBW.write(prep.job), PBW.PlaybookRefused, "Q-203c"),
         "a policy of more trades a session": _refused(
             lambda: SR.check_policy_reads(RN.policy_for(prep.args["draws"]["protocol"], "all"), prep.table),
             SR.RouteRefused, "Q-203c"),
@@ -370,6 +369,13 @@ def conduct() -> dict:
                                  "pnl channel"),
     }
     problems += [f"not refused: {k}" for k, v in refusals.items() if not v]
+    # Q-297b item 2 lifts the playbook's per-phase refusal: the page states the target by phase, read from the job
+    pw = prep.job.route.phase_w
+    page = PBW.render(PBW.write(prep.job))
+    want = (f"x the stop in an evaluation, {pw.funded_open:g} x on a funded account's opening trade and "
+            f"{pw.funded_after:g} x on its trades after it")
+    if want not in page:
+        problems.append("the playbook does not state the target by phase")
     return {"ok": not problems and taken > 0, "problems": problems, "taken": taken, "refusals": refusals}
 
 

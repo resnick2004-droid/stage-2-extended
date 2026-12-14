@@ -170,17 +170,22 @@ def _fill(spec: DesignSpec, offer: T.Offer, side: int, o, h, l, c, ctx: T.DayCon
           ) -> tuple[_Fill | None, str]:
     """The offer's fill on its day (or why not): under 'journey' each working stretch (`triggers.segments`) is one
     walker order, live at the stretch's start, cut off at its end, walked by `rules_for`, until one fills or voids;
-    under 'registered' one order from the offer's live slot with no cutoff."""
+    under 'registered' one order from the offer's live slot with no cutoff. Under the hold rule (`ctx.hold`, Q-297b
+    item 6) a stretch that starts after a window fills by `triggers.post_window_fill` (the red team's n-3)."""
     kind, price = T.order_for(offer, side)
     if spec.execution == "registered":
         stretches = [(int(offer.live), None if offer.expires is None else int(offer.expires))]
     else:
         stretches = T.segments(offer, ctx)
     why = "no_stretch"
+    hold = spec.execution != "registered" and bool(getattr(ctx, "hold", False))
     for lv, last in stretches:
         er = spec.rules if spec.execution == "registered" else T.rules_for(lv, ctx, spec.rules)
         order = W.Order(kind, int(side), int(lv), price, None if last is None else int(last) + 1)
-        f = W.fill_order(order, o, h, l, c, tick=tick, rules=er)
+        if hold and int(lv) != int(offer.live):              # Q-297b item 6: a stretch after a window (n-3)
+            f = T.post_window_fill(order, o, h, l, c, tick=tick, rules=er)
+        else:
+            f = W.fill_order(order, o, h, l, c, tick=tick, rules=er)
         if f.status == "filled":
             return _Fill(offer, int(side), int(f.bar), float(f.price), bool(f.resting), er), ""
         why = f"{f.status}:{f.reason}"

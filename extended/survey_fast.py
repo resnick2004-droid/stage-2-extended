@@ -77,6 +77,9 @@ def run_units(prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], *
     if prep.args.get("state_sizing") is not None or prep.args["draws"].get("routing_rule") is not None:
         raise RunnerRefused("REFUSED (Q-203b): the fast evaluator runs A15 and A17 at their bases only (no routing "
                             "rule, no state rule): the widened path has no identity for them")
+    if str(getattr(prep.args["path"].get("risk_policy"), "id", "")).endswith(":s4"):
+        raise RunnerRefused("REFUSED (Q-297b item 3): the fast evaluator reads one funded dollar figure; a design with "
+                            "the funded dollars by phase (and the registered table's paid leaves) has no identity there")
     if getattr(prep.table, "phase_w", None) is not None:
         raise RunnerRefused("REFUSED (Q-203c): the fast evaluator reads one w a design: a per-phase w has no identity "
                             "on the widened path")

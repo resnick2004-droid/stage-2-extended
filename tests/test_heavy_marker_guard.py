@@ -48,6 +48,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.records  # Q-240: reads a records file (scripts/records_scan.py)
+
 #: Q-281: marked rather than exempt -- its measured exemption (tests/records_marker_exempt.txt) was voided by Q-281's
 #: LIGHT entry; the scan names it for the planted DECISIONS.md text it scans (it reads tests/*.py only)
 

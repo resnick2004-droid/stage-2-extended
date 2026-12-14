@@ -10,3 +10,4 @@ prereg/DRAFT_F-B_multifeature.md	tests/test_family_b_side_rule.py
 prereg/DRAFT_F-RL3_resting_levels.md	tests/test_rl3_draft.py
 prereg/DRAFT_F-R_resolution.md	tests/test_family_r_band_exit.py
 prereg/DRAFT_H3_three_way_deciding.md	tests/test_h3d_draft.py
+prereg/DRAFT_F-XX_combined_survey.md	tests/test_combined_survey_draft.py

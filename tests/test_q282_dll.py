@@ -103,7 +103,9 @@ def test_a14_reads_its_levels():
 def test_the_job_keys_ride_in_the_design_and_never_reach_the_route():
     """m-1: the per-phase w and A14 are keys of the design dict (the survey's ids and caches key on it), dropped by
     `survey_parts.expand` before the route reads the design."""
-    assert SP.DLL_KEY == DE.DESIGN_KEY and SP.JOB_KEYS == (SP.PHASE_W_KEY, SP.DLL_KEY)
+    assert SP.DLL_KEY == DE.DESIGN_KEY and SP.JOB_KEYS[:2] == (SP.PHASE_W_KEY, SP.DLL_KEY)
+    assert SP.JOB_KEYS[2:4] == (SP.FUNDED_AFTER_KEY, SP.PAID_KEY)        # Q-297b item 3: the funded dollars by phase
+    assert SP.JOB_KEYS[4:] == (SP.ROUTING_KEY, SP.STATE_KEY) == ("A15", "A17")   # Q-297b item 5: A15 and A17
     from extended import search_space as SS
 
     d = {"S2": 1.5, "A3": "one"}
@@ -116,20 +118,26 @@ def test_the_job_keys_ride_in_the_design_and_never_reach_the_route():
 
 
 class _Inner:
-    """A vendored draw's stand-in: sizes `rpc` dollars a micro against the room it is handed; unsized below one."""
+    """A vendored draw's stand-in: sizes `rpc` dollars a micro against the room it is handed; unsized below one, its
+    record's `room_capped` true then (the vendored tiered draw's record, `sizing.py`). With `own_zero` (Q-297b item 4,
+    E-405 (4) m-1) the slots in `own_zero` are unsized by their own stop at any room (`room_capped` false)."""
 
-    def __init__(self, rpc: float = 10.0, router=None):
+    def __init__(self, rpc: float = 10.0, router=None, own_zero: tuple = ()):
         self.rpc, self.calls, self.stats, self.last_trade, self.floors = rpc, 0, SimpleNamespace(unsized=0), None, []
-        self.router, self.key, self.kind = router, ("combine", 0), "combine"
+        self.router, self.key, self.kind, self.own_zero = router, ("combine", 0), "combine", tuple(own_zero)
 
     def __call__(self, n, day, slot, cushion, **kw):
         self.calls += 1
         room = float(np.asarray(cushion).ravel()[0])
+        if slot in self.own_zero:                            # the stop's own risk a micro above the dollar risk
+            self.stats.unsized += 1
+            self.last_trade = {"room": room, "unsized": True, "contracts": 0, "room_capped": False}
+            return np.array([math.nan])
         if room < self.rpc:
             self.stats.unsized += 1
-            self.last_trade = {"room": room, "unsized": True}
+            self.last_trade = {"room": room, "unsized": True, "contracts": 0, "room_capped": True}
             return np.array([math.nan])
-        self.last_trade = {"room": room}
+        self.last_trade = {"room": room, "contracts": 1, "room_capped": False}
         return np.array([-self.rpc])
 
     def begin_session(self, balance, floor):
@@ -191,6 +199,32 @@ def test_a_mutant_that_never_ends_the_day_is_killed():
         _ends_the_day(Never)
 
 
+def test_a_zero_made_by_the_trades_own_stop_does_not_end_the_day():
+    """Q-297b item 4 (E-405 (4) m-1): the day ends only when the room made the zero (`room_capped`); a wide-stop alert
+    unsized at any room, while the day's room binds, leaves the next, narrow-stop slot to the draw -- and a mutant that
+    ends the day on any unsized trade is killed."""
+
+    def run(cls=DE.ElectedDraw):
+        inner = _Inner(own_zero=(0,))
+        d, _ = _elected(inner, B=1500.0, cls=cls)            # cushion 1500, room 1000: the day's room binds
+        d(1, 0, 0, np.array([1000.0]))                       # slot 0: unsized by its own stop
+        n = inner.calls
+        got = d(1, 0, 1, np.array([1000.0]))                 # slot 1 reaches the draw and trades
+        return inner.calls > n and not math.isnan(float(got[0])) and d.day_ends == 0
+
+    assert run() is True
+    assert DE.room_made_zero(None, {"room_capped": True, "contracts": 0})
+    assert not DE.room_made_zero(None, {"room_capped": False, "contracts": 0})
+    lt = {"room_capped": True, "contracts": 0}
+    assert DE.room_made_zero(lt, lt)                         # no fresh record: the fixed-dollar size's room zero
+    orig = DE.room_made_zero
+    DE.room_made_zero = lambda before, after: True           # the mutant: any unsized trade ends the day
+    try:
+        assert run() is False
+    finally:
+        DE.room_made_zero = orig
+
+
 def test_the_elected_draw_reports_the_binding_barrier_and_refuses_a_misuse():
     inner = _Inner()
     d, acct = _elected(inner, B=1500.0)
@@ -239,13 +273,49 @@ def test_the_phase_check_names_the_net_zero_cause():
     assert "netted" not in str(e.value)
 
 
-def test_the_screen_refuses_a_per_phase_table_by_name():
-    """m-2: the screen's keys read every row at the evaluation's w; a per-phase table is refused."""
-    t = SimpleNamespace(phase_w=SR.PhaseW(**PH), trades=[], aux=[])
-    with pytest.raises(SCR.ScreenRefused, match="Q-203c m-2"):
-        SCR.route_table_keys(t, years=("2021",), band=(0.0, 1.0))
-    with pytest.raises(SCR.ScreenRefused, match="Q-203c m-2"):
-        SCR.route_report(t, (("2021-01-04", "2021-12-31"),), band=(0.0, 1.0))
+def _phase_table(rr_eval: float = 1.5):
+    """A synthetic per-phase table: four 2021 rows, every phase's kind column, one resting component."""
+    import pandas as pd
+
+    dates = ["2021-01-04", "2021-01-05", "2021-01-06", "2021-01-07"]
+    o_e, o_open, o_after = ["t", "s", "f", "t"], ["f", "f", "t", "a"], ["t", "t", "t", "t"]
+    trades = pd.DataFrame({"date": dates, "o_1.5": o_e, "o_3": o_open, "o_1": o_after,
+                           "flat": [k == "f" for k in o_e]})
+    aux = pd.DataFrame({"date": dates, "rr": [rr_eval] * 4, "stop_ticks": [50.0] * 4,
+                        "component": ["ny_am", "ny_am", "london", "ny_am"], "resting": [True, True, False, True]})
+    return SimpleNamespace(phase_w=SR.PhaseW(**PH), trades=trades, aux=aux)
+
+
+def test_the_screen_reads_a_per_phase_table_at_each_phases_w():
+    """Q-297b item 2 (lifting m-2's refusal): each phase's unresolved and pair shares read every row at that phase's
+    own w, the key the largest over the phases; the evaluation's phase is the one-w reading of the same rows."""
+    t = _phase_table()
+    by = SCR.phase_table_keys(t, years=("2021",), band=(0.0, 100.0))
+    assert list(by) == ["evaluation", "funded_open", "funded_after"]
+    assert by["evaluation"]["unresolved_share"] == 0.25 and by["funded_open"]["unresolved_share"] == 0.5
+    assert by["funded_after"]["unresolved_share"] == 0.0
+    assert by["evaluation"]["pair_share"] == 0.0 and by["funded_open"]["pair_share"] == 1 / 3
+    keys = SCR.route_table_keys(t, years=("2021",), band=(0.0, 100.0))
+    assert keys == {"supply": 4, "stop_band": 0, "unresolved_share": 0.5, "pair_share": 1 / 3}
+    one = SCR.route_table_keys(SimpleNamespace(phase_w=None, trades=t.trades, aux=t.aux), years=("2021",),
+                               band=(0.0, 100.0))
+    assert {k: one[k] for k in ("unresolved_share", "pair_share")} == \
+        {k: by["evaluation"][k] for k in ("unresolved_share", "pair_share")}
+    # the mutant: m-2's defect, every row read at the evaluation's w (the one-w reading) -- below the per-phase key
+    assert one["unresolved_share"] < keys["unresolved_share"] and one["pair_share"] < keys["pair_share"]
+    assert SCR.route_report(t, (("2021-01-04", "2021-12-31"),), band=(0.0, 100.0)).keys == keys
+
+
+def test_the_per_phase_screen_refuses_a_table_off_its_phases():
+    with pytest.raises(SCR.ScreenRefused, match="not at the evaluation's w"):
+        SCR.phase_table_keys(_phase_table(rr_eval=3.0), years=("2021",), band=(0.0, 100.0))
+    t = _phase_table()
+    t.trades = t.trades.drop(columns=["o_3"])
+    with pytest.raises(SCR.ScreenRefused, match="no kind at funded_open"):
+        SCR.route_table_keys(t, years=("2021",), band=(0.0, 100.0))
+    with pytest.raises(SCR.ScreenRefused, match="one-w table"):
+        SCR.phase_table_keys(SimpleNamespace(phase_w=None, trades=t.trades, aux=t.aux), years=("2021",),
+                             band=(0.0, 100.0))
 
 
 # ------------------------------------------------------------------------------------------------ the engine (child)
@@ -298,6 +368,6 @@ def test_the_carried_minors_end_to_end():
     assert out["unbooked_openings"] > 0
 
 
-def test_the_fast_evaluator_and_the_playbook_refuse_the_election():
+def test_the_fast_evaluator_refuses_and_the_playbook_states_the_election():
     out = _child("refusals")
     assert out["ok"], out

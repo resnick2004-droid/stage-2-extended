@@ -173,6 +173,9 @@ class BaselineBundle:
     trades_sha256: str
     meta: dict[str, Any]
     raw_blocks: list[Any] | None = None
+    #: Q-297b fix round 1 (B-1): under the combined family's rule, the offers it admits that the registered table
+    #: lacks, by the registered generator, before the rule's removals (None under the house's calendar)
+    rule_additions: pd.DataFrame | None = None
 
 
 def _setup_vendor() -> Path:
@@ -412,6 +415,126 @@ def needs_block_rebuild(f_stats: Mapping[str, Any]) -> bool:
     return int(f_stats.get("dropped_sigma_lt_2", 0)) + int(f_stats.get("dropped_sigma_zero", 0)) > 0
 
 
+def check_news_rule(news_rule: Any) -> None:
+    """Q-297b part 3b: a bundle's `news_rule` is None (the house's calendar, every H4 run) or the combined family's
+    rule (`extended.combined_news.NewsRule`, duck-typed: this script never imports it)."""
+    if news_rule is not None and not getattr(type(news_rule), "IS_NEWS_RULE", False):
+        raise HA.H4AuditRefused(f"REFUSED: a bundle's news rule is a combined_news.NewsRule, got {type(news_rule).__name__}")
+
+
+def rule_meta(news_rule: Any, **counts: Any) -> dict[str, Any]:
+    """The bundle's record of the rule it was built under (none under the house's calendar): its mode and calendar
+    key (`combined_news.with_keys`' form), and the counts of what it changed."""
+    if news_rule is None:
+        return {}
+    return {"news_rule": {"mode": news_rule.mode, "files": dict(news_rule.key["files"])}, **counts}
+
+
+def registered_parts(
+    t_raw: pd.DataFrame,
+    days: Sequence[str],
+    day_arrs: Mapping[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    raw_blocks: list[Any],
+    *,
+    tick_value: float,
+    entry_ticks: float,
+    rr_cols: Sequence[float],
+    gate_blocks: Callable[..., tuple[Any, int]],
+    design: str,
+    news_rule: Any = None,
+    additions: pd.DataFrame | None = None,
+    voids: Mapping[str, Sequence[str]] | None = None,
+) -> tuple[pd.DataFrame, dict[tuple[int, int], TB.TradeFacts], list[Any], dict[str, Any]]:
+    """A registered bundle's kept trades, facts, blocks and statistics from its raw table (the build's tail, after the
+    cut). `news_rule` None: the house's path, unchanged -- the sigma drop, the facts, the blocks rebuilt only when the
+    drop removed a trade. Q-297b part 3b, under the combined family's rule: the rows the rule removes
+    (`news_rule.registered_cut`, at the baseline's latency) taken out first, the facts built on the rest, their limits
+    under the rule (`news_rule.baseline_facts`: held under `hold`, cut at the windows under the `flatten` stress), and
+    the blocks rebuilt whenever a row was removed for either reason. Q-297b fix round 1 (B-1): `additions` (the
+    offers the rule admits that the registered table lacks, by the registered generator:
+    `news_rule.registered_additions`) are cut by the rule the same way and joined to the kept rows, in date and fill
+    order, before the facts; the blocks are then rebuilt. Q-297b fix round 2 (f-1): `voids` (the rule's bundles only,
+    `news_rule.baseline_voids`: {day: the designs' common data-void reasons}; an empty mapping for none) -- every row,
+    registered or added, on a void day taken out after the rule's removals by the same mechanism
+    (`news_rule.void_cut`); and the rows the sigma drop took recorded whole (`rule_sigma_dropped_rows`, f-6)."""
+    check_news_rule(news_rule)
+    if news_rule is None and additions is not None:
+        raise HA.H4AuditRefused("REFUSED: additions are the news rule's alone")
+    if (news_rule is None) != (voids is None):
+        raise HA.H4AuditRefused("REFUSED (f-1): the void days are the news rule's bundles' (an empty mapping for none), "
+                                "never the house's")
+    t_use, removed, added, add_removed, v_removed, a_void = t_raw, [], 0, [], [], []
+    if news_rule is not None:
+        t_use, removed = news_rule.registered_cut(t_raw, latency=BASELINE_LATENCY[design])
+        t_use, v_removed = news_rule.void_cut(t_use, voids)
+        if additions is not None and len(additions):
+            if list(additions.columns) != list(t_raw.columns):
+                raise HA.H4AuditRefused(f"REFUSED: {design}'s additions do not carry the registered table's columns")
+            a_use, add_removed = news_rule.registered_cut(additions, latency=BASELINE_LATENCY[design])
+            a_use, a_void = news_rule.void_cut(a_use, voids)
+            added = len(a_use)
+            if added:
+                t_use = pd.concat([t_use, a_use], ignore_index=True).sort_values(
+                    ["date", "entry_t"], kind="stable").reset_index(drop=True)
+    kept_trades, facts, f_stats = _build_facts_for_trades(
+        t_use,
+        days,
+        day_arrs,
+        tick_value=tick_value,
+        entry_ticks=entry_ticks,
+        rr_cols=rr_cols,
+    )
+    cut, sigma_rows = 0, []
+    if news_rule is not None:
+        facts, cut = news_rule.baseline_facts(facts, days, latency=BASELINE_LATENCY[design])
+        from collections import Counter
+
+        sigma_rows = list((Counter(news_rule.row_keys(t_use)) - Counter(news_rule.row_keys(kept_trades))).elements())
+    if needs_block_rebuild(f_stats) or removed or added or v_removed:
+        # Rebuild DayBlocks from kept_trades so block trade indices align 1-to-1 with `facts`! (either reason: F-3
+        # split the count, never the set of trades dropped)
+        blocks_kept, n_used = gate_blocks(kept_trades, days, tick_value, list(rr_cols), require_sides=True,
+                                          require_exits=True)
+        if n_used != len(kept_trades):
+            raise HA.H4AuditRefused(f"{design}: gate_blocks used {n_used} != {len(kept_trades)}")
+        blocks_use = list(blocks_kept)
+    else:
+        blocks_use = raw_blocks
+    by_reason: dict[str, int] = {}
+    for r in v_removed:
+        for why in r["void"]:
+            by_reason[why.split(":")[0]] = by_reason.get(why.split(":")[0], 0) + 1
+    meta = rule_meta(news_rule, rule_removed=len(removed), rule_removed_rows=removed, rule_limits_cut=int(cut),
+                     rule_added=int(added), rule_added_removed=len(add_removed),
+                     void_days=0 if voids is None else len(voids), void_removed=len(v_removed),
+                     void_removed_by_reason=by_reason, void_added_removed=len(a_void),
+                     rule_sigma_dropped_rows=sigma_rows)
+    return kept_trades, facts, blocks_use, {**f_stats, **meta}
+
+
+def rule_void_sources(root: Path, vroot: Path) -> Any:
+    """Q-297b fix round 2 (f-1): the void calendar's sources (`day_calendar.load_sources`: H2's flags, the bars'
+    manifest, the early-close calendar -- metadata, no bar), as the naive coin's build reads them."""
+    from extended import day_calendar as DC
+
+    return DC.load_sources(flags=root / "results" / "h2_overnight_flags.csv",
+                           manifest=vroot / "data" / "bars" / "NQ" / "manifest.json",
+                           calendar=root / "config" / "calendar_early_closes.csv")
+
+
+def coin_context_fn(cal_src: Any, news_rule: Any = None) -> Callable[[date, int], Any]:
+    """The naive coin's day context: the house's (`day_calendar.day_context` on the void calendar, `STAGE2`) when
+    `news_rule` is None; Q-297b part 3b, the combined family's rule's (`news_rule.context_fn`: the same context under
+    the rule -- no FOMC day out whole, no BLS 07:35 window, every window of its calendar, the hold rule or the flatten
+    stress)."""
+    from extended import day_calendar as DC
+
+    check_news_rule(news_rule)
+    if news_rule is not None:
+        return news_rule.context_fn(cal_src, market="NQ", rules=W.STAGE2, reads_overnight=True)
+    return lambda d_obj, s_idx: DC.day_context(cal_src, "NQ", d_obj, s_idx, reads_overnight=True, rules=W.STAGE2)
+
+
 def build_registered_bundle(
     design: str,
     *,
@@ -419,10 +542,16 @@ def build_registered_bundle(
     verify_i1: bool = True,
     with_facts: bool = True,
     root: Path = ROOT,
+    news_rule: Any = None,
 ) -> BaselineBundle:
-    """Build P-14, P-15, or P-16 inside `search_cut.pass_through`, verifying `check_calendar` (rm-6) and I-1 sub-hash."""
+    """Build P-14, P-15, or P-16 inside `search_cut.pass_through`, verifying `check_calendar` (rm-6) and I-1 sub-hash.
+    Q-297b part 3b: `news_rule` (the combined family's only) builds the blocks and facts under it (`registered_parts`);
+    the raw table, its I-1 sub-hash and the job's arguments are the registered ones."""
     if design not in REGISTERED:
         raise ValueError(f"registered design must be one of {REGISTERED}, got {design!r}")
+    check_news_rule(news_rule)
+    if news_rule is not None and not with_facts:
+        raise HA.H4AuditRefused("REFUSED: a bundle under the news rule is built with its facts")
     vroot = _setup_vendor()
     import a3_brk30 as B
     import a3_brk30_cb20 as C
@@ -487,11 +616,18 @@ def build_registered_bundle(
         raw_hash = SC.verify_subhash(design, t_raw, reg, last=last_day) if verify_i1 else SC.trades_subhash(t_raw, last=last_day)
 
         day_arrs = _extract_day_arrays_search(days, cfg) if with_facts else {}
+        additions = None
+        if news_rule is not None:                  # Q-297b fix round 1 (B-1): the offers the rule admits, generated
+            additions = news_rule.registered_additions(design, t_raw=t_raw, days=days, arrays=lambda d: day_arrs[d],
+                                                       L=L, reg=reg)
         cut_probs = cut_log.problems()
         if cut_probs:
             raise HA.H4AuditRefused(f"REFUSED (search_cut): {design} cut log problems: {cut_probs}")
         cut_summary = cut_log.manifest_summary()
 
+    voids = None
+    if news_rule is not None:                      # Q-297b fix round 2 (f-1): the designs' common data voids
+        voids = news_rule.baseline_voids(rule_void_sources(root, vroot), days)
     raw_blocks = list(job["blocks"])
     if not with_facts:
         return BaselineBundle(
@@ -506,23 +642,22 @@ def build_registered_bundle(
             raw_blocks=raw_blocks,
         )
 
-    kept_trades, facts, f_stats = _build_facts_for_trades(
+    kept_trades, facts, blocks_use, f_stats = registered_parts(
         t_raw,
         days,
         day_arrs,
+        raw_blocks,
         tick_value=tv,
         entry_ticks=float(cfg["slip_ticks"]),
         rr_cols=rr_cols,
+        gate_blocks=gf.gate_blocks,
+        design=design,
+        news_rule=news_rule,
+        additions=None if additions is None else additions.table,
+        voids=voids,
     )
-    if needs_block_rebuild(f_stats):
-        # Rebuild DayBlocks from kept_trades so block trade indices align 1-to-1 with `facts`! (either reason: F-3
-        # split the count, never the set of trades dropped)
-        blocks_kept, n_used = gf.gate_blocks(kept_trades, days, tv, list(rr_cols), require_sides=True, require_exits=True)
-        if n_used != len(kept_trades):
-            raise HA.H4AuditRefused(f"{design}: gate_blocks used {n_used} != {len(kept_trades)}")
-        blocks_use = list(blocks_kept)
-    else:
-        blocks_use = raw_blocks
+    if additions is not None:
+        f_stats = {**f_stats, "rule_identity": dict(additions.identity)}
 
     return BaselineBundle(
         name=design,
@@ -534,6 +669,7 @@ def build_registered_bundle(
         trades_sha256=raw_hash,
         meta={"cut": cut_summary, "raw_trades": len(t_raw), **f_stats},
         raw_blocks=raw_blocks,
+        rule_additions=None if additions is None else additions.table,
     )
 
 
@@ -541,8 +677,11 @@ def build_naive_coin_bundle(
     *,
     last_day: str = W42.SEARCH_LAST,
     root: Path = ROOT,
+    news_rule: Any = None,
 ) -> BaselineBundle:
-    """Build H4's unchained naive coin schedule & P-16-shaped campaign bundle on search years only."""
+    """Build H4's unchained naive coin schedule & P-16-shaped campaign bundle on search years only. Q-297b part 3b:
+    `news_rule` (the combined family's only) gives the coin its day context (`coin_context_fn`)."""
+    check_news_rule(news_rule)
     vroot = _setup_vendor()
     import a3_brk30 as B
     import a3_brk30_cb20 as C
@@ -595,7 +734,7 @@ def build_naive_coin_bundle(
         days,
         day_kinds,
         lambda d: day_arrs[d],
-        lambda d_obj, s_idx: DC.day_context(cal_src, "NQ", d_obj, s_idx, reads_overnight=True, rules=W.STAGE2),
+        coin_context_fn(cal_src, news_rule),
         fee_micro_eq=float(fees[CS.P16_STOP_TICKS]),
         tick=float(cfg["contract"]["tick"]),
         tick_value=tv,
@@ -638,6 +777,7 @@ def build_naive_coin_bundle(
         + int(f_stats["limit_differs_from_last_bar"]),
         "limit_differs_dates": list(res.counts.get("limit_differs_dates", [])) + list(f_stats["limit_differs_dates"]),
         "data_defect_lookahead_dates": list(res.counts.get("data_defect_lookahead_dates", [])),
+        **rule_meta(news_rule),
     }
     raw_blks = list(job["blocks"])
     return BaselineBundle(
@@ -657,6 +797,18 @@ def build_bundle(baseline: str, *, last_day: str = W42.SEARCH_LAST, root: Path =
     if baseline == "naive_coin":
         return build_naive_coin_bundle(last_day=last_day, root=root)
     return build_registered_bundle(baseline, last_day=last_day, root=root)
+
+
+def build_rule_bundle(baseline: str, *, news_rule: Any, last_day: str = W42.SEARCH_LAST,
+                      root: Path = ROOT) -> BaselineBundle:
+    """Q-297b part 3b: a baseline's bundle under the combined family's news rule (that family's only; `build_bundle`,
+    pinned since eda7477, stays every other run's)."""
+    check_news_rule(news_rule)
+    if news_rule is None:
+        raise HA.H4AuditRefused("REFUSED: build_rule_bundle builds under a rule (the house's: build_bundle)")
+    if baseline == "naive_coin":
+        return build_naive_coin_bundle(last_day=last_day, root=root, news_rule=news_rule)
+    return build_registered_bundle(baseline, last_day=last_day, root=root, news_rule=news_rule)
 
 
 # --------------------------------------------------------------------------------------------- H4-0: probe

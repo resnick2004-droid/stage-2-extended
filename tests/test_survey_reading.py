@@ -65,7 +65,7 @@ def test_the_reading_call_reads_the_protocols_starts_and_seeds_and_its_controls_
     n = out["news"]
     assert n["report"]["violations"] == 0 and n["booked"] == n["report"]["checked"] == out["positions"]
     assert n["planted"] == 1 and set(n["caught"]) == {"violation", "no count", "BEA undeclared", "no interval",
-                                                      "open of the release bar", "stress arms"}
+                                                      "open of the release bar", "stress arms", "BEA declared reads"}
     assert set(n["stress_checked"]) == {"worse_1", "missed_0.1"} and all(v > 0 for v in n["stress_checked"].values())
     assert all(n["caught"].values()) and all(v in (0, None) for v in n["clean"].values())
 

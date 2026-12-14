@@ -930,6 +930,10 @@ def test_the_ledger_carries_h4s_rows_and_every_read_ledger_ref(text: str) -> Non
             if (row["declaration"].get("ref") == "prereg/F-15_trigger_screen_w1.md"
                     and row.get("purpose") in ("ts_choose", "ts_rank")):
                 continue
+            # E-417: the engine identity's own reads (kind `identity`, E-004's gate paths, Q-297b item 16) are no
+            # family's reads and came after F-13 was shelved (E-384); the frozen draft cannot list them
+            if row["declaration"].get("kind") == "identity" and row["declaration"].get("ref") == "E-004":
+                continue
             refs.add(row["declaration"].get("ref"))
     refs.discard(None)
     assert refs, "the read ledger's rows (a scan that can find nothing is no check)"
@@ -1707,6 +1711,18 @@ def test_q246_p2_8_and_the_fix_checks_minors(text: str) -> None:
     assert "the scoring fixes and the pin round's prepared items" in s16
 
 
+def _landing_family_files() -> set[str]:
+    """Q-297b fix round 1: the deciding files of the family that landed BEA's derived calendar (F-16, the combined
+    survey: its draft or its pinned family file), read from its own line."""
+    from extended import reader as R
+
+    out: set[str] = set()
+    for p in sorted((ROOT / "prereg").glob("*combined_survey.md")):
+        out |= set(R._deciding_files(p.read_text(encoding="utf-8")))
+    assert out, "no combined survey declaration found"
+    return out
+
+
 def test_q246_beas_calendar_prepared_and_landing_with_the_pin(text: str) -> None:
     from extended import survey_parts as SP
 
@@ -1727,7 +1743,10 @@ def test_q246_beas_calendar_prepared_and_landing_with_the_pin(text: str) -> None
     assert re.search(r"^BEA_LANDED = (True|False)$", src, re.M)
     landed = (ROOT / SP.BEA_CALENDAR).is_file()
     from extended import reader as R
-    assert (SP.BEA_CALENDAR in set(R._deciding_files(text))) == landed
+    # Q-297b fix round 1 (the lead's ruling on the red team's m-5): the derived calendar landed with F-16's build (the
+    # combined survey), not with this shelved family's pin (E-384 (1)); the guard follows the file to the line of the
+    # family that landed it -- landed, it is on that line (and this one is unchanged); not landed, on neither
+    assert (SP.BEA_CALENDAR in set(R._deciding_files(text)) | _landing_family_files()) == landed
 
 
 def test_q246_the_fast_evaluators_option_is_stated_not_adopted(text: str) -> None:
@@ -1772,8 +1791,9 @@ DATA_BESIDE = {
     "results/variants.jsonl": "the variant log: written by the clean run, never a reading's input",
     "config/w42_r1_pin.json": "W42-R1's pin record, held by its sha256 in `wave42_r2.PARENT_SHA256`",
     "config/w42_r2_pin.json": "W42-R2's pin record, read at HEAD and held to the pinning commit (`survey.W42_PIN_FILE`)",
-    "config/calendar_bea_gdp.csv": "BEA's derived calendar: lands with the pin's row, which adds it to the line "
-                                   "(the head's item 7; `tests/test_survey_news.py`'s `BEA_LANDED`)",
+    "config/calendar_bea_gdp.csv": "BEA's derived calendar: landed with F-16's build (Q-297b fix round 1), on that "
+                                   "family's line, never this shelved one's (the head's item 7; "
+                                   "`tests/test_survey_news.py`'s `BEA_LANDED`)",
     # Q-243 (E-342), merged from master into Q-246's fix round: `price_levels.H4B`'s anchored name pattern, the
     # literal head of a regular expression, never opened
     "results/h4_(?P<kind>units|trades|readings)_(?:": "the licence guard's name pattern for H4-B's result files "
@@ -1896,7 +1916,10 @@ def test_q246_m3_every_data_file_read_by_path_is_bound(text: str) -> None:
                    "z.py:5 reads results/mod.OTHER by path"], got
     from extended import wave42 as W42, wave42_r2 as W42R2                     # the beside names resolve as listed
     assert f"results/{W42.SEARCH_CALENDAR}" in bound and W42R2.OUTPUT_NAME.endswith(".csv")
-    assert not (ROOT / "config" / "calendar_bea_gdp.csv").exists() or "config/calendar_bea_gdp.csv" in files
+    # Q-297b fix round 1: landed with F-16's build, the derived calendar is bound on that family's line (this shelved
+    # family's line unchanged, E-384 (1)); unlanded, no line needs it
+    assert not (ROOT / "config" / "calendar_bea_gdp.csv").exists() or \
+        "config/calendar_bea_gdp.csv" in files | _landing_family_files()
 
 
 # ------------------------------------------------------------------------------------------------ Q-247: the runtime

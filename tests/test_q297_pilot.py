@@ -125,8 +125,10 @@ def test_a17_needs_the_pilots_channel_and_the_runner_uses_it(world):
     from extended import survey_runner as RN
 
     d = world.designs["a17"]
-    with pytest.raises(SR.RouteRefused, match="A17"):          # the survey's own path refuses a design carrying A17
-        RN.design_job(d, SP.route_space(SP.slots_of(d)), base=world.base, **world.kw)
+    # E-416: Q-297b item 5 wired A17 into the survey's own path (the pilot's refusal is lifted), so the survey's path
+    # now admits the design and carries its state sizing, as the pilot's channel does
+    sj = RN.design_job(d, SP.route_space(SP.slots_of(d)), base=world.base, **world.kw)
+    assert sj.args.get("state_sizing") is not None
     from extended import survey_seeds as SVS
 
     runner = Q.pilot_runner_class()(coin_role=SVS.PILOT_ROLE, side_rules=world.kw["side_rules"], source_params=world.kw["source_params"])

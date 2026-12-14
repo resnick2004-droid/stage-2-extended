@@ -372,6 +372,7 @@ class Route:
     design: Mapping[str, Any] = field(repr=False, compare=False)
     at_caps: bool = False                          # Q-264 round 2: the band set to the caps alone (`at_caps`)
     phase_w: PhaseW | None = None                  # Q-203c: a w for each phase; None, the one-w rule (master's)
+    one_band: bool = False                         # Q-297b item 9: one stop band for every design (`ONE_BAND`)
 
     def windows_on(self, day: date) -> dict[str, tuple[int, int]]:
         """The active slots' windows on trading day `day`, live slots after the reopen (`Space.windows_on`)."""
@@ -386,11 +387,14 @@ def _lever_of(space: Any, key: str) -> str:
 
 
 def route(space: Any, design: Mapping[str, Any], *, side_rules: Mapping[str, Any],
-          source_params: Mapping[str, Mapping[str, Any]], phase_w: Any = None) -> Route:
+          source_params: Mapping[str, Mapping[str, Any]], phase_w: Any = None, dll: Any = None,
+          band: Any = None) -> Route:
     """The point's route, every lever mapped, passed on to the firm path, or refused by name (the module docstring).
     `side_rules` the declared playbook side rule per source used (`trigger_sides.RULES`; RL3's one word applies to every
     level of its kind); `source_params` each source's declared parameters (RL3: exactly `kind` and `cutoff`);
-    `phase_w` (Q-203c) a w for each phase (`phase_w_of`: None, or one w for all, is the one-w route unchanged)."""
+    `phase_w` (Q-203c) a w for each phase (`phase_w_of`: None, or one w for all, is the one-w route unchanged);
+    `dll` (Q-297b item 4, E-405 (4) m-5) A14, the DLL election: `elected` enters `design_id` and `point_id` (and the
+    provenance) as `route.A14`, the way `route.phase_w` does; None or `none` leaves both ids master's."""
     if getattr(space, "firm", None) != FIRM:
         raise RouteRefused(f"the route maps the Topstep $50K lever space (firm {FIRM!r}), not {space.firm!r}")
     why = space.check(design)
@@ -474,11 +478,29 @@ def route(space: Any, design: Mapping[str, Any], *, side_rules: Mapping[str, Any
         if len(ws) != 1:
             raise RouteRefused(f"REFUSED (Q-203c): a per-phase w reads one design-wide S2; the components' w are {ws}")
         pw = phase_w_of(phase_w, ws[0])
+    extra: dict[str, Any] = {}
     if pw is not None:                                   # Q-203c: each phase's w a row of the design
         prov["route.phase_w"] = json.dumps(pw.as_dict(), sort_keys=True)
-        did = SS.design_id({**design, "route.side_rules": rules, "route.source_params": params,
-                            "route.phase_w": pw.as_dict()})
-    return Route(did, tuple(slots), dict(firm), dict(prov), SS.design_id(design), space, dict(design), phase_w=pw)
+        extra["route.phase_w"] = pw.as_dict()
+    from extended import dll_election as DE
+
+    try:
+        a14 = DE.level(dll)
+    except DE.ElectionRefused as e:
+        raise RouteRefused(str(e)) from e
+    if a14 == DE.ELECTED:                                # Q-297b item 4 (m-5): A14 a row of both ids
+        prov["route.A14"] = a14
+        extra["route.A14"] = a14
+    if band not in (None, DESIGN_BAND, ONE_BAND):
+        raise RouteRefused(f"REFUSED (Q-297b item 9): the band rule is {DESIGN_BAND!r} or {ONE_BAND!r}, got {band!r}")
+    if band == ONE_BAND:                                 # Q-297b item 9: the band a row of the design's id
+        prov["route.band"] = ONE_BAND_TEXT
+        extra["route.band"] = ONE_BAND
+    if extra:
+        did = SS.design_id({**design, "route.side_rules": rules, "route.source_params": params, **extra})
+    pid = SS.design_id(design) if a14 != DE.ELECTED else SS.design_id({**design, "route.A14": a14})
+    return Route(did, tuple(slots), dict(firm), dict(prov), pid, space, dict(design), phase_w=pw,
+                 one_band=band == ONE_BAND)
 
 
 def _slot(space: Any, design: Mapping[str, Any], sl: Any, order: int, side_rules: Mapping[str, Any],
@@ -623,6 +645,14 @@ def risks(rt: Route) -> tuple[float, float]:
     return got[0], got[1]
 
 
+#: Q-297b item 9 (E-413; the combined survey's section 4): the band rule -- `design` each design's own band at its S3
+#: and S4 (Q-264 round 2, master's; None the same), `one` the Combine row's band at Stage 2's risk for every design
+#: (`lever_space.stop_band()`, H4's gate band and the baselines')
+DESIGN_BAND, ONE_BAND = "design", "one"
+ONE_BAND_TEXT = ("one: lever_space.stop_band(), the Combine row's band at Stage 2's risk for every design (Q-297b "
+                 "item 9, E-413)")
+
+
 def at_caps(rt: Route) -> Route:
     """The route with its band set to the caps alone (the resolution map's and the route identity's; Q-264 round 2)."""
     return dataclasses.replace(rt, at_caps=True)
@@ -637,6 +667,8 @@ def limits(rt: Route) -> dict[str, Any]:
     if getattr(rt, "at_caps", False):
         band = {"lo_ticks": int(caps["floor_ticks"]), "hi_ticks": int(caps["cap_ticks"]),
                 "source": "the caps alone (survey_route.at_caps)", "sha256": ""}
+    elif getattr(rt, "one_band", False):                 # Q-297b item 9: one band for every design
+        band = LS.stop_band()
     else:
         band = LS.design_band(*risks(rt))
     lo, hi = max(int(caps["floor_ticks"]), band["lo_ticks"]), min(int(caps["cap_ticks"]), band["hi_ticks"])
@@ -703,7 +735,13 @@ def rr_grid(rt: Route) -> tuple[float, ...]:
 def _context(trigger: Any, cal: DC.Sources, hist: T.History, i: int,
              news_windows: Callable[[int], Sequence[T.Window]] | None) -> T.DayContext:
     wins = tuple(news_windows(i)) if news_windows is not None else ()
-    return T.context_for(trigger, cal, _date(hist.days[i]), i, wins, market=MARKET_NAME, rules=T.JOURNEY)
+    ctx = T.context_for(trigger, cal, _date(hist.days[i]), i, wins, market=MARKET_NAME, rules=T.JOURNEY)
+    rule = getattr(news_windows, "news_rule", None)          # Q-297b item 6: a family's news rule (combined_news)
+    if rule is None:
+        return ctx
+    if not getattr(type(rule), "IS_NEWS_RULE", False):
+        raise RouteRefused(f"REFUSED: the route's news windows carry a {type(rule).__name__}, not a news rule")
+    return rule.apply(ctx, windows=ctx.windows)
 
 
 def _plans(rt: Route, hist: T.History, st: Mapping[str, list[tuple[int | None, str]]]
@@ -1280,6 +1318,9 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
                            "the baseline mode's replay would drop it")
     if levers is None and args.get("dll_election") is not None:
         raise RouteRefused("REFUSED (Q-282): the DLL election's draw is installed by the survey's replay (levers "
+                           "given); the baseline mode's replay would drop it")
+    if levers is None and args.get("m3") is not None:
+        raise RouteRefused("REFUSED (Q-297b, the red team's m-4): M3 is installed by the survey's replay (levers "
                            "given); the baseline mode's replay would drop it")
     report = check_policy_reads(args["path"]["risk_policy"], rt_trades,
                                 funded_cls=args["path"].get("funded_account_cls"))

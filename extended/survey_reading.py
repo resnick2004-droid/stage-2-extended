@@ -29,7 +29,12 @@ synthetic world only), and each lane's measures are H4's own per-unit function, 
 `three_way_baseline`'s race on each registered job's blocks, arguments and facts), with one difference, ruled: the
 out-of-room end is causal (E-323 m2-3, E-325 (2)) -- through `survey_replay.simulate`, every lever off (the vendored
 path bit for bit, `levers_path`'s (0)), at `survey_runner.arm_min_rpc(name)`, the least stop the arm's own declared
-rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identity names.
+rule can issue; never at `survey_replay.VENDORED_D318`, which only B-I3's identity names. **B-I3's door** (Q-297b
+item 16; `identity_arm`): `baseline_arm(..., min_rpc=survey_replay.VENDORED_D318)` -- that value and no other besides
+the default -- reads a registered baseline's arm as H4-B read it, only under H4-B's coin role (`IDENTITY_COIN_ROLE`,
+`h4b_coins` in part H4-B, issued by the identity's world) on a real world or the tests' role on a synthetic one, and
+only on a registered job carrying none of the election, the news rule, M3 or A17's state rule; H4-B's coin role at the
+causal threshold refuses too, so that role reads nothing but B-I3.
 
 **The gate's keys on the design's arm** (`survey_parts.GATE_KEYS`): the table keys (`survey_screen.TABLE_KEYS`) from
 the runner's own table, `survey_screen.route_table_keys` on the protocol's years and the design's stop band (`table_band`), broadcast
@@ -99,6 +104,10 @@ REAL_OUTCOMES = {"as_traded": "rebooked", "reflected": "as_walked"}
 #: each baseline's registered latency (F-13 section 1: P-14 at five minutes, P-15 and P-16 latency-free, the coin at
 #: L = 5), H4's (`scripts/h4_rebaseline.py` `BASELINE_LATENCY`; a test holds the two equal)
 BASELINE_LATENCY = {"naive_coin": 5.0, "p14": 5.0, "p15": 0.0, "p16": 0.0}
+#: Q-297b item 14 (E-411 (4)): the combined survey's matched baselines, each its registered baseline with the DLL
+#: election (`combined_baselines.elect`), read at its registered baseline's latency and causal threshold; the only
+#: baseline jobs the baseline mode admits with the election
+MATCHED_BASELINES = {"p14e": "p14", "p16e": "p16"}
 #: a table row's side (`design_trades`' `side` column, the design's own trigger side) as a position's
 SIDES = {"long": 1, "short": -1}
 #: the firm whose positions the book holds
@@ -107,6 +116,14 @@ FIRM = "topstep_50k"
 TESTS_ROLE = "survey_topstep_tests"
 #: a year of sessions, every start's longest horizon (H4-B's `min(JM.YEAR, sessions left)`)
 YEAR = 252
+#: Q-297b item 16 (F-13's B-I3, E-325 (2)): the one coin role read at the vendored out-of-room threshold -- H4-B's own
+#: (`scripts/h4_rebaseline.py` `run_h4_b`: role `h4b_coins`, part H4-B) -- and only there (`identity_arm`)
+IDENTITY_COIN_ROLE = "h4b_coins"
+#: the job keys B-I3 runs without (the draft's section 1: "the registered keys, M3 and the election off"; A17's state
+#: rule, which no registered job carries, refused alike)
+IDENTITY_OFF_KEYS = ("dll_election", "news_rule", "m3", "state_sizing")
+#: Q-297b item 7: M3's stand-asides on a path and in a major-news report (`combined_news.M3_COUNT`, held equal)
+M3_COUNT = "m3_stood_aside"
 #: the prepared designs kept between `table_keys`, `design_run` and the real path's thunk (most recent first)
 KEEP = 4
 
@@ -150,6 +167,9 @@ class World:
     #: Q-246 (the lead's follow-up): the major-news calendar the floor reads (`survey_parts.NewsCalendar`); a real
     #: world carries one (`load_world`), a synthetic world may not
     news: Any = field(default=None, repr=False)
+    #: Q-297b part 2: a family's coin source, (role, synthetic) -> (seed, part), issuing and checking its own block's
+    #: seed (`combined_seeds`' `world_coin`); None: F-13's roles (`survey_seeds`)
+    coin_source: Callable[[str, bool], Any] | None = field(default=None, repr=False)
 
     @property
     def dates(self) -> tuple[str, ...]:
@@ -160,6 +180,11 @@ class World:
         tests' role and part SV-T -- issued by `survey_seeds` and checked by its `check_use` to draw coin keys in that
         part (the red team's m-4: the race builds the keys through `three_way_keys`, which guards H3's and H4's blocks
         only, so the survey block's role and part are checked here, before any draw)."""
+        if self.coin_source is not None:              # Q-297b part 2: a family's own block, issued and checked there
+            got = self.coin_source(self.coin_role, self.synthetic)
+            if got is None:
+                raise ReadingRefused(f"REFUSED: the world's coin source issues no field for {self.coin_role!r}")
+            return got
         if self.coin_role == SVS.COIN_ROLE and not self.synthetic:
             seed, part = SVS.issue(SVS.COIN_ROLE), SVS.PARTS["SV-C"]
         elif self.coin_role == SVS.PILOT_ROLE and not self.synthetic:     # Q-247: the runtime pilot's own draws
@@ -447,7 +472,7 @@ def table_band(rt_trades: Any, route: Any) -> tuple[float, float]:
     if getattr(rt_trades, "at_caps", False) or getattr(route, "at_caps", False):
         raise ReadingRefused("REFUSED: a route table built at the caps alone (survey_route.at_caps) is never gated: "
                              "its band is not the design's (Q-264)")
-    want = LS.design_band(*SR.risks(route))
+    want = LS.stop_band() if getattr(route, "one_band", False) else LS.design_band(*SR.risks(route))   # Q-297b item 9
     if (float(b[0]), float(b[1])) != (float(want["lo_ticks"]), float(want["hi_ticks"])):
         raise ReadingRefused("REFUSED: the route table's stop band is not lever_space.design_band at the route's "
                              "own S3 and S4 (Q-264, the red team's m-3)")
@@ -471,11 +496,13 @@ def kept(lanes: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> list[dict[s
 # ------------------------------------------------------------------------------------------------ the arms
 
 
-def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World, protocol: Any
+def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World, protocol: Any,
+               busy_out: dict | None = None
                ) -> tuple[dict[str, np.ndarray], dict[str, list[Any]], dict[str, Any] | None]:
     """The design's arm (every key W42-R2 reads and the gate's), its positions per (start, seed) path, and its
     major-news report (`survey_parts.news_report`, None on a synthetic world without a calendar), each start's lanes
-    through `survey_runner.run_unit` -- the race, the deciding `off` arm."""
+    through `survey_runner.run_unit` -- the race, the deciding `off` arm. **Q-297b item 13:** with `busy_out` (a dict),
+    the race router's D-429 count over every path filled into it (`busy_add`); without it nothing changes."""
     from extended import survey_parts as SP
 
     check_news(world)
@@ -505,6 +532,10 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
                     SP.news_add(news, news_log(u, st, prep.dates, sizing), world.news, f"{st.date}|{int(c)}")
                 except SP.NewsRefused as e:         # an uncovered day or a malformed row: a defect, never a pass
                     raise ReadingRefused(f"REFUSED (the major-news floor): {e}") from e
+        if news is not None:                        # Q-297b item 7: M3's stand-asides beside the count
+            m3_add(news, run.records.paths)
+        if busy_out is not None:                    # Q-297b item 13: skipped while busy, beside
+            busy_add(busy_out, run.records.paths)
         per.append(kept(lanes, keys))               # Q-264 round 9 (2): the ledgers released with the start
         del run, lanes
     arm = matrices(per, keys)
@@ -517,6 +548,40 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     if missing:
         raise ReadingRefused(f"REFUSED: the design's arm lacks the gate's keys {missing}")
     return arm, pos, news
+
+
+#: Q-297b item 13: the keys `busy_add` fills -- the D-429 count summed over the paths that carry it, the paths read,
+#: and the paths that carry none (a path not replayed by `survey_replay.replay`); never a zero for a missing count
+BUSY_KEYS = ("skipped_busy", "paths", "paths_unsurfaced")
+
+
+def busy_of(path: Any) -> int | None:
+    """A path's race router D-429 count (`survey_replay.publish_busy`), None where the path carries none."""
+    from extended import survey_replay as SRP
+
+    v = getattr(path, SRP.BUSY_ATTR, None)
+    return None if v is None else int(v)
+
+
+def busy_add(out: dict, paths: Sequence[Any]) -> None:
+    """Q-297b item 13 (E-409 (3)): the paths' D-429 counts added into `out` under `BUSY_KEYS`."""
+    for k in BUSY_KEYS:
+        out.setdefault(k, 0)
+    for p in paths:
+        n = busy_of(p)
+        out["paths"] += 1
+        if n is None:
+            out["paths_unsurfaced"] += 1
+        else:
+            out["skipped_busy"] += n
+
+
+def m3_add(report: dict, paths: Sequence[Any]) -> None:
+    """Q-297b item 7: M3's stand-asides of the paths (`combined_news.publish_m3`) added to a major-news report under
+    `M3_COUNT` (beside the refusing count; a path read without M3 adds nothing)."""
+    n = [getattr(p, M3_COUNT, None) for p in paths]
+    if any(x is not None for x in n):
+        report[M3_COUNT] = int(report.get(M3_COUNT, 0)) + sum(int(x or 0) for x in n)
 
 
 def stress_news(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
@@ -569,9 +634,21 @@ def design_latency(prep: Any) -> float:
     return max(lat) if lat else 0.0
 
 
-def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World) -> dict[str, dict]:
+#: Q-297b item 19 (E-412 (2)): the readings that draw no coin, so one lane of a start is every lane's -- the as-traded
+#: reading (`rebooked`: `three_way_baseline.RaceOver._law` returns through `_rebooked` before any coin is read). Each
+#: is computed on its start's first seed index and broadcast to the others; the `reflected` reading reads the side coin
+#: (`K.SIDE`) lane by lane and stays on every lane. Justified by the build test that holds the lanes bit-identical on a
+#: synthetic world (`tests/combined_child.py lanes`: indices 0 to 3 against 5 and 9, at two coin seeds; every lane's
+#: `rel`, `first_pass`, `first_pay`, balances and logs equal); `one_lane=False` reads every lane (the reference).
+ONE_LANE_READINGS = frozenset({"as_traded"})
+
+
+def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
+              one_lane: bool = True) -> dict[str, dict]:
     """The real path's two readings (`REAL_OUTCOMES`) on the same units, through the route's accounting at the
-    design's own causal threshold and levers, the deciding `off` arm."""
+    design's own causal threshold and levers, the deciding `off` arm. A reading of `ONE_LANE_READINGS` is computed on
+    each start's first seed index and broadcast to every seed index of that start (Q-297b item 19), unless
+    `one_lane` is false."""
     from extended import survey_route as SR
 
     seed, part = world.coin()
@@ -583,42 +660,108 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
     out = {}
     for reading, outcome in REAL_OUTCOMES.items():
         per = []
+        lanes = list(seeds)[:1] if (one_lane and reading in ONE_LANE_READINGS and len(seeds)) else list(seeds)
         for st in starts:
-            rec, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, st.index, list(seeds),
+            rec, _ = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, st.index, lanes,
                                        st.horizon, dates=list(prep.dates), levers=prep.job.levers, seed=seed,
                                        part=part, history=0, block_sessions=len(prep.dates), calendar=cal,
                                        arm=RN.ARMS[RN.POINT], keep_paths=True, min_rpc=float(prep.job.min_rpc),
                                        outcome=outcome)
-            per.append(kept(unit_rows(rec, st, seeds, name="design", arm=reading, blocks=prep.blocks,
-                                      facts=prep.facts, latency=lat, lag=lag), keys))      # Q-264 round 9 (2)
+            rows = kept(unit_rows(rec, st, lanes, name="design", arm=reading, blocks=prep.blocks,
+                                  facts=prep.facts, latency=lat, lag=lag), keys)            # Q-264 round 9 (2)
+            if len(lanes) < len(seeds):                 # Q-297b item 19: the one lane broadcast to every seed index
+                rows = [dict(rows[0]) for _ in seeds]
+            per.append(rows)
             del rec
         out[reading] = matrices(per, keys)
     return out
 
 
-def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int], *, world: World
-                 ) -> dict[str, np.ndarray]:
+def identity_arm(job: BaselineJob, world: World, min_rpc: Any) -> bool:
+    """Whether a baseline arm is B-I3's (the module docstring): False for the default (`min_rpc` None, the causal
+    threshold), refused under H4-B's coin role; True for `survey_replay.VENDORED_D318` under that role on a real world
+    (the tests' role on a synthetic one) on a registered job with every key of `IDENTITY_OFF_KEYS` absent; any other
+    value or pairing refuses."""
+    from extended import survey_replay as SRP
+
+    h4_role = world.coin_role == IDENTITY_COIN_ROLE and not world.synthetic
+    if min_rpc is None:
+        if world.coin_role == IDENTITY_COIN_ROLE:
+            raise ReadingRefused(f"REFUSED (Q-297b item 16): H4-B's coin role {IDENTITY_COIN_ROLE!r} is read only by "
+                                 f"B-I3, at {SRP.VENDORED_D318!r}")
+        return False
+    if isinstance(min_rpc, bool) or not isinstance(min_rpc, str) or min_rpc != SRP.VENDORED_D318:
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): a baseline arm's threshold is its declared rule's (min_rpc "
+                             f"None) or B-I3's {SRP.VENDORED_D318!r}, got {min_rpc!r}")
+    if not (h4_role or (world.synthetic and world.coin_role == TESTS_ROLE)):
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): B-I3 reads H4-B's coin role {IDENTITY_COIN_ROLE!r} on a real "
+                             f"world (the tests' role on a synthetic one), got {world.coin_role!r} "
+                             f"({'synthetic' if world.synthetic else 'real'})")
+    if job.name not in BASELINE_LATENCY:
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): B-I3 reads a registered baseline {sorted(BASELINE_LATENCY)}, "
+                             f"got {job.name!r}")
+    on = [k for k in IDENTITY_OFF_KEYS if job.args.get(k) is not None]
+    if on:
+        raise ReadingRefused(f"REFUSED (Q-297b item 16): B-I3 runs at the registered keys, M3 and the election off; "
+                             f"the job carries {on}")
+    return True
+
+
+def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
+                 news_out: dict | None = None, busy_out: dict | None = None,
+                 min_rpc: Any = None) -> dict[str, np.ndarray]:
     """One baseline's arm: its registered job through the baseline mode's race (`survey_replay.simulate`, every
     lever off), at the causal threshold of its own declared rule (`survey_runner.arm_min_rpc`), on the design's
-    units and coin field."""
+    units and coin field. **Q-297b item 7** (E-411 (5)): with `news_out` (a dict), the major-news floor's count on
+    every path of the arm, as `design_arm` counts the design's (`survey_parts.news_report`, `news_log`), filled into
+    it; the world's calendar is then required (the floor is never skipped). **Q-297b item 13:** with `busy_out`, the
+    race router's D-429 count over every path filled into it (`busy_add`). **Q-297b item 16:** `min_rpc` is None (the
+    causal threshold, every survey reading) or B-I3's `survey_replay.VENDORED_D318` (`identity_arm`)."""
+    from extended import survey_parts as SP
     from extended import survey_replay as SRP
 
     if not isinstance(job, BaselineJob):
         raise ReadingRefused(f"REFUSED: a baseline arm reads a registered baseline's job, got {type(job).__name__}")
+    reg = MATCHED_BASELINES.get(job.name, job.name)
+    if (job.args.get("dll_election") is not None) != (job.name in MATCHED_BASELINES):
+        raise ReadingRefused(f"REFUSED (Q-282, Q-297b item 14): the baseline mode carries the DLL election for exactly "
+                             f"{sorted(MATCHED_BASELINES)}; {job.name!r} "
+                             f"{'carries it' if job.args.get('dll_election') is not None else 'does not'}")
+    identity = identity_arm(job, world, min_rpc)        # Q-297b item 16: B-I3's door, refused before any draw
     seed, part = world.coin()
     cal = calendar_set(job.dates)
-    min_rpc = RN.arm_min_rpc(job.name, world.tick_value)
+    min_rpc = SRP.VENDORED_D318 if identity else RN.arm_min_rpc(reg, world.tick_value)
     lag = int(job.args["path"]["payout_lag_days"])
     lv = SRP.levers_of({})
     keys = required_keys()
+    rep = None
+    if news_out is not None:
+        check_news(world)
+        if world.news is None:
+            raise ReadingRefused(f"REFUSED: baseline {job.name}'s major-news count needs the world's calendar")
+        rep = SP.news_report(world.news)
+        sizing = job.args["draws"]["sizing"]
     per = []
     for st in starts:
         rec = SRP.simulate(job.blocks, job.args, job.facts, st.index, list(seeds), st.horizon, levers=lv,
                            dates=list(job.dates), min_rpc=min_rpc, seed=seed, part=part, history=0,
                            block_sessions=len(job.dates), calendar=cal, keep_paths=True, log=True)
-        per.append(kept(unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
-                                  latency=BASELINE_LATENCY[job.name], lag=lag), keys))      # Q-264 round 9 (2)
-        del rec
+        lanes = unit_rows(rec, st, seeds, name=job.name, arm=RN.POINT, blocks=job.blocks, facts=job.facts,
+                          latency=BASELINE_LATENCY[reg], lag=lag)
+        if rep is not None:                         # Q-297b item 7: the floor on every baseline path
+            for c, u in zip(seeds, lanes):
+                try:
+                    SP.news_add(rep, news_log(u, st, job.dates, sizing), world.news, f"{job.name}|{st.date}|{int(c)}")
+                except SP.NewsRefused as e:
+                    raise ReadingRefused(f"REFUSED (the major-news floor, baseline {job.name}): {e}") from e
+            m3_add(rep, rec.paths)
+        if busy_out is not None:                    # Q-297b item 13: skipped while busy, beside
+            busy_add(busy_out, rec.paths)
+        per.append(kept(lanes, keys))               # Q-264 round 9 (2)
+        del rec, lanes
+    if rep is not None:
+        news_out.clear()
+        news_out.update(rep)
     return matrices(per, keys)
 
 
@@ -678,8 +821,10 @@ def prepared(runner: Any, schedule: Mapping[str, Any]) -> Any:
     return runner._prepared.get(design_id(schedule), make)
 
 
-def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, deferred: bool) -> Any:
-    """`survey.RunOutput` of the design's arm alone, its real path `Deferred` (or computed, `deferred` False)."""
+def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, deferred: bool,
+                  busy_out: dict | None = None) -> Any:
+    """`survey.RunOutput` of the design's arm alone, its real path `Deferred` (or computed, `deferred` False);
+    `busy_out` (Q-297b item 13) as `design_arm` takes it."""
     from extended import survey as SV
 
     check_protocol(protocol)
@@ -688,7 +833,7 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
     prep = prepared(runner, schedule)
     starts = starts_of(prep.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
-    arm, pos, news = design_arm(prep, starts, seeds, world=w, protocol=protocol)
+    arm, pos, news = design_arm(prep, starts, seeds, world=w, protocol=protocol, busy_out=busy_out)
     h = SCR.table_hash(prep.table)
     del prep                            # a deferred real path holds the schedule, never the prepared table (memory)
 
@@ -767,15 +912,23 @@ def _built_table(runner: Any, schedule: Mapping[str, Any]) -> Any:
     return keep.get(design_id(schedule), make)
 
 
-def baseline_output(runner: Any, protocol: Any) -> tuple[tuple[str, ...], dict[str, dict[str, np.ndarray]]]:
-    """(the starts, {baseline: arm}): every survey baseline on the protocol's starts and seeds, no design read."""
+def baseline_output(runner: Any, protocol: Any, news_out: dict | None = None
+                    ) -> tuple[tuple[str, ...], dict[str, dict[str, np.ndarray]]]:
+    """(the starts, {baseline: arm}): every survey baseline on the protocol's starts and seeds, no design read.
+    With `news_out` (a dict; Q-297b item 7), each baseline's major-news report filled into it by name, for
+    `survey.news_check_baselines`."""
     from extended import survey as SV
 
     check_protocol(protocol)
     w = runner.world
     starts = starts_of(w.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
-    arms = {b: baseline_arm(w.baselines[b], starts, seeds, world=w) for b in SV.BASELINES}
+    arms = {}
+    for b in SV.BASELINES:
+        rep: dict | None = None if news_out is None else {}
+        arms[b] = baseline_arm(w.baselines[b], starts, seeds, world=w, news_out=rep)
+        if news_out is not None:
+            news_out[b] = rep
     return tuple(s.date for s in starts), arms
 
 
@@ -839,7 +992,8 @@ def h4_runner(root: Path | None = None) -> Any:
     return load_script(Path(root or ROOT) / "scripts" / "h4_rebaseline.py", H4_RUNNER_MODULE)
 
 
-def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> World:
+def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE, *, coin_source: Any = None,
+               base_seed: Any = None) -> World:
     """**Heavy**: the real world on the search years -- the bars inside `extended.search_cut` (as
     `identity/screen_identity.py` reads them), the void calendar, the day kinds, the fee by stop and the stop band (as
     H4's runner reads them), no news window reaching Topstep's accounts (F-13 section 4), the major-news floor's
@@ -901,22 +1055,26 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE) -> Worl
     sb = h4._load_nq_stop_band(root)                     # the Combine band, as H4's gate (F-13's gate reads each
                                                          # design's own, `table_band`; Q-264 round 2)
     band = (float(sb["combine_lo"]), float(sb["combine_hi"]))
-    base = RN.base_job(seed=SVS.issue(coin_role), bankroll=banks.pop())
+    seed = SVS.issue(coin_role) if coin_source is None else base_seed    # Q-297b part 2: a family's own block
+    if seed is None:
+        raise ReadingRefused("REFUSED: a world with a family's coin source names its base job's seed (base_seed)")
+    base = RN.base_job(seed=seed, bankroll=banks.pop())
     data = {rel: raw_sha(root / rel) for rel in (HA.H4_SEARCH_CALENDAR_REL, HA.H4_REG_CONSTANTS_REL)}
     from extended import survey_parts as SP
 
     w = World(hist=hist, cal=cal, day_kinds=kinds, news_windows=lambda i: (), fee_for_stop=fee, tick_value=tv,
               market_entry_ticks=float(cfg["slip_ticks"]), band=band, base=base, baselines=jobs, data=data,
-              coin_role=coin_role, news=SP.load_news())
+              coin_role=coin_role, news=SP.load_news(), coin_source=coin_source)
     check_world(w, coin_role)
     return w
 
 
-__all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
+__all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "MATCHED_BASELINES", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
-           "max_size_micros", "news_log", "Start", "starts_of", "calendar_set",
+           "max_size_micros", "news_log", "M3_COUNT", "m3_add", "BUSY_KEYS", "busy_of", "busy_add", "Start", "starts_of", "calendar_set",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
+           "IDENTITY_COIN_ROLE", "IDENTITY_OFF_KEYS", "identity_arm",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
            "real_output", "check_evaluator", "prune_report", "H4_RUNNER_MODULE", "load_script", "h4_runner",
            "raw_sha", "load_world"]

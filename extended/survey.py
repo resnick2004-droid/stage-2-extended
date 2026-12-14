@@ -1681,13 +1681,13 @@ def gate_check(ctx: Context, out: RunOutput) -> None:
 
 def check_bea_declared(ctx: Context) -> None:
     """The red team's m-2, at the run's start (`run_survey`, before any reading and before the once record): a Topstep
-    run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False; F-13's pin row lands it);
+    run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False; F-16's build landed it);
     `_news_one` repeats the check on every count. Another runner (the tests' worlds) is exempt."""
     from extended import survey_parts as SP
 
     if _topstep(ctx) and not SP.BEA_DECLARED:
         raise SurveyRefused("a Topstep run reads only once BEA's GDP calendar is declared (survey_parts.BEA_DECLARED, "
-                            "landed by F-13's pin row): the major-news floor cannot fire without it (m-2)")
+                            "landed by F-16's build): the major-news floor cannot fire without it (m-2)")
 
 
 def news_check(ctx: Context, out: RunOutput) -> None:
@@ -1699,7 +1699,7 @@ def news_check(ctx: Context, out: RunOutput) -> None:
     run -- the floor is never skipped. Another runner (the tests' worlds) may report none. **The red team's m-2:** a
     Topstep run refuses while BEA's GDP calendar is undeclared (`survey_parts.BEA_DECLARED` False) -- on BLS and FOMC
     days the void calendar keeps every position out of the release minute, so BEA's is the minute the floor exists
-    for, and F-13's pin row must land it."""
+    for, and F-16's build landed it."""
     _news_one(ctx, out.news, "")
 
 
@@ -1710,6 +1710,20 @@ def news_check_arms(ctx: Context, reports: Mapping[str, Any]) -> None:
         raise SurveyRefused(f"the stress arms' major-news reports are a mapping by arm, got {reports!r}")
     for arm, rep in sorted(reports.items()):
         _news_one(ctx, rep, f" (stress arm {arm})")
+
+
+def news_check_baselines(ctx: Context, reports: Mapping[str, Any], names: Sequence[str] | None = None) -> None:
+    """Q-297b item 7 (E-411 (5); the combined survey's section 1): the floor on every baseline arm's report
+    (`survey_reading.baseline_output(..., news_out=)`), each as `news_check` reads the design's -- refusing: a
+    violation in any baseline's arm refuses as conduct tier 1, and a baseline of `names` (default every one of
+    `BASELINES`) reporting no count refuses as a defect for the Topstep runner."""
+    if not isinstance(reports, Mapping):
+        raise SurveyRefused(f"the baselines' major-news reports are a mapping by baseline, got {reports!r}")
+    want = tuple(BASELINES if names is None else names)
+    for name in want:
+        _news_one(ctx, reports.get(name), f" (baseline {name})")
+    for name in sorted(set(reports) - set(want)):
+        _news_one(ctx, reports[name], f" (baseline {name})")
 
 
 def _news_one(ctx: Context, rep: Any, where: str) -> None:
@@ -1725,7 +1739,7 @@ def _news_one(ctx: Context, rep: Any, where: str) -> None:
         raise SurveyRefused(f"the runner's major-news count{where} is not survey_parts.news_report's: {rep!r}")
     if topstep and not SP.BEA_DECLARED:
         raise SurveyRefused("a Topstep run reads only once BEA's GDP calendar is declared (survey_parts.BEA_DECLARED, "
-                            "landed by F-13's pin row): the major-news floor cannot fire without it (m-2)")
+                            "landed by F-16's build): the major-news floor cannot fire without it (m-2)")
     if topstep and tuple(sorted(rep["calendars"])) != tuple(sorted(SP.news_sources())):
         raise SurveyRefused(f"the major-news count{where} read the calendars {sorted(rep['calendars'])}, not the "
                             f"declared {sorted(SP.news_sources())} (BEA_DECLARED {SP.BEA_DECLARED})")
@@ -2896,7 +2910,7 @@ def declare_parts(parts: Mapping[str, Mapping[str, Any]], engine: Engine | None 
 __all__ = ["TASK", "ENGINE_COMMIT", "ENGINE_LABEL", "SAVINGS", "saves", "table_report", "table_refusal",
            "PRUNE", "PRUNE_ROLES", "NO_FLOOR_ROLES", "PLATEAU_OPTIONAL", "prunes", "prune_report", "prune_why", "prune_audit",
            "checkpoint_header", "resume_once_problems",
-           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
+           "plateau_gate_first", "memo_key", "same_journey", "SCREEN_KEYS", "SCREEN", "DECIDING", "TOPSTEP_RUNNER", "check_starts", "check_horizons", "news_check", "news_check_arms", "news_check_baselines", "check_bea_declared", "promote", "W42_RULE", "W42_SCRIPT", "W42_R2_NAMES", "ObjectiveRule", "ENTRY_SCRIPT", "DESIGN_ARM", "BASELINE_ROLE",
            "BASELINES", "AS_TRADED", "REFLECTED", "TRIGGER", "SEARCH_TAG", "SEARCH_LAST", "DELTA_STAR", "NOT_PAID",
            "DO_NOTHING", "W42_PUBLIC", "FIXTURE_PREFIX", "FIXTURE_ROW", "FIXTURE_TOKEN", "REAL_TOKEN", "DATA_LINKS",
            "ONCE_FILE", "INVOCATION_ENV", "VALUES_NAME", "DRIVER_MODULE", "PART_NAMES",

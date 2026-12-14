@@ -460,8 +460,12 @@ def a17() -> dict:
     rtp = dataclasses.replace(b, conduct=ConductModel(rtp=True, enforcement_p=0.0))
     if not _refused(lambda: job(sp, rsp, rtp, dll=None, a17="floor"), RN.RunnerRefused, "Responsible Trading"):
         problems.append("A17 under RTP without the election was not refused")
-    if job(sp, rsp, rtp, a17="floor").args.get("state_sizing") is None:
-        problems.append("A17 under RTP with the election was not admitted")
+    # Q-297b item 4 (E-405 (4) m-2): refused with the election too (an RTP-placed account pays on the Consistency
+    # path); the election alone under RTP, without A17, is admitted
+    if not _refused(lambda: job(sp, rsp, rtp, a17="floor"), RN.RunnerRefused, "E-405 (4) m-2"):
+        problems.append("A17 under RTP with the election was not refused (m-2)")
+    if job(sp, rsp, rtp).args.get("dll_election") is None:
+        problems.append("the election under RTP without A17 was not admitted")
     return {"ok": not problems, "problems": problems[:20], "counts": counts}
 
 
@@ -584,11 +588,28 @@ def mutants() -> dict:
     from propedge.campaign.lockstep import FundedAccount
 
     pn = dataclasses.replace(pn, args={**pn.args, "path": {**pn.args["path"], "funded_account_cls": FundedAccount}})
+    # Q-297b item 4 (E-405 (4) m-4): the module's own guards bypassed -- `check_election` returns the election as
+    # given, and the funded accounts' draws are left unwrapped (as an engine that never carried the limit into the
+    # XFA would run them) -- so the oracle `dll_on_every_account` is what must kill the mutant; a refusal no longer
+    # counts as a kill
+    orig_check, orig_draw = SRP.check_election, DE.ElectedDraw
+
+    class FundedUnwrapped(orig_draw):
+        def __new__(cls, inner, election):
+            if getattr(DE.base_of(inner), "kind", None) == "funded":
+                return inner
+            return super().__new__(cls)
+
+    SRP.check_election = lambda args: args.get("dll_election")
+    DE.ElectedDraw = FundedUnwrapped
     try:
         bad = elected_bad(pn)
         killed["the limit not carried into the funded account"] = any("the limit" in x for x in bad)
+        detail["funded_limit"] = [x for x in bad if "the limit" in x][:2]
     except SRP.ReplayRefused:
-        killed["the limit not carried into the funded account"] = True
+        killed["the limit not carried into the funded account"] = False
+    finally:
+        SRP.check_election, DE.ElectedDraw = orig_check, orig_draw
     return {"ok": all(killed.values()), "killed": killed, "detail": detail}
 
 
@@ -709,7 +730,6 @@ def refusals() -> dict:
         "fast evaluator": _refused(lambda: SF.run_units(prep, [(0, (0,), 1)], evaluator="fast", audit_spec="any",
                                                         seed=RC.coin_seed(), part=0, history=0),
                                    RN.RunnerRefused, "Q-282"),
-        "playbook": _refused(lambda: PBW.write(prep.job), PBW.PlaybookRefused, "Q-282"),
         "the baseline mode's replay": _refused(
             lambda: SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, 0, [0], 2,
                                       dates=list(prep.dates), levers=None), SR.RouteRefused, "Q-282"),
@@ -718,6 +738,15 @@ def refusals() -> dict:
         "A14 unknown": _refused(lambda: job(sp, rsp, b, dll="on"), RN.RunnerRefused, "A14 is one of"),
     }
     problems = [f"not refused: {k}" for k, v in got.items() if not v]
+    # Q-297b item 2 lifts the playbook's election refusal: the page states the election, read from the job
+    e = prep.args["dll_election"]
+    page = PBW.render(PBW.write(prep.job))
+    for piece in (f"- A14 = elected: elect the {e.dll:g} dollar daily loss limit",
+                  f"The {e.dll:g} dollar daily loss limit is elected"):
+        if piece not in page:
+            problems.append(f"the playbook does not state the election: {piece!r}")
+    if "No daily loss limit is elected" in page:
+        problems.append("the elected page says no limit is elected")
     return {"ok": not problems, "problems": problems, "refusals": got}
 
 

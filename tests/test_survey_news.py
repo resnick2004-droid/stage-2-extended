@@ -1,8 +1,9 @@
 """Q-234, the build before F-13's pin, item 7 (the draft's section 4, the conduct row): the major-news floor's refusing
 count on the taken-trade log -- no position at the full maximum position size of its account's state open across a
 declared release minute -- computed from the calendars, refusing any day they do not cover, with a planted violation
-that fails it. BEA's derived GDP calendar lands with F-13's pin row, which flips `survey_parts.BEA_DECLARED` with it:
-until then the floor reads BLS and FOMC (its report says so), and the loader refuses either half alone (declared and
+that fails it. BEA's derived GDP calendar landed with F-16's build (Q-297b fix round 1), which flipped
+`survey_parts.BEA_DECLARED` with it: until then the floor read BLS and FOMC (its report said so), and the loader refuses
+either half alone (declared and
 absent, present and undeclared); the count's logic on BEA is tested here on a synthetic BEA stand-in inside the tests
 only (`tmp_path`), never written to `config/`.
 
@@ -54,10 +55,11 @@ def _edit(fn_name: str, old: str, new: str):
     return ns[fn_name]
 
 
-#: Q-246 (E-334 (2)): False until F-13's pin row lands `config/calendar_bea_gdp.csv` (derived by
-#: `scripts/bea_gdp_derive.py` from the verified `config/calendar_bea_gdp_releases.csv`) and flips this to True, with
-#: `survey_parts.BEA_DECLARED` (the lead's follow-up: the two flip together, `test_beas_two_states_move_together`)
-BEA_LANDED = False
+#: Q-246 (E-334 (2)): True since F-16's build (the combined survey, Q-297b fix round 1) landed
+#: `config/calendar_bea_gdp.csv` (derived by `scripts/bea_gdp_derive.py` from the verified
+#: `config/calendar_bea_gdp_releases.csv`) and flipped this, with `survey_parts.BEA_DECLARED` (the lead's follow-up: the
+#: two flip together, `test_beas_two_states_move_together`)
+BEA_LANDED = True
 
 
 def test_beas_two_states_move_together():

@@ -217,6 +217,18 @@ def base_of(draw: Any) -> Any:
     return draw
 
 
+def room_made_zero(before: Any, after: Any) -> bool:
+    """Q-297b item 4, E-405 (4) m-1: whether an unsized trade's zero was made by the room it was handed (the day's room,
+    where it binds) -- the vendored draw's own record of the call (`sizing.py`: a tiered size writes a fresh
+    `last_trade` whose `room_capped` is true exactly when the room cut the contracts, here to none; a stop whose risk a
+    micro exceeds the dollar risk at any room writes `room_capped` false) -- never a zero the trade's own stop made.
+    A fixed-dollar size writes no record when unsized, and is unsized only by the room (its risk the room's, at most
+    zero): no fresh record counts as the room's zero."""
+    if after is before or not isinstance(after, dict):
+        return after is before
+    return bool(after.get("room_capped")) and not int(after.get("contracts") or 0) > 0
+
+
 class ElectedDraw:
     """One account's draw under the election (the module docstring): every attribute and call its own; bound to its
     account at the account's construction (`bind_account`); on each call the binding barrier read from the room the
@@ -301,12 +313,13 @@ class ElectedDraw:
         binds = c > room + EPS
         st = getattr(b, "stats", None)
         u0 = int(getattr(st, "unsized", 0))
+        lt0 = getattr(b, "last_trade", None)
         out = inner(n, day, slot, cushion, **kw)
         lt = getattr(b, "last_trade", None)
         if isinstance(lt, dict):
             lt["dll_day_binds"] = bool(binds)
             lt["dll_cushion"] = c
-        if int(getattr(st, "unsized", 0)) > u0 and binds:
+        if int(getattr(st, "unsized", 0)) > u0 and binds and room_made_zero(lt0, lt):
             object.__setattr__(self, "_ended", True)
             object.__setattr__(self, "day_ends", self.day_ends + 1)
         return out
