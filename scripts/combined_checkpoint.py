@@ -1,0 +1,185 @@
+"""Q-298 (E-418): the combined survey's checkpoint -- ONE grid design (the first in the declared order) through the
+survey's engine reader at one size, **exploratory** (deciding nothing, spending no k, never the once-record), with
+its sample journeys for the Campaign Studio and a per-signal outcome table (`extended/combined_checkpoint.py`).
+**Heavy** (the search years' world): the lead's, under `run.lock`, from a clean checkout:
+
+    python scripts/combined_checkpoint.py --preflight --out <folder>      # light: the inputs, the dates, the folder
+    python scripts/run_clean.py --name q298-checkpoint --task Q-298 --hours 2 --mem-gb 4 \\
+        --supply <s1_range's commit>=<the main tree's results/s1_range.csv> -- \\
+        python scripts/combined_checkpoint.py --out %LOCALAPPDATA%/stage2-extended-checkpoint/q298
+
+**Reads** the draft declaration's run spec (`prereg/DRAFT_F-XX_combined_survey.md`: its grid, sizes and pair cap; the
+draft is read, never pinned or recorded), the re-run map (the base design, `combined_base.declared_base`), the
+search years' world through `survey_reading.load_world` under the checkpoint's coin role. **Every date is checked
+before anything is read**: `--last` (default 2023-12-29) and the spec's blocks refuse any day from 2024-01-02 on.
+**Writes** (1) the Studio folder `--out` (`studio_export.guard_out_dir`: never `results/`, OneDrive or a git tree --
+the logs carry real opens), three journeys' trade logs and day sets, and the per-signal table `signals.csv` (one row a
+signal, no price column; it sits there, not under `results/`, because it puts clock times beside each stop's ticks,
+which the licence guard's timestamp rule refuses in a results file); (2) `results/combined_checkpoint_reading` (the
+reading's composite per seed, each limit's point estimate, the floors, or its refusal), exploratory, with the
+checkpoint's coin seed in its manifest.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_k, "1")
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+TASK = "Q-298"
+SCRIPT = "scripts/combined_checkpoint.py"
+DRAFT = ROOT / "prereg" / "DRAFT_F-XX_combined_survey.md"
+MAP = ROOT / "results" / "combined_resolution_map.csv"
+NAMES = ("combined_checkpoint_reading",)
+SIGNALS = "signals.csv"
+LABEL = "EXPLORATORY (Q-298 checkpoint): one grid design before the pin; decides nothing, cited for no verdict"
+
+
+def refused(msg: str) -> str:
+    return msg if msg.startswith("REFUSED") else f"REFUSED ({TASK}): {msg}"
+
+
+def preflight(a: argparse.Namespace) -> dict:
+    """The light refusals: the dates, the folder, the results' names, the seed block, the spec, the base, the cell."""
+    from extended import checkpoint_seeds as CKS
+    from extended import combined_checkpoint as CK
+    from extended import results as XR
+    from extended import studio_export as SE
+
+    CK.check_dates([a.last], "--last")
+    if str(a.last) > CK.SEARCH_LAST:
+        raise CK.CheckpointRefused(f"REFUSED: --last {a.last} is after the search years' last day {CK.SEARCH_LAST}")
+    SE.guard_out_dir(a.out)
+    target = Path(a.results_dir) if a.results_dir else XR.RESULTS_DIR
+    there = [n for n in NAMES if (target / f"{n}.csv").exists()]
+    if there:
+        raise CK.CheckpointRefused(f"REFUSED: {there} exist in {target}; a result is never overwritten")
+    CKS.check_disjoint()
+    from extended import combined_base as CBS
+    from extended import combined_survey as CV
+
+    spec = CV.load_spec(Path(a.declaration).read_bytes())
+    CK.check_dates([d for b in spec.blocks for d in b], "the spec's blocks")
+    if a.size not in CK.SIZES or a.size not in spec.sizes:
+        raise CK.CheckpointRefused(f"REFUSED: --size is one of {CK.SIZES}, got {a.size!r}")
+    sha = json.loads(Path(str(a.map) + ".manifest.json").read_text(encoding="utf-8"))["sha256"]
+    base, bad = CBS.declared_base(spec.raw["grid"]["fixed"], a.map, sha)
+    if bad or base is None:
+        raise CK.CheckpointRefused(f"REFUSED: the base design: {bad}")
+    return {"spec": spec, "base": base, "map_sha256": sha, "base_sha256": CBS.base_sha256(base),
+            "cell": CK.first_cell(spec), "target": target}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--declaration", default=str(DRAFT))
+    ap.add_argument("--map", default=str(MAP))
+    ap.add_argument("--size", default="screen")
+    ap.add_argument("--last", default="2023-12-29")
+    ap.add_argument("--out", required=True, help="the Studio folder (outside every git tree and OneDrive)")
+    ap.add_argument("--results-dir", default=None)
+    ap.add_argument("--preflight", action="store_true")
+    a = ap.parse_args(argv)
+    try:
+        pf = preflight(a)
+    except Exception as e:                                   # noqa: BLE001 -- a refusal: nothing read, nothing written
+        print(refused(f"{type(e).__name__}: {e}"), flush=True)
+        return 2
+    from extended import combined_checkpoint as CK
+    from extended import combined_space as CSP
+    from extended import combined_survey as CV
+
+    cell, spec = pf["cell"], pf["spec"]
+    print(json.dumps({"preflight": "holds", "cell": CV.cell_id(cell), "size": a.size,
+                      "base_sha256": pf["base_sha256"]}), flush=True)
+    if a.preflight:
+        return 0
+    from extended import results as XR
+
+    if XR.protected(pf["target"]):
+        why = XR.clean_run_problem()
+        if why:
+            print(refused(f"{pf['target']} is written only from a clean checkout -- {why}"), flush=True)
+            return 2
+    import numpy as np
+    import pandas as pd
+
+    from extended import checkpoint_seeds as CKS
+    from extended import combined_engine as CE
+    from extended import combined_floor as CFL
+    from extended import combined_news as CN
+    from extended import studio_export as SE
+    from extended import survey as SV
+    from extended import survey_parts as SP
+    from extended import survey_reading as RD
+    from extended import survey_runner as RN
+    from extended import walker as W
+    from extended.procmem import working_set_mb
+
+    t0 = time.time()
+    rule, m3 = CN.NewsRule.load(CN.HOLD), CFL.m3_spec()
+    rn = CK.CheckpointRunner(coin_role=CKS.COIN_ROLE, side_rules=RN.SIDE_RULES,
+                             source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
+                             news_rule=rule, m3=m3)
+    CK.check_dates(rn.world.dates, "the world")
+    print(f"  world {len(rn.world.dates)} days, {time.time() - t0:.0f} s, peak {working_set_mb(peak=True):.0f} MB",
+          flush=True)
+    Wr = SV._wave42()
+    obj = SV.load_objective(Wr)
+    cal = SV.load_calendar(Wr, obj.values)
+    scorer = CE.Scorer(Wr, obj, lambda st: [int(cal.sessions_left(d)) for d in st])
+    reader = CE.EngineReader(rn, spec, scorer, base_design=pf["base"], gate=SP.make_gate(pair_cap=spec.pair_cap),
+                             gate_keys=SP.GATE_KEYS)
+    rid = CV.cell_id(cell)
+    reading = reader.cell(cell, a.size)
+    print(f"  reading {rid}: {time.time() - t0:.0f} s, peak {working_set_mb(peak=True):.0f} MB", flush=True)
+    sched = reader.schedule_of(CSP.design_of(cell, pf["base"]))
+    table = CK.signal_table(rn, sched)
+    prot = CE.size_protocol(spec, a.size)
+    starts = RD.starts_of(rn.world.dates, prot)
+    keys = [(int(s.index), int(c)) for s in starts for c in prot.seeds]
+    name = f"checkpoint_{rid}"
+    files, journeys = CK.journey_files(rn, sched, CK.draw(keys, name), starts, name)
+    full = CK.taken_columns(table, journeys)
+    files["README.txt"] = (f"{LABEL}\nDesign {rid} (the grid's first cell), size {a.size}; three journeys drawn by the "
+                           f"checkpoint's draw salt. Upload each trade log with its day set to the Campaign Studio. "
+                           f"{SIGNALS}: one row a signal of the design, walked at w {list(CK.W_GRID)}.\n")
+    files[SIGNALS] = full.to_csv(index=False, lineterminator="\n")
+    folder = SE.write_export(a.out, files)
+    rows = [{"section": "reading", "measure": "refused", "key": "", "value": float(bool(reading.refused))}]
+    comp = np.asarray(getattr(reading, "composite", np.zeros(0)), float).ravel()
+    rows += [{"section": "composite", "measure": "per_seed", "key": str(k), "value": float(v)}
+             for k, v in enumerate(comp)]
+    for nm, (v, bound, direction) in dict(getattr(reading, "limits", {}) or {}).items():
+        rows += [{"section": "limit", "measure": nm, "key": "estimate", "value": float(v)},
+                 {"section": "limit", "measure": nm, "key": f"bound_{direction}", "value": float(bound)}]
+    rows += [{"section": "floor", "measure": str(k), "key": "", "value": float(bool(v))}
+             for k, v in dict(getattr(reading, "floors", {}) or {}).items()]
+    seed = int(CKS.issue(CKS.COIN_ROLE))
+    params = {"task": TASK, "label": LABEL, "declaration": Path(a.declaration).as_posix(), "cell": rid,
+              "size": a.size, "map_sha256": pf["map_sha256"], "base_sha256": pf["base_sha256"],
+              "coin_role": CKS.COIN_ROLE, "draw_role": CKS.DRAW_ROLE, "w_grid": list(CK.W_GRID),
+              "refused": reading.refused, "starts": len(starts), "seeds": list(prot.seeds),
+              "journeys": [{k: j[k] for k in ("start", "start_date", "seed_index")} for j in journeys],
+              "studio_folder": str(folder)}
+    params["signals"] = {"file": SIGNALS, "rows": len(full), "sha256": __import__("hashlib").sha256(
+        (folder / SIGNALS).read_bytes()).hexdigest()}
+    XR.write_result(pd.DataFrame(rows, columns=["section", "measure", "key", "value"]), NAMES[0], script=SCRIPT,
+                    seed=seed, parameters=params, results_dir=pf["target"], exploratory=True,
+                    description="Q-298 checkpoint (exploratory): the grid's first design's reading at one size")
+    print(json.dumps({"written": list(NAMES), "studio": str(folder), "signals": len(full),
+                      "seconds": round(time.time() - t0), "peak_mb": round(working_set_mb(peak=True))}), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

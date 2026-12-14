@@ -3,6 +3,14 @@ search years' bars; the lead's, once, under `run.lock` (job `q297-pilot`), from 
 
     python scripts/q297_pilot.py --preflight [--result q297_pilot_cost_<run>]   # refusals that need no bars read; light
     python scripts/q297_pilot.py [--stride 64] [--cells a,b,...] [--result q297_pilot_cost_<run>]   # the measurement
+    python scripts/q297_pilot.py --s1-at-survey-k --cells control,phase_w,control_end --result q297_pilot_cost_r3
+
+**`--s1-at-survey-k` (Q-300 item 4, E-418):** every on slot's S1 in every cell -- the control included, so each cell
+still differs from it only in its declared keys -- set to the combined survey's declared k (`combined_base.s1_stop`:
+3/6 of the session's feasible span on the re-run map, `results/combined_resolution_map.csv` at its manifest's raw
+sha256, `--map` to name another), in place of the midpoint of S1's range; a slot whose session the map holds off
+refused. The parameters record the rule and the map (`s1`). It measures the per-phase cell's per-unit rate at the
+survey's stops, the rate `extended/combined_cost.py` takes as `phase_rate` in place of the stand-in.
 
 **A sibling of `scripts/f13_pilot.py`, which it imports and does not change** (the choice the brief left open: the
 Q-247/Q-275 pilot's own tests, plan line and closed row list stay r10's, byte for byte; this script reuses its timers,
@@ -200,6 +208,41 @@ def cell_designs(control: Mapping[str, Any], rspace: Any, cells: Sequence[str] =
     return out
 
 
+#: Q-300 item 4: the re-run map the survey's k is read from (`--s1-at-survey-k`)
+SURVEY_MAP = "results/combined_resolution_map.csv"
+S1_SURVEY_RULE = "combined_base.s1_stop: 3/6 of the session's feasible span on the re-run map"
+S1_SURVEY_CHANGE = "every on slot's S1 at the survey's k"
+
+
+def survey_region(root: Path = ROOT, map_rel: str = SURVEY_MAP) -> tuple[Any, dict[str, str]]:
+    """The re-run map's region (`combined_base.load_region`, at the raw sha256 its own manifest records) and its
+    citation."""
+    from extended import combined_base as CBS
+
+    p = Path(root) / map_rel
+    sha = str(json.loads(Path(str(p) + ".manifest.json").read_text(encoding="utf-8"))["sha256"])
+    return CBS.load_region(p, sha), {"rule": S1_SURVEY_RULE, "map": map_rel, "map_sha256": sha}
+
+
+def at_survey_k(designs: Mapping[str, Mapping[str, Any]], region: Any) -> dict[str, dict[str, Any]]:
+    """Every design with each on slot's S1 at the survey's k (`combined_base.s1_stop`); refused where the map holds an
+    on slot's session off."""
+    from extended import combined_base as CBS
+
+    out = {}
+    for name, d in designs.items():
+        e = dict(d)
+        for s in SLOTS:
+            if e.get(f"{s}.0.on") != "on":
+                continue
+            k = CBS.s1_stop(region, s)
+            if k is None:
+                raise PilotRefused(f"REFUSED: cell {name} has {s} on, which the re-run map holds off (no feasible k)")
+            e[f"{s}.0.S1"] = float(k)
+        out[name] = e
+    return out
+
+
 def differences(control: Mapping[str, Any], design: Mapping[str, Any]) -> list[str]:
     """The keys where `design` is not the control (added, dropped or changed), sorted."""
     keys = set(control) | set(design)
@@ -343,7 +386,7 @@ ROWS_ALLOWED: tuple[tuple[str, str, frozenset[str]], ...] = (
 PLAN_KEYS = frozenset({"cells", "baselines", "start_stride", "units", "expected_wall_s", "wall_limit_s"})
 PLAN_SIZE_KEYS = frozenset({"seeds", "starts", "units"})
 PARAMS_ALLOWED = frozenset({"task", "draft", "control_source", "control_design_id", "cells", "stride", "result", "plan",
-                            "timers", "timers_missing"})
+                            "timers", "timers_missing", "s1"})
 
 
 def row_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -518,8 +561,8 @@ def calendar_dates(root: Path = ROOT) -> list[str]:
         return [r["date"] for r in csv.DictReader(fh)]
 
 
-def preflight(root: Path = ROOT, result: str = RESULT, stride: int = STRIDE, cells: Sequence[str] = CELLS
-              ) -> dict[str, Any]:
+def preflight(root: Path = ROOT, result: str = RESULT, stride: int = STRIDE, cells: Sequence[str] = CELLS,
+              s1_at_survey_k: bool = False) -> dict[str, Any]:
     """Every refusal that needs no bar read, in order: the result not yet written, the bars linked, the draft's block,
     every timed part present, S1 supplied, the stop reference present, r10's manifest and rates, each cell's design on
     the route's space with its job built and its lever in it (`lever_problems`), the inputs on disk. Prints nothing;
@@ -578,6 +621,8 @@ def preflight(root: Path = ROOT, result: str = RESULT, stride: int = STRIDE, cel
         control = control_design(root)
         rspace = SP.route_space(SLOTS)
         designs = cell_designs(control, rspace, cells)
+        if s1_at_survey_k:
+            designs = at_survey_k(designs, survey_region(root)[0])
         parts = b["parts"]
         side_rules = dict(parts["runner"]["params"]["side_rules"])
         params = {"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}}
@@ -620,11 +665,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="every S-th start of the search years (64, r10's strided starts; a larger one only to bound "
                          "the pilot's own time)")
     ap.add_argument("--cells", default=",".join(CELLS), help="the cells to time, in order (default all)")
+    ap.add_argument("--s1-at-survey-k", action="store_true",
+                    help="every on slot's S1 at the combined survey's declared k (Q-300 item 4; the module docstring)")
     a = ap.parse_args(argv)
     if a.stride < 1:
         ap.error("--stride is at least 1")
     cells = tuple(c for c in a.cells.split(",") if c)
-    pf = preflight(result=a.result, stride=a.stride, cells=cells)
+    pf = preflight(result=a.result, stride=a.stride, cells=cells, s1_at_survey_k=a.s1_at_survey_k)
     print(json.dumps(pf, sort_keys=True, default=str), flush=True)
     if a.preflight or not pf["holds"]:
         return 0 if pf["holds"] else 1
@@ -647,6 +694,10 @@ def main(argv: list[str] | None = None) -> int:
     from extended import survey_parts as SP
 
     designs = cell_designs(control, SP.route_space(SLOTS), cells)
+    s1_cite = None
+    if a.s1_at_survey_k:
+        region, s1_cite = survey_region()
+        designs = at_survey_k(designs, region)
     runner = pilot_runner_class()(coin_role=SVS.PILOT_ROLE, side_rules=dict(b["parts"]["runner"]["params"]["side_rules"]),
                                   source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}})
     seed, _ = SVS.pilot_coin()
@@ -690,9 +741,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     params = {"task": TASK, "draft": FP.DRAFT, "control_source": R10_MANIFEST,
               "control_design_id": SS.design_id(control),
-              "cells": {c: {"design_id": SS.design_id(d), "changes": CHANGES[c]} for c, d in designs.items()},
+              "cells": {c: {"design_id": SS.design_id(d),
+                            "changes": CHANGES[c] + (f"; {S1_SURVEY_CHANGE}" if s1_cite else "")}
+                        for c, d in designs.items()},
               "stride": int(a.stride), "result": a.result, "plan": info, "timers": timers.wrapped,
               "timers_missing": timers.missing}
+    if s1_cite is not None:
+        params["s1"] = s1_cite
     bad = param_problems(params)
     if bad:
         print(json.dumps({"refused": "REFUSED: parameters outside the closed list", "keys": bad[:20]}), flush=True)
