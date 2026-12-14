@@ -874,9 +874,11 @@ data not yet read (a purchase or the operator's setup).
   figure here and below is recomputed by the same formulas, the staged fallback's rule applied to those totals.
   **A bound and an estimate:** the rates are one pilot design's (three sessions on,
   one w, no election, no A17, no `rl3`), and every cell here is a five-session cell with new levers -- so the
-  projection is an estimate until Q-297a's rows are in (below). The survey runs in clean parts split by disjoint start
-  ranges, each within the house's 8-hour cap at 2 workers (E-287, E-288 (3)); the worker count is E-320 (4)'s on the
-  measured peak a worker (r10's `machine` rows), 2 while unmeasured.
+  projection is an estimate until Q-297a's rows are in (below). The survey runs as one clean run at the worker count
+  `survey_parallel.WORKERS_ENV` sets (Q-299: `combined_engine.CachedReader`, the reader's calls computed ahead in
+  workers and journaled, byte-identical at any count, one worker the serial run at T(1)), resumed after a kill from
+  its checkpoint (`survey_parallel.RESUME_ENV`); the worker count is E-320 (4)'s on the measured peak a worker (r10's
+  `machine` rows), 2 while unmeasured, the survey's own process holding one world beside its workers.
 - **Q-297a's measured costs, filled by the rule below** (Q-297a's re-run `q297_pilot_cost_r2`,
   `results/q297_pilot_cost_r2.csv`, raw sha256 `e5d07eb5ce0178289f5f781e46e46022d9b7ad1120d0c5c7f74f2ca41c183201`,
   E-411; every figure here computed from that file and r10's by `tests/test_combined_survey_draft.py` (`_filled_rates`,
