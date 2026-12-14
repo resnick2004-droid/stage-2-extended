@@ -928,10 +928,10 @@ data not yet read (a purchase or the operator's setup).
   finalist's. The build prints both MDEs and the keep rule's power at sigma = 1 and at H4-B's search-year sigma
   (W42-R2's `power`) from the pinned calendar's E_h counts at these strides, beside delta\*.
 
-- **The run spec** (E-414 (2)): the values of sections 3, 6 and 12 above, transcribed into the form the driver reads,
-  nothing decided here; each seed by its role's name (section 12); the build-bound values (the hashes, the rows, the
-  parts) are the driver's, bound at the pin and never typed here; `tests/test_combined_survey.py` holds every value to
-  the prose.
+- **The run spec** (E-414 (2)): the values of sections 3, 5 (the pair cap), 6 and 12 above, transcribed into the form
+  the driver reads, nothing decided here; each seed by its role's name (section 12); the build-bound values (the
+  hashes, the rows, the parts) are the driver's, bound at the pin and never typed here; `tests/test_combined_survey.py`
+  holds every value to the prose.
 
 ```survey-spec
 {
@@ -952,6 +952,7 @@ data not yet read (a purchase or the operator's setup).
   "protocol": {"measure": "composite", "blocks": [["2020-01-02", "2023-12-29"]],
                "seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "horizon": 0, "start_stride": 5, "start_offset": 0},
   "objective": {"rule_id": "W42-R2"},
+  "gate": {"pair_cap": 0.05},
   "baselines": {"names": ["naive_coin", "p14", "p15", "p16", "p14e", "p16e"],
                 "comparison_sets": {"off": ["naive_coin", "p14", "p15", "p16"],
                                     "elected": ["naive_coin", "p14", "p15", "p16", "p14e", "p16e"]}},

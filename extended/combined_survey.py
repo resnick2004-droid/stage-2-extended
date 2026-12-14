@@ -9,8 +9,10 @@
 repository's modules -- the grid (`combined_space`: S3, the archetypes with `table` read from the registered plan, A14,
 the A15/A17 settings, the control cell), the sizes (`combined_seeds`: the screen's, the deciding size's and the
 re-read's indices and strides, the plateau's first 16), the seeds by role name (`combined_seeds.ledger_label`, never a
-literal), the one real block (`combined_reading.REAL_BLOCK`), the comparison sets, F1 and F2, the probes' order;
-anything else refused. The build-bound values (hashes, rows, parts) are never in the block.
+literal), the one real block (`combined_reading.REAL_BLOCK`), the comparison sets, F1 and F2, the probes' order, **the
+gate's pair cap** (`PAIR_CAP`, section 5's pair rule: "capped at 5 % of each resting component's fills",
+`PAIR_CAP_PHRASE`, held to the prose by the test; `survey_parts.make_gate(pair_cap=)` reads it); anything else
+refused. The build-bound values (hashes, rows, parts) are never in the block.
 
 **The procedure** (section 6, in order; `run_procedure`): refused without a go row and on any start from 2024-01-02; (1)
 **the screen**: every grid cell (48, in the declared order) and every baseline at the screen size; a cell refused by a
@@ -31,8 +33,10 @@ neighbour is refused or inert); the categorical neighbours and **the equal-winni
 (`equal_winning_day_pair`) beside, from the screen's readings); (7) **the probes** on each finalist (`adopt_probe`:
 `rl3` first, then L = 3 against 5, then L = 2 against the adopted one; under F2 on the deciding size's indices; adopted
 on the paired difference above delta* with its one-sided check above zero at `RESOLVE_Z`, every limit inside, the
-floors, each baseline of the set beaten); at most 2 finalists. Nothing here reads a bar or an outcome file: a reader
-hands it readings, and the tests' reader is synthetic.
+floors, each baseline of the set beaten); at most 2 finalists; then **the flatten-at-window stress** on each finalist
+(item 12, section 6 (b): `reader.flatten_stress`, read once at the deciding size, **beside only** -- recorded on the
+finalist, never a refusal, a rank or a keep). Nothing here reads a bar or an outcome file: a reader hands it readings,
+and the tests' reader is synthetic.
 """
 from __future__ import annotations
 
@@ -50,8 +54,12 @@ from extended import combined_space as CSP
 
 TASK = "Q-297b"
 SPEC_FENCE = re.compile(rb"^```survey-spec[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
-SPEC_KEYS = ("prereg_id", "survey", "grid", "screen", "rounds", "protocol", "objective", "baselines", "finalists",
-             "no_harm", "plateau", "fallback", "probes")
+SPEC_KEYS = ("prereg_id", "survey", "grid", "screen", "rounds", "protocol", "objective", "gate", "baselines",
+             "finalists", "no_harm", "plateau", "fallback", "probes")
+#: section 5's pair rule (F-13 section 5's, unchanged): the touched pairs' share, a gate key, capped per resting
+#: component's fills; the phrase the test holds the spec's value to
+PAIR_CAP = 0.05
+PAIR_CAP_PHRASE = "capped at 5 % of each resting component's fills"
 REGISTERED = ("naive_coin", "p14", "p15", "p16")
 MATCHED = ("p14e", "p16e")
 BASELINES = REGISTERED + MATCHED
@@ -87,6 +95,7 @@ class CombinedSpec:
     probes: tuple[str, ...]
     latencies: tuple[int, ...]
     blocks: tuple[tuple[str, str], ...]
+    pair_cap: float = PAIR_CAP
 
 
 def _block(raw: bytes | str) -> dict[str, Any]:
@@ -142,6 +151,10 @@ def spec_problems(s: Mapping[str, Any]) -> list[str]:
         bad.append(f"protocol {pr!r}")
     if s["objective"] != {"rule_id": "W42-R2"}:
         bad.append(f"objective {s['objective']!r}")
+    gt = s["gate"]
+    if not isinstance(gt, dict) or set(gt) != {"pair_cap"} or isinstance(gt.get("pair_cap"), bool) or \
+            not isinstance(gt.get("pair_cap"), (int, float)) or float(gt["pair_cap"]) != PAIR_CAP:
+        bad.append(f"gate {gt!r}, declared {{'pair_cap': {PAIR_CAP}}}")
     bl = s["baselines"]
     if bl.get("names") != list(BASELINES) or {k: tuple(v) for k, v in bl.get("comparison_sets", {}).items()} != \
             COMPARISON_SETS:
@@ -178,7 +191,7 @@ def load_spec(raw: bytes | str) -> CombinedSpec:
                         plateau_seeds=CSS.plateau_range(),
                         ledger_seeds={r: CSS.ledger_label(r) for r in CSS.LEDGER_LABELS},
                         comparison_sets=dict(COMPARISON_SETS), f1=True, f2=True, probes=PROBE_ORDER, latencies=(3, 2),
-                        blocks=(CR.REAL_BLOCK,))
+                        blocks=(CR.REAL_BLOCK,), pair_cap=float(s["gate"]["pair_cap"]))
 
 
 # ------------------------------------------------------------------------------------------------ the readings
@@ -549,13 +562,23 @@ def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Map
             if ok_l:                                   # L = 3 against 5, then L = 2 against the adopted one
                 adopted_l, ref = lat, p
         f["carries"] = {"T1_ny_am": adopted_t1, "L": adopted_l}
+    # (b) the flatten-at-window stress on each finalist: beside only (section 6 (b), item 12)
+    for f in finalists:
+        c = f["cell"]
+        fs = getattr(reader, "flatten_stress", None)
+        if fs is None:
+            f["flatten_stress"] = "not read: the reader has no flatten stress"
+        else:
+            f["flatten_stress"] = fs(c)
+            log.append(("flatten_stress", cell_id(c)))
         f["cell"] = cell_id(c)
     counts["finalists"] = len(finalists)
     return Outcome(finalists, None, log, counts, beside)
 
 
-__all__ = ["TASK", "SPEC_KEYS", "REGISTERED", "MATCHED", "BASELINES", "COMPARISON_SETS", "CONTROL_KEYS", "PROMOTE",
-           "CANDIDATES", "MAX_FINALISTS", "PROBE_ORDER", "HELD_OUT_FROM", "EXIT_B", "EVERY_FAILED",
+__all__ = ["TASK", "SPEC_KEYS", "PAIR_CAP", "PAIR_CAP_PHRASE", "REGISTERED", "MATCHED", "BASELINES",
+           "COMPARISON_SETS", "CONTROL_KEYS", "PROMOTE", "CANDIDATES", "MAX_FINALISTS", "PROBE_ORDER", "HELD_OUT_FROM",
+           "EXIT_B", "EVERY_FAILED",
            "CombinedRefused", "CombinedSpec", "spec_problems", "load_spec", "Reading", "limits_inside",
            "passes_floors", "paired", "cell_id", "comparison_set", "control_reproduces", "best_baseline_check",
            "promote", "candidates", "beats", "s3_neighbours", "categorical_neighbours", "equal_winning_day_pair",

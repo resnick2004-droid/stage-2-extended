@@ -485,11 +485,13 @@ def kept(lanes: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> list[dict[s
 # ------------------------------------------------------------------------------------------------ the arms
 
 
-def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World, protocol: Any
+def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World, protocol: Any,
+               busy_out: dict | None = None
                ) -> tuple[dict[str, np.ndarray], dict[str, list[Any]], dict[str, Any] | None]:
     """The design's arm (every key W42-R2 reads and the gate's), its positions per (start, seed) path, and its
     major-news report (`survey_parts.news_report`, None on a synthetic world without a calendar), each start's lanes
-    through `survey_runner.run_unit` -- the race, the deciding `off` arm."""
+    through `survey_runner.run_unit` -- the race, the deciding `off` arm. **Q-297b item 13:** with `busy_out` (a dict),
+    the race router's D-429 count over every path filled into it (`busy_add`); without it nothing changes."""
     from extended import survey_parts as SP
 
     check_news(world)
@@ -521,6 +523,8 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
                     raise ReadingRefused(f"REFUSED (the major-news floor): {e}") from e
         if news is not None:                        # Q-297b item 7: M3's stand-asides beside the count
             m3_add(news, run.records.paths)
+        if busy_out is not None:                    # Q-297b item 13: skipped while busy, beside
+            busy_add(busy_out, run.records.paths)
         per.append(kept(lanes, keys))               # Q-264 round 9 (2): the ledgers released with the start
         del run, lanes
     arm = matrices(per, keys)
@@ -533,6 +537,32 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
     if missing:
         raise ReadingRefused(f"REFUSED: the design's arm lacks the gate's keys {missing}")
     return arm, pos, news
+
+
+#: Q-297b item 13: the keys `busy_add` fills -- the D-429 count summed over the paths that carry it, the paths read,
+#: and the paths that carry none (a path not replayed by `survey_replay.replay`); never a zero for a missing count
+BUSY_KEYS = ("skipped_busy", "paths", "paths_unsurfaced")
+
+
+def busy_of(path: Any) -> int | None:
+    """A path's race router D-429 count (`survey_replay.publish_busy`), None where the path carries none."""
+    from extended import survey_replay as SRP
+
+    v = getattr(path, SRP.BUSY_ATTR, None)
+    return None if v is None else int(v)
+
+
+def busy_add(out: dict, paths: Sequence[Any]) -> None:
+    """Q-297b item 13 (E-409 (3)): the paths' D-429 counts added into `out` under `BUSY_KEYS`."""
+    for k in BUSY_KEYS:
+        out.setdefault(k, 0)
+    for p in paths:
+        n = busy_of(p)
+        out["paths"] += 1
+        if n is None:
+            out["paths_unsurfaced"] += 1
+        else:
+            out["skipped_busy"] += n
 
 
 def m3_add(report: dict, paths: Sequence[Any]) -> None:
@@ -637,12 +667,13 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
 
 
 def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int], *, world: World,
-                 news_out: dict | None = None) -> dict[str, np.ndarray]:
+                 news_out: dict | None = None, busy_out: dict | None = None) -> dict[str, np.ndarray]:
     """One baseline's arm: its registered job through the baseline mode's race (`survey_replay.simulate`, every
     lever off), at the causal threshold of its own declared rule (`survey_runner.arm_min_rpc`), on the design's
     units and coin field. **Q-297b item 7** (E-411 (5)): with `news_out` (a dict), the major-news floor's count on
     every path of the arm, as `design_arm` counts the design's (`survey_parts.news_report`, `news_log`), filled into
-    it; the world's calendar is then required (the floor is never skipped)."""
+    it; the world's calendar is then required (the floor is never skipped). **Q-297b item 13:** with `busy_out`, the
+    race router's D-429 count over every path filled into it (`busy_add`)."""
     from extended import survey_parts as SP
     from extended import survey_replay as SRP
 
@@ -680,6 +711,8 @@ def baseline_arm(job: BaselineJob, starts: Sequence[Start], seeds: Sequence[int]
                 except SP.NewsRefused as e:
                     raise ReadingRefused(f"REFUSED (the major-news floor, baseline {job.name}): {e}") from e
             m3_add(rep, rec.paths)
+        if busy_out is not None:                    # Q-297b item 13: skipped while busy, beside
+            busy_add(busy_out, rec.paths)
         per.append(kept(lanes, keys))               # Q-264 round 9 (2)
         del rec, lanes
     if rep is not None:
@@ -744,8 +777,10 @@ def prepared(runner: Any, schedule: Mapping[str, Any]) -> Any:
     return runner._prepared.get(design_id(schedule), make)
 
 
-def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, deferred: bool) -> Any:
-    """`survey.RunOutput` of the design's arm alone, its real path `Deferred` (or computed, `deferred` False)."""
+def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, deferred: bool,
+                  busy_out: dict | None = None) -> Any:
+    """`survey.RunOutput` of the design's arm alone, its real path `Deferred` (or computed, `deferred` False);
+    `busy_out` (Q-297b item 13) as `design_arm` takes it."""
     from extended import survey as SV
 
     check_protocol(protocol)
@@ -754,7 +789,7 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
     prep = prepared(runner, schedule)
     starts = starts_of(prep.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
-    arm, pos, news = design_arm(prep, starts, seeds, world=w, protocol=protocol)
+    arm, pos, news = design_arm(prep, starts, seeds, world=w, protocol=protocol, busy_out=busy_out)
     h = SCR.table_hash(prep.table)
     del prep                            # a deferred real path holds the schedule, never the prepared table (memory)
 
@@ -992,7 +1027,7 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE, *, coin
 
 __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "MATCHED_BASELINES", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
-           "max_size_micros", "news_log", "M3_COUNT", "m3_add", "Start", "starts_of", "calendar_set",
+           "max_size_micros", "news_log", "M3_COUNT", "m3_add", "BUSY_KEYS", "busy_of", "busy_add", "Start", "starts_of", "calendar_set",
            "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",

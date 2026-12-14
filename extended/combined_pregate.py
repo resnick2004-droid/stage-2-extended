@@ -18,13 +18,16 @@ highest deciding-size composite among the registered four (ties by name); it sit
 estimate, else `PreGateExitB` -- the search closes by exit (B), its k unspent, before the go row (E-015). P-14e's and
 P-16e's limits are printed beside; what the check does not cover (P-14e or P-16e the best of six) is stated beside it
 (`NOT_COVERED`, the red team's n-6). **The rows** (`rows`): per baseline its composite (mean and standard error over
-the seeds), each limit's value, bound, direction and inside; the run's script writes them with a sidecar
+the seeds), **its composite seed by seed** (`composite_seed[j]`, Q-297b part 2b: so the survey's run reads the reading
+back, `from_rows`, and holds its own deciding-size reading equal to it byte for byte, section 6's recompute), each
+limit's value, bound, direction and inside; the run's script writes them with a sidecar
 (`scripts/combined_pregate.py`). Nothing here writes a file or reads a bar; the reader's world is the lead's clean
 run's.
 """
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -39,6 +42,9 @@ NOT_COVERED = ("E-015's check covers the best of the registered four; if P-14e o
                "sits outside a limit, an elected design equal to it cannot pass -- a loss of power for the elected "
                "half, never a false pass (the red team's n-6; E-412 (5))")
 ROW_KEYS = ("baseline", "measure", "value", "bound", "direction", "inside")
+#: Q-297b part 2b: the per-seed composite rows' measure, `composite_seed[j]` for the j-th seed index of the protocol
+SEED_MEASURE = "composite_seed"
+_SEED_ROW = re.compile(r"composite_seed\[(\d+)\]")
 
 
 class PreGateExitB(RuntimeError):
@@ -98,11 +104,45 @@ def rows(got: Mapping[str, CV.Reading]) -> list[dict[str, Any]]:
                     "direction": "", "inside": True})
         out.append({"baseline": b, "measure": "composite_se", "value": se, "bound": float("nan"), "direction": "",
                     "inside": True})
+        for j, x in enumerate(c.tolist()):                # Q-297b part 2b: the reading, seed by seed
+            out.append({"baseline": b, "measure": f"{SEED_MEASURE}[{j}]", "value": float(x), "bound": float("nan"),
+                        "direction": "", "inside": True})
         for name, (v, bd, d) in sorted(r.limits.items()):
             out.append({"baseline": b, "measure": name, "value": float(v), "bound": float(bd), "direction": d,
                         "inside": bool(v <= bd if d == "<=" else v >= bd)})
     return out
 
 
-__all__ = ["TASK", "SIZE", "NOT_COVERED", "ROW_KEYS", "PreGateExitB", "PreGateRefused", "protocol", "read", "readings",
-           "check", "rows"]
+def from_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, CV.Reading]:
+    """Q-297b part 2b: the pre-gate reading read back from its rows (`rows`' own form, as the result file holds them):
+    {baseline: Reading} with each composite seed by seed in order and each limit's (value, bound, direction); refused
+    on a baseline missing, a seed row missing or doubled, or a non-finite composite."""
+    seeds: dict[str, dict[int, float]] = {}
+    lims: dict[str, dict[str, tuple[float, float, str]]] = {}
+    for r in rows:
+        b, m = str(r["baseline"]), str(r["measure"])
+        hit = _SEED_ROW.fullmatch(m)
+        if hit:
+            j = int(hit.group(1))
+            if j in seeds.setdefault(b, {}):
+                raise PreGateRefused(f"REFUSED (Q-297b part 2b): {b}'s seed row {j} is doubled")
+            seeds[b][j] = float(r["value"])
+        elif m not in ("composite", "composite_se"):
+            lims.setdefault(b, {})[m] = (float(r["value"]), float(r["bound"]), str(r["direction"]))
+    if tuple(sorted(seeds)) != tuple(sorted(CV.BASELINES)):
+        raise PreGateRefused(f"REFUSED (Q-297b part 2b): the pre-gate rows hold the baselines {sorted(seeds)}, not "
+                             f"{sorted(CV.BASELINES)}")
+    out = {}
+    for b in CV.BASELINES:
+        idx = sorted(seeds[b])
+        if idx != list(range(len(idx))) or not idx:
+            raise PreGateRefused(f"REFUSED (Q-297b part 2b): {b}'s seed rows are {idx[:5]}..., not 0 to n - 1")
+        c = np.asarray([seeds[b][j] for j in idx], dtype=float)
+        if not np.isfinite(c).all():
+            raise PreGateRefused(f"REFUSED (Q-297b part 2b): {b}'s composite is not finite")
+        out[b] = CV.Reading(b, c, lims.get(b, {}), {})
+    return out
+
+
+__all__ = ["TASK", "SIZE", "NOT_COVERED", "ROW_KEYS", "SEED_MEASURE", "PreGateExitB", "PreGateRefused", "protocol",
+           "read", "readings", "check", "rows", "from_rows"]

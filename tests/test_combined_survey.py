@@ -60,6 +60,7 @@ def _prose_values(text: str) -> dict:
             "probes": "L = 3 against L = 5, then L = 2 against the adopted one" in flat,
             "z": "z = `wave42.RESOLVE_Z`" in flat,
             "n": "**3 x 4 x 2 x 2 = 48**" in flat,
+            "pair_cap": CV.PAIR_CAP_PHRASE in flat and CV.PAIR_CAP_PHRASE.startswith(f"capped at {CV.PAIR_CAP * 100:g} %"),
             "block": "2023-12-29" in flat and "2020-01-02" in flat}
 
 
@@ -74,6 +75,7 @@ def test_each_spec_value_is_the_proses():
     assert b["finalists"]["reread_seeds"] == list(range(16, 80)) and b["plateau"]["seeds"] == list(range(16, 32))
     assert b["grid"]["control"] == {"S3": 2000, "S2": "table", "A14": "off", "A15_A17": 1}
     assert b["fallback"] == {"F1": True, "F2": True} and b["survey"]["n"] == 48
+    assert b["gate"] == {"pair_cap": CV.PAIR_CAP} and CV.load_spec(DRAFT.read_bytes()).pair_cap == 0.05
     # no seed literal: every seed a role's name of section 12
     for k in ("survey", "rounds", "plateau"):
         assert isinstance(b[k]["seed"], str) and b[k]["seed"].startswith("combined_")
@@ -99,6 +101,8 @@ def _planted(path: tuple, value) -> dict:
     (("survey", "seed"), "a_seed_literal"),          # a seed is named by its role, never a number
     (("protocol", "blocks"), [["2020-01-02", "2024-06-28"]]),
     (("grid", "control", "S3"), 1500),
+    (("gate", "pair_cap"), 0.1),                      # the pair rule's cap is section 5's 5 %
+    (("gate", "pair_cap"), True),
 ])
 def test_a_planted_spec_value_is_refused(path, value):
     assert CV.spec_problems(_planted(path, value)) != []
@@ -198,6 +202,25 @@ def test_the_procedure_finds_a_planted_winner_in_order(spec):
     assert [c for c in r.calls if c[0] == "baselines"] == [("baselines", "screen"), ("baselines", "deciding"),
                                                           ("baselines", "reread")]
     assert [c[1] for c in r.calls[:48]] == [CV.cell_id(c) for c in CSP.cells()]     # the declared order
+
+
+class _Stressed(Synthetic):
+    """The synthetic reader with a flatten stress whose composite is far below every arm's (planted)."""
+
+    def flatten_stress(self, c):
+        self.calls.append(("flatten_stress", CV.cell_id(c)))
+        return {"arm": "flatten_stress", "deciding": False, "composite": -9.0}
+
+
+def test_the_flatten_stress_is_read_on_each_finalist_beside_only(spec):
+    plain = _run(Synthetic(spec, levels=_flat_levels()), spec, go_row="E-999")
+    r = _Stressed(spec, levels=_flat_levels())
+    out = _run(r, spec, go_row="E-999")
+    assert [f["cell"] for f in out.finalists] == [f["cell"] for f in plain.finalists] and out.counts == plain.counts
+    st = [c for c in r.calls if c[0] == "flatten_stress"]
+    assert st == [("flatten_stress", f["cell"]) for f in out.finalists] and r.calls[-len(st):] == st   # read last
+    assert all(f["flatten_stress"]["deciding"] is False for f in out.finalists)       # a -9 composite keeps them
+    assert all(f["flatten_stress"].startswith("not read") for f in plain.finalists)
 
 
 def test_e015_exits_before_any_promoted_cell_is_read(spec):

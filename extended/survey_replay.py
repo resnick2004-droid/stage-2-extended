@@ -635,6 +635,26 @@ def check_vacuous(sd: Any, log: Sequence[Any] | None) -> None:
                             "logged a trade")
 
 
+#: Q-297b item 13 (E-409 (3)): the attribute a replayed path carries its race router's D-429 count under -- the offers
+#: the strict rule skipped while an account held a position (`shared_days.TradeRouter.skipped_busy`). Written onto the
+#: path object beside its records, never into them (`three_way_baseline.BaselineRecords`, the published counts): no
+#: record, count or registered identity's output changes; `survey_reading.busy_of` reads it
+BUSY_ATTR = "router_skipped_busy"
+
+
+def publish_busy(path: Any, sd: Any) -> int | None:
+    """The replay's router's D-429 count written onto `path` (`BUSY_ATTR`, past any frozen dataclass's guard); None,
+    and nothing written, where the draws hold no router count or the path takes no attribute."""
+    n = getattr(getattr(sd, "router", None), "skipped_busy", None)
+    if n is None or isinstance(n, bool) or int(n) != n:
+        return None
+    try:
+        object.__setattr__(path, BUSY_ATTR, int(n))
+    except (AttributeError, TypeError):
+        return None
+    return int(n)
+
+
 def draws_for_window(blocks: Sequence[Any], args: Mapping[str, Any]) -> tuple[Any, bool]:
     """(the vendored `SharedDayDraws` over one replay window, as-happened, on the job's draws through `window_draws`;
     whether the window's timed switches were lifted)."""
@@ -719,6 +739,7 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
                                   **kw, levers=lv)
     got = LP.take_published()
+    publish_busy(p, sd)                                  # Q-297b item 13: the router's D-429 count beside the path
     if m3 is not None:                                   # Q-297b item 7: M3's stand-asides, counted by reason
         m3.publish(p, m3_draws, got)
     if lifted:
@@ -756,4 +777,4 @@ __all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "STATE_FIRM", "
            "A5_MODE", "KINDS", "one_cell", "StateTerms", "StateSizing", "state_sizing", "check_state_sizing", "state_level",
            "StateSizedDraw", "base_draw", "check_election", "DLL_EPS", "levers_of", "policy_rrs", "causal_offered",
            "check_offered", "check_shared", "VENDORED_D318", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate",
-           "TIMED_SWITCHES", "window_draws", "check_vacuous", "draws_for_window"]
+           "TIMED_SWITCHES", "window_draws", "check_vacuous", "draws_for_window", "BUSY_ATTR", "publish_busy"]

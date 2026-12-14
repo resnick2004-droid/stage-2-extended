@@ -41,6 +41,15 @@ under the registered rule; E-321 rulings 1 and 2: the engine's own routing and t
 A lookup the user follows by the account's state (its kind, its balance at the session's start, its room), **never a
 fixed size**. No daily-loss-limit state (E-315 (4): the election is not modelled, A14 dropped).
 
+**Q-297b part 2b (the combined survey):** **a paid account's sizing** (S4's paid read, `survey_parts.PAID_KEY`) is
+stated as the registered table's paid branch (`PaidTable`, read from the job's own policy: its tiers on the account's
+state at the session's start -- balance, cushion, request day, winning days, line gap -- each leaf's dollars and trade
+limit, its R the after's w), the lookup the vendored `Tiers.decide`'s rule (the last tier whose threshold is at or
+below the state); **A17's state rule** is stated by the job's own `survey_replay.StateSizing` (its rule's words and
+each kind's goal and start room; the trade's risk its `risk`, the engine's function). The page states both; **the
+refusing log check does not read them** -- its records hold neither a paid account's state nor the balance at a sized
+call -- so `log_problems` refuses a playbook carrying either, by name, rather than check it partly.
+
 **Every lever's value** (E-321 ruling 3, the red team's B-2): the page prints each searched, held and declared lever
 as `<lever> = <value>: <what the user does>`, every value read from the job (its protocol, path arguments and lever
 options), each component's parameters (RL3's level kind and cutoff) and T6's limit life; `lever_lines` is the list a
@@ -107,6 +116,69 @@ class StopRule:
         return s, ""
 
 
+#: the paid table's state variables in the user's words (the vendored `risk_policy.VARIABLES`)
+PAID_WORDS = {"balance": "the balance", "cushion": "the room above the floor", "cushion_frac": "the room's share",
+              "days_in_state": "the days since the first payout", "win_days": "the winning days toward the next payout",
+              "line_gap": "the profit since the last payout", "request_day": "the payout request day (1 on the session "
+                                                                           "after a request)"}
+_MONEY = ("balance", "cushion", "line_gap")
+
+
+def _paid_at(v: float, on: str) -> str:
+    if on in _MONEY:
+        return ("-" if v < 0 else "") + f"${abs(v):,.2f}".replace(".00", "")
+    return f"{v:g}"
+
+
+@dataclass(frozen=True)
+class PaidTable:
+    """Q-297b part 2b: a paid account's sizing as the page states it -- the registered table's paid branch (`root`,
+    the vendored node the job's policy holds; `policy_id` its registered id; `w` the R every leaf reads)."""
+
+    policy_id: str
+    root: Any
+    w: float
+
+    def leaf(self, state: Mapping[str, float]) -> tuple[float, int | None]:
+        """(dollars at the stop, trades a session; 0 none) at the account's state: in each tier table the last tier
+        whose threshold is at or below the state's value (the vendored `Tiers.decide`'s rule)."""
+        node = self.root
+        while hasattr(node, "tiers"):
+            v = float(state[node.on])
+            chosen = node.tiers[0][1]
+            for f, child in node.tiers:
+                if v >= float(f):
+                    chosen = child
+            node = chosen
+        return float(node.risk), (None if node.max_trades is None else int(node.max_trades))
+
+    def _lines(self, node: Any) -> list[str]:
+        if not hasattr(node, "tiers"):
+            mt = node.max_trades
+            if mt == 0:
+                return ["no trade"]
+            return [f"{float(node.risk):g} dollars at the stop" + ("" if mt is None else f", at most {int(mt)} "
+                                                                    f"trade{'s' if int(mt) != 1 else ''}")]
+        kids: list[tuple[float, list[str]]] = []
+        for f, child in node.tiers:
+            r = self._lines(child)
+            if not kids or kids[-1][1] != r:            # equal neighbours read one leaf: one range
+                kids.append((float(f), r))
+        if len(kids) == 1:
+            return kids[0][1]
+        out = []
+        for i, (f, r) in enumerate(kids):
+            word = PAID_WORDS.get(node.on, node.on)
+            head = f"{word} below {_paid_at(kids[1][0], node.on)}" if i == 0 else \
+                f"{word} from {_paid_at(f, node.on)}"
+            out += [f"{head}: {r[0]}"] if len(r) == 1 else [f"{head}:"] + ["  " + x for x in r]
+        return out
+
+    def lines(self) -> list[str]:
+        """The table as the page prints it: nested ranges, equal neighbouring tiers merged."""
+        return self._lines(self.root)
+
+
 @dataclass(frozen=True)
 class SizeRule:
     """The evaluation's sizing, routing and end as the playbook states them (the registered rule's parameters and the
@@ -128,6 +200,18 @@ class SizeRule:
     #: Q-297b item 2: the DLL election's limit (None: none elected); the engine hands the room min(the room above the
     #: floor, the limit plus the day's net), which the page states
     elected_dll: float | None = None
+    #: Q-297b part 2b: a paid account's table (None: a paid account sizes as funded) and A17's state rule (the job's
+    #: `survey_replay.StateSizing`; None: none)
+    paid: PaidTable | None = None
+    state: Any = None
+
+    def state_risk(self, kind: str, r: float, *, balance: float, room: float, stop_ticks: int, rr: float) -> float:
+        """A17's dollars at the stop for the trade (the job's `StateSizing.risk`: balance above the start, room above
+        the floor, the trade's stop and R); `r` the mode's risk."""
+        if self.state is None:
+            raise PlaybookRefused("REFUSED: the design states no A17 rule")
+        return float(self.state.risk(kind, float(r), balance=float(balance), room=float(room),
+                                     stop_ticks=int(stop_ticks), rr=float(rr)))
 
     def risk_of(self, kind: str, session_balance: float) -> float:
         """The dollars at the stop the account asks at its state (S3; S4's opening or after, by the balance)."""
@@ -230,10 +314,9 @@ def size_rule(job: Any) -> SizeRule:
     headroom, stand-aside and room cap, and the design's causal threshold (each read from the job, never typed)."""
     rule = job.args["draws"]["sizing"]
     proto = job.args["draws"]["protocol"]
-    if job.args.get("state_sizing") is not None:     # Q-203b: the page's size rule states no A17 rule yet
-        raise PlaybookRefused("REFUSED (Q-203b): the playbook's size rule states the mode's risk only; a design with "
-                              f"A17 {job.args['state_sizing'].rule!r} sizes by its state, which the page does not "
-                              "state yet")
+    from extended import survey_replay as SRP
+
+    state = SRP.check_state_sizing(job.args.get("state_sizing"))   # Q-297b part 2b: A17 stated (no longer refused)
     if rule.stand_aside is None or rule.room_cap is None:
         raise PlaybookRefused("REFUSED: the job's sizing sets no stand-aside or no room cap (E-315 (3))")
     if rule.mode != "current_tier":
@@ -244,12 +327,10 @@ def size_rule(job: Any) -> SizeRule:
     from extended import survey_parts as SP
     from extended import survey_runner as RN
 
-    after = start = None
+    after = start = paid = None
     if str(getattr(job.args["path"]["risk_policy"], "id", "")).endswith(":s4"):    # Q-297b item 2: S4 by phase
-        if (getattr(job, "design", None) or {}).get(SP.PAID_KEY) is not None:
-            raise PlaybookRefused("REFUSED (Q-297b item 2): a paid account reads the registered table's leaf at its own "
-                                  "state, which the page's size rule does not state yet (the refusing log check holds "
-                                  "no paid state)")
+        if (getattr(job, "design", None) or {}).get(SP.PAID_KEY) is not None:     # part 2b: the paid table stated
+            paid = paid_table(job)
         after = float(job.design.get(SP.FUNDED_AFTER_KEY) or proto.funded_risk)
         start = float(SR.funded_start_balance(job.args["path"].get("funded_account_cls")))
     e = job.args.get("dll_election")
@@ -260,7 +341,35 @@ def size_rule(job: Any) -> SizeRule:
                     headroom=float(rule.headroom_frac),
                     stand_aside={k: (float(s), float(f)) for k, s, f in rule.stand_aside},
                     room_capped=tuple(rule.room_cap), mode=str(rule.mode), floor_rpc=float(job.min_rpc),
-                    funded_after=after, funded_start=start, elected_dll=None if e is None else float(e.dll))
+                    funded_after=after, funded_start=start, elected_dll=None if e is None else float(e.dll),
+                    paid=paid, state=state)
+
+
+def paid_table(job: Any) -> PaidTable:
+    """Q-297b part 2b: the paid branch of the job's own policy (`survey_runner.policy_for`'s `paid_node`: the
+    registered table's, each leaf's R the after's w), checked to be that: one R on every leaf, the route's after w."""
+    from extended import survey_runner as RN
+
+    root = getattr(job.args["path"]["risk_policy"].root, "paid", None)
+    if root is None:
+        raise PlaybookRefused("REFUSED (Q-297b part 2b): a paid read whose policy holds no paid branch")
+    rrs: set[float] = set()
+
+    def walk(node: Any) -> None:
+        if hasattr(node, "tiers"):
+            for _, child in node.tiers:
+                walk(child)
+        else:
+            if node.rr is None or node.abandon:
+                raise PlaybookRefused(f"REFUSED (Q-297b part 2b): the paid leaf {node.name!r} sets no R or abandons")
+            rrs.add(float(node.rr))
+    walk(root)
+    pw = getattr(getattr(job, "route", None), "phase_w", None)
+    want = None if pw is None else float(pw.funded_after)
+    if len(rrs) != 1 or (want is not None and rrs != {want}):
+        raise PlaybookRefused(f"REFUSED (Q-297b part 2b): the paid leaves read the R {sorted(rrs)}, not the after's w "
+                              f"{want}")
+    return PaidTable(RN.POLICY_ID, root, rrs.pop())
 
 
 def _num(x: Any) -> str:
@@ -339,8 +448,10 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
          f"at most {path['max_concurrent_accounts']} funded accounts at once"),
         ("A7", str(path["max_concurrent_combines"]),
          f"keep {path['max_concurrent_combines']} evaluations running: buy one each evening a slot is free, the cash, "
-         "the purchase budget (A11), the house rule (A10) and banking (A8) permitting; no cap on all accounts "
-         "together"),
+         "the purchase budget (A11), the house rule (A10) and banking (A8) permitting; "
+         + ("no cap on all accounts together" if path.get("max_total_accounts") is None else
+            f"at most {int(path['max_total_accounts'])} accounts live in all, evaluations and funded together "
+            "(the shared cap)")),
         ("A8", a8, {"on": "keep buying evaluations while a pass waits for a funded seat",
                     "off": "buy no evaluation while a pass waits for a funded seat"}[a8]),
         ("A10", a10, house[lv.house]),
@@ -446,6 +557,17 @@ def render(pb: Playbook) -> str:
         out.append(f"- {kind}: {risk} dollars / (stop ticks x {s.tick_value:g}), rounded down, at most "
                    f"{s.headroom:g} x {cap}{room}; stand aside when a micro risks under {sa[1]:g} dollars"
                    f"{'' if not sa or sa[0] == 0 else f' or the size carries under {sa[0]:g} of the risk'}.")
+    if s.state is not None:                          # Q-297b part 2b: A17, stated from the job's rule
+        from extended import survey_replay as SRP
+
+        out.append(f"- A17 = {s.state.rule}: in place of the dollars above, {SRP.STATE_TEXT[s.state.rule]}; "
+                   + "; ".join(f"{k}: goal {t.goal:g} above the start, room {t.start_room:g} at the mode's start"
+                               for k, t in sorted(s.state.terms.items())) + ".")
+    if s.paid is not None:                           # Q-297b part 2b: a paid account, the registered table
+        out.append(f"- paid (a funded account after its first payout): in place of the funded dollars, the registered "
+                   f"table's ({s.paid.policy_id}) at the account's state at the session's start, target {s.paid.w:g} x "
+                   "the stop; the same micros rule, caps and stand-aside as funded:")
+        out += [f"    {x}" for x in s.paid.lines()]
     out += ["", "Routing and the end:",
             "- Each trade goes to the account that has waited longest among those that can take it at their state at "
             "the session's start; an account that cannot take it passes it to the next and does not end.",
@@ -524,7 +646,14 @@ def log_problems(pb: Any, taken: Sequence[Mapping[str, Any]], table: Any, dates:
     """The refusing check (the module docstring): {"problems", "checked", "states", "counts"}. `decisions` are the
     engine's records of the run: `offers` (each `can_take`: kind, h, j, balance, floor, ok), `sessions` (each
     `out_of_room`: kind, balance, floor, out), `trades` (each sizing call with a trade: kind, h, j, session_balance,
-    room, contracts, why). `pb` may be a mutant writer with the same four methods."""
+    room, contracts, why). `pb` may be a mutant writer with the same four methods. **Q-297b part 2b:** a playbook
+    stating a paid table or an A17 rule is refused here by name (its records hold neither state), never checked in
+    part."""
+    size = getattr(pb, "size", None)
+    if getattr(size, "paid", None) is not None or getattr(size, "state", None) is not None:
+        raise PlaybookRefused("REFUSED (Q-297b part 2b): the log check's records hold no paid account's state and no "
+                              "balance at a sized call, so a page stating the paid table or an A17 rule is not "
+                              "checked decision by decision (page_problems holds its statement to the job)")
     rows = table_rows(table, dates)
     aux = table.aux
     problems: list[str] = []
@@ -637,6 +766,23 @@ def page_problems(pb: Playbook, job: Any, text: str) -> list[str]:
     if getattr(job.route, "one_band", False) and "(the one stop band, the same for every design of the family)" \
             not in text:
         out.append("the page does not state the one band")
+    if path.get("max_total_accounts") is not None and \
+            f"at most {int(path['max_total_accounts'])} accounts live in all" not in text:
+        out.append("the page lacks the shared cap of live accounts")
+    st = a.get("state_sizing")                       # Q-297b part 2b: A17 and the paid table, read again from the job
+    if st is not None:
+        from extended import survey_replay as SRP
+
+        for piece in [f"- A17 = {st.rule}: in place of the dollars above, {SRP.STATE_TEXT[st.rule]}"] + \
+                [f"{k}: goal {t.goal:g} above the start, room {t.start_room:g}" for k, t in st.terms.items()]:
+            if piece not in text:
+                out.append(f"the page lacks A17's '{piece}'")
+    if (getattr(job, "design", None) or {}).get(SP.PAID_KEY) is not None:
+        want_paid = paid_table(job)
+        head = f"the registered table's ({want_paid.policy_id}) at the account's state"
+        body = "\n".join(f"    {x}" for x in want_paid.lines())
+        if head not in text or f"target {want_paid.w:g} x" not in text or body not in text:
+            out.append("the page does not state the paid table as the job's policy holds it")
     if f"T6 = {int(T.LIMIT_WINDOW)}:" not in text:
         out.append("the page lacks T6")
     if f"under {_num(job.min_rpc)} dollars" not in text:
@@ -655,5 +801,6 @@ def page_problems(pb: Playbook, job: Any, text: str) -> list[str]:
 
 
 __all__ = ["TASK", "KINDS", "STATES", "STOOD_ASIDE", "UNSIZED", "TAKE", "PASS", "END", "TRADE", "PlaybookRefused",
+           "PAID_WORDS", "PaidTable", "paid_table",
            "StopRule", "SizeRule", "Component", "Playbook", "size_rule", "lever_lines", "write", "component_lines",
            "render", "table_rows", "state_of", "log_problems", "stop_problems", "page_problems"]

@@ -218,8 +218,8 @@ def test_the_scorer():
 
 
 class _Runner:
-    def __init__(self, starts=("2020-01-02",), arm=None):
-        self.starts, self.arm, self.calls = starts, arm, []
+    def __init__(self, starts=("2020-01-02",), arm=None, news=None):
+        self.starts, self.arm, self.calls, self.news = starts, arm, [], news
         self.world = SimpleNamespace(dates=("2020-01-02",))
 
     def design_run(self, schedule, protocol):
@@ -228,12 +228,16 @@ class _Runner:
         self.calls.append(protocol)
         return SV.RunOutput(starts=tuple(self.starts), arms={SV.DESIGN_ARM: self.arm}, real_path={},
                             side_source=SV.TRIGGER, positions={}, data={}, seeds=tuple(protocol.seeds),
-                            blocks=tuple(protocol.blocks), horizon=0)
+                            blocks=tuple(protocol.blocks), horizon=0, news=self.news)
+
+
+#: the floor's context for the stand-in runner (another runner id than the Topstep runner's, the reader's default)
+_TEST_CTX = CE.news_context("tests:stand-in")
 
 
 def _reader(spec, runner, **kw):
     sc = CE.Scorer(_W, _OBJ, lambda st: np.ones(len(st)))
-    base = dict(gate=lambda v: None, gate_keys=("g",), schedule_of=lambda d: {"design": d})
+    base = dict(gate=lambda v: None, gate_keys=("g",), schedule_of=lambda d: {"design": d}, news_ctx=_TEST_CTX)
     base.update(kw)
     return CE.EngineReader(runner, spec, sc, base_design={}, **base)
 
@@ -258,6 +262,93 @@ def test_the_reader_refuses_and_reads(spec):
         _reader(spec, _Runner(arm=arm), gate=None)
     p = CE.size_protocol(spec, "plateau")
     assert tuple(p.seeds) == tuple(range(16, 32)) and p.starts == (5, 0)
+
+
+# ------------------------------------------------------------------------------------------------ part 2b
+
+
+def _report(violations=0, m3=0):
+    from extended import combined_news as CN
+    from extended import survey_parts as SP
+
+    return {"calendars": list(SP.news_sources()), "checked": 3, "violations": violations,
+            "first": [["2020-01-02", 1]] if violations else [], CN.M3_COUNT: m3}
+
+
+def test_part2b_the_reader_reads_the_major_news_floor_on_every_design_reading(spec):
+    from extended import combined_news as CN
+    from extended import survey as SV
+
+    arm = {"c": np.array([[0.4, 0.6]]), "x": np.array([[0.1]]), "g": np.array([[1.0]])}
+    cell = CSP.Cell(2000.0, "table", "off", 1)
+    rd = _reader(spec, _Runner(arm=arm, news=_report(m3=2)))
+    assert rd.cell(cell, "screen").refused is None
+    assert rd.beside[CV.cell_id(cell)]["news"][CN.M3_COUNT] == 2                  # M3's stand-asides beside
+    r = _reader(spec, _Runner(arm=arm, news=_report(violations=1))).cell(cell, "screen")    # planted: a violation
+    assert r.refused is not None and "major news" in r.refused
+    with pytest.raises(SV.SurveyRefused):                     # the real run's context: a missing report never skips
+        _reader(spec, _Runner(arm=arm, news=None), news_ctx=None).cell(cell, "screen")
+    assert CE.news_context().spec.parts["runner"]["id"] == SV.TOPSTEP_RUNNER
+
+
+def test_part2b_item7_m3s_calendar_and_the_floor_at_beas_undeclared_state():
+    """Item 7: with BEA undeclared, M3's calendar runs on BLS and FOMC (the floor's own), and the floor's check under
+    the Topstep runner -- the combined reader's default context -- refuses at BEA's state (survey._news_one), as the
+    pre-gate and the survey would: the finding reported to the lead."""
+    from extended import combined_news as CN
+    from extended import survey as SV
+    from extended import survey_parts as SP
+
+    assert SP.BEA_DECLARED is False and SP.news_sources() == ("bls", "fomc")
+    m3, cal = CN.M3Spec.load(), SP.load_news()
+    assert m3.calendars == ("bls", "fomc") and m3.minutes == tuple(int(x) for x in cal.minutes) and len(m3.minutes) > 100
+    with pytest.raises(SV.SurveyRefused, match="BEA"):
+        SV.news_check(CE.news_context(), SimpleNamespace(news=_report()))
+    with pytest.raises(SV.SurveyRefused, match="BEA"):
+        SV.news_check_baselines(CE.news_context(), {b: _report() for b in CV.BASELINES}, names=CV.BASELINES)
+    SV.news_check(_TEST_CTX, SimpleNamespace(news=_report()))          # another runner id reads the same report
+
+
+def test_part2b_the_runner_holds_the_deciding_rule_and_m3():
+    from extended import combined_news as CN
+    from extended import combined_seeds as CSS
+    from extended import survey_runner as RN
+    from extended import walker as WK
+
+    kw = dict(coin_role=CSS.COIN_ROLE, side_rules=RN.SIDE_RULES,
+              source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": WK.slot(14, 30)}})
+    rule, m3 = CN.NewsRule.load(CN.HOLD), CN.M3Spec.load()
+    rn = CE.CombinedRunner(news_rule=rule, m3=m3, **kw)
+    assert rn.news_rule is rule and rn.m3 is m3
+    with pytest.raises(CE.EngineRefused, match="hold"):
+        CE.CombinedRunner(news_rule=CN.NewsRule.load(CN.FLATTEN), m3=m3, **kw)
+    with pytest.raises(CE.EngineRefused, match="M3"):
+        CE.CombinedRunner(news_rule=rule, m3=None, **kw)
+
+
+def test_part2b_one_list_of_named_keys():
+    from extended import combined_baselines as CB
+    from extended import combined_news as CN
+
+    assert set(CB.named_keys()) == set(CN.NAMED_KEYS) and len(CB.named_keys()) == len(CN.NAMED_KEYS) == 3
+    assert set(CB.NAMED) == set(CV.CONTROL_KEYS)
+    reg = {"path": {"max_total_accounts": None, "max_concurrent_combines": 5}, "draws": {"a": 1}}
+    sv = CN.with_keys(reg, cap=CN.SHARED_CAP)
+    assert CB.named_of(CB.job_diff(reg, sv), election=False) == ({"cap": ["path.max_total_accounts"]}, [])
+    seats = {**sv, "path": {**sv["path"], "max_concurrent_combines": 2}}          # planted: a seat count moved
+    assert CB.named_of(CB.job_diff(reg, seats), election=False)[1] == ["path.max_concurrent_combines"]
+
+
+def test_part2b_wiring_in_a_child():
+    out = _child("wiring")
+    assert out["ok"], out["problems"]
+    assert out["design_keys"] == ["m3", "news_rule", "path.max_total_accounts"]
+
+
+def test_part2b_the_survey_run_script_in_a_child():
+    out = _child("runscript")
+    assert out["ok"], out["problems"]
+    assert out["readings"] == 12 and out["variants"] == 11     # 3 cells (4 readings), a plateau, a probe, 6
 
 
 def test_the_latency_probe():
@@ -286,7 +377,8 @@ def _pregate_script():
 
 def test_item15_the_runs_preflight_refuses(tmp_path):
     S = _pregate_script()
-    assert S.preflight(DRAFT, lock=False) == {"holds": True, "problems": []}
+    got0 = S.preflight(DRAFT, lock=False)                          # part 2b: only BEA's state (item 7) refuses it
+    assert not got0["holds"] and len(got0["problems"]) == 1 and "BEA" in got0["problems"][0]
     assert not S.preflight(tmp_path / "none.md", lock=False)["holds"]
     raw = DRAFT.read_text(encoding="utf-8")
     bad = tmp_path / "planted.md"                                  # planted: the deciding size at every 10th start
