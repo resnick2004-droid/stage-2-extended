@@ -173,6 +173,9 @@ class BaselineBundle:
     trades_sha256: str
     meta: dict[str, Any]
     raw_blocks: list[Any] | None = None
+    #: Q-297b fix round 1 (B-1): under the combined family's rule, the offers it admits that the registered table
+    #: lacks, by the registered generator, before the rule's removals (None under the house's calendar)
+    rule_additions: pd.DataFrame | None = None
 
 
 def _setup_vendor() -> Path:
@@ -439,17 +442,31 @@ def registered_parts(
     gate_blocks: Callable[..., tuple[Any, int]],
     design: str,
     news_rule: Any = None,
+    additions: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, dict[tuple[int, int], TB.TradeFacts], list[Any], dict[str, Any]]:
     """A registered bundle's kept trades, facts, blocks and statistics from its raw table (the build's tail, after the
     cut). `news_rule` None: the house's path, unchanged -- the sigma drop, the facts, the blocks rebuilt only when the
     drop removed a trade. Q-297b part 3b, under the combined family's rule: the rows the rule removes
     (`news_rule.registered_cut`, at the baseline's latency) taken out first, the facts built on the rest, their limits
     under the rule (`news_rule.baseline_facts`: held under `hold`, cut at the windows under the `flatten` stress), and
-    the blocks rebuilt whenever a row was removed for either reason."""
+    the blocks rebuilt whenever a row was removed for either reason. Q-297b fix round 1 (B-1): `additions` (the
+    offers the rule admits that the registered table lacks, by the registered generator:
+    `news_rule.registered_additions`) are cut by the rule the same way and joined to the kept rows, in date and fill
+    order, before the facts; the blocks are then rebuilt."""
     check_news_rule(news_rule)
-    t_use, removed = t_raw, []
+    if news_rule is None and additions is not None:
+        raise HA.H4AuditRefused("REFUSED: additions are the news rule's alone")
+    t_use, removed, added, add_removed = t_raw, [], 0, []
     if news_rule is not None:
         t_use, removed = news_rule.registered_cut(t_raw, latency=BASELINE_LATENCY[design])
+        if additions is not None and len(additions):
+            if list(additions.columns) != list(t_raw.columns):
+                raise HA.H4AuditRefused(f"REFUSED: {design}'s additions do not carry the registered table's columns")
+            a_use, add_removed = news_rule.registered_cut(additions, latency=BASELINE_LATENCY[design])
+            added = len(a_use)
+            if added:
+                t_use = pd.concat([t_use, a_use], ignore_index=True).sort_values(
+                    ["date", "entry_t"], kind="stable").reset_index(drop=True)
     kept_trades, facts, f_stats = _build_facts_for_trades(
         t_use,
         days,
@@ -461,7 +478,7 @@ def registered_parts(
     cut = 0
     if news_rule is not None:
         facts, cut = news_rule.baseline_facts(facts, days, latency=BASELINE_LATENCY[design])
-    if needs_block_rebuild(f_stats) or removed:
+    if needs_block_rebuild(f_stats) or removed or added:
         # Rebuild DayBlocks from kept_trades so block trade indices align 1-to-1 with `facts`! (either reason: F-3
         # split the count, never the set of trades dropped)
         blocks_kept, n_used = gate_blocks(kept_trades, days, tick_value, list(rr_cols), require_sides=True,
@@ -471,7 +488,8 @@ def registered_parts(
         blocks_use = list(blocks_kept)
     else:
         blocks_use = raw_blocks
-    meta = rule_meta(news_rule, rule_removed=len(removed), rule_removed_rows=removed, rule_limits_cut=int(cut))
+    meta = rule_meta(news_rule, rule_removed=len(removed), rule_removed_rows=removed, rule_limits_cut=int(cut),
+                     rule_added=int(added), rule_added_removed=len(add_removed))
     return kept_trades, facts, blocks_use, {**f_stats, **meta}
 
 
@@ -569,6 +587,10 @@ def build_registered_bundle(
         raw_hash = SC.verify_subhash(design, t_raw, reg, last=last_day) if verify_i1 else SC.trades_subhash(t_raw, last=last_day)
 
         day_arrs = _extract_day_arrays_search(days, cfg) if with_facts else {}
+        additions = None
+        if news_rule is not None:                  # Q-297b fix round 1 (B-1): the offers the rule admits, generated
+            additions = news_rule.registered_additions(design, t_raw=t_raw, days=days, arrays=lambda d: day_arrs[d],
+                                                       L=L, reg=reg)
         cut_probs = cut_log.problems()
         if cut_probs:
             raise HA.H4AuditRefused(f"REFUSED (search_cut): {design} cut log problems: {cut_probs}")
@@ -599,7 +621,10 @@ def build_registered_bundle(
         gate_blocks=gf.gate_blocks,
         design=design,
         news_rule=news_rule,
+        additions=None if additions is None else additions.table,
     )
+    if additions is not None:
+        f_stats = {**f_stats, "rule_identity": dict(additions.identity)}
 
     return BaselineBundle(
         name=design,
@@ -611,6 +636,7 @@ def build_registered_bundle(
         trades_sha256=raw_hash,
         meta={"cut": cut_summary, "raw_trades": len(t_raw), **f_stats},
         raw_blocks=raw_blocks,
+        rule_additions=None if additions is None else additions.table,
     )
 
 

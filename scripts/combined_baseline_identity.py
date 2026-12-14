@@ -9,9 +9,11 @@ For each registered baseline (P-14, P-15, P-16):
 1. **the house's calendar** (`h4_rebaseline.build_bundle(name)`, `news_rule` None): the build's own I-1 -- the raw
    table's search-year sub-hash against the registered constants (`search_cut.verify_subhash`, refusing) -- and its
    kept table's sub-hash printed beside H4's;
-2. **under the rule** (`news_rule=NewsRule.load("hold")`, then `"flatten"`): `combined_news.check_rule_bundle` -- only
-   the rows `registered_removals` names gone, every other row and its facts the house's, the limits cut only under the
-   flatten stress -- and the blocks one to one with the facts.
+2. **under the rule** (`news_rule=NewsRule.load("hold")`, then `"flatten"`): `combined_news.check_rule_bundle` -- the
+   house's rows less the rule's removals plus exactly the admitted additions (B-1: the offers the registered calendar
+   excluded, by the registered generator, `combined_additions`, whose in-build identity reproduces the BLS days'
+   registered rows), every house row's facts the house's, the limits cut only under the flatten stress -- and the
+   blocks one to one with the facts; the additions reported by day kind.
 For the naive coin under each mode: no entry (its order's live minute or its fill bar) inside any window of the rule.
 Counts only (rows, removals, limits cut): never a price, never an outcome.
 """
@@ -48,14 +50,25 @@ def check_registered(name: str, rules: dict) -> dict:
            "kept_sha256": house.meta.get("kept_trades_sha256"), "modes": {}}
     for mode, rule in rules.items():
         b = H4R.build_rule_bundle(name, news_rule=rule)
+        add = b.rule_additions
         probs = CN.check_rule_bundle((house.trades, house.facts), (b.trades, b.facts), rule, house.dates,
-                                     latency=H4R.BASELINE_LATENCY[name])
+                                     latency=H4R.BASELINE_LATENCY[name], additions=add,
+                                     dropped=b.meta.get("dropped_sigma_rows", ()))
         if b.trades_sha256 != house.trades_sha256:
             probs.append("the raw table's sub-hash moved under the rule")
         if not _blocks_match(b):
             probs.append("the facts are not one to one with the kept rows")
+        if add is None:
+            probs.append("no additions were generated (B-1)")
+        ident = dict(b.meta.get("rule_identity") or {})
+        if ident.get("problems"):
+            probs.append(f"the generator's identity: {ident['problems']}")
+        kinds = {} if add is None or not len(add) else add["day_kind"].astype(str).value_counts().to_dict()
         out["modes"][mode] = {"rows": len(b.trades), "removed": b.meta["rule_removed"],
-                              "limits_cut": b.meta["rule_limits_cut"], "problems": probs}
+                              "limits_cut": b.meta["rule_limits_cut"], "added": b.meta.get("rule_added"),
+                              "added_removed": b.meta.get("rule_added_removed"),
+                              "generated_by_kind": {str(k): int(v) for k, v in kinds.items()},
+                              "identity_rows_compared": ident.get("rows_compared"), "problems": probs}
     out["seconds"] = round(time.perf_counter() - t0, 1)
     out["ok"] = all(not m["problems"] for m in out["modes"].values())
     return out

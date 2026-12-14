@@ -178,6 +178,14 @@ class NewsRule:
                  "decision_slot_minutes": int(trades["decision_slot_minutes"].iloc[p])} for p in drop]
         return kept, rows
 
+    def registered_additions(self, design: str, **build: Any) -> Any:
+        """Q-297b fix round 1 (B-1): the offers this rule admits that a registered baseline's table lacks, by its own
+        registered generator (`combined_additions.registered`; `h4_rebaseline.build_registered_bundle`'s hook, duck-typed,
+        inside its search cut). The rule's removals are applied to them afterwards, as to the registered rows."""
+        from extended import combined_additions as CA
+
+        return CA.registered(design, **build)
+
     def baseline_facts(self, facts: Mapping[tuple[int, int], Any], dates: Sequence[str], *,
                        latency: Mapping[str, int] | int = 0) -> tuple[dict, int]:
         """Q-297b part 3b: a registered baseline's per-trade facts under the rule. `HOLD`: unchanged (the registered
@@ -290,7 +298,7 @@ def registered_removals(trades: Any, rule: NewsRule, *, latency: Mapping[str, in
     baseline's registered latency), a fill bar stamped inside one, or a window between the two (a market order's
     stretch ends at a window: it never fills after it) -- no entry inside any window. Positions are held
     (the registered walks end no trade at a window). The offers the registered calendar removed and the rule admits
-    are not here (see the hand-back): only what the rule removes from the registered table."""
+    are added apart (`NewsRule.registered_additions`, Q-297b fix round 1's B-1): only what the rule removes here."""
     lat = int(latency) if not isinstance(latency, Mapping) else None
     out = []
     for p in range(len(trades)):
@@ -306,61 +314,96 @@ def registered_removals(trades: Any, rule: NewsRule, *, latency: Mapping[str, in
 
 
 
-def _by_day(trades: Any, facts: Mapping[tuple[int, int], Any], dates: Sequence[str]) -> list[tuple[tuple, Any]]:
-    """Each kept trade's identity (date, decision, entry bar, side) with its facts, in the table's order (the facts'
-    keys are (day index, j) in that order: `h4_rebaseline._build_facts_for_trades`)."""
+def _row_keys(trades: Any) -> list[str]:
+    """Each row's identity: its every column, as one CSV line (floats at full precision)."""
+    if not len(trades):
+        return []
+    return trades.to_csv(index=False, header=False, float_format="%.17g").splitlines()
+
+
+def _facts_in_order(trades: Any, facts: Mapping[tuple[int, int], Any], dates: Sequence[str]) -> list[tuple]:
+    """The facts' keys in the kept table's order (`h4_rebaseline._build_facts_for_trades` keys (day index, j) in it),
+    each checked against its row's date, decision and fill."""
     keys = sorted(facts)
     if len(keys) != len(trades):
         raise NewsRuleRefused(f"REFUSED: {len(trades)} kept trades against {len(facts)} facts")
     idx = {str(d)[:10]: i for i, d in enumerate(dates)}
-    out = []
     for p, k in enumerate(keys):
         d = str(trades["date"].iloc[p])[:10]
-        if idx[d] != int(k[0]):
-            raise NewsRuleRefused(f"REFUSED: trade {p} ({d}) against facts of day {k[0]}")
-        out.append(((d, int(trades["decision_slot_minutes"].iloc[p]), int(round(float(trades["entry_t"].iloc[p]))),
-                     str(trades["side"].iloc[p]) if "side" in trades.columns else ""), facts[k]))
-    return out
+        f = facts[k]
+        if idx[d] != int(k[0]) or int(f.decision) != int(trades["decision_slot_minutes"].iloc[p]) \
+                or int(f.entry) != int(round(float(trades["entry_t"].iloc[p]))):
+            raise NewsRuleRefused(f"REFUSED: trade {p} ({d}) does not match its facts {k}")
+    return keys
 
 
 def check_rule_bundle(house: tuple[Any, Mapping], ruled: tuple[Any, Mapping], rule: NewsRule, dates: Sequence[str], *,
-                      latency: Mapping[str, int] | int = 0) -> list[str]:
-    """Q-297b part 3b: a registered baseline's (kept trades, facts) under the rule against the house's -- only what the
-    rule names may differ: the rows `registered_removals` names gone, every other row and its facts the house's, but
-    for the limits `baseline_facts` cuts under the flatten stress. The problems found (none: it holds). The lead's heavy
-    identity reads it on the real bundles (`build_bundle(name)` and `build_rule_bundle(name, news_rule=rule)`)."""
-    import pandas as pd
+                      latency: Mapping[str, int] | int = 0, additions: Any = None,
+                      dropped: Sequence[Mapping[str, Any]] = ()) -> list[str]:
+    """Q-297b part 3b and fix round 1 (B-1): a registered baseline's (kept trades, facts) under the rule against the
+    house's -- **the house's rows less the rule's removals, plus exactly the admitted additions**: every house row the
+    rule does not remove kept with its facts (but for the limits `baseline_facts` cuts under the flatten stress); every
+    other row one of `additions` (the registered generator's, `combined_additions`) that the rule admits; every
+    admitted addition present unless the sigma drop took it (`dropped`, the build's `dropped_sigma_rows`: date and
+    decision minute). The problems found (none: it holds). The lead's heavy identity reads it on the real bundles
+    (`build_bundle(name)` and `build_rule_bundle(name, news_rule=rule)`, `scripts/combined_baseline_identity.py`)."""
+    from collections import Counter
 
     ht, hf = house
     rt, rf = ruled
+    probs: list[str] = []
+    cols = list(ht.columns)
+    if list(rt.columns) != cols:
+        return ["the ruled table's columns are not the house's"]
     gone = set(registered_removals(ht, rule, latency=latency))
-    want_t = ht.iloc[[p for p in range(len(ht)) if p not in gone]].reset_index(drop=True)
-    probs = []
-    try:
-        pd.testing.assert_frame_equal(rt.reset_index(drop=True), want_t, check_exact=True)
-    except AssertionError as e:
-        probs.append(f"the kept trades are not the house's less the rule's removals: {str(e)[:300]}")
-    hs = [x for p, x in enumerate(_by_day(ht, hf, dates)) if p not in gone]
-    rs = _by_day(rt, rf, dates) if not probs else []
-    if not probs:
-        per: dict[int, int] = {}
-        want_f = {}
-        idx = {str(d)[:10]: i for i, d in enumerate(dates)}
-        for ident, f in hs:
-            di = idx[ident[0]]
-            j = per.get(di, 0)
-            per[di] = j + 1
-            want_f[(di, j)] = f
-        want_f, _ = rule.baseline_facts(want_f, dates, latency=latency)
-        if set(want_f) != set(rf):
-            probs.append("the facts' keys are not the house's re-keyed after the removals")
-        else:
-            for k in sorted(want_f):
-                if want_f[k] != rf[k]:
-                    probs.append(f"facts {k} differ from the house's under the rule")
-        if [i for i, _ in rs] != [i for i, _ in hs]:
-            probs.append("the kept trades' identities differ from the house's less the removals")
+    h_rows = _row_keys(ht)
+    h_keep = [r for p, r in enumerate(h_rows) if p not in gone]
+    r_rows = _row_keys(rt)
+    add = additions if additions is not None else ht.iloc[0:0]
+    if len(add) and list(add.columns) != cols:
+        return ["the additions' columns are not the house's"]
+    a_gone = set(registered_removals(add, rule, latency=latency)) if len(add) else set()
+    a_rows = _row_keys(add)
+    a_keep = Counter(r for p, r in enumerate(a_rows) if p not in a_gone)
+    hk = Counter(h_keep)
+    rc = Counter(r_rows)
+    from_house = rc & hk
+    if from_house != hk:
+        probs.append(f"{sum((hk - rc).values())} house rows the rule does not remove are missing")
+    extra = rc - hk
+    unknown = extra - a_keep
+    if unknown:
+        probs.append(f"{sum(unknown.values())} rows are neither the house's nor an admitted addition")
+    missing = a_keep - extra
+    drop = Counter()
+    if missing:
+        dk = {(str(x["date"])[:10], int(x["decision_slot_minutes"])) for x in dropped}
+        for p, r in enumerate(a_rows):
+            if p not in a_gone and r in missing:
+                if (str(add["date"].iloc[p])[:10], int(add["decision_slot_minutes"].iloc[p])) in dk:
+                    drop[r] += 1
+        left = missing - drop
+        if left:
+            probs.append(f"{sum(left.values())} admitted additions are missing (not taken by the sigma drop)")
+    if probs:
+        return probs
+    # the facts: every house row's the house's (the stress's limits cut), every addition's its own row's
+    keys = _facts_in_order(rt, rf, dates)
+    h_keys = _facts_in_order(ht, hf, dates)
+    h_fact: dict[str, list] = {}
+    for p, k in enumerate(h_keys):
+        h_fact.setdefault(h_rows[p], []).append(hf[k])
+    want = {}
+    for p, k in enumerate(keys):
+        lst = h_fact.get(r_rows[p])
+        if lst:
+            want[k] = lst.pop(0)
+    want, _ = rule.baseline_facts(want, dates, latency=latency)
+    for k, f in want.items():
+        if f != rf[k]:
+            probs.append(f"facts {k} differ from the house's under the rule")
     return probs
+
 
 # ------------------------------------------------------------------------------------------------ M3
 
@@ -590,7 +633,7 @@ def bundle_rule_mode(bundle: Any) -> str | None:
 
 def rule_baseline_job(bundle: Any, *, rule: NewsRule, m3: M3Spec | None = None, cap: int = SHARED_CAP) -> Any:
     """Q-297b part 3b: a baseline's survey job from its bundle built under `rule`
-    (`h4_rebaseline.build_rule_bundle(name, news_rule=rule)`: the registered tables less `registered_removals`, the blocks and
+    (`h4_rebaseline.build_rule_bundle(name, news_rule=rule)`: the registered tables less `registered_removals` plus the admitted additions (B-1), the blocks and
     facts rebuilt on what is left, the stress's limits cut at the windows; the naive coin's offers under the rule's day
     context) -- its arguments with section 1's named keys (`survey_baseline_job`), refused unless the bundle was built
     under this very rule (its calendar key)."""
