@@ -6,7 +6,9 @@ operator for a visual audit (the operator, after the q298b journeys in the Campa
 **Reads** one export folder of `scripts/combined_checkpoint.py`: each journey's trade log and its day set, `signals.csv`
 and `README.txt`. It can also read the Campaign Studio's replay of one journey (`GET /api/runs/<id>` on the local
 Studio; skipped cleanly when the Studio does not answer), and the checkpoint reading's result manifest, read only.
-Nothing here reads a bar.
+Q-298c: given the bar calendar (`bar_calendar`, from the bar store's `ts` values the script reads through
+`extended.reader.read_bars`; no price is kept), a latency is checked against the first bar at or after the alert plus
+the latency; without it, exact.
 
 **Writes** `audit.md` (plain words) and `audit.json`, into the export folder only. That folder is never under
 `results/`, on OneDrive or in a git tree (`studio_export.guard_out_dir`'s rules). Neither file holds a price:
@@ -24,7 +26,8 @@ ledger (`firm_terms.stage2_value`), never typed.
   * no two positions at once across accounts, and never opposite sides at once;
   * a stop or target exit at the row's stop or target exactly;
   * `pnl_gross` = points x the micro's point value x micros, to the cent;
-  * entry minus alert = the declared latency;
+  * entry minus alert = the declared latency -- with the bar calendar, the entry at the first bar at or after the alert
+    plus the latency (Q-298c: a missing bar moves the fill to the next; any other entry FAILs);
   * micros within the phase cap (the evaluation's `combine_position_size_limit`; funded at the XFA entry tier
     `funded_scaling_entry_tier_minis`, 10 micros a mini);
   * every trade date in the day set;
@@ -35,23 +38,28 @@ ledger (`firm_terms.stage2_value`), never typed.
 * **Evaluation timing** (FLAG): each evaluation's sessions from its first trade to its pass, its failure or its last
   trade, with the median and the 90th percentile. A funded account's first payout is not in the export (the log
   carries no payout); it is read from the Studio's replay when given, labelled as the Studio's.
-* **Risk fidelity** (FLAG): per phase, the realised risk against the design's intended risk (read from the cell,
-  `combined_space.design_keys`): within the gate's tolerance, cut by the whole-micro floor, at the micro cap, cut by
-  the room, or above the after-opening intention (a paid account's table leaf, not in the log). The combined gate's own
-  classes come from `combined_reading.risk_shares` on the same trades, and the gate's pooled share within tolerance of
-  the capped intention is predicted against `survey_parts.REALISED_SHARE`.
-* **Conduct** (FLAG): trades risking more than half the drawdown, the account-deciding position of the Responsible
-  Trading Program (Stage 2's `propedge/campaign/conduct.py`, D-145 tier 2; rules.yaml `responsible_trading_program`,
-  article 13620045).
+* **Risk fidelity** (FLAG, or FAIL when it disagrees with the engine reading): per phase, the realised risk against the
+  design's intended risk (read from the cell, `combined_space.design_keys`): within the gate's tolerance, cut by the
+  whole-micro floor, at the micro cap, cut by the room, or above the after-opening intention (a paid account's table
+  leaf, not in the log). The combined gate's own classes come from `combined_reading.risk_shares` on the same trades.
+  Q-298c: the gate's prediction is made in the gate's own form (`combined_engine.CombinedRunner.realised_intention`,
+  E-420: the whole-contract intention, `survey_reading.whole_intention`), pooled over the journeys as starts through
+  the gate's own `survey_parts.realised_pooled` and `realised_refuses` (`risk_gate`), the capped share beside; with
+  the engine reading given, a prediction that disagrees with its refusal is a FAIL-class inconsistency.
+* **Conduct** (FLAG on a funded trade, REPORT on an evaluation one): trades risking more than half the drawdown, the
+  account-deciding position (Stage 2's `propedge/campaign/conduct.py`, D-145 tier 2), which that file applies to a
+  funded leg only (`CONDUCT_FUNDED_ONLY`); the ledger's `responsible_trading_program` entry (article 13620045) states
+  trader-level triggers and no half-drawdown line.
 * **Exits** (PASS or FAIL):
   * the need-aware cuts: an evaluation's target cut to its remaining need must net the need to the cent and pass
     the account;
   * the floor cuts: the loss ends at the floor, so the balance after equals the floor;
   * the room at entry equals the balance less the trailing floor, rebuilt from the ledger's rules.
-* **Rotation** (FLAG): a trade given to an account while another live account had waited longer and could take it
-  (the base rotation `longest_waiting`, `router.py`'s table: the account whose last trade ended longest ago, a
-  never-used account first; the engine's `able` routing, `gate.py` D-318: the longest-waiting account **that can
-  take it** -- flat, free that trade date, and with room for one micro at the trade's stop).
+* **Rotation** (FLAG): Q-298c, the engine's router replayed (`rotation`: `shared_days.TradeRouter.begin_day`'s stamps
+  set at routing, D-216; an account first seen waits since that day; `able` routing, D-318; the one-position rule,
+  D-429) from the log and the signal table, with the major-news floor's stand-asides (M3, `combined_news.M3Draw`),
+  which spend an account's stamp and trade date after routing with nothing in the log: a booked trade the replay
+  would have given to another account FLAGs.
 * **Studio parity** (when a run is given): a trade-by-trade join on (trade date, order in the day) of kind,
   contracts and net dollars, with the Studio's known spec differences beside.
 * **The engine reading** (REPORT): the checkpoint reading's refusal and its reason, from its manifest.
@@ -68,7 +76,7 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import pandas as pd
 
-TASK = "Q-298b"
+TASK = "Q-298c"
 ROOT = Path(__file__).resolve().parent.parent
 DRAFT = ROOT / "prereg" / "DRAFT_F-XX_combined_survey.md"
 CONTRACT_YAML = ROOT / "vendor" / "stage2" / "config" / "atlas_a1.yaml"
@@ -156,6 +164,10 @@ class Rules:
     tick: float
     conduct_line: float
     conduct_source: str
+    #: the registered sizing's stand-aside floor on the risk a micro, by phase, and the phases cut to the room
+    #: (`survey_runner.registered_sizing`: D-212 / D-272's stand-aside, D-313's room on the evaluation)
+    stand_aside_rpc: tuple[tuple[str, float], ...] = ()
+    room_capped: tuple[str, ...] = ()
 
 
 def rules() -> Rules:
@@ -175,6 +187,10 @@ def rules() -> Rules:
     use_vendored_stage2()
     from propedge.campaign import conduct as K
 
+    from extended import survey_runner as RN
+
+    sz = RN.registered_sizing(RN.micro_tick_value())
+
     return Rules(profit_target=float(FT.stage2_value("combine_profit_target")),
                  mll=float(FT.stage2_value("combine_mll")),
                  lock_at=float(FT.stage2_value("combine_mll_lock_at")),
@@ -185,7 +201,9 @@ def rules() -> Rules:
                  conduct_line=float(K.MAX_FUNDED_RISK_FRACTION_OF_DRAWDOWN) * float(K.FUNDED_DRAWDOWN),
                  conduct_source="vendor/stage2/propedge/campaign/conduct.py: MAX_FUNDED_RISK_FRACTION_OF_DRAWDOWN x "
                                 "FUNDED_DRAWDOWN (D-145 tier 2, an account-deciding position; rules.yaml "
-                                "responsible_trading_program, article 13620045)")
+                                "responsible_trading_program, article 13620045)",
+                 stand_aside_rpc=tuple((str(k), float(f)) for k, _, f in (sz.stand_aside or ())),
+                 room_capped=tuple(str(k) for k in (sz.room_cap or ())))
 
 
 @dataclass(frozen=True)
@@ -257,7 +275,10 @@ def load_export(folder: Path | str) -> Export:
         raise AuditRefused(f"REFUSED: no journey in {p}")
     sig = None
     if (p / "signals.csv").exists():
-        sig = pd.read_csv(p / "signals.csv", usecols=["date", "session", "alert_ct"], dtype=str)
+        want = ("date", "session", "alert_ct", "entry_ct", "stop_ticks", "m3_release_after_entry")
+        # the times and the stop only (no price column is read): the exit at each R for the router's hold
+        sig = pd.read_csv(p / "signals.csv", usecols=lambda c: c in want or c.startswith("exit_ct_w"), dtype=str,
+                          keep_default_na=False)
     return Export(p, readme, m.group(1) if m else None, journeys, sig)
 
 
@@ -296,7 +317,24 @@ def _line(key: str, bad: int, n: int, examples: list[str], what: str, extra: Map
 # ------------------------------------------------------------------------------------------------- mechanics
 
 
-def mechanics(t: pd.DataFrame, days: Sequence[str], R: Rules) -> list[Check]:
+def first_bar_at_or_after(bar_times: np.ndarray, t: pd.Series) -> pd.Series:
+    """Each time's first bar of the bar calendar at or after it (bar start times, epoch seconds UTC), NaT past the
+    calendar's end."""
+    e = _ns(t) // 10**9
+    k = np.searchsorted(bar_times, e, side="left")
+    got = np.where(k < len(bar_times), bar_times[np.minimum(k, len(bar_times) - 1)], -1)
+    out = pd.to_datetime(pd.Series(got, index=t.index), unit="s", utc=True).dt.tz_convert(CHICAGO)
+    return out.where(got >= 0)
+
+
+def bar_calendar(ts: Any) -> np.ndarray:
+    """The bar calendar from the bar store's `ts` values (bar open times, epoch seconds UTC): sorted, unique, int64.
+    The bars are read by the caller through the one door (`extended.reader.read_bars`, `columns=["ts"]`); this
+    module reads no bar."""
+    return np.unique(np.asarray(ts, dtype=np.int64))
+
+
+def mechanics(t: pd.DataFrame, days: Sequence[str], R: Rules, bar_times: np.ndarray | None = None) -> list[Check]:
     n = len(t)
     out = []
     dup = t.duplicated(["acct", "date"], keep=False)
@@ -326,9 +364,19 @@ def mechanics(t: pd.DataFrame, days: Sequence[str], R: Rules) -> list[Check]:
     out.append(_line("gross_dollars", int(g_bad.sum()), n, _ex(t, g_bad),
                      f"book gross dollars other than points x {R.point_value:g} x micros"))
     lat = (t["timestamp_in"] - t["signal_time"]).dt.total_seconds() / 60.0
-    l_bad = (lat - LATENCY_MINUTES).abs() > EXACT
-    out.append(_line("latency", int(l_bad.sum()), n, _ex(t, l_bad),
-                     f"enter other than {LATENCY_MINUTES} minutes after the alert"))
+    exact = (lat - LATENCY_MINUTES).abs() <= EXACT
+    if bar_times is None:
+        l_bad, gaps, how = ~exact, 0, "no bar calendar given: exact"
+    else:
+        # Q-298c: the entry is the first bar at or after the alert plus the latency (a missing bar moves it later)
+        want = first_bar_at_or_after(bar_times, t["signal_time"] + pd.Timedelta(minutes=LATENCY_MINUTES))
+        ok = want.notna() & (t["timestamp_in"] == want)
+        l_bad, gaps, how = ~ok, int((ok & ~exact).sum()), "the first bar at or after it"
+    c = _line("latency", int(l_bad.sum()), n, _ex(t, l_bad),
+              f"enter other than {LATENCY_MINUTES} minutes after the alert ({how})", {"after_a_missing_bar": gaps})
+    if gaps:
+        c.summary += f"; {gaps} enter later because the bar at the alert plus {LATENCY_MINUTES} minutes is missing"
+    out.append(c)
     cap = np.where(t["kind"] == "combine", R.combine_cap_micros, R.funded_cap_micros)
     k = t["contracts"].astype(float)
     m_bad = (k > cap) | (k < 1) | (k != np.round(k))
@@ -585,9 +633,20 @@ def funded_timing(t: pd.DataFrame, days: Sequence[str], studio: Mapping[str, Any
 RISK_CLASSES = ("intended", "at_cap", "whole_micro", "room_cut", "above_after")
 
 
+def gate_intention() -> str:
+    """The combined gate's intention form (`combined_engine.CombinedRunner.realised_intention`, E-420: "whole")."""
+    from extended import combined_engine as CE
+
+    return str(CE.CombinedRunner.realised_intention)
+
+
 def risk_rows(t: pd.DataFrame, R: Rules, want: Intended) -> pd.DataFrame:
-    """Per trade: its phase, the intended risk, the allowance-capped intention, the realised risk and its class."""
+    """Per trade: its phase, the intended risk, the capped intention as the engine records it (the allowance's cap and,
+    on a phase cut to the room, the room: `sizing.py:596`, `capped_intention = min(capped_intention, max(room, 0.0))`),
+    the whole-contract intention (`survey_reading.whole_intention`: the capped one floored to whole contracts, one at
+    least), the realised risk and its class (against the allowance-capped intention, the room apart)."""
     from extended import survey_parts as SP
+    from extended import survey_reading as RD
 
     tol = SP.REALISED_TOL
     first = ~t.duplicated("acct")
@@ -596,24 +655,42 @@ def risk_rows(t: pd.DataFrame, R: Rules, want: Intended) -> pd.DataFrame:
                         np.where(phase == "funded_opening", want.funded_opening, want.funded_after))
     cap = np.where(t["kind"] == "combine", R.combine_cap_micros, R.funded_cap_micros).astype(float)
     rpc = t["h4_stop_ticks"].astype(float) * R.tick * R.point_value
-    capped = np.minimum(intended, cap * rpc)
+    allowance = np.minimum(intended, cap * rpc)
+    room_cut = t["kind"].isin(R.room_capped).to_numpy()
+    capped = np.where(room_cut, np.minimum(allowance, np.maximum(t["h4_room"].astype(float).to_numpy(), 0.0)),
+                      allowance)
+    whole_int = np.array([RD.whole_intention(c, r) for c, r in zip(capped, rpc)], float)
     real = t["contracts"].astype(float) * rpc
-    whole = np.floor(capped / rpc + 1e-9)
+    whole = np.floor(allowance / rpc + 1e-9)
     k = t["contracts"].astype(float)
     cls = np.where(np.abs(real / intended - 1) <= tol + 1e-12, "intended",
                    np.where((k == cap) & (cap * rpc < intended), "at_cap",
                             np.where(k == whole, "whole_micro", np.where(k < whole, "room_cut", "above_after"))))
-    within = np.abs(real / capped - 1) <= tol + 1e-12
-    return pd.DataFrame({"phase": phase, "intended": intended, "capped": capped, "realised": real, "cls": cls,
-                         "within_capped": within, "contracts": k.astype(int)})
+    return pd.DataFrame({"phase": phase, "intended": intended, "capped": capped, "whole_intention": whole_int,
+                         "realised": real, "cls": cls,
+                         "within_capped": np.abs(real / capped - 1) <= tol + 1e-12,
+                         "within_whole": np.abs(real / whole_int - 1) <= tol + 1e-12, "contracts": k.astype(int)})
+
+
+def _share(within: pd.Series, unknown: pd.Series) -> tuple[float, float]:
+    n = len(within)
+    if not n:
+        return float("nan"), float("nan")
+    lo = float((within & ~unknown).sum()) / n
+    return lo, lo + float(unknown.sum()) / n
 
 
 def risk_fidelity(t: pd.DataFrame, R: Rules, want: Intended | None) -> Check:
+    """One journey's realised risk against the intention by phase, and its count within `survey_parts.REALISED_TOL` of
+    the gate's own intention form (`gate_intention`, E-420: the whole-contract one), the capped (F-13's) beside. The
+    trades above the after-opening intention (a paid account's table leaf, not in the log) bound the count: outside at
+    its lower end, inside at its upper. The gate's prediction pools every journey (`risk_gate`)."""
     if want is None:
         return Check("risk_fidelity", "SKIP", "the design's intended risk is unknown (no cell id in the README)")
     from extended import combined_reading as CR
     from extended import survey_parts as SP
 
+    form = gate_intention()
     rr = risk_rows(t, R, want)
     by: dict[str, dict[str, int]] = {}
     for p, c in zip(rr["phase"], rr["cls"]):
@@ -623,76 +700,306 @@ def risk_fidelity(t: pd.DataFrame, R: Rules, want: Intended | None) -> Check:
                            for a, b, c, n in zip(known["intended"], known["capped"], known["realised"],
                                                  known["contracts"])])
     n = len(rr)
-    unk = int((rr["cls"] == "above_after").sum())
-    lo = float(rr["within_capped"].sum()) / n if n else float("nan")
-    hi = (float(rr["within_capped"].sum()) + unk) / n if n else float("nan")
-    refuse = n > 0 and hi < SP.REALISED_SHARE
+    unk = rr["cls"] == "above_after"
+    inside = rr["within_whole"] if form == "whole" else rr["within_capped"]
+    w_lo, w_hi = int((inside & ~unk).sum()), int((inside | unk).sum())
+    c_lo, c_hi = int((rr["within_capped"] & ~unk).sum()), int((rr["within_capped"] | unk).sum())
     parts = "; ".join(f"{p} " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in c.items() if v)
                       for p, c in sorted(by.items()))
-    summ = (f"{n} trades -- {parts}. The gate's share within {SP.REALISED_TOL:g} of the capped intention: "
-            f"{lo:.3f}" + (f" to {hi:.3f} ({unk} paid-table trades counted inside at the upper end)" if unk else "")
-            + f" against its line {SP.REALISED_SHARE:g}: "
-            + ("the gate would refuse this design" if refuse else "the gate's line holds"))
-    counts = {"trades": n, "by_phase": by, "gate_share_lower": lo, "gate_share_upper": hi,
-              "gate_line": SP.REALISED_SHARE, "tolerance": SP.REALISED_TOL, "predicts_refusal": bool(refuse),
+    rng = (lambda a, b: "none booked" if not n else f"{a / n:.3f}" if a == b else f"{a / n:.3f} to {b / n:.3f}")
+    summ = (f"{n} trades -- {parts}. Within {SP.REALISED_TOL:g} of the {form}-contract intention (the gate's form, "
+            f"E-420): {rng(w_lo, w_hi)}" + (f" ({int(unk.sum())} paid-table trades bound it)" if unk.any() else "")
+            + f"; of the capped intention (F-13's, beside): {rng(c_lo, c_hi)}")
+    counts = {"trades": n, "by_phase": by, "intention": form, "within_lower": w_lo, "within_upper": w_hi,
+              "capped_within_lower": c_lo, "capped_within_upper": c_hi,
               "risk_shares": {k: (v if not isinstance(v, float) or math.isfinite(v) else None)
                               for k, v in gate.items()}}
     ex = [f"{p}: {c}" for p, c in sorted(by.items())]
-    return Check("risk_fidelity", "FLAG" if refuse else "PASS", summ, counts, ex,
-                 {"intended_by_phase": asdict(want)})
+    return Check("risk_fidelity", "REPORT", summ, counts, ex, {"intended_by_phase": asdict(want)})
+
+
+def _reading_refused_on_risk(reading: Mapping[str, Any] | None) -> bool | None:
+    if reading is None:
+        return None
+    ref = (reading.get("parameters") or {}).get("refused")
+    return bool(ref) and "realised_risk" in str(ref)
+
+
+def risk_gate(checks: Sequence[Check], reading: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The gate's prediction on the export, each journey a start (the gate's cluster): the pooled share within
+    tolerance of the gate's intention and its start-clustered error (`survey_parts.realised_pooled`) through the gate's
+    own `realised_refuses`, at the lower and the upper end of the paid-table bound. Refusal predicted when even the
+    upper end refuses; the line held when even the lower end does not. With the engine reading given, a prediction
+    that disagrees with it -- refusal predicted while the reading did not refuse on realised risk, or the line held
+    while it did -- is an inconsistency (FAIL); the reading's starts are not the export's journeys, so a sampling
+    difference is the first thing to rule out. Each journey's `risk_fidelity` takes the verdict (mutated in place)."""
+    from extended import survey_parts as SP
+
+    rf = [c for c in checks if c.key == "risk_fidelity" and c.status != "SKIP"]
+    if not rf:
+        return {"status": "SKIP"}
+    b = np.array([c.counts["trades"] for c in rf], float)
+    ends = {}
+    for end in ("lower", "upper"):
+        w = np.array([c.counts[f"within_{end}"] for c in rf], float)
+        if len(rf) >= 2:
+            share, se = SP.realised_pooled(w, b)
+        else:
+            share, se = (float(w.sum() / b.sum()) if b.sum() else 1.0), 0.0
+        ends[end] = (share, se, bool(SP.realised_refuses(share, se)))
+    refuse, holds = ends["upper"][2], not ends["lower"][2]
+    eng = _reading_refused_on_risk(reading)
+    agree = None if eng is None else not ((refuse and not eng) or (holds and eng))
+    status = "FAIL" if agree is False else ("FLAG" if refuse else "PASS")
+    lo, hi = ends["lower"], ends["upper"]
+    verdict = ("the gate would refuse" if refuse else "the gate's line holds" if holds
+               else "the line falls inside the bound")
+    note = (f"Pooled over {len(rf)} journeys (each a start): {lo[0]:.3f}" + ("" if lo[0] == hi[0] else f" to {hi[0]:.3f}")
+            + f" within tolerance of the {rf[0].counts['intention']}-contract intention, start-clustered se "
+            f"{max(lo[1], hi[1]):.3f}, against {SP.REALISED_SHARE:g} less {SP.REALISED_Z:.3g} se: {verdict}")
+    if eng is not None:
+        note += (f"; the engine reading {'refused on realised risk' if eng else 'did not refuse on it'}"
+                 + (", agreeing" if agree else " -- the prediction DISAGREES with it (an inconsistency, or the export's "
+                                               "journeys against the reading's starts: to look at)"))
+    for c in rf:
+        c.status = status
+        c.summary = f"{c.summary}. {note}"
+        c.counts.update({"gate_predicts_refusal": refuse, "gate_line_holds": holds, "agrees_with_reading": agree})
+    return {"status": status, "lower": lo, "upper": hi, "agrees_with_reading": agree}
+
+
+#: Q-298c: the account-deciding line is Stage 2's for a funded leg only (`conduct.leg_findings`, `funded and risk > cap`)
+CONDUCT_FUNDED_ONLY = "vendor/stage2/propedge/campaign/conduct.py:40 (`if funded and risk > cap`)"
 
 
 def conduct(t: pd.DataFrame, R: Rules) -> Check:
+    """Trades risking more than the vendored line, by phase: funded ones FLAG (an account-deciding position, D-145 tier 2
+    on a funded leg); evaluation ones are REPORTed beside -- the line is Stage 2's for a funded leg only
+    (`CONDUCT_FUNDED_ONLY`), and the ledger's Responsible Trading Program entry (rules.yaml
+    `responsible_trading_program`, article 13620045) states trader-level triggers with no half-drawdown line."""
     big = t["dollars_risked"].astype(float) > R.conduct_line + EXACT
-    by = t[big].groupby("kind").size().to_dict()
-    dates = sorted(set(t.loc[big, "date"]))
-    summ = (f"{int(big.sum())} trades risk more than ${R.conduct_line:,.0f} (half the drawdown, an account-deciding "
-            f"position)" + (": " + ", ".join(f"{k} {v}" for k, v in sorted(by.items())) if by else "")
-            + f"; source {R.conduct_source}")
-    return Check("conduct", "FLAG" if big.any() else "PASS", summ,
-                 {"trades": int(big.sum()), "by_phase": {k: int(v) for k, v in by.items()}, "dates": len(dates),
-                  "line": R.conduct_line}, _ex(t, big, "risk above the line"), {"dates": dates})
+    fun, ev = big & (t["kind"] == "funded"), big & (t["kind"] == "combine")
+    status = "FLAG" if fun.any() else ("REPORT" if ev.any() else "PASS")
+    summ = (f"{int(fun.sum())} funded trades risk more than ${R.conduct_line:,.0f} (half the drawdown, an "
+            f"account-deciding position); beside, {int(ev.sum())} evaluation trades above the same line (reported, not "
+            f"flagged: the line is a funded leg's, {CONDUCT_FUNDED_ONLY}); source {R.conduct_source}")
+    return Check("conduct", status, summ,
+                 {"funded": int(fun.sum()), "evaluation": int(ev.sum()), "line": R.conduct_line},
+                 _ex(t, fun, "funded risk above the line") + _ex(t, ev, "evaluation risk above the line (reported)"),
+                 {"funded_dates": sorted(set(t.loc[fun, "date"])), "evaluation_dates": sorted(set(t.loc[ev, "date"]))})
 
 
 # ------------------------------------------------------------------------------------------------- rotation
 
 
-def rotation(t: pd.DataFrame, R: Rules) -> Check:
-    """A trade handed to account A while another account X was live (traded before it and trades after it), could
-    take it -- flat and free that trade date (no trade of X earlier that date) and with room for one micro at the
-    trade's stop (X's room then is its next trade's `h4_room`: nothing of X is booked in between) -- and X's last
-    trade ended before A's last one did. A never-used A is first in line and never counted."""
-    g = {a: x.sort_values("timestamp_in") for a, x in t.groupby("acct", sort=False)}
-    first = {a: x["timestamp_in"].iloc[0] for a, x in g.items()}
-    last = {a: x["timestamp_in"].iloc[-1] for a, x in g.items()}
+#: D-429: the base job's strict one-position rule, `survey_runner.BaseJob.draws["one_at_a_time"]` (minutes after a close)
+ONE_AT_A_TIME_MINUTES = 5.0
+
+
+MINUTE_NS = 60_000_000_000
+#: a missing time in the events' int64 nanoseconds
+NO_TIME = np.iinfo(np.int64).min
+
+
+def _ns(x: Any) -> np.ndarray:
+    """Times (strings or tz-aware) as int64 nanoseconds since the epoch, UTC; a missing one `NO_TIME`."""
+    v = pd.to_datetime(pd.Series(x).replace("", None), utc=True)
+    return v.dt.tz_localize(None).to_numpy().astype("datetime64[ns]").astype(np.int64)
+
+
+def _exit_col(r: float) -> str:
+    """The events' column of the exit at R (an identifier: `itertuples` keeps it)."""
+    return "exit_r" + f"{float(r):g}".replace(".", "p")
+
+
+def _signal_events(t: pd.DataFrame, signals: pd.DataFrame | None) -> pd.DataFrame:
+    """The journey's routing events in the engine's order (each trade's entry, then the table's order): every signal of
+    the design on the journey's trade dates -- its entry, its stop, whether its entry precedes a major release (M3), its
+    exit at each R (`exit_ct_w<R>`, the times only) -- with this journey's booked trade where one took it (matched on
+    trade date and alert); a booked trade the table lacks is added from the log."""
+    bk = pd.DataFrame({"date": t["date"].to_numpy(), "alert": _ns(t["signal_time"]),
+                       "entry": _ns(t["timestamp_in"]), "exit": _ns(t["timestamp_out"]),
+                       "acct": t["acct"].to_numpy(), "row": t["row"].to_numpy(),
+                       "stop": t["h4_stop_ticks"].astype(float).to_numpy(), "m3": False, "order": np.inf})
+    if signals is None or not {"stop_ticks", "entry_ct"} <= set(signals.columns):
+        return bk.sort_values(["entry", "row"], kind="stable").reset_index(drop=True)
+    lo, hi = t["date"].min(), t["date"].max()
+    s = signals[(signals["date"] >= lo) & (signals["date"] <= hi)]
+    ev = pd.DataFrame({"date": s["date"].astype(str).to_numpy(), "alert": _ns(s["alert_ct"]),
+                       "entry": _ns(s["entry_ct"]), "stop": s["stop_ticks"].astype(float).to_numpy(),
+                       "m3": (s["m3_release_after_entry"].astype(str) == "True").to_numpy()
+                       if "m3_release_after_entry" in s else False,
+                       "order": np.arange(len(s), dtype=float)})
+    for c in [c for c in s.columns if c.startswith("exit_ct_w")]:
+        ev[_exit_col(float(c[len("exit_ct_w"):]))] = _ns(s[c])
+    ev = ev.merge(bk[["date", "alert", "acct", "row", "exit"]], on=["date", "alert"], how="left")
+    got = set(zip(ev["date"], ev["alert"]))
+    extra = bk[[(d, a) not in got for d, a in zip(bk["date"], bk["alert"])]]
+    ev = pd.concat([ev, extra], ignore_index=True)
+    return ev.sort_values(["entry", "order"], kind="stable").reset_index(drop=True)
+
+
+def first_seen(t: pd.DataFrame, R: Rules, days: Sequence[str] | None) -> dict[str, str]:
+    """Each account's first day in the router (`begin_day`'s keys): its first trade's date, and for a funded account
+    the session after the evaluation pass it came from if earlier -- the k-th funded account (by index) from the k-th
+    pass (in time order), the lockstep's numbering; with no day set, the first trade's date."""
+    out = {a: str(g["date"].iloc[0]) for a, g in t.groupby("acct", sort=False)}
+    if not days:
+        return out
+    _, accts = combine_state(t, R)
+    last_in = {a: g["timestamp_in"].iloc[-1] for a, g in t.groupby("acct", sort=False)}
+    passes = sorted((last_in[a], a) for a, v in accts.items() if v["end"] == "passed")
+    fund = sorted((a for a in out if a.startswith("funded-") and a.rsplit("-", 1)[1].isdigit()),
+                  key=lambda a: int(a.rsplit("-", 1)[1]))
+    ds = sorted(days)
+    import bisect
+
+    for (when, a), f in zip(passes, fund):
+        i = bisect.bisect_right(ds, str(t.loc[t["acct"] == a, "date"].iloc[-1]))
+        if i < len(ds):
+            out[f] = min(out[f], ds[i])
+    return out
+
+
+def rotation(t: pd.DataFrame, R: Rules, signals: pd.DataFrame | None = None, want: Intended | None = None,
+             days: Sequence[str] | None = None) -> Check:
+    """Q-298c: the engine's router replayed from the log and the signal table (`shared_days.TradeRouter.begin_day`,
+    D-216, D-318, D-429). Each day the live accounts (from the date of their first trade to that of their last) not yet
+    stamped are stamped as of the day (an account first seen waits since today); the day's signals are walked in entry
+    order; a signal within `ONE_AT_A_TIME_MINUTES` of an open position's close, or before it, is skipped (D-429); else
+    it goes to the account first in (stamp, the engine's order -- earliest start, funded before evaluation, index) that
+    has no trade routed today (one a day), is not past its last trade, and can take it (`sizing.can_take`: a risk a
+    micro at the stop at or above the registered stand-aside floor, and, on a phase cut to the room, room for one micro
+    -- its room then is its next booked trade's, nothing of it booked in between); a routed trade stamps its account and
+    holds it to its exit.
+
+    A booked trade FLAGs when the replay would have routed it to another account. A signal of this journey nobody
+    booked, entering before a major release (M3), was routed to the first account that could take it and stood aside
+    there at its full size (`combined_news.M3Draw.__call__`: after routing, so the stamp, the day's trade and the hold
+    to the exit at the account's R are spent with nothing in the log) -- full size read as the design's intended risk
+    reaching the phase's cap in micros (the evaluation's, or the funded entry tier's); an account below its full size
+    is passed (it would have booked). Any other untaken signal is taken as one no account could take. An evaluation's
+    first trade is not judged: the log carries no purchase date, so the day it was first seen (its stamp) is unknown --
+    a funded account's is the session after the pass it came from (`first_seen`)."""
+    by = {a: x for a, x in t.groupby("acct", sort=False)}
+    first_d = first_seen(t, R, days)
+    last_d = {a: str(x["date"].iloc[-1]) for a, x in by.items()}
+    last_in = {a: int(_ns(x["timestamp_in"])[-1]) for a, x in by.items()}
+
+    def _idx(a: str) -> int:
+        tail = a.rsplit("-", 1)[-1]
+        return int(tail) if tail.isdigit() else 0
+
+    pos = {a: (first_d[a], 0 if a.startswith("funded") else 1, _idx(a)) for a in by}
+    nxt = {a: (_ns(x["timestamp_in"]), x["h4_room"].astype(float).to_numpy(), x["h4_R"].astype(float).to_numpy(),
+               x["dollars_risked"].astype(float).to_numpy(), x["contracts"].astype(int).to_numpy())
+           for a, x in by.items()}
+    floor_rpc = dict(R.stand_aside_rpc)
+    gap = int(ONE_AT_A_TIME_MINUTES * MINUTE_NS)
+    ev = _signal_events(t, signals)
+    row_at = {int(r): i for i, r in enumerate(t["row"])}
+    stamps: dict[str, int] = {}
+    tick = 0
+    open_until = 0
     bad = np.zeros(len(t), bool)
-    no_room = 0
-    for i, r in enumerate(t.itertuples()):
-        mine = g[r.acct]
-        prev = mine[mine["timestamp_in"] < r.timestamp_in]
-        if prev.empty:
-            continue
-        a_end = prev["timestamp_out"].max()
-        one = float(r.h4_stop_ticks) * R.tick * R.point_value          # one micro's risk at this trade's stop
-        skipped_for_room = False
-        for x, xt in g.items():
-            if x == r.acct or not (first[x] < r.timestamp_in < last[x]):
+    ahead: dict[int, str] = {}
+    m3_routed = busy_booked = unexplained_untaken = 0
+    phantoms: list[str] = []
+    booked: set[str] = set()
+    unjudged = 0
+
+    def _state(a: str, at: int) -> tuple[float, float]:
+        times, rooms, rs = nxt[a][:3]
+        k = int(np.searchsorted(times, at, side="left"))
+        k = min(k, len(rooms) - 1)
+        return float(rooms[k]), float(rs[k])
+
+    def _able(a: str, rpc: float, at: int) -> bool:
+        kind = a.rsplit("-", 1)[0]
+        if rpc + 1e-9 < floor_rpc.get(kind, 0.0):
+            return False
+        return not (kind in R.room_capped and _state(a, at)[0] < rpc - EXACT)
+
+    def _full(a: str, rpc: float, at: int) -> bool:
+        """M3's full size (`survey_reading.max_size_micros`: the cap at headroom 1.0). On a phase cut to the room with
+        the design's ask known: the ask, cut to the room (its next booked trade's), in micros at this signal's stop
+        reaches the phase's cap. Otherwise estimated from the account's nearest booked trade (its last before, else
+        its next): its dollars at the stop re-sized here reach the cap -- the phase's (the funded entry tier's) or that
+        trade's contracts if more (a higher tier) -- or it was booked at its cap (its ask unknown, at least the cap)."""
+        kind = a.rsplit("-", 1)[0]
+        cap0 = R.combine_cap_micros if kind == "combine" else R.funded_cap_micros
+        if kind in R.room_capped and want is not None and kind == "combine":
+            return math.floor(min(want.combine, _state(a, at)[0]) / rpc + 1e-9) >= cap0
+        times, dollars, micros = nxt[a][0], nxt[a][3], nxt[a][4]
+        k = max(int(np.searchsorted(times, at, side="left")) - 1, 0)
+        cap = max(cap0, int(micros[k]))
+        return int(micros[k]) >= cap or math.floor(float(dollars[k]) / rpc + 1e-9) >= cap
+
+    for d, grp in ev.groupby("date", sort=True):
+        live = [a for a in by if first_d[a] <= d <= last_d[a]]
+        for a in sorted(live, key=lambda x: pos[x]):
+            stamps.setdefault(a, tick)
+        used: set[str] = set()
+        for e in grp.itertuples():
+            at = int(e.entry)
+            acct = e.acct if isinstance(e.acct, str) else None
+            if at < open_until + gap - MINUTE_NS:      # the engine's entry is the fill bar's end, a minute on
+                if acct is not None:
+                    busy_booked += 1
+                else:
+                    continue
+            rpc = float(e.stop) * R.tick * R.point_value
+            line = sorted((a for a in live if a not in used and at <= last_in[a] and _able(a, rpc, at)),
+                          key=lambda a: (stamps[a], pos[a]))
+            if acct is not None:
+                if acct in by and acct.startswith("combine") and acct not in booked:
+                    unjudged += int(bool(line) and line[0] != acct)
+                elif line and line[0] != acct and acct in by:
+                    bad[row_at[int(e.row)]] = True
+                    ahead[int(e.row)] = line[0]
+                booked.add(acct)
+                tick += 1
+                stamps[acct] = tick
+                used.add(acct)
+                held = getattr(e, _exit_col(_state(acct, at)[1]), None) if acct in by else None
+                held = int(e.exit) if held is None or pd.isna(held) or int(held) == NO_TIME else int(held)
+                open_until = max(open_until, held)          # held to the table's exit at its R (D-349), not a cut
                 continue
-            before = xt[xt["timestamp_in"] < r.timestamp_in]
-            if (before["date"] == r.date).any() or not before["timestamp_out"].max() < a_end:
+            if not bool(e.m3):
+                unexplained_untaken += 1
                 continue
-            if float(xt[xt["timestamp_in"] > r.timestamp_in]["h4_room"].iloc[0]) < one - EXACT:
-                skipped_for_room = True
+            top = next((a for a in line if _full(a, rpc, at)), None)
+            if top is None:
+                unexplained_untaken += 1
                 continue
-            bad[i] = True
-            break
-        no_room += int(skipped_for_room and not bad[i])
+            tick += 1
+            stamps[top] = tick
+            used.add(top)
+            m3_routed += 1
+            phantoms.append(f"{d} {top}")
+            ex_t = getattr(e, _exit_col(_state(top, at)[1]), None)
+            if ex_t is not None and not pd.isna(ex_t) and int(ex_t) != NO_TIME:
+                open_until = max(open_until, int(ex_t))
+    ex = [f"{r.date} {r.acct} (log row {int(r.row) + 1}): {ahead[int(r.row)]} stood ahead in the replayed order"
+          for r in t[bad].head(MAX_EXAMPLES).itertuples()]
     return Check("rotation", "FLAG" if bad.any() else "PASS",
-                 f"{int(bad.sum())} of {len(t)} trades went to an account while another live account that could take "
-                 f"it had waited longer; beside, {no_room} trades passed over a longer-waiting account without room "
-                 "for one micro at the stop (the engine's able routing)",
-                 {"trades": len(t), "passed_over": int(bad.sum()), "passed_over_without_room": no_room},
-                 _ex(t, bad, "another account had waited longer"))
+                 f"{int(bad.sum())} of {len(t)} trades went to an account while the engine's replayed router "
+                 f"(D-216, D-318, D-429) would have given them to another; modelled beside: {m3_routed} untaken signals "
+                 "before a major release routed and stood aside at full size (M3, `combined_news.M3Draw.__call__`: "
+                 "the stamp, the day's trade and the hold spent with nothing in the log), "
+                 f"the other untaken signals (a share {unexplained_untaken / max(len(ev), 1):.3f} of those replayed) "
+                 "taken as ones no account could take"
+                 + (f"; {busy_booked} booked trades inside the replay's one-position hold (the replay's hold "
+                    "differs from the engine's there)" if busy_booked else "")
+                 + (f"; {unjudged} evaluations' first trades not judged (the log carries no purchase date, so the "
+                    "stamp an evaluation waits from before its first trade is unknown)" if unjudged else ""),
+                 {"trades": len(t), "passed_over": int(bad.sum()), "m3_stand_asides_replayed": m3_routed,
+                  # shares, not counts: a count of signals can reach the licence guard's level band
+                  "untaken_unexplained_share": unexplained_untaken / max(len(ev), 1), "booked_inside_hold": busy_booked,
+                  "first_trades_unjudged": unjudged}, ex,
+                 {"m3_stand_asides": phantoms,
+                  "first_seen_before_first_trade": sorted(f"{a} {first_d[a]}" for a in by
+                                                          if first_d[a] < str(by[a]["date"].iloc[0]))})
 
 
 # ------------------------------------------------------------------------------------------------- the Studio
@@ -780,17 +1087,19 @@ def engine_reading(manifest: Mapping[str, Any] | None, folder: Path, why: str = 
 
 
 def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataFrame | None,
-                  studio: Mapping[str, Any] | None) -> list[Check]:
+                  studio: Mapping[str, Any] | None, bar_times: np.ndarray | None = None) -> list[Check]:
     t = prepare(j.log)
-    out = mechanics(t, j.days, R)
+    out = mechanics(t, j.days, R, bar_times)
     out += [supply(t, j.days, signals), eval_timing(t, j.days, R), funded_timing(t, j.days, studio),
-            risk_fidelity(t, R, want), conduct(t, R), exits(t, R), rotation(t, R)]
+            risk_fidelity(t, R, want), conduct(t, R), exits(t, R), rotation(t, R, signals, want, j.days)]
     return out
 
 
 def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None, studio_why: str = "",
                  studio_run: str | None = None, reading: Mapping[str, Any] | None = None, reading_why: str = "",
-                 declaration: Path | str = DRAFT) -> dict[str, Any]:
+                 declaration: Path | str = DRAFT, bar_times: np.ndarray | None = None) -> dict[str, Any]:
+    """The audit of one export folder. `bar_times`: the bar store's open times (epoch seconds, `bar_calendar`) --
+    given, an entry is checked against the first bar at or after alert + latency; None, the latency is checked exact."""
     ex = load_export(folder)
     R = rules()
     want = intended_of(ex.cell_id, declaration) if ex.cell_id else None
@@ -798,7 +1107,7 @@ def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None,
     per: dict[str, list[Check]] = {}
     for j in ex.journeys:
         mine = studio if (sj is not None and j.name == sj.name) else None
-        checks = audit_journey(j, R, want, ex.signals, mine)
+        checks = audit_journey(j, R, want, ex.signals, mine, bar_times)
         if studio_run is None:
             checks.append(Check("studio_parity", "SKIP", "no Studio run given"))
         elif studio is None:
@@ -811,6 +1120,7 @@ def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None,
             checks.append(studio_parity(prepare(j.log), studio))
         checks.append(engine_reading(reading, ex.folder, reading_why))
         per[j.name] = checks
+    risk_gate([c for cs in per.values() for c in cs], reading)
     # the folder's own name only: a full path can carry a number the licence guard reads as a level
     return {"task": TASK, "folder": ex.folder.name, "cell": ex.cell_id, "studio_run": studio_run,
             "journeys": {k: {"label": next(j.label for j in ex.journeys if j.name == k),
@@ -818,10 +1128,22 @@ def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None,
                              "trades": len(next(j.log for j in ex.journeys if j.name == k)),
                              "checks": [asdict(c) for c in v]} for k, v in per.items()},
             "headline": headline(per),
+            "journey_lines": journey_lines(ex.journeys),
             "thresholds": {"MAX_DRY_SESSIONS": MAX_DRY_SESSIONS, "MAX_EVAL_SESSIONS": MAX_EVAL_SESSIONS,
                            "MAX_PAYOUT_SESSIONS": MAX_PAYOUT_SESSIONS, "LATENCY_MINUTES": LATENCY_MINUTES,
                            "CENT": CENT},
             "rules": asdict(R), "intended": asdict(want) if want else None}
+
+
+def journey_lines(journeys: Sequence[Journey]) -> list[str]:
+    """One line a journey for the headline: its label, its sessions (the day set), its trades and its first and last
+    trade dates -- a journey that starts late (a short one) is seen before its checks are read."""
+    out = []
+    for j in journeys:
+        d = sorted(str(x)[:10] for x in j.log["h4_trade_date"]) if len(j.log) and "h4_trade_date" in j.log else []
+        span = f"trades {d[0]} to {d[-1]}" if d else "no trade"
+        out.append(f"{j.label}: {len(j.days)} sessions, {len(j.log)} trades, {span}")
+    return out
 
 
 def _worst(statuses: Sequence[str]) -> str:
@@ -849,6 +1171,7 @@ def render_md(a: Mapping[str, Any]) -> str:
              f"{a['studio_run'] or 'none'}. Exploratory: the audit decides nothing; it finds defects before an export "
              "goes to the operator.", "",
              f"**{n['FAIL']} FAIL, {n['FLAG']} FLAG, {n['PASS']} PASS** (each check's worst over the journeys).", "",
+             "Journeys:", "", *[f"- {x}" for x in a.get("journey_lines", [])], "",
              "## Headline", ""]
     title = dict(CHECKS)
     for h in a["headline"]:
