@@ -4,10 +4,14 @@ its sample journeys for the Campaign Studio and a per-signal outcome table (`ext
 **Heavy** (the search years' world): the lead's, under `run.lock`, from a clean checkout:
 
     python scripts/combined_checkpoint.py --preflight --out <folder>      # light: the inputs, the dates, the folder
+    python scripts/combined_checkpoint.py --cell "S3=1500|S2=flat|A14=off|set=1" --preflight --out <folder>
     python scripts/run_clean.py --name q298-checkpoint --task Q-298 --hours 2 --mem-gb 4 \\
         --supply <s1_range's commit>=<the main tree's results/s1_range.csv> -- \\
         python scripts/combined_checkpoint.py --out %LOCALAPPDATA%/stage2-extended-checkpoint/q298
 
+**The design** is the grid's first cell in the declared order, or the one `--cell` names (Q-298b: a grid cell id,
+`combined_survey.cell_id`; an id not in the draft's grid is refused in the preflight); its files are named by
+`combined_checkpoint.export_name` of its id. After the run, `scripts/checkpoint_audit.py <folder>` audits the export.
 **Reads** the draft declaration's run spec (`prereg/DRAFT_F-XX_combined_survey.md`: its grid, sizes and pair cap; the
 draft is read, never pinned or recorded), the re-run map (the base design, `combined_base.declared_base`), the
 search years' world through `survey_reading.load_world` under the checkpoint's coin role. **Every date is checked
@@ -71,7 +75,7 @@ def preflight(a: argparse.Namespace) -> dict:
     CK.check_dates([d for b in spec.blocks for d in b], "the spec's blocks")
     if a.size not in CK.SIZES or a.size not in spec.sizes:
         raise CK.CheckpointRefused(f"REFUSED: --size is one of {CK.SIZES}, got {a.size!r}")
-    cell = CK.first_cell(spec)
+    cell = CK.pick_cell(spec, a.cell)                       # Q-298b: --cell, or the grid's first
     # Q-298 fix round 1: every export name the run can write, checked before the world loads (seconds, not minutes)
     b0, b1 = (str(x) for x in spec.blocks[0])
     days = [d for d in _calendar_days() if b0 <= d <= b1] or [b0, b1]
@@ -101,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--declaration", default=str(DRAFT))
     ap.add_argument("--map", default=str(MAP))
     ap.add_argument("--size", default="screen")
+    ap.add_argument("--cell", default=None, help="a grid cell id of the draft (default: the grid's first cell)")
     ap.add_argument("--last", default="2023-12-29")
     ap.add_argument("--out", required=True, help="the Studio folder (outside every git tree and OneDrive)")
     ap.add_argument("--results-dir", default=None)
@@ -167,7 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     name = CK.export_name(rid)                                # file-safe; the real cell id in README and manifest
     files, journeys = CK.journey_files(rn, sched, CK.draw(keys, name), starts, name)
     full = CK.taken_columns(table, journeys)
-    files["README.txt"] = (f"{LABEL}\nDesign {rid} (the grid's first cell; its files are named {name}), size {a.size}; three journeys drawn by the "
+    which = "the grid's first cell" if a.cell is None else "the grid cell named by --cell"
+    files["README.txt"] = (f"{LABEL}\nDesign {rid} ({which}; its files are named {name}), size {a.size}; three journeys drawn by the "
                            f"checkpoint's draw salt. Upload each trade log with its day set to the Campaign Studio. "
                            f"{SIGNALS}: one row a signal of the design, walked at w {list(CK.W_GRID)}.\n")
     files[SIGNALS] = full.to_csv(index=False, lineterminator="\n")
@@ -183,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
              for k, v in dict(getattr(reading, "floors", {}) or {}).items()]
     seed = int(CKS.issue(CKS.COIN_ROLE))
     params = {"task": TASK, "label": LABEL, "declaration": Path(a.declaration).as_posix(), "cell": rid, "export_name": name,
+              "cell_chosen": "first" if a.cell is None else "--cell",
               "size": a.size, "map_sha256": pf["map_sha256"], "base_sha256": pf["base_sha256"],
               "coin_role": CKS.COIN_ROLE, "draw_role": CKS.DRAW_ROLE, "w_grid": list(CK.W_GRID),
               "refused": reading.refused, "starts": len(starts), "seeds": list(prot.seeds),

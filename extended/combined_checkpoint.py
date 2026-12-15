@@ -116,6 +116,22 @@ def first_cell(spec: Any) -> Any:
     return cells[0]
 
 
+def pick_cell(spec: Any, cell_id: str | None = None) -> Any:
+    """Q-298b: the grid's cell whose `combined_survey.cell_id` is `cell_id`, or the first in the declared order when
+    None; an id that is not one of the draft's grid cells refused (before anything is read)."""
+    from extended import combined_survey as CV
+
+    if cell_id is None:
+        return first_cell(spec)
+    cells = tuple(spec.cells)
+    for c in cells:
+        if CV.cell_id(c) == str(cell_id):
+            return c
+    first = CV.cell_id(cells[0]) if cells else "none"
+    raise CheckpointRefused(f"REFUSED (Q-298b): the cell {cell_id!r} is not in the draft's grid ({len(cells)} cells, "
+                            f"the first {first!r})")
+
+
 # ------------------------------------------------------------------------------------------------ the signals
 
 
@@ -333,6 +349,7 @@ def taken_columns(table: pd.DataFrame, journeys: Sequence[Mapping[str, Any]]) ->
 
 
 __all__ = ["TASK", "W_GRID", "SEARCH_LAST", "HELD_OUT_FIRST", "N_JOURNEYS", "SIZES", "RESULT_KIND", "SIGNAL_COLUMNS",
-           "CheckpointRefused", "check_dates", "CheckpointRunner", "first_cell", "route_trades", "signal_table",
+           "CheckpointRefused", "check_dates", "CheckpointRunner", "first_cell", "pick_cell", "route_trades",
+           "signal_table",
            "draw", "unit_rows", "journey_files", "taken_columns", "export_name", "export_names",
            "check_export_names"]
