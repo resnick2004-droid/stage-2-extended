@@ -351,3 +351,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-15: E-420: the B-I identities hold; Q-299's fixes, the whole-contract realised-risk intention and the one band's lower edge at the cost floor merged; the commit-speed alarm fired (concurrent hooks under a heavy run).
 - 2026-12-15: the merge's identity at 4 paths held (P-14, P-16); the lead's lock take failed on a missing argument and the one-minute run went without `run.lock`, the machine idle of heavy work; noted, not repeated.
 - 2026-12-15: E-421: the two new checkpoint exports run, audited (0 FAIL; the rotation flags were M3 stand-asides, no engine defect) and loaded in the Studio; Q-298c merged; Studio-parity columns parked by the circuit breaker.
+- 2026-12-15: E-422: the operator's review of the second exports and two sweeps; 23 fixes approved; Q-304 (wt-levels) and Q-305 (wt-features) dispatched; Q-306's state solve designed compute-first; Q-307 rules re-read.
