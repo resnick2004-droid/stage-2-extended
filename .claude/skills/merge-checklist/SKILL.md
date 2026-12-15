@@ -48,7 +48,9 @@ git diff --name-only master...$B -- prereg/            # only a new draft the br
 python scripts/check_verdicts.py master..wt/<name>                        # the tip's fast-tier verdict covers "not slow and not heavy"
 python scripts/check_verdicts.py --merge-gate master..wt/<name>           # exit 0: the fast part may be skipped (a full tip, no records commit); 1: run it (Q-240)
 cd $W && python identity/stage2_identity.py --paths 4                       # the identity at 4 paths: its tests are marked heavy, so no -m filter runs them (about 75 s; take run.lock)
-cd $W && timeout 3600 python -m pytest -q -o addopts= -m "slow and not heavy"   # the other slow tests the hook skips (about 40 tests, over 30 min; E-274)
+cd $W && timeout 5400 python -m pytest -q -o addopts= -m "slow and not heavy" <files>   # the slow tests the hook skips, path-triggered (E-428):
+#   <files> = every tests/test_*.py importing a module the branch changed or a module that imports one; all slow tests
+#   when the branch touches the engine adapters, a data or config file, or the vendored pin (E-274, E-428)
 cd $W && python scripts/vendor_stage2.py --verify
 ```
 

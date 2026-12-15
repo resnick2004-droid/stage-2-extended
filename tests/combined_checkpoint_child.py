@@ -19,6 +19,7 @@ import combined_part2_child as P2  # noqa: E402  (the toy world, its news rule, 
 import survey_reading_child as RDC  # noqa: E402
 
 import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
 
 from extended import checkpoint_seeds as CKS  # noqa: E402
 from extended import combined_checkpoint as CK  # noqa: E402
@@ -113,14 +114,91 @@ def main(out_dir: str) -> dict:
     ranked = CK.draw(keys, NAME)
     if sorted(ranked) != sorted(set(keys)) or ranked != CK.draw(list(reversed(keys)), NAME):
         problems.append("the draw is not an order-free ranking of every unit")
+    # Q-305 (#16): the journeys only from starts with a full year left (the toy world holds a year and a session)
+    out["toy_sessions"] = len(rn.world.dates)
+    eligible = CK.full_year(starts)
+    out["eligible_starts"] = len(eligible)
+    if not eligible or len(eligible) == len(starts):
+        problems.append("the toy's starts do not exercise the full-year rule (none or every one eligible)")
+    if any(int(s.horizon) < CK.FULL_YEAR_SESSIONS for s in starts if int(s.index) in eligible):
+        problems.append("full_year admits a start with less than a year left")
+    top = max(int(s.horizon) for s in starts)
+    if _refused(lambda: CK.journey_files(rn, sched, ranked, starts, NAME, n=1, min_sessions=top + 1)) is None:
+        problems.append("journeys were drawn with no start holding the sessions the rule asks")
     files, journeys = CK.journey_files(rn, sched, ranked, starts, NAME, n=2)
+    if not all(int(j["start"]) in eligible for j in journeys):
+        problems.append("a journey was drawn from a start without a full year left")
+    first_two = [k for k in ranked if int(k[0]) in eligible][:2]
+    out["ranked_ineligible_before"] = sum(1 for k in ranked[: ranked.index(first_two[-1])] if int(k[0]) not in eligible)
+    if [(int(j["start"]), int(j["seed_index"])) for j in journeys] != first_two:
+        problems.append("the journeys are not the first eligible units in the salt's ranking (each with a trade)")
     written = SE.write_export(out_dir, files)
     out["files"] = sorted(x.name for x in written.iterdir())
+    # Q-305 (#14): the per-R columns -- at the trade's own R, an uncut trade's own outcome exactly
+    from extended import three_way_baseline as TB
+
+    uncut = cut = 0
+    per_r_numbers: list[float] = []
     for name, text in files.items():
-        if name.endswith("_days.csv"):
+        if name.endswith("_days.csv") or name.endswith(CK.STAND_ASIDES_SUFFIX):
             continue
         log = SE.read_log_text(text)
         SE.check_columns(list(log.columns))
+        if SE.per_r_grid(list(log.columns)) != [float(x) for x in CK.W_GRID]:
+            problems.append(f"{name}: the per-R columns are not the grid {CK.W_GRID}")
+            continue
+        for r in log.to_dict("records"):
+            lab = SE.rr_label(float(r["h4_R"]))
+            for x in CK.W_GRID:
+                for c in ("r_net", "mae_r"):
+                    per_r_numbers.append(float(r[f"{c}_{SE.rr_label(x)}"]))
+                if float(r[f"mae_r_{SE.rr_label(x)}"]) < -float(r[f"r_net_{SE.rr_label(x)}"]) - 1e-12:
+                    problems.append(f"{name}: an excursion below the loss at R {x:g}")
+                if str(r[f"exit_kind_{SE.rr_label(x)}"]) not in SE.PER_R_KINDS:
+                    problems.append(f"{name}: an exit kind {r[f'exit_kind_{SE.rr_label(x)}']!r}")
+                if pd.Timestamp(r[f"t_out_{SE.rr_label(x)}"]) < pd.Timestamp(r["timestamp_in"]):
+                    problems.append(f"{name}: an exit at R {x:g} before the entry")
+            full = TB.target_ticks(float(r["h4_R"]), int(r["h4_stop_ticks"]))
+            is_uncut = (abs(float(r["h4_G_ticks"]) - full) < 1e-9 and abs(float(r["h4_L_ticks"]) - float(r["h4_stop_ticks"])) < 1e-9
+                        and str(r["h4_law"]) in ("race", "walk", "move"))
+            if not is_uncut:
+                cut += 1
+                continue
+            uncut += 1
+            got = float(r[f"r_net_{lab}"]) * float(r["dollars_risked"])
+            if abs(got - float(r["pnl_net"])) > 1e-9 * max(1.0, abs(float(r["pnl_net"]))):
+                problems.append(f"{name}: an uncut trade's own-R outcome {got!r} is not its net {r['pnl_net']!r}")
+            want_kind = {"target": "target", "stop": "stop", "breakeven": "breakeven", "flatten": "flatten",
+                         "time": "flatten"}.get(str(r["h4_exit"]))
+            if str(r[f"exit_kind_{lab}"]) != want_kind:
+                problems.append(f"{name}: an uncut trade's own-R exit {r[f'exit_kind_{lab}']!r}, booked {want_kind!r}")
+            if pd.Timestamp(r[f"t_out_{lab}"]) != pd.Timestamp(r["timestamp_out"]):
+                problems.append(f"{name}: an uncut trade's own-R exit time is not its booked exit")
+    out["uncut"], out["cut"] = uncut, cut
+    if not uncut:
+        problems.append("no uncut trade to hold the own-R identity on")
+    # no price level among the new numbers (the licence guard's level rule)
+    lv = PL.on_level(np.array([v for v in per_r_numbers if np.isfinite(v)], float))
+    if bool(np.any(lv)):
+        problems.append("a per-R number lies in the level band")
+    # Q-305 (#23a): the stand-aside sidecars -- their columns, known reasons, never a booked trade
+    out["stand_asides"] = {}
+    for j in journeys:
+        side = j["stand_asides"]
+        if list(side.columns) != list(CK.STAND_ASIDE_COLUMNS):
+            problems.append(f"a sidecar's columns {list(side.columns)}")
+        booked_keys = {(int(r["day_idx"]), int(r["trade_idx"]), f"{r['acct_kind']}-{int(r['acct_index'])}")
+                       for r in j["rows"]}
+        both = [k for k in zip(side["h4_day_idx"], side["h4_trade_idx"], side["account"]) if k in booked_keys]
+        if both:
+            problems.append(f"a stand-aside is also a booked trade: {both[:2]}")
+        for reason in side["reason"]:
+            if reason not in {"m3", SR.STAND_ASIDE_D272, SR.UNSIZED, *CK.RACE_STAND_ASIDES.values()}:
+                problems.append(f"an unknown stand-aside reason {reason!r}")
+        out["stand_asides"][str(j["start_date"])] = side["reason"].value_counts().to_dict()
+    side_files = [f for f in files if f.endswith(CK.STAND_ASIDES_SUFFIX)]
+    if len(side_files) != len(journeys):
+        problems.append(f"{len(side_files)} sidecars for {len(journeys)} journeys")
     full = CK.taken_columns(table, journeys)
     took = sum(int((full[f"j{k}_account"] != "").sum()) for k in range(len(journeys)))
     booked = sum(len(j["rows"]) for j in journeys)

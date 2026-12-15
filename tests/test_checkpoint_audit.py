@@ -28,6 +28,20 @@ Q-298c adds:
   that day); a pass-over explained by a major-news stand-aside (M3: an untaken signal before a release, routed to the
   account first in line, which stood aside at full size) PASSes, and the same day without the release FLAGs;
 * **each journey's line** in the headline: its sessions and its first and last trade dates.
+
+Q-305 (E-422, #17 and #20) adds, each new check with a planted defect that FLAGs or FAILs and a clean case that passes:
+* **placeable levels** (a half-tick stop FAILs), **the funded rebuild** (a funded room off by $10 FAILs; a payout
+  before the floor locked and a death on the request day FLAG; a payout from a locked floor passes);
+* **dead and zombie evaluations** (an evaluation left with a zombie's room that never trades again FLAGs or FAILs; a
+  cap below the live accounts FAILs) and **idle seats** (a seat empty six sessions after its account left FLAGs, five
+  passes);
+* **shrunk evaluation trades**, **signals lost on news days** (a sidecar M3 row FLAGs, one that is a booked trade
+  FAILs), **conduct warnings** (risk above the room and two accounts at the limit on one day FLAG; winners larger than
+  losers pass), **purchases** (21 evaluations in a window above A11's 20 FLAG);
+* **the funded micro cap from the ladder** at the balance, **the void dates beside the day set**, the sidecar never
+  read as a journey, and **a whole-tick need cut** accepted (the smallest whole tick covering the need, Q-304).
+The toy is the engine's in these respects: an evaluation sized within its room, a funded floor trailing to its lock, a
+funded account never ended and sized at the ladder's cap, no more open accounts than the joint cap.
 """
 from __future__ import annotations
 
@@ -64,8 +78,14 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
     """A clean export: one journey traded by a toy engine of the audit's rules (the module docstring). Its router is
     the engine's (`shared_days.TradeRouter`): a stamp set at routing, an account first seen waiting since that day
     (opened at a pass or a failure, it is first seen the next session), ties in (start, funded first, index).
-    `newest` plants a rotation defect: the account routed most recently is chosen first."""
+    `newest` plants a rotation defect: the account routed most recently is chosen first.
+
+    Q-305: the evaluation sized within its room (the registered room cap); a funded account sized at the ladder's cap
+    at its balance, its floor trailing at each close to the lock (`Rules.funded_rules`), never ended (one win in three:
+    no payout in the toy's month); a new evaluation bought only while fewer than the joint cap's accounts are open."""
     R, want = CA.rules(), CA.intended_of(CELL)
+    fr = dict(R.funded_rules)
+    cap_all = CA._shared_cap()
     tv = R.tick * R.point_value
     days = _days(n_days)
     accts: list[dict] = []
@@ -74,7 +94,7 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
     def open_acct(kind: str, start: int) -> None:
         accts.append({"name": f"{kind}-{counter[kind]}", "idx": counter[kind], "kind": kind, "cum": 0.0, "peak": 0.0,
                       "best": 0.0, "last_exit": None, "n": 0, "alive": True, "days": set(), "day_net": {},
-                      "start": start})
+                      "start": start, "F": float(fr["xfa_mll_start"])})
         counter[kind] += 1
 
     open_acct("combine", 0)
@@ -104,22 +124,21 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
             t_in, t_out = SE.clock(d, m + LAT), SE.clock(d, m + LAT + 15)
             sd = 1 if k_all % 2 == 0 else -1
             k_all += 1
+            rpc = STOP * tv
             if a["kind"] == "combine":
                 floor = min(R.lock_at, a["peak"] - R.mll)
                 room = a["cum"] - floor
-                intended, cap = want.combine, R.combine_cap_micros
+                intended, cap = min(want.combine, room), R.combine_cap_micros      # the room cap
             else:
-                floor = -R.mll
-                room = a["cum"] - floor
+                room = a["cum"] - a["F"]
                 intended = want.funded_opening if a["n"] == 0 else want.funded_after
-                cap = R.funded_cap_micros
-            rpc = STOP * tv
+                cap = CA.funded_cap(R, a["cum"])
             n = int(math.floor(min(intended, cap * rpc) / rpc + 1e-9))
             dpt = n * tv                                       # dollars a tick for the position
             e, xc = E_COST * n, X_COST * n
             G, L = float(STOP), float(STOP)
-            # funded accounts alternate a win and a loss; even evaluations win, odd ones lose to their floor
-            win = a["n"] % 2 == 0 if a["kind"] == "funded" else a["idx"] % 2 == 0
+            # funded accounts win one trade in three; even evaluations win, odd ones lose to their floor
+            win = a["n"] % 3 == 0 if a["kind"] == "funded" else a["idx"] % 2 == 0
             kind_x = "target" if win else "stop"
             if a["kind"] == "combine":
                 eff = max(R.profit_target, a["best"] / R.consistency_frac)
@@ -152,16 +171,18 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
                 if a["cum"] >= max(R.profit_target, a["best"] / R.consistency_frac) - 0.005:
                     a["alive"] = False
                     open_acct("funded", di + 1)
-                    open_acct("combine", di + 1)
+                    if sum(x["alive"] for x in accts) < cap_all:
+                        open_acct("combine", di + 1)
                 elif kind_x == "floor":
                     a["alive"] = False
-                    open_acct("combine", di + 1)
-            elif a["n"] >= 4:
-                a["alive"] = False
+                    if sum(x["alive"] for x in accts) < cap_all:
+                        open_acct("combine", di + 1)
         for a in accts:                                       # the end of the day: the peak and the best day
             if d in a["day_net"]:
                 a["peak"] = max(a["peak"], a["cum"])
                 a["best"] = max(a["best"], a["day_net"][d])
+            if a["kind"] == "funded":                         # the funded floor trails to its lock at the close
+                a["F"] = min(float(fr["xfa_lock_at"]), max(a["F"], a["cum"] - float(fr["mll"])))
     log = pd.DataFrame(rows, columns=list(SE.COLUMNS))
     name = f"zero-edge_checkpoint_toy_start-{days[0]}_seed-{seed_index}"
     folder.mkdir(parents=True, exist_ok=True)
@@ -198,11 +219,19 @@ def test_a_clean_toy_export_passes_everything(clean):
     f, info, a = clean
     c = _checks(a)
     for key, _ in CA.CHECKS:
-        if key in ("studio_parity", "engine_reading", "funded_timing"):
+        if key in ("studio_parity", "engine_reading", "funded_timing", "conduct_rtp"):
             continue
         assert c[key]["status"] == "PASS", (key, c[key]["summary"], c[key]["examples"])
     assert c["studio_parity"]["status"] == "SKIP" and c["engine_reading"]["status"] == "SKIP"
     assert c["funded_timing"]["status"] == "REPORT"
+    # the toy's evaluations trade at 1R: after fees a loser outweighs a winner -- the only conduct warning it raises
+    cr = c["conduct_rtp"]
+    assert cr["status"] == "FLAG" and cr["counts"]["losers_larger_in"] == ["evaluation"]
+    assert cr["counts"]["multi_limit_days"] == 0 and cr["counts"]["risk_above_room"] == 0
+    z = c["zombies"]["counts"]
+    assert z["live_max"] <= z["cap"] == CA._shared_cap() and z["slot_sessions"] == 0
+    fp = c["funded_payouts"]["counts"]
+    assert fp["accounts"] >= 2 and fp["trades_checked"] >= 10 and fp["room_mismatches"] == 0
     ex = c["exits"]["counts"]
     assert ex["need_cuts_verified"] >= 1 and ex["floor_cuts"] >= 1 and ex["room_wrong"] == 0
     rf = c["risk_fidelity"]["counts"]
@@ -263,7 +292,7 @@ def _p_bracket(log, info):
 def _p_need(log, info):
     full = np.floor(log["h4_R"] * log["h4_stop_ticks"] + 1e-9)
     i = _first(log, (log["h4_G_ticks"] < full) & (log["h4_exit"] == "target"))
-    log.at[i, "pnl_net"] = log.at[i, "pnl_net"] + 5.0
+    log.at[i, "pnl_net"] = log.at[i, "pnl_net"] - 5.0                 # short of the need
 
 
 def _p_floor(log, info):
@@ -276,14 +305,25 @@ def _p_room(log, info):
     log.at[i, "h4_room"] = log.at[i, "h4_room"] + 10.0
 
 
+def _p_placeable(log, info):
+    i = _first(log, log["exit_reason"] == "target")
+    log.at[i, "stop"] = log.at[i, "stop"] + 0.125                    # half a tick
+
+
+def _p_funded_room(log, info):
+    i = _first(log, log["h4_acct"].str.startswith("funded") & (log.groupby("h4_acct").cumcount() > 0))
+    log.at[i, "h4_room"] = log.at[i, "h4_room"] + 10.0
+
+
 PLANTS = [("one_per_day", _p_one_per_day), ("one_position", _p_one_position),
           ("exit_at_bracket", _p_exit_at_bracket), ("gross_dollars", _p_gross), ("latency", _p_latency),
           ("micro_cap", _p_cap), ("in_day_set", _p_day_set), ("exit_after_entry", _p_exit_after),
-          ("bracket_order", _p_bracket), ("exits", _p_need), ("exits", _p_floor), ("exits", _p_room)]
+          ("bracket_order", _p_bracket), ("placeable_levels", _p_placeable), ("exits", _p_need), ("exits", _p_floor),
+          ("exits", _p_room), ("funded_payouts", _p_funded_room)]
 
 
 def test_every_mechanics_check_has_a_plant():
-    assert {k for k, _ in CA.MECHANICS} | {"exits"} == {k for k, _ in PLANTS}
+    assert {k for k, _ in CA.MECHANICS} | {"exits", "funded_payouts"} == {k for k, _ in PLANTS}
 
 
 @pytest.mark.parametrize("key,plant", PLANTS, ids=[f"{k}-{p.__name__}" for k, p in PLANTS])
@@ -578,3 +618,218 @@ def test_cells_are_chosen_from_the_draft_grid(tmp_path):
     assert r.returncode == 2 and "not in the draft's grid" in r.stdout, (r.stdout[-1500:], r.stderr[-1500:])
     assert not out.exists()
     assert CA.intended_of(second).combine == float(spec.cells[1].s3)
+
+
+# ------------------------------------------------------------------------------------------------- Q-305
+
+
+def _rewrite(f: Path, info: dict, log: pd.DataFrame) -> None:
+    (f / f"{info['name']}.csv").write_text(log.to_csv(index=False, lineterminator="\n"), encoding="utf-8")
+
+
+def test_the_sidecar_suffix_is_the_exports_and_never_a_journey(tmp_path):
+    from extended import combined_checkpoint as CK
+
+    assert CA.STAND_ASIDES_SUFFIX == CK.STAND_ASIDES_SUFFIX
+    f = tmp_path / "export"
+    info = toy(f)
+    side = pd.DataFrame([{"date": info["days"][3], "session": "london", "signal_time": SE.clock(info["days"][3], 300)
+                          .isoformat(), "account": "combine-0", "reason": "m3", "h4_day_idx": 3, "h4_trade_idx": 0}])
+    side.to_csv(f / f"{info['name']}{CA.STAND_ASIDES_SUFFIX}", index=False, lineterminator="\n")
+    ex = CA.load_export(f)
+    assert len(ex.journeys) == 1 and ex.journeys[0].stand_asides is not None and len(ex.journeys[0].stand_asides) == 1
+
+
+def test_news_losses_from_the_sidecar(tmp_path):
+    f = tmp_path / "export"
+    info = toy(f)
+    log = info["log"]
+    r = log.iloc[4]
+    other = next(a for a in log["h4_acct"].unique() if a != r["h4_acct"])
+    row = {"date": r["h4_trade_date"], "session": "ny_am", "signal_time": r["signal_time"], "account": other,
+           "reason": "m3", "h4_day_idx": int(r["h4_day_idx"]), "h4_trade_idx": int(r["h4_trade_idx"])}
+    side = f / f"{info['name']}{CA.STAND_ASIDES_SUFFIX}"
+    pd.DataFrame([{**row, "reason": "unsized_room"}]).to_csv(side, index=False, lineterminator="\n")
+    c = _checks(CA.audit_export(f))["news_losses"]                  # a stand-aside that is not news: clean
+    assert c["status"] == "PASS" and c["counts"]["by_reason"] == {"unsized_room": 1}
+    pd.DataFrame([row]).to_csv(side, index=False, lineterminator="\n")
+    c = _checks(CA.audit_export(f))["news_losses"]                  # an M3 stand-aside: a signal lost to news
+    assert c["status"] == "FLAG" and c["counts"]["news"] == 1 and c["counts"]["source"] == "sidecar"
+    pd.DataFrame([{**row, "account": r["h4_acct"]}]).to_csv(side, index=False, lineterminator="\n")
+    c = _checks(CA.audit_export(f))["news_losses"]                  # the stand-aside is a booked trade: a contradiction
+    assert c["status"] == "FAIL" and c["counts"]["contradictions"] == 1 and c["examples"]
+
+
+def test_a_zombie_evaluation_that_never_trades_again_is_found(tmp_path):
+    f = tmp_path / "export"
+    info = toy(f)
+    log = info["log"].copy()
+    R = CA.rules()
+    # the last floor cut leaves the evaluation $23 of room, between the stand-aside floor and the median stop's risk a
+    # micro; a smaller stop is offered in the signal table, so the engine does not end it out of room
+    i = int(np.flatnonzero((log["h4_exit"] == "floor").to_numpy())[-1])
+    log.at[i, "pnl_net"] = -(float(log.at[i, "h4_room"]) - 23.0)
+    log.at[i, "h4_exit"], log.at[i, "exit_reason"] = "stop", "stop"
+    _rewrite(f, info, log)
+    sig = pd.read_csv(f / "signals.csv")
+    sig.loc[0, "stop_ticks"] = 30
+    sig.to_csv(f / "signals.csv", index=False, lineterminator="\n")
+    c = _checks(CA.audit_export(f))
+    z = c["zombies"]
+    assert z["status"] in ("FLAG", "FAIL") and z["counts"]["zombie"] > 0 and z["counts"]["never_end"] == 1
+    assert z["counts"]["offered_rpc"] == 30 * R.tick * R.point_value
+    assert c["idle_seats"]["status"] == "FLAG" and c["idle_seats"]["counts"]["zombie"] == z["counts"]["zombie"]
+
+
+def test_the_live_accounts_above_the_cap_fail(clean):
+    _, info, a = clean
+    R = CA.rules()
+    t = CA.prepare(info["log"])
+    lv = CA.lives(t, info["days"], R)
+    live = max(sum(L.start <= s <= L.end for L in lv) for s in range(len(info["days"])))
+    assert CA.zombies(lv, info["days"], R, 25.0, live).status == "PASS"
+    c = CA.zombies(lv, info["days"], R, 25.0, live - 1)
+    assert c.status == "FAIL" and c.counts["sessions_over_cap"] > 0 and c.examples
+
+
+def test_an_empty_seat_past_the_line_flags():
+    days = _days(9)
+    five = CA.Seats([["traded"] + ["purchase_wait"] * CA.MAX_DRY_SESSIONS + ["traded"] * 3], [["combine-0"]], 0)
+    six = CA.Seats([["traded"] + ["purchase_wait"] * (CA.MAX_DRY_SESSIONS + 1) + ["traded"] * 2], [["combine-0"]], 0)
+    assert CA.idle_seats(five, days).status == "PASS"
+    c = CA.idle_seats(six, days)
+    assert c.status == "FLAG" and c.counts["empty_runs_over_line"] == 1 and c.examples
+
+
+def test_a_shrunk_evaluation_trade_flags(clean):
+    _, info, _ = clean
+    R, want = CA.rules(), CA.intended_of(CELL)
+    t = CA.prepare(info["log"])
+    assert CA.shrunk(t, R, want).status == "PASS"
+    i = t.index[t["kind"] == "combine"][0]
+    t.loc[i, "contracts"] = 15                                       # 15 of the ask's 40 micros: below a half
+    c = CA.shrunk(t, R, want)
+    assert c.status == "FLAG" and c.counts["below_50pct"] == 1 and c.counts["below_25pct"] == 0 and c.examples
+
+
+def _funded_log(pnls: list[float], rooms: list[float]) -> tuple[pd.DataFrame, list[str]]:
+    days = _days(len(pnls) + 2)
+    rows = []
+    for k, (p, room) in enumerate(zip(pnls, rooms)):
+        r = {c: 0 for c in SE.COLUMNS}
+        d = days[k]
+        r.update({"timestamp_in": SE.clock(d, 540 + LAT).isoformat(), "timestamp_out": SE.clock(d, 560).isoformat(),
+                  "signal_time": SE.clock(d, 540).isoformat(), "side": "long", "h4_trade_date": d,
+                  "h4_acct": "funded-0", "h4_stop_ticks": STOP, "h4_room": room, "h4_R": 1.0, "pnl_net": p,
+                  "h4_exit": "target" if p > 0 else "stop", "contracts": 10, "dollars_risked": 250.0})
+        rows.append(r)
+    return pd.DataFrame(rows, columns=list(SE.COLUMNS)), days
+
+
+def test_the_funded_rebuild_finds_an_early_payout_and_a_request_day_death():
+    R = CA.rules()
+    terms = CA.design_terms(CELL)
+    f = dict(R.funded_rules)
+    mll, win, n = float(f["mll"]), float(f["std_winning_day_min"]), int(f["std_winning_days"])
+    # n winning days from a small balance: the payout before the floor locked; the next session, the request day, a loss
+    # past the hardened floor ends the account
+    small = [win + 50.0] * n
+    bal = sum(small)
+    req = terms.payout_frac * min(float(f["payout_max_frac_of_balance"]) * bal, float(f["std_cap"]))
+    log, days = _funded_log(small + [-(bal - req) - 100.0], [mll] * n + [bal - req])
+    fr = CA.funded_rebuild(CA.prepare(log), days, R, terms)
+    c = CA.funded_payouts(fr, days)
+    assert c.status == "FLAG" and c.counts["early_payouts"] == 1 and c.counts["request_day_deaths"] == 1
+    assert c.counts["room_mismatches"] == 0 and c.counts["first_payout_median"] == n
+    # the same from a balance past the lock: the floor already at the lock, the payout not early, no death
+    big = [mll / (n - 1) + 1.0] * n
+    lock = float(f["xfa_lock_at"])
+    rooms, B, F = [], 0.0, float(f["xfa_mll_start"])
+    for p in big:                                                   # the floor trails to the lock at each close
+        rooms.append(B - F)
+        B += p
+        F = min(lock, max(F, B - mll))
+    assert F == lock                                                # locked before the payout
+    req = terms.payout_frac * min(float(f["payout_max_frac_of_balance"]) * B, float(f["std_cap"]))
+    log, days = _funded_log(big + [50.0], rooms + [B - req - lock])
+    c = CA.funded_payouts(CA.funded_rebuild(CA.prepare(log), days, R, terms), days)
+    assert c.status == "PASS" and c.counts["payouts"] == 1 and c.counts["early_payouts"] == 0, c.summary
+    t = CA.prepare(log)
+    t["cap_micros"] = 20
+    ft = CA.funded_timing(t, days, None, CA.funded_rebuild(t, days, R, terms))
+    assert ft.status == "PASS" and ft.counts["first_payouts"] == 1
+
+
+def test_the_funded_cap_is_the_ladders_at_the_balance():
+    from extended import survey_runner as RN
+
+    R = CA.rules()
+    sz = RN.registered_sizing(RN.micro_tick_value())
+    for b in (0.0, 1499.99, 1500.0, 1999.0, 2000.0, 9000.0):
+        assert CA.funded_cap(R, b) == sz.cap_micros("funded", b)
+    assert CA.funded_cap(R, 0.0) == R.funded_cap_micros < CA.funded_cap(R, 2000.0)
+
+
+def test_conduct_warnings(clean):
+    _, info, _ = clean
+    R = CA.rules()
+    t = CA.prepare(info["log"])
+    lv = CA.lives(t, info["days"], R)
+    calm = t.copy()
+    calm.loc[calm["pnl_net"] < 0, "pnl_net"] = -50.0                 # losers smaller than winners
+    assert CA.conduct_rtp(calm, R, lv, info["days"]).status == "PASS"
+    over = calm.copy()
+    i = over.index[over["kind"] == "funded"][1]
+    over.loc[i, "dollars_risked"] = float(over.loc[i, "h4_room"]) + 1.0
+    c = CA.conduct_rtp(over, R, lv, info["days"])
+    assert c.status == "FLAG" and c.counts["risk_above_room"] == 1
+    two = [L for L in lv if L.status == "failed"][:2]
+    assert len(two) == 2
+    same = [CA.Life(L.acct, L.kind, L.start, L.first, L.last, two[0].end, L.status, L.traded, L.rooms) for L in two]
+    c = CA.conduct_rtp(calm, R, [L for L in lv if L not in two] + same, info["days"])
+    assert c.status == "FLAG" and c.counts["multi_limit_days"] == 1
+
+
+def test_purchases_above_the_budget_flag(clean):
+    _, info, _ = clean
+    terms = CA.design_terms(CELL)
+    R = CA.rules()
+    lv = CA.lives(CA.prepare(info["log"]), info["days"], R)
+    assert CA.purchases(lv, info["days"], terms).status == "PASS"
+    many = [CA.Life(f"combine-{k}", "combine", 1, 1, 1, 1, "failed", frozenset({1})) for k in range(terms.purchase_k + 1)]
+    c = CA.purchases(many, info["days"], terms)
+    assert c.status == "FLAG" and c.counts["max_in_window"] == terms.purchase_k + 1
+
+
+def test_the_design_terms_are_the_engines():
+    from extended import studio_mirror as SM
+
+    terms = CA.design_terms(CELL)
+    _, args, _ = SM.design_job(CELL)
+    assert terms.seats == args["path"]["max_total_accounts"] == CA._shared_cap()
+    assert (terms.purchase_k, terms.purchase_window) == tuple(args["path"]["purchase_budget"])
+    assert terms.vendored_funded and terms.payout_path == args["draws"]["protocol"].payout_path
+
+
+def test_void_dates_are_reported_beside_the_day_set(clean):
+    _, info, _ = clean
+    R = CA.rules()
+    t = CA.prepare(info["log"])
+    d = info["days"][3]
+    c = next(x for x in CA.mechanics(t, info["days"], R, None, {d: {"day": "planted"}}) if x.key == "in_day_set")
+    assert c.status == "PASS" and c.counts["void_day_dates"] == 1
+    assert c.counts["trades_on_void_day"] == int((t["date"] == d).sum()) and "void dates" in c.summary
+    c = next(x for x in CA.mechanics(t, info["days"], R) if x.key == "in_day_set")
+    assert "not read" in c.summary
+
+
+def test_a_whole_tick_need_cut_is_accepted(clean):
+    _, info, _ = clean
+    R = CA.rules()
+    t = CA.prepare(info["log"])
+    full = np.floor(t["h4_R"] * t["h4_stop_ticks"] + 1e-9)
+    i = t.index[(t["h4_G_ticks"] < full) & (t["h4_exit"] == "target")][0]
+    t.loc[i, "pnl_net"] += float(t.loc[i, "h4_d"]) / 2             # the whole tick past the need, within one tick
+    assert CA.exits(t, R).status == "PASS"
+    t.loc[i, "pnl_net"] += float(t.loc[i, "h4_d"])                 # past a whole tick: not the smallest
+    assert CA.exits(t, R).status == "FAIL"

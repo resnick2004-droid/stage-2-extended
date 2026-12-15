@@ -370,13 +370,48 @@ def reconcile(log: pd.DataFrame, rows: pd.DataFrame, sources: Mapping[tuple[int,
     return len(hk)
 
 
+#: Q-305 (#14): the Studio's per-R columns a checkpoint journey carries, in this order for each R
+PER_R_PREFIXES = ("r_net", "mae_r", "t_out", "exit_kind")
+#: the Studio's exit kinds (`studio/logs.py` EXIT_KINDS)
+PER_R_KINDS = ("stop", "target", "breakeven", "flatten")
+
+
+def rr_label(r: float) -> str:
+    """An R in a per-R column's name, as the Studio writes it (`f"{rr:g}"`, `studio/logs.py`)."""
+    return f"{float(r):g}"
+
+
+def per_r_columns(grid: Sequence[float]) -> list[str]:
+    """Q-305 (#14): the per-R columns for the R grid `grid` (ascending, no repeat): for each R, `r_net_<R>`,
+    `mae_r_<R>`, `t_out_<R>`, `exit_kind_<R>` (the Studio's `RR_COL` and `EXIT_COL` pairs, both of each)."""
+    g = [float(x) for x in grid]
+    if not g or g != sorted(set(g)) or any(not (math.isfinite(x) and x > 0) for x in g):
+        raise ExportRefused(f"REFUSED: the per-R grid is positive, ascending and without a repeat, got {list(grid)}")
+    return [f"{p}_{rr_label(x)}" for x in g for p in PER_R_PREFIXES]
+
+
+def per_r_grid(cols: Sequence[str]) -> list[float]:
+    """The R grid a log's per-R columns name (from its `r_net_<R>` columns, in their order)."""
+    return [float(m.group(2)) for m in (STUDIO_RESERVED[0].match(str(c)) for c in cols)
+            if m is not None and m.group(1) == "r_net"]
+
+
 def check_columns(cols: Sequence[str]) -> None:
-    """The export's columns are exactly `COLUMNS`: Stage 2's canonical ones first, in order; none the Studio reads as
-    a per-R outcome."""
-    bad = [c for c in cols if any(p.match(str(c)) for p in STUDIO_RESERVED)]
-    if bad or list(cols) != list(COLUMNS) or list(cols[: len(CANONICAL)]) != list(CANONICAL):
-        raise ExportRefused(f"REFUSED: the columns are not the Studio's canonical order and this export's own "
-                            f"(reserved names {bad})")
+    """The export's columns are exactly `COLUMNS` -- Stage 2's canonical ones first, in order; none the Studio reads as
+    a per-R outcome -- or (Q-305, #14) `COLUMNS` followed by exactly `per_r_columns` of the grid its `r_net_<R>`
+    columns name: every R with all four of its columns, nothing else the Studio reads as a per-R column."""
+    cols = [str(c) for c in cols]
+    head, tail = cols[: len(COLUMNS)], cols[len(COLUMNS):]
+    bad = [c for c in head if any(p.match(c) for p in STUDIO_RESERVED)]
+    ok = not bad and head == list(COLUMNS)
+    if ok and tail:
+        try:
+            ok = tail == per_r_columns(per_r_grid(tail))
+        except ExportRefused:
+            ok = False
+    if not ok:
+        raise ExportRefused(f"REFUSED: the columns are not the Studio's canonical order and this export's own, with "
+                            f"the per-R columns only as a whole grid after them (reserved names {bad})")
 
 
 # --------------------------------------------------------------------------------------------- reading and writing
@@ -773,4 +808,5 @@ __all__ = ["DRAW_SEED", "N_JOURNEYS", "ARM", "READING", "CANONICAL", "OPTIONAL",
            "TradeSource", "clock", "trading_days", "build_log", "reconcile", "check_columns", "to_csv_text",
            "read_log_text", "day_set_text", "journey_days", "log_name", "guard_out_dir", "write_export",
            "verify_result_file", "scan_keys", "gather_rows", "draw_journeys", "check_rows_light",
-           "sources_from_bundle", "settings_note", "readings_summary"]
+           "sources_from_bundle", "settings_note", "readings_summary", "PER_R_PREFIXES", "PER_R_KINDS",
+           "rr_label", "per_r_columns", "per_r_grid"]
