@@ -13,6 +13,13 @@ at call time, so `survey_route.route_simulate`'s accounting swap (`AccountingDra
 a lock, refused on entry unless the original is in place, restored whatever happens) -- the units, the coin lanes,
 the records and the logs are the baseline mode's own code.
 
+**The wrappers' order (Q-304, E-422 (4)):** each account's vendored draw, then M3 on it where the job carries `m3`
+(innermost: its `can_take` is the router's question on the trade as the outer wrappers size it, so a bound account
+passes the signal on, item #6), then A17's state rule, then the election, then the race through its one door -- made
+`combined_conventions.PlaceableRace` in place where the job carries the combined family's conventions (`CONV_KEY`,
+duck-typed: the module is never imported here), whose crumbs' count is written beside the path after it. A job
+without `m3`, A17, the election or the conventions builds its draws exactly as before.
+
 **The causal out-of-room threshold** (Q-234's fix round, E-321 ruling 1; the red team's B-3). The vendored D-318 end
 (`TierSizedDraw.out_of_room`, `sizing.py` 483-488) ends a room-capped evaluation whose room buys no micro at the
 smallest stop **anywhere in its log** (`_min_offered_rpc`, 465-481) -- on a replay, later days included, a look-ahead
@@ -641,6 +648,10 @@ def check_vacuous(sd: Any, log: Sequence[Any] | None) -> None:
 #: record, count or registered identity's output changes; `survey_reading.busy_of` reads it
 BUSY_ATTR = "router_skipped_busy"
 
+#: Q-304: the design job's key carrying the account conventions (`combined_conventions.KEY`, held equal by a test;
+#: duck-typed here, so no module of the baselines' imports that one)
+CONV_KEY = "q304_conventions"
+
 
 def publish_busy(path: Any, sd: Any) -> int | None:
     """The replay's router's D-429 count written onto `path` (`BUSY_ATTR`, past any frozen dataclass's guard); None,
@@ -706,35 +717,40 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     m3, m3_draws = args.get("m3"), []                    # Q-297b item 7: M3 on every account's draw (combined_news)
     if m3 is not None and not getattr(type(m3), "IS_M3_SPEC", False):
         raise ReplayRefused(f"REFUSED: the job's 'm3' key is an M3 spec (combined_news.M3Spec), got {type(m3).__name__}")
-
-    def own(draw):                                       # E-323 m2-1: every draw on the shared declared cache
-        if m3 is not None:                               # Q-297b item 7: M3, inside the race's wrapper
-            draw = m3.wrap(draw, unit=unit, dates=dates, sizing=args["draws"]["sizing"])
-            m3_draws.append(draw)
-        if cache is not None:
-            check_shared([draw], cache)
-            built.append(draw)
-        return draw
-
-    kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(cf(i, d)), unit, lane, outcome, log, counts, book)
-    kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(ff(i, d)), unit, lane, outcome, log, counts, book)
+    conv, races = args.get(CONV_KEY), []                 # Q-304: a design job's account conventions (combined_conventions)
+    if conv is not None and not getattr(type(conv), "IS_CONVENTIONS", False):
+        raise ReplayRefused(f"REFUSED: the job's {CONV_KEY!r} key is the conventions (combined_conventions."
+                            f"Conventions), got {type(conv).__name__}")
     state = check_state_sizing(args.get("state_sizing"))
-    if state is not None:                                # Q-203b: A17's state rule on every account's draw
-        kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(state.wrap(cf(i, d))), unit, lane, outcome, log,
-                                                              counts, book)
-        kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(state.wrap(ff(i, d))), unit, lane, outcome, log,
-                                                             counts, book)
     election = check_election(args)
-    if election is not None:                             # Q-282: the election's draw on every account's
+    if election is not None:
         from extended import dll_election as DE
 
-        def elect(draw):
-            return DE.ElectedDraw(draw if state is None else state.wrap(draw), election)
+    def account_draw(factory):
+        """One account's draw: the vendored draw; M3 on it (Q-297b item 7; Q-304 #6: innermost, so its `can_take` is
+        the router's question on the trade as the outer wrappers size it); A17's state rule (Q-203b) and the election
+        (Q-282) over it; the race outermost -- under the conventions (Q-304 #8, #9), their race."""
+        def make(i, d):
+            draw = factory(i, d)
+            if m3 is not None:
+                draw = m3.wrap(draw, unit=unit, dates=dates, sizing=args["draws"]["sizing"])
+                m3_draws.append(draw)
+            if state is not None:
+                draw = state.wrap(draw)
+            if election is not None:
+                draw = DE.ElectedDraw(draw, election)
+            if cache is not None:                        # E-323 m2-1: every draw on the shared declared cache
+                check_shared([draw], cache)
+                built.append(draw)
+            race = TB.RaceOver(draw, unit, lane, outcome, log, counts, book)   # the race's one door
+            if conv is not None:                         # Q-304 #8: the placeable race, made in place
+                race = conv.place(race)
+            races.append(race)
+            return race
+        return make
 
-        kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(elect(cf(i, d))), unit, lane, outcome, log, counts,
-                                                              book)
-        kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(elect(ff(i, d))), unit, lane, outcome, log, counts,
-                                                             book)
+    kw["combine_draw_factory"] = account_draw(cf)
+    kw["funded_draw_factory"] = account_draw(ff)
     LP.take_published()
     p = LP.simulate_lockstep_path(args["draws"]["protocol"], seed=args["seed"], horizon_days=n + 1, **args["path"],
                                   **kw, levers=lv)
@@ -742,6 +758,8 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     publish_busy(p, sd)                                  # Q-297b item 13: the router's D-429 count beside the path
     if m3 is not None:                                   # Q-297b item 7: M3's stand-asides, counted by reason
         m3.publish(p, m3_draws, got)
+    if conv is not None:                                 # Q-304 #9: the funded accounts ended out of room
+        conv.publish(p, races)
     if lifted:
         check_vacuous(sd, log)
     if cache is not None:

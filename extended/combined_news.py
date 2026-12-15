@@ -44,6 +44,17 @@ reason (`m3`), counted (`m3_stood_aside`). Decided at entry from the clock, the 
 account's state at the session's start: nothing after the entry is read. The refusing count (`survey.news_check`)
 stays on every arm read, designs' and baselines' alike.
 
+**M3 passes the signal on (Q-304 item #6; E-422 (4); the draft's routing text: "one an account cannot take passes to
+the next").** `M3Draw` wraps the account's **vendored** draw directly -- innermost, under A17's and the election's
+wrappers (`survey_replay.replay`) -- and registers itself with the race router, so its `can_take` is the D-318 question
+the router asks at the session's start (`shared_days.TradeRouter.begin_day`, `able`): the inner draw's own answer, and
+then M3's test on the trade sized as the account would size it at that state (`TierSizedDraw._plain_size` at the
+session's tier cap and room, the outer wrappers' risk and room cut already set on the draw); a trade M3 binds is
+**not taken by that account**, so the router passes the signal to the next able account -- no stamp, no day and no
+hold is spent on the bound account (counted `m3_passed_on`, and in `m3_stood_aside`, the count M3_COUNT publishes).
+The call-time test stays as the belt (a state that moved between the session's start and the call; counted in
+`m3_stood_aside` too). Where the router does not ask (`able` off, no states), only the call-time test acts, as before.
+
 **The designs' common data voids on the baselines (Q-297b fix round 2; the red team's f-1, the lead's ruling:
 symmetry).** A design's `p14` slot stands aside on every day the void calendar voids for an overnight reader that
 does not read the 08:29 bar (`day_calendar.day_flags(..., reads_overnight=True, reads_0829=False)` under the
@@ -585,15 +596,50 @@ class M3Draw:
         object.__setattr__(self, "_dates", list(dates))
         object.__setattr__(self, "_sizing", sizing)
         object.__setattr__(self, "m3_stood_aside", 0)
+        object.__setattr__(self, "m3_passed_on", 0)
+        router, key = getattr(inner, "router", None), getattr(inner, "key", None)
+        register = getattr(router, "register", None)
+        if register is not None and key is not None:
+            register(key, self)              # Q-304 #6: the router asks this `can_take` (an outer wrapper may re-register)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(object.__getattribute__(self, "_inner"), name)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name == "m3_stood_aside":
+        if name in ("m3_stood_aside", "m3_passed_on"):
             object.__setattr__(self, name, value)
             return
         setattr(object.__getattribute__(self, "_inner"), name, value)
+
+    def sized_at(self, h: int, j: int, balance: float, floor: float) -> dict | None:
+        """Q-304 #6: trade `j` of historical day `h` sized as the account would size it at the session's start
+        (`balance`, `floor`): the vendored draw's own `_plain_size` at its tier cap for `balance` and the room
+        `balance - floor` -- {"historical_day", "trade_index", "contracts", "cap_micros"} -- or None where the draw
+        sizes no whole contracts (a fixed-risk draw states no maximum) or takes no trade."""
+        b = _base(object.__getattribute__(self, "_inner"))
+        plain = getattr(b, "_plain_size", None)
+        rule = getattr(b, "rule", None)
+        if plain is None or rule is None or getattr(b, "_rpc", None) is None:
+            return None
+        cap = rule.cap_micros(b.kind, float(balance))
+        s, _why = plain(int(h), int(j), float(balance) - float(floor), cap)
+        if s is None or s.get("contracts") is None:
+            return None
+        return {"historical_day": int(h), "trade_index": int(j), "contracts": int(s["contracts"]),
+                "cap_micros": s["cap_micros"]}
+
+    def can_take(self, h: int, j: int, balance: float, floor: float) -> bool:
+        """Q-304 #6: the inner draw's D-318 answer, and M3's test on the trade as sized at this state: a trade M3
+        binds is passed on to the next able account (the class docstring's routing)."""
+        inner = object.__getattribute__(self, "_inner")
+        if not bool(inner.can_take(h, j, balance, floor)):
+            return False
+        lt = self.sized_at(h, j, balance, floor)
+        if lt is None or not self.binds(lt):
+            return True
+        object.__setattr__(self, "m3_passed_on", self.m3_passed_on + 1)
+        object.__setattr__(self, "m3_stood_aside", self.m3_stood_aside + 1)
+        return False
 
     @property
     def wrapped_draw(self) -> Any:
@@ -645,6 +691,8 @@ def m3_wrap(draw: Any, args: Mapping[str, Any], *, unit: Any, dates: Sequence[st
 
 #: the path's counts key of M3's stand-asides (`publish_m3`; `survey_reading.M3_COUNT`, held equal by a test)
 M3_COUNT = "m3_stood_aside"
+#: Q-304 #6: the path's count of M3's stand-asides taken at routing (the signal passed on to the next able account)
+M3_PASSED = "m3_passed_on"
 
 
 def publish_m3(path: Any, draws: Sequence[Any], counts: dict | None = None) -> int:
@@ -652,12 +700,15 @@ def publish_m3(path: Any, draws: Sequence[Any], counts: dict | None = None) -> i
     `M3_COUNT`, set past any frozen dataclass's guard; `m3_count` reads it) and into the counters channel's counts
     where the replay has them (`counts`, the published dict). Returns the count."""
     n = int(sum(int(getattr(d, M3_COUNT, 0)) for d in draws))
+    passed = int(sum(int(getattr(d, M3_PASSED, 0)) for d in draws))     # Q-304 #6: of them, passed on at routing
     try:
         object.__setattr__(path, M3_COUNT, n)
+        object.__setattr__(path, M3_PASSED, passed)
     except (AttributeError, TypeError) as e:
         raise NewsRuleRefused(f"REFUSED: M3's stand-asides cannot be written onto the path ({e})") from e
     if isinstance(counts, dict):
         counts[M3_COUNT] = n
+        counts[M3_PASSED] = passed
     return n
 
 
@@ -790,5 +841,5 @@ __all__ = ["TASK", "HOLD", "FLATTEN", "MODES", "STRESS_ARM", "NEWS_KEY", "M3_KEY
            "NAMED_KEYS", "NewsRuleRefused", "calendar_files", "calendar_key", "NewsRule", "DayWindows",
            "route_context", "post_window_fill", "stress_key", "stress_world", "flatten_stress", "registered_removals",
            "VOID_READS", "TRIGGER_ONLY", "baseline_voids", "void_removals", "M3Spec", "check_m3", "M3Draw",
-           "m3_wrap", "M3_COUNT", "publish_m3", "m3_count", "with_keys", "survey_baseline_job", "bundle_rule_mode", "rule_baseline_job",
+           "m3_wrap", "M3_COUNT", "M3_PASSED", "publish_m3", "m3_count", "with_keys", "survey_baseline_job", "bundle_rule_mode", "rule_baseline_job",
            "baseline_flatten_stress", "check_rule_bundle", "job_diff", "check_job_diff"]

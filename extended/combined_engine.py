@@ -54,6 +54,7 @@ from typing import Any, Callable, Mapping, Sequence
 import numpy as np
 
 from extended import combined_baselines as CB
+from extended import combined_conventions as CC
 from extended import combined_news as CN
 from extended import combined_seeds as CSS
 from extended import combined_space as CSP
@@ -152,8 +153,12 @@ class CombinedRunner(RN.DesignRunner):
             raise EngineRefused("REFUSED (Q-297b part 2b): M3's release minutes are not the major-news floor's "
                                 "calendar's (World.news): M3 stands aside where the floor counts")
         nw = getattr(w, "news_windows", None)
+        if isinstance(nw, CC.HalfDayWindows):                     # Q-304 #11: set once, below
+            nw = nw.inner
         if not (isinstance(nw, CN.DayWindows) and nw.news_rule is self.news_rule):
-            w = dataclasses.replace(w, news_windows=self.news_rule.for_days(w.dates))   # the route under the rule
+            nw = self.news_rule.for_days(w.dates)                 # the route under the rule
+        # Q-304 #11: the design route's verified half-days (the baselines' bundles never read the world's windows)
+        w = dataclasses.replace(w, news_windows=CC.half_day_windows(nw, self.conventions))
         RN.DesignRunner.world.fset(self, w)
 
     def job(self, schedule: Mapping[str, Any], base: Any) -> Any:
@@ -162,10 +167,22 @@ class CombinedRunner(RN.DesignRunner):
         rspace = SP.route_space(schedule["slots"])
         if SP.expand(rspace, schedule["design"]) != dict(schedule["route_design"]):
             raise RN.RunnerRefused("REFUSED: the schedule's route design is not survey_parts.expand's")
+        # Q-304 #7: the family's A3 (`cap`, every cell's by `combined_space.design_keys`) at one trade a session; a
+        # design at another A3 (a toy's) runs at its own, as before
+        one = CSP.A3_CAP_ONE and schedule["design"].get("A3") == CSP.A3_FIXED
         j = RN.design_job(schedule["design"], rspace, base=base, side_rules=self.side_rules,
-                          source_params=self.source_params, band=CSP.BAND)
+                          source_params=self.source_params, band=CSP.BAND, a3_cap_one=one)
         args = CN.with_keys(j.args, rule=self.news_rule, m3=self.m3, cap=CN.SHARED_CAP)   # section 1's named keys
-        return dataclasses.replace(j, args=args, provenance={**dict(j.provenance), "joint_cap": SHARED_CAP_TEXT})
+        args = CC.apply(args, self.conventions)          # Q-304: the design arms' account conventions (section 3)
+        return dataclasses.replace(j, args=args, provenance={**dict(j.provenance), "joint_cap": SHARED_CAP_TEXT,
+                                                             CC.KEY: CC.TEXT})
+
+    @property
+    def conventions(self) -> Any:
+        """Q-304: the family's declared account conventions (`combined_conventions.declared`), read once."""
+        if getattr(self, "_conventions", None) is None:
+            self._conventions = CC.declared()
+        return self._conventions
 
     def design_run(self, schedule: Mapping[str, Any], protocol: Any, busy_out: dict | None = None) -> Any:
         """F-13's `design_run` (the design's arm alone, its real path deferred), with `busy_out` (Q-297b item 13)

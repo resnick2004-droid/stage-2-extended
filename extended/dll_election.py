@@ -217,6 +217,23 @@ def base_of(draw: Any) -> Any:
     return draw
 
 
+def _registers_below(inner: Any) -> bool:
+    """Whether a wrapper under the election's handles the router's question with the election itself: A17's
+    (`survey_replay.StateSizedDraw`, bound to the elected account through `bind_elected`). Q-304 #6: M3's wrapper sits
+    under both and registers itself too, but knows nothing of the day's limit, so over the vendored draw or over M3's
+    alone the election's wrapper registers (as it did over the vendored draw before)."""
+    seen = 0
+    while True:
+        if getattr(type(inner), "bind_elected", None) is not None:
+            return True
+        if not hasattr(type(inner), "wrapped_draw"):
+            return False
+        inner = inner.wrapped_draw
+        seen += 1
+        if seen > 8:
+            raise ElectionRefused("REFUSED (Q-282): a draw wrapped more than eight deep")
+
+
 def room_made_zero(before: Any, after: Any) -> bool:
     """Q-297b item 4, E-405 (4) m-1: whether an unsized trade's zero was made by the room it was handed (the day's room,
     where it binds) -- the vendored draw's own record of the call (`sizing.py`: a tiered size writes a fresh
@@ -251,7 +268,7 @@ class ElectedDraw:
         b = base_of(inner)
         router, key = getattr(b, "router", None), getattr(b, "key", None)
         register = getattr(router, "register", None)
-        if register is not None and key is not None and inner is b:
+        if register is not None and key is not None and not _registers_below(inner):
             register(key, self)              # the router asks this `can_take`; A17's wrapper registers itself
 
     def __getattr__(self, name: str) -> Any:

@@ -678,7 +678,7 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
 
     seed, part = world.coin()
     cal = calendar_set(prep.dates)
-    RN.check_sizing(prep.args["draws"]["sizing"], world.tick_value)
+    RN.check_sizing(prep.args["draws"]["sizing"], world.tick_value, prep.args)
     lag = int(prep.args["path"]["payout_lag_days"])
     lat = design_latency(prep)
     keys = required_keys()

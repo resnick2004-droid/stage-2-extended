@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from extended import survey_replay as SRP
 from extended import survey_route as SR
 from extended.survey_runner import (ARMS, DEFAULT_EVALUATOR, EVALUATORS, POINT, Prepared, RunnerRefused, check_sizing,
                                     micro_tick_value, refuse_flip, run_unit)
@@ -73,7 +74,7 @@ def run_units(prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], *
     if not isinstance(audit_spec, str):
         raise RunnerRefused("REFUSED (E-319 (2)(b)): the fast evaluator runs only through the standing TB audit under "
                             "a declared audit spec the declaration names")
-    check_sizing(prep.args["draws"]["sizing"], micro_tick_value())
+    check_sizing(prep.args["draws"]["sizing"], micro_tick_value(), prep.args)
     if prep.args.get("state_sizing") is not None or prep.args["draws"].get("routing_rule") is not None:
         raise RunnerRefused("REFUSED (Q-203b): the fast evaluator runs A15 and A17 at their bases only (no routing "
                             "rule, no state rule): the widened path has no identity for them")
@@ -86,6 +87,10 @@ def run_units(prep: Prepared, units: Sequence[tuple[int, Sequence[int], int]], *
     if prep.args.get("dll_election") is not None:
         raise RunnerRefused("REFUSED (Q-282): the fast evaluator runs no daily loss limit: the DLL election has no "
                             "identity on the widened path")
+    if prep.args.get(SRP.CONV_KEY) is not None:
+        raise RunnerRefused("REFUSED (Q-304): the fast evaluator runs the registered account conventions only: the "
+                            "combined family's (the margin, placeable levels, the crumb's end, the funded room cap) "
+                            "have no identity on the widened path")
     refuse_flip(prep.args["path"]["risk_policy"])
     if prep.policy_report is None:                   # `prepare` checked this very policy against the table (m2-7)
         raise RunnerRefused("REFUSED: the design was not prepared (its policy never checked against the table)")
