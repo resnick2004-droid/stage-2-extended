@@ -266,7 +266,7 @@ def log_line(beside: Mapping[str, Any]) -> str:
 
 #: Topstep's best-day rule (Stage 2's ledger key, verified, article 8284208); its value read from the engine's rules
 BEST_DAY_KEY = "combine_consistency_max_day_frac"
-RISK_SHARES = ("asked", "micro_cap", "room_cut", "other")
+RISK_SHARES = ("asked", "micro_cap", "floor_cut", "room_cut", "other")
 
 
 def _booked(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -275,13 +275,19 @@ def _booked(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
 
 def risk_shares(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Item 18: the booked trades' realised-risk shares -- at the asked risk (realised within `REALISED_TOL` of the
-    intended risk), at the micro cap (the capped intention below the asked and the realised at it), at the room cut
-    (realised below both by more than the tolerance), other -- from each trade's `intended_risk`,
-    `intended_capped_risk` and `realised_risk`; a booked trade without them refuses."""
+    intended risk), at the micro cap (the capped intention below the asked and the realised at it), **at the floor
+    cut** (Q-298's checkpoint: the whole-contract intention, `survey_reading.whole_intention`, below the capped one by
+    more than the tolerance and the realised at it), at the room cut (realised below both by more than the
+    tolerance), other -- from each trade's `intended_risk`, `intended_capped_risk`, `realised_risk` and
+    `risk_per_contract` (where a row lacks it, its realised risk over its contracts); a booked trade without them
+    refuses. Beside: `share_intention_floor_cut`, the booked trades whose intention the floor cut by more than the
+    tolerance, whatever they realised."""
     from extended import survey_parts as SP
+    from extended import survey_reading as RD
 
     tol = SP.REALISED_TOL + 1e-12
     n = {k: 0 for k in RISK_SHARES}
+    cut = 0
     rows = _booked(rows)
     for r in rows:
         try:
@@ -290,16 +296,26 @@ def risk_shares(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             raise ReadingRefused(f"REFUSED (Q-297b item 18): a booked trade lacks its risks: {e}") from e
         if not (ask > 0 and cap > 0 and real >= 0):
             raise ReadingRefused(f"REFUSED (Q-297b item 18): a booked trade's risks {ask}, {cap}, {real}")
+        rpc = r.get("risk_per_contract")
+        try:
+            whole = RD.whole_intention(cap, real / float(r["contracts"]) if rpc is None else rpc)
+        except RD.ReadingRefused as e:
+            raise ReadingRefused(f"REFUSED (Q-298): {e}") from e
+        floored = whole < cap * (1.0 - tol)
+        cut += int(floored)
         if abs(real / ask - 1.0) <= tol:
             n["asked"] += 1
         elif cap < ask * (1.0 - tol) and abs(real / cap - 1.0) <= tol:
             n["micro_cap"] += 1
+        elif floored and abs(real / whole - 1.0) <= tol:
+            n["floor_cut"] += 1
         elif real < min(ask, cap) * (1.0 - tol):
             n["room_cut"] += 1
         else:
             n["other"] += 1
     tot = len(rows)
-    return {"booked": tot, **{f"share_{k}": (n[k] / tot if tot else float("nan")) for k in RISK_SHARES}}
+    return {"booked": tot, **{f"share_{k}": (n[k] / tot if tot else float("nan")) for k in RISK_SHARES},
+            "share_intention_floor_cut": (cut / tot if tot else float("nan"))}
 
 
 def best_day_counts(rows: Sequence[Mapping[str, Any]], *, profit_target: float, frac: float) -> dict[str, Any]:

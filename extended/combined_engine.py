@@ -88,6 +88,10 @@ class EngineRefused(RuntimeError):
 class CombinedRunner(RN.DesignRunner):
     """F-13's runner with this family's coin role, band, news rule, M3 and shared cap (the module docstring)."""
 
+    #: the realised-risk gate's intention on every design this runner reads (`survey_reading.realised_counts`):
+    #: whole contracts (Q-298's checkpoint, the lead's ruling) -- F-13's runner keeps its allowance-capped form
+    realised_intention = "whole"
+
     def __init__(self, *, news_rule: Any, m3: Any, rule_bundles: Mapping[str, Mapping[str, Any]] | None = None,
                  **kw: Any):
         if not isinstance(news_rule, CN.NewsRule) or news_rule.mode != CN.HOLD:

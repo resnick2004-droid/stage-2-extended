@@ -319,7 +319,8 @@ def flatten_stress(runner: Any, schedule: Mapping[str, Any], protocol: Any, rule
     prep = dataclasses.replace(prep, args=with_keys(prep.args, rule=rule, m3=m3))
     starts = RD.starts_of(prep.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
-    arm, _pos, news = RD.design_arm(prep, starts, seeds, world=sw, protocol=protocol)
+    arm, _pos, news = RD.design_arm(prep, starts, seeds, world=sw, protocol=protocol,
+                                    intention=getattr(runner, "realised_intention", "capped"))
     return {"arm": stress_key(STRESS_ARM), "starts": tuple(s.date for s in starts), "seeds": seeds,
             "values": arm, "news": news, "deciding": False, "calendar": dict(rule.key)}
 

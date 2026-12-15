@@ -292,12 +292,35 @@ def required_keys() -> tuple[str, ...]:
     return tuple(W2.REQUIRED)
 
 
-def realised_counts(trades: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
+#: the realised-risk gate's intention (Q-298's checkpoint, the lead's ruling): "capped" -- F-13's, the allowance-capped
+#: intention as booked (`intended_capped_risk`), every caller's default -- or "whole" -- the combined survey's
+#: (`combined_engine.CombinedRunner.realised_intention`): that intention floored to whole contracts at the trade's risk
+#: per contract, at least one (`whole_intention`), so whole-contract granularity alone never fails the tolerance
+INTENTIONS = ("capped", "whole")
+#: `whole_intention`'s slack on the quotient: a capped intention that is a whole number of contracts reads as that
+#: number though the division lands a few ulp under it (the tier's cap is `cap_micros` x the risk per contract)
+WHOLE_EPS = 1e-9
+
+
+def whole_intention(capped: float, risk_per_contract: Any) -> float:
+    """The whole-contract-realisable intention: floor(capped / risk per contract) x the risk per contract, at least one
+    contract (a booked trade holds one at least; a 0-contract trade is a stand-aside or out of room, never booked)."""
+    rpc = None if risk_per_contract is None else float(risk_per_contract)
+    if rpc is None or not (math.isfinite(rpc) and rpc > 0):
+        raise ReadingRefused(f"REFUSED: a booked trade reports no risk per contract ({risk_per_contract!r}): the "
+                             "whole-contract intention cannot be read")
+    return max(1, math.floor(float(capped) / rpc + WHOLE_EPS)) * rpc
+
+
+def realised_counts(trades: Sequence[Mapping[str, Any]], intention: str = "capped") -> tuple[int, int]:
     """(within, booked) of one lane's ledger: its booked trades (contracts above zero) and how many have a realised
-    risk within `survey_parts.REALISED_TOL` of the allowance-capped intention. A booked trade without both figures
-    refuses."""
+    risk within `survey_parts.REALISED_TOL` of the intention -- the allowance-capped one (`intention` "capped",
+    F-13's) or that one floored to whole contracts ("whole", the combined survey's; `whole_intention`). A booked trade
+    without its figures refuses."""
     from extended import survey_parts as SP
 
+    if intention not in INTENTIONS:
+        raise ReadingRefused(f"REFUSED: the realised-risk intention is one of {INTENTIONS}, got {intention!r}")
     n = ok = 0
     for r in trades:
         if not r.get("contracts"):
@@ -306,6 +329,8 @@ def realised_counts(trades: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
         if real is None or want is None or not (math.isfinite(float(real)) and math.isfinite(float(want))) \
                 or float(want) <= 0:
             raise ReadingRefused(f"REFUSED: a booked trade reports no realised risk or capped intention: {dict(r)}")
+        if intention == "whole":
+            want = whole_intention(float(want), r.get("risk_per_contract"))
         n += 1
         ok += int(abs(float(real) / float(want) - 1.0) <= SP.REALISED_TOL + 1e-12)
     return ok, n
@@ -497,7 +522,7 @@ def kept(lanes: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> list[dict[s
 
 
 def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world: World, protocol: Any,
-               busy_out: dict | None = None
+               busy_out: dict | None = None, intention: str = "capped"
                ) -> tuple[dict[str, np.ndarray], dict[str, list[Any]], dict[str, Any] | None]:
     """The design's arm (every key W42-R2 reads and the gate's), its positions per (start, seed) path, and its
     major-news report (`survey_parts.news_report`, None on a synthetic world without a calendar), each start's lanes
@@ -522,7 +547,7 @@ def design_arm(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, worl
                           calendar=cal)
         lanes = unit_rows(run.records, st, seeds, name="design", arm=RN.POINT, blocks=prep.blocks,
                           facts=prep.facts, latency=lat, lag=lag)
-        counts = [realised_counts(u["_trades"]) for u in lanes]       # Q-246 (B-1): per unit, pooled by the gate
+        counts = [realised_counts(u["_trades"], intention) for u in lanes]   # Q-246 (B-1): per unit, pooled by the gate
         real.append([1.0 if n == 0 else ok / n for ok, n in counts])
         nbook.append([float(n) for _, n in counts])
         for c, u in zip(seeds, lanes):
@@ -833,7 +858,8 @@ def design_output(runner: Any, schedule: Mapping[str, Any], protocol: Any, *, de
     prep = prepared(runner, schedule)
     starts = starts_of(prep.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
-    arm, pos, news = design_arm(prep, starts, seeds, world=w, protocol=protocol, busy_out=busy_out)
+    arm, pos, news = design_arm(prep, starts, seeds, world=w, protocol=protocol, busy_out=busy_out,
+                                intention=getattr(runner, "realised_intention", "capped"))
     h = SCR.table_hash(prep.table)
     del prep                            # a deferred real path holds the schedule, never the prepared table (memory)
 
@@ -1072,7 +1098,7 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE, *, coin
 __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "MATCHED_BASELINES", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
            "max_size_micros", "news_log", "M3_COUNT", "m3_add", "BUSY_KEYS", "busy_of", "busy_add", "Start", "starts_of", "calendar_set",
-           "required_keys", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
+           "required_keys", "INTENTIONS", "WHOLE_EPS", "whole_intention", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "IDENTITY_COIN_ROLE", "IDENTITY_OFF_KEYS", "identity_arm",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
