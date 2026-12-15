@@ -2,7 +2,7 @@
 (`prereg/DRAFT_F-XX_combined_survey.md`), on synthetic bars only -- never the bar store.
 
 In this process (the route world of `tests/survey_route_world.py`, as `tests/test_one_band.py` reads it):
-* **item 9**, one stop band for every cell: a route under the band rule `one` reads `lever_space.stop_band()` at every
+* **item 9**, one stop band for every cell: a route under the band rule `one` reads `lever_space.one_band()` at every
   S3 level (the control: each design's own band moves with S3), its design id carries the rule and its point id does
   not, the reading's gate band is the table's own under the rule and a table built at the design's band is refused
   against it; the causal threshold is the one band's floor; an unknown rule is refused; and no risk bound (no combined
@@ -75,7 +75,7 @@ def world():
 
 
 def test_one_band_for_every_cell_and_the_control_moves(world):
-    one = LS.stop_band()
+    one = LS.one_band()
     caps = LS.stop_caps()
     own = set()
     for s3, rts in world["rts"].items():
@@ -109,7 +109,7 @@ def test_the_reading_gates_on_the_one_band_and_refuses_a_design_band_table(world
     o, m = rts[SR.ONE_BAND], rts[None]
     bkw = RW.build_kw(world["hist"], world["cal"])
     t_one, t_own = SR.build(o, world["hist"], **bkw), SR.build(m, world["hist"], **bkw)
-    one = LS.stop_band()
+    one = LS.one_band()
     assert RD.table_band(t_one, o) == (float(one["lo_ticks"]), float(one["hi_ticks"]))
     assert tuple(t_own.band) != tuple(t_one.band), "the planted table's band must differ for the check to bite"
     with pytest.raises(RD.ReadingRefused, match="stop band"):
@@ -118,6 +118,47 @@ def test_the_reading_gates_on_the_one_band_and_refuses_a_design_band_table(world
         RD.table_band(t_one, m)
     got = RN.causal_min_rpc(o, 0.5)
     assert float(got) == SR.limits(o)["lo_ticks"] * 0.5 and RN.is_declared_threshold(got)
+
+
+def test_the_one_band_runs_from_the_cost_floor_and_h4s_band_is_unchanged():
+    """Q-299 fix round 1 (Q-298's checkpoint review): the one band is the Combine row from its cost floor to its wide
+    edge, read from the file; H4's gate band (`stop_band`, the baselines') is the row's narrow edge as before; nothing
+    of the baselines, the pre-gate or the B-I identities reads the one band."""
+    rows = LS.stop_band_rows()["rows"]["combine"]
+    one, h4 = LS.one_band(), LS.stop_band()
+    assert (one["lo_ticks"], one["hi_ticks"]) == (rows["cost_drag_floor_ticks"], rows["wide_ticks"])
+    assert (h4["lo_ticks"], h4["hi_ticks"]) == (rows["narrow_ticks"], rows["wide_ticks"])
+    assert one["lo_ticks"] < h4["lo_ticks"] and one["source"] == h4["source"] and one["sha256"] == h4["sha256"]
+    for rel in ("extended/combined_baselines.py", "extended/combined_pregate.py", "scripts/combined_pregate.py",
+                "identity/combined_baseline_runner_identity.py"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "one_band" not in text and "ONE_BAND" not in text, rel
+    flat = " ".join((ROOT / "prereg" / "DRAFT_F-XX_combined_survey.md").read_text(encoding="utf-8").split())
+    assert "the Combine row **from its cost floor** (`cost_drag_floor_ticks`, read from the file) **to its wide " \
+           "edge**, `lever_space.one_band()`" in flat
+    assert "**The baselines keep their own registered bands** (H4's gate band)" in flat
+    assert "the Combine row from its cost floor to its wide edge (Q-298's checkpoint review" in flat
+    assert "the Combine row's band at Stage 2's risk, `lever_space.stop_band()` -- H4's gate band" not in flat
+
+
+def test_a_stop_between_the_cost_floor_and_the_old_edge_now_trades(world):
+    o = world["rts"][1000.0][SR.ONE_BAND]
+    caps = SR.limits(o)
+    h4 = LS.stop_band()
+    assert caps["band_lo_ticks"] == LS.one_band()["lo_ticks"]
+    s = (max(caps["lo_ticks"], caps["band_lo_ticks"]) + h4["lo_ticks"]) // 2
+    assert caps["lo_ticks"] <= s < h4["lo_ticks"], (caps, s)
+    assert SR.stop_on(1.0, s * 0.25, caps) == (s, "")
+    assert SR.stop_on(1.0, s * 0.25, {**caps, "band_lo_ticks": h4["lo_ticks"]}) == (None, "below_band")   # the old
+    below = caps["lo_ticks"] - 1                                    # under the cost floor (or the stand-aside floor)
+    assert SR.stop_on(1.0, below * 0.25, caps)[0] is None
+    if below >= caps["floor_ticks"]:
+        assert SR.stop_on(1.0, below * 0.25, caps) == (None, "below_band")
+
+
+def test_a_stop_under_the_old_edge_is_sized_by_the_registered_sizing_and_classed():
+    out = _child("bandsize")
+    assert out["ok"], out
 
 
 #: the risk bound's entry points (F-13 round 4): `survey_parts.make_space`'s `stops` and `resolution_range`'s bound

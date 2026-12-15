@@ -458,15 +458,19 @@ def wiring() -> dict:
         RD.busy_add(miss, [NS()])                                     # planted: a path that carries none
         if miss != {"skipped_busy": 0, "paths": 1, "paths_unsurfaced": 1}:
             problems.append(f"a path without the count is not counted unsurfaced: {miss}")
-        # (5) a design reading's beside. The one band (`combined_space.BAND`, item 9) leaves the toy route no trade
-        # (the toy's stops lie under its floor: the toy's offers, not the code under test), so the design readings
-        # below stand it aside; first, under it, the flatten stress records the runner's refusal, beside, unraised
-        dof = CE.CSP.design_of
+        # (5) a design reading's beside. A band whose narrow edge is H4's (`lever_space.stop_band()`, the one band's
+        # before Q-299 fix round 1 moved it to the cost floor) leaves the toy route no trade (the toy's stops lie under
+        # it: the toy's offers, not the code under test), so it is planted here: under it the flatten stress records
+        # the runner's refusal, beside, unraised; the design readings below stand the band aside
+        from extended import lever_space as LS
+
+        dof, ob = CE.CSP.design_of, LS.one_band
         CE.CSP.design_of = lambda cell, base, *a: d
+        LS.one_band = LS.stop_band
         try:
             fs0 = rd.flatten_stress(CSP.Cell(2000.0, "table", "off", 1))
         finally:
-            CE.CSP.design_of = dof
+            CE.CSP.design_of, LS.one_band = dof, ob
         if "no trade" not in str(fs0.get("refused")) or fs0["deciding"] is not False:
             problems.append(f"the flatten stress's runner refusal is not recorded beside: {fs0}")
         CE.CSP.BAND = None

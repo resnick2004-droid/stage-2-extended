@@ -646,11 +646,12 @@ def risks(rt: Route) -> tuple[float, float]:
 
 
 #: Q-297b item 9 (E-413; the combined survey's section 4): the band rule -- `design` each design's own band at its S3
-#: and S4 (Q-264 round 2, master's; None the same), `one` the Combine row's band at Stage 2's risk for every design
-#: (`lever_space.stop_band()`, H4's gate band and the baselines')
+#: and S4 (Q-264 round 2, master's; None the same), `one` one band for every design: the Combine row from its cost
+#: floor to its wide edge (`lever_space.one_band()`; Q-298's checkpoint review, Q-299 fix round 1 -- the narrow edge
+#: of H4's gate band, `lever_space.stop_band()`, the baselines' own, stood aside whole weeks)
 DESIGN_BAND, ONE_BAND = "design", "one"
-ONE_BAND_TEXT = ("one: lever_space.stop_band(), the Combine row's band at Stage 2's risk for every design (Q-297b "
-                 "item 9, E-413)")
+ONE_BAND_TEXT = ("one: lever_space.one_band(), the Combine row from its cost floor to its wide edge for every design "
+                 "(Q-297b item 9, E-413; Q-298's checkpoint review)")
 
 
 def at_caps(rt: Route) -> Route:
@@ -667,8 +668,8 @@ def limits(rt: Route) -> dict[str, Any]:
     if getattr(rt, "at_caps", False):
         band = {"lo_ticks": int(caps["floor_ticks"]), "hi_ticks": int(caps["cap_ticks"]),
                 "source": "the caps alone (survey_route.at_caps)", "sha256": ""}
-    elif getattr(rt, "one_band", False):                 # Q-297b item 9: one band for every design
-        band = LS.stop_band()
+    elif getattr(rt, "one_band", False):                 # Q-297b item 9: one band for every design (Q-298: from the
+        band = LS.one_band()                             # cost floor)
     else:
         band = LS.design_band(*risks(rt))
     lo, hi = max(int(caps["floor_ticks"]), band["lo_ticks"]), min(int(caps["cap_ticks"]), band["hi_ticks"])

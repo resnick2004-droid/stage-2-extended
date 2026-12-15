@@ -497,7 +497,7 @@ def table_band(rt_trades: Any, route: Any) -> tuple[float, float]:
     if getattr(rt_trades, "at_caps", False) or getattr(route, "at_caps", False):
         raise ReadingRefused("REFUSED: a route table built at the caps alone (survey_route.at_caps) is never gated: "
                              "its band is not the design's (Q-264)")
-    want = LS.stop_band() if getattr(route, "one_band", False) else LS.design_band(*SR.risks(route))   # Q-297b item 9
+    want = LS.one_band() if getattr(route, "one_band", False) else LS.design_band(*SR.risks(route))    # Q-297b item 9
     if (float(b[0]), float(b[1])) != (float(want["lo_ticks"]), float(want["hi_ticks"])):
         raise ReadingRefused("REFUSED: the route table's stop band is not lever_space.design_band at the route's "
                              "own S3 and S4 (Q-264, the red team's m-3)")

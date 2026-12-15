@@ -17,7 +17,8 @@ route's one w), the per-phase w (`survey_parts.PHASE_W_KEY`), S3, S4 by S4's rul
 the opening's dollars, the after's, the paid accounts' table read), A14 (`survey_parts.DLL_KEY`), A15 and A17
 (`survey_parts.ROUTING_KEY`, `STATE_KEY`) and A3 `one` (section 3: required by the per-phase w). **Each cell's job**
 (`job`): `survey_runner.design_job` on the cell's design with the band rule `BAND` -- item 9 (E-413; section 4): one
-stop band for every cell, the Combine row's at Stage 2's risk (`survey_route.ONE_BAND`, `lever_space.stop_band()`),
+stop band for every cell, the Combine row's from its cost floor to its wide edge (`survey_route.ONE_BAND`,
+`lever_space.one_band()`; Q-298's checkpoint review: H4's gate band's narrow edge stood aside whole weeks),
 and no risk bound (F-13 round 4's bound lives in `survey_parts.make_space`'s `stops`, which this family never calls:
 its S3 levels are dollar figures on record, not coordinates of a span). Nothing here reads a bar, an outcome or a
 result file.

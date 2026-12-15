@@ -221,12 +221,21 @@ def smoke(a) -> dict:
         # a stand-in reader (no bundles) records it was not read
         if not str(CE.flatten_smoke(NS(rn=None)).get("smoke", "")).startswith("not read"):
             problems.append("a stand-in reader's smoke does not say it was not read")
-        # the deciding flatten stress after a smoke reads what it read before (the smoke changes no state it reads)
-        rd4 = reader(P2._toy_bundles(w))
-        a_ = rd4.flatten_stress(CSP.Cell(2000.0, "table", "off", 1))
-        rd5 = reader(P2._toy_bundles(w))
-        CE.flatten_smoke(rd5)
-        b_ = rd5.flatten_stress(CSP.Cell(2000.0, "table", "off", 1))
+        # the deciding flatten stress after a smoke reads what it read before (the smoke changes no state it reads) --
+        # on the light protocol (`combined_part2_child._light`): under the one band from the cost floor (Q-299 fix
+        # round 1) the toy route trades, so the stress at the full deciding size is no longer a quick runner refusal
+        sp0 = CE.size_protocol
+        CE.size_protocol = lambda s_, size: P2._light(w)
+        try:
+            rd4 = reader(P2._toy_bundles(w))
+            a_ = rd4.flatten_stress(CSP.Cell(2000.0, "table", "off", 1))
+            rd5 = reader(P2._toy_bundles(w))
+            CE.flatten_smoke(rd5)
+            b_ = rd5.flatten_stress(CSP.Cell(2000.0, "table", "off", 1))
+        finally:
+            CE.size_protocol = sp0
+        if a_.get("refused") or not a_.get("baselines"):
+            problems.append(f"the light stress did not read (the state check would be vacuous): {a_.get('refused')}")
         if json.dumps(a_, sort_keys=True, default=str) != json.dumps(b_, sort_keys=True, default=str):
             problems.append("the flatten stress after a smoke differs from one without it")
     finally:

@@ -399,6 +399,22 @@ def stop_band() -> dict[str, Any]:
     return {"lo_ticks": r["narrow_ticks"], "hi_ticks": r["wide_ticks"], "source": f["source"], "sha256": f["sha256"]}
 
 
+def one_band() -> dict[str, Any]:
+    """The combined family's one band for every cell (Q-297b item 9; Q-298's checkpoint review, the operator's flag,
+    the lead's ruling in Q-299 fix round 1): the Combine row of the file **from its cost floor**
+    (`cost_drag_floor_ticks`) to its wide edge, both edges inside -- {"lo_ticks", "hi_ticks", "source", "sha256"}.
+    `stop_band`'s narrow edge (`cap_stop_ticks`: the narrowest stop that carries Stage 2's $1,500 within the Combine's
+    micro cap) stood aside whole weeks every cell's own risk could trade; below it and at or above the cost floor a
+    trade is taken and sized by the registered sizing (whole micros, the phase's cap and allowance; where the cap binds
+    the realised risk is below the ask). H4's gate band (`stop_band`) and the baselines' registered bands are unchanged."""
+    f = stop_band_rows()
+    r = f["rows"][STOP_BAND_STATE]
+    if not r["cost_drag_floor_ticks"] <= r["wide_ticks"]:
+        raise LeverRefused(f"{STOP_BAND_REL}: the band [{r['cost_drag_floor_ticks']}, {r['wide_ticks']}] is not ordered")
+    return {"lo_ticks": r["cost_drag_floor_ticks"], "hi_ticks": r["wide_ticks"], "source": f["source"],
+            "sha256": f["sha256"]}
+
+
 #: S1's search-year reading (Q-171): the result file the lever space loads S1's range from, once it exists
 S1_RESULT = "results/s1_range.csv"
 S1_PATH = ROOT / S1_RESULT
