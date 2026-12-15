@@ -1,0 +1,101 @@
+{
+  "columns": [
+    "kind",
+    "label",
+    "metric",
+    "value"
+  ],
+  "description": "Q-297a: the combined survey's per-unit cost pilot (one cell each of per-phase w, the daily loss limit, A17, rl3 and a five-session schedule beside r10's design); cost rows only, no outcome read",
+  "exploratory": false,
+  "git_commit": "eacf56cfe6fe32fae82e8b1e73724d242f4e44aa",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "cells": {
+      "control": {
+        "changes": "nothing (r10's design); every on slot's S1 at the survey's k",
+        "design_id": "7909eb6bd80c98fe"
+      },
+      "control_end": {
+        "changes": "nothing (the control again, last); every on slot's S1 at the survey's k",
+        "design_id": "7909eb6bd80c98fe"
+      },
+      "phase_w": {
+        "changes": "A3 one; S2 1.5; phase_w 1.5 / 3 / 1 (evaluation / funded opening / funded after); every on slot's S1 at the survey's k",
+        "design_id": "17c34d8b812adf24"
+      }
+    },
+    "control_design_id": "a5559446d76ce4ed",
+    "control_source": "results/f13_pilot_cost_r10.csv.manifest.json",
+    "draft": "prereg/DRAFT_F-13_topstep_survey.md",
+    "plan": {
+      "baselines": {
+        "seeds": 16,
+        "starts": 17,
+        "units": 272
+      },
+      "cells": {
+        "control": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "control_end": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        },
+        "phase_w": {
+          "seeds": 16,
+          "starts": 17,
+          "units": 272
+        }
+      },
+      "expected_wall_s": 1792.1103019999864,
+      "start_stride": 64,
+      "units": 1088,
+      "wall_limit_s": 10800.0
+    },
+    "result": "q297_pilot_cost_r3",
+    "s1": {
+      "map": "results/combined_resolution_map.csv",
+      "map_sha256": "acd621f92e60f3df7d3144b483c4eaa0a32b67e14fe78b81035f25ea1a7b187c",
+      "rule": "combined_base.s1_stop: 3/6 of the session's feasible span on the re-run map"
+    },
+    "stride": 64,
+    "task": "Q-297a",
+    "timers": [
+      "extended.survey_route.build:load",
+      "extended.survey_runner.prepare:load",
+      "extended.survey_route.AccountingDraw.__call__:draw",
+      "extended.survey_runner.run_unit:walk",
+      "extended.survey_route.route_simulate:walk",
+      "extended.survey_replay.simulate:walk",
+      "extended.survey_reading.positions_of:book",
+      "extended.survey_reading.news_log:book",
+      "extended.survey_reading.realised_counts:book",
+      "extended.survey_parts.news_add:book",
+      "extended.survey_reading.unit_rows:read",
+      "extended.survey_reading.matrices:read",
+      "extended.survey_replay.draws_for_window:setup",
+      "extended.survey_replay.causal_offered:setup"
+    ],
+    "timers_missing": []
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q297-pilot-3",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q297-pilot-3"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "q297_pilot_cost_r3.csv",
+  "rows": 207,
+  "script": "scripts/q297_pilot.py",
+  "seed": 20264518,
+  "sha256": "7f523d04a20d1b05e46e883300636ac9818781ffe1735fd980a28d2f052e3de5",
+  "timestamp": "2026-12-14T21:24:05+00:00",
+  "variant_count": null
+}

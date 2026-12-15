@@ -140,6 +140,13 @@ LIGHT: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
          "refused by supply_probe.check_span (a held-out span) before any import of a reader or any read (Q-281)"),
         (("--start", "2024-01-02"), "refused by supply_probe.check_span (a held-out span) before any import of a "
                                     "reader or any read (Q-281)"),),
+    "scripts/supply_probe_survey.py": (
+        (("--end", "2024-01-02", "!--start"),
+         "refused by supply_probe.check_span (a held-out span) before any import of a reader or any read (Q-300)"),
+        (("--start", "2024-03-01", "--end", "2024-03-05"),
+         "refused by supply_probe.check_span (a held-out span) before any import of a reader or any read (Q-300)"),
+        (("--start", "2019-12-31", "!--end"),
+         "refused by supply_probe.check_span (a span before the search years) before any read (Q-300)"),),
     "scripts/run_clean.py": (
         (("--name", "q237-m2-1-refusal-probe"),
          "E-328 m2-1's probe: refused before the lock, the checkout or any link to the data (pytest's variable in its "

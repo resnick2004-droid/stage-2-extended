@@ -88,6 +88,10 @@ class EngineRefused(RuntimeError):
 class CombinedRunner(RN.DesignRunner):
     """F-13's runner with this family's coin role, band, news rule, M3 and shared cap (the module docstring)."""
 
+    #: the realised-risk gate's intention on every design this runner reads (`survey_reading.realised_counts`):
+    #: whole contracts (Q-298's checkpoint, the lead's ruling) -- F-13's runner keeps its allowance-capped form
+    realised_intention = "whole"
+
     def __init__(self, *, news_rule: Any, m3: Any, rule_bundles: Mapping[str, Mapping[str, Any]] | None = None,
                  **kw: Any):
         if not isinstance(news_rule, CN.NewsRule) or news_rule.mode != CN.HOLD:
@@ -378,14 +382,18 @@ class EngineReader:
         its major-news floor read and recorded -- **beside only**: nothing here refuses, ranks or keeps the cell (a
         defect of the floor, `survey.SurveyRefused`, still refuses the run); a runner's refusal of the stress arm (no
         trade left under the flatten rule) is recorded as the stress's reading, `refused`."""
+        return self._stress(cell, size_protocol(self.spec, STRESS_SIZE), baselines=True)
+
+    def _stress(self, cell: CSP.Cell, p: Any, *, baselines: bool) -> dict[str, Any]:
+        """`flatten_stress` on the protocol `p` (Q-299: the smoke's one start and two seed indices, `flatten_smoke`;
+        the deciding size's otherwise), the six baselines' stress beside when `baselines`."""
         from extended import survey as SV
 
         if self._flatten is None:
             self._flatten = CN.NewsRule.load(CN.FLATTEN)
         d = CSP.design_of(cell, self.base)
         try:
-            st = CN.flatten_stress(self.rn, self.schedule_of(d), size_protocol(self.spec, STRESS_SIZE), self._flatten,
-                                   m3=self.rn.m3)
+            st = CN.flatten_stress(self.rn, self.schedule_of(d), p, self._flatten, m3=self.rn.m3)
         except RN.RunnerRefused as e:                  # e.g. no trade left under the flatten rule: recorded, beside
             return {"arm": CN.stress_key(CN.STRESS_ARM), "deciding": False, "refused": f"runner: {e}",
                     "calendar": dict(self._flatten.key)}
@@ -395,9 +403,11 @@ class EngineReader:
         except SV._Refused as e:
             floor = str(e)
         r = self.sc.reading(f"{CV.cell_id(cell)}|{st['arm']}", st["values"], st["starts"])
-        return {"arm": st["arm"], "deciding": False, "composite": float(r.value), "limits": dict(r.limits),
-                "floors": dict(r.floors), "news": st["news"], "news_floor": floor, "calendar": st["calendar"],
-                "baselines": self.baseline_flatten()}
+        out = {"arm": st["arm"], "deciding": False, "composite": float(r.value), "limits": dict(r.limits),
+               "floors": dict(r.floors), "news": st["news"], "news_floor": floor, "calendar": st["calendar"]}
+        if baselines:
+            out["baselines"] = self.baseline_flatten()
+        return out
 
     def baseline_flatten(self) -> dict[str, Any]:
         """Q-297b part 3b (item 12 for the baselines; section 6 (b)): the six baselines' arms under the flatten stress,
@@ -406,17 +416,21 @@ class EngineReader:
         from those), its arm `combined_news.baseline_flatten_stress` on the stress's world, scored as every reading
         is, its major-news floor read and recorded -- **beside only**: nothing here ranks, keeps or refuses anything.
         A stand-in runner (no rule bundles) records that it was not read."""
-        from extended import survey as SV
-
         if self._baseline_flatten is not None:
             return self._baseline_flatten
         if not isinstance(self.rn, CombinedRunner):
             self._baseline_flatten = {"not_read": "the runner holds no bundles under the flatten rule"}
             return self._baseline_flatten
+        self._baseline_flatten = self._baseline_flatten_on(size_protocol(self.spec, STRESS_SIZE))
+        return self._baseline_flatten
+
+    def _baseline_flatten_on(self, p: Any) -> dict[str, Any]:
+        """`baseline_flatten`'s reading on the protocol `p`, never kept (Q-299: the smoke's, `flatten_smoke`)."""
+        from extended import survey as SV
+
         if self._flatten is None:
             self._flatten = CN.NewsRule.load(CN.FLATTEN)
         rule, w = self._flatten, self.rn.world
-        p = size_protocol(self.spec, STRESS_SIZE)
         try:
             jobs = CB.survey_jobs(w, rule=rule, m3=self.rn.m3, bundles=self.rn.rule_bundles(rule), stress=True)
         except CB.BaselineRefused as e:
@@ -433,7 +447,6 @@ class EngineReader:
             r = self.sc.reading(f"{b}|{st['arm']}", st["values"], st["starts"])
             out[b] = {"arm": st["arm"], "deciding": False, "composite": float(r.value), "limits": dict(r.limits),
                       "floors": dict(r.floors), "news": st["news"], "news_floor": floor, "calendar": st["calendar"]}
-        self._baseline_flatten = out
         return out
 
     def control_diff(self) -> Sequence[str]:
@@ -453,5 +466,463 @@ class EngineReader:
         return float(W42.RESOLVE_Z)
 
 
+# ---------------------------------------------------------------------------------------------- Q-299: the run's reader
+
+
+def real_part(declaration: str, base: Mapping[str, Any]) -> dict[str, Any]:
+    """Q-299: the run's reader as a part a worker builds (`build_reader`): the declaration's path and the base design
+    the preflight built in code (the red team's B-2) -- plain values, pickled to each worker and bound in the
+    checkpoint's header."""
+    try:
+        plain = json_plain(base)
+    except (TypeError, ValueError) as e:                 # e.g. keys of mixed types: not sortable plain JSON
+        raise EngineRefused(f"REFUSED (Q-299, m-11): the base design is not plain JSON values ({e})") from e
+    if plain != base:                                    # Q-299 fix round 1 (m-11): a worker reads the base the
+        raise EngineRefused("REFUSED (Q-299, m-11): the base design is not plain JSON values (a tuple, a numpy value "
+                            "or a NaN would reach each worker changed): the base the preflight built differs from "
+                            "the one a worker builds")
+    return {"factory": "extended.combined_engine:real_reader",
+            "kwargs": {"declaration": str(declaration), "base": plain}}
+
+
+def force_one_thread() -> dict[str, str]:
+    """Q-299 fix round 1 (m-9): one BLAS thread, forced (never a default the caller's environment overrides), in the
+    survey's process and in each worker -- the run's values never depend on a thread count; returns the three
+    variables as set, which the checkpoint's header binds. Set before numpy loads where it can be (the entry script
+    and the workers' environment, inherited at their spawn)."""
+    import os
+
+    from extended import BLAS_VARS
+
+    for k in BLAS_VARS:
+        os.environ[k] = "1"
+    return {k: os.environ[k] for k in BLAS_VARS}
+
+
+def json_plain(x: Any) -> Any:
+    """`x` as plain JSON values (the base design's levels: str, int, float, bool, None)."""
+    import json
+
+    return json.loads(json.dumps(x, sort_keys=True, default=str))
+
+
+def build_reader(part: Mapping[str, Any]) -> Any:
+    """Q-299: the reader a part names (`{"factory": "module:callable", "kwargs": {...}}`), built -- in the survey's
+    process and in each worker alike, so every process reads through the same construction."""
+    import importlib
+
+    mod, _, fn = str(part["factory"]).partition(":")
+    if not mod or not fn:
+        raise EngineRefused(f"REFUSED (Q-299): a reader part names 'module:callable', got {part['factory']!r}")
+    return getattr(importlib.import_module(mod), fn)(**dict(part.get("kwargs") or {}))
+
+
+def real_reader(declaration: str, base: Mapping[str, Any]) -> EngineReader:
+    """Q-299 (moved from `scripts/combined_survey_run.py`'s `main`, unchanged): the run's reader -- the runner under
+    the deciding news rule and M3 (`combined_news`), W42-R2's scoring on the pinned calendar, the gate on its declared
+    keys at the spec's pair cap, the no-harm floor from the design's real path (O-4's form: the as-traded composite
+    less the reflected one, not below -delta*). Every construction a run makes before its once-record. **Heavy** only
+    when read (the world loads at its first call)."""
+    from pathlib import Path
+
+    from extended import combined_floor as CFL
+    from extended import survey as SV
+    from extended import survey_parts as SP
+    from extended import survey_screen as SCR
+    from extended import walker as W
+
+    spec = CV.load_spec(Path(declaration).read_bytes())
+    rule, m3 = CN.NewsRule.load(CN.HOLD), CFL.m3_spec()       # fix round 1: Tier 1 counted
+    rn = CombinedRunner(coin_role=CSS.COIN_ROLE, side_rules=RN.SIDE_RULES,
+                        source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
+                        news_rule=rule, m3=m3)
+    Wr = SV._wave42()
+    obj = SV.load_objective(Wr)
+    cal = SV.load_calendar(Wr, obj.values)
+
+    def sessions_left(st: Sequence[str]) -> list[int]:
+        return [int(cal.sessions_left(d)) for d in st]
+
+    def comp(arm: Mapping[str, Any], st: Sequence[str]) -> Any:
+        return np.asarray(Wr.composite_per_seed(obj.values, sessions_left(st), arm), float).ravel()
+
+    def no_harm(out: Any) -> bool:                       # O-4's form, on the design's real path (beside the deciding)
+        rp = out.real_path.thunk() if isinstance(out.real_path, SCR.Deferred) else out.real_path
+        d = float(np.mean(comp(rp[SV.AS_TRADED], out.starts) - comp(rp[SV.REFLECTED], out.starts)))
+        return out.side_source == SV.TRIGGER and d >= -float(obj.delta)
+
+    reader = EngineReader(rn, spec, Scorer(Wr, obj, sessions_left), base_design=dict(base),
+                          gate=SP.make_gate(pair_cap=spec.pair_cap), gate_keys=SP.GATE_KEYS, no_harm=no_harm)
+    reader.objective = obj
+    return reader
+
+
+#: Q-299 (3): the smoke's protocol -- the deciding size's first two seed indices on its first start alone
+SMOKE_SEEDS = 2
+
+
+def smoke_protocol(reader: EngineReader) -> Any:
+    """The stress size's protocol cut to its first `SMOKE_SEEDS` seed indices on the calendar's first start (one start:
+    the stride the calendar's length) -- the same code path, a sliver of its work."""
+    p = size_protocol(reader.spec, STRESS_SIZE)
+    n = max(1, len(reader.rn.world.dates))
+    return dataclasses.replace(p, seeds=tuple(p.seeds)[:SMOKE_SEEDS], start_stride=n, start_offset=0)
+
+
+def flatten_smoke(reader: Any, *, keep: bool = False) -> dict[str, Any]:
+    """Q-299 (3), before the once-record: the flatten stress's late path exercised at the start, so a defect there
+    cannot first appear at the run's end -- the registered four's bundles built under the flatten rule
+    (`CombinedRunner.rule_bundles`, the bars' cut and `NEWS_KEY`'s check), the six baselines' stress arms
+    (`baseline_flatten`'s code) and the control cell's (`flatten_stress`'s) on `smoke_protocol`, scored. **Nothing is
+    kept or printed but that it held**: the values are dropped (never `baseline_flatten`'s cache), and the bundles this
+    built are dropped too unless `keep` (memory: a worker reads the finalists' stress and builds its own; the
+    survey's process would hold them all run) -- bundles a test supplied stay. Not a reading: no value leaves here. A
+    stand-in runner (no bundles) records that it was not read."""
+    rn = getattr(reader, "rn", None)
+    if not isinstance(rn, CombinedRunner):
+        return {"smoke": "not read: the runner holds no bundles under the flatten rule"}
+    if reader._flatten is None:
+        reader._flatten = CN.NewsRule.load(CN.FLATTEN)
+    mode = reader._flatten.mode
+    had = mode in rn._rule_bundles
+    try:
+        p = smoke_protocol(reader)
+        rn.rule_bundles(reader._flatten)
+        base = reader._baseline_flatten_on(p)
+        des = reader._stress(reader.spec.control, p, baselines=False)
+    finally:
+        if not keep and not had:
+            rn._rule_bundles.pop(mode, None)
+    return {"smoke": "holds", "baselines": sorted(base), "control": "refused" if des.get("refused") else "read",
+            "bundles_kept": bool(keep or had)}
+
+
+def reader_params(reader: Any) -> dict[str, Any]:
+    """The run's parameters the reader states (the news rule's key, M3's calendars, the objective's values sha256);
+    empty for a stand-in."""
+    rn, obj = getattr(reader, "rn", None), getattr(reader, "objective", None)
+    out: dict[str, Any] = {}
+    if isinstance(rn, CombinedRunner):
+        out.update(news_rule=dict(rn.news_rule.key), m3_calendars=list(rn.m3.calendars))
+    if obj is not None:
+        out["objective_values_sha256"] = obj.values_sha256
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ Q-299: in parallel
+
+#: Q-299: the reader's calls a run journals and may compute in a worker -- the survey's own reads (`Recorder`'s
+#: roles: a grid cell, a plateau reading, a probe, a size's baselines; and the finalists' flatten stress), each a pure
+#: function of its arguments on one construction (`build_reader`): every draw is keyed by the coin role, the start and
+#: the seed index, never by the process, the order or the time
+READER_CALLS = ("cell", "plateau", "probe", "baselines", "flatten_stress")
+
+
+def reader_key(method: str, *args: Any) -> str:
+    """A reader call's key: the method and its arguments (a cell, a size, a probe's kind) in canonical JSON, hashed."""
+    import hashlib
+    import json
+
+    from extended import survey_parallel as SPL
+
+    if method not in READER_CALLS:
+        raise EngineRefused(f"REFUSED (Q-299): {method!r} is not a journaled reader call {READER_CALLS}")
+    blob = json.dumps([method, SPL._plain(list(args))], sort_keys=True, separators=(",", ":"), default=repr)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _touches(method: str, args: tuple) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(the `beside` ids, the `baseline_beside` sizes) a reader call writes: a cell's and a plateau reading's id, a
+    probe's `<cell>|probe=<kind>`, a size's baselines."""
+    if method in ("cell", "plateau"):
+        return (CV.cell_id(args[0]),), ()
+    if method == "probe":
+        return (f"{CV.cell_id(args[0])}|probe={args[1]}",), ()
+    if method == "baselines":
+        return (), (str(args[0]),)
+    return (), ()
+
+
+def compute(reader: Any, method: str, args: tuple) -> tuple[Any, dict[str, dict[str, Any]]]:
+    """One reader call, with what it wrote beside: (its value, {"beside": {id: the entry or None}, "baseline_beside":
+    {size: the entry or None}}) -- None when the call left the entry untouched. The entry is popped before the call and
+    read after it, so the record is the call's own whatever the process read before (a design's entry is replaced
+    whole by `EngineReader._read`; the `rl3` probe's fill is set on it, and a probe's id is read once)."""
+    rids, sizes = _touches(method, args)
+    bs, bb = getattr(reader, "beside", None), getattr(reader, "baseline_beside", None)
+    bs, bb = (bs if isinstance(bs, dict) else None), (bb if isinstance(bb, dict) else None)
+    for r in rids:
+        if bs is not None:
+            bs.pop(r, None)
+    for s in sizes:
+        if bb is not None:
+            bb.pop(s, None)
+    value = getattr(reader, method)(*args)
+    side = {"beside": {r: (None if bs is None else bs.get(r)) for r in rids},
+            "baseline_beside": {s: (None if bb is None else bb.get(s)) for s in sizes}}
+    return value, side
+
+
+def _mem() -> dict[str, float]:
+    from extended import procmem as PM
+
+    return {"private_gb": PM.private_mb() / 1024.0, "peak_private_gb": PM.private_mb(peak=True) / 1024.0}
+
+
+_WORKER: dict[str, Any] = {}
+
+
+def _init_reader(part: Mapping[str, Any], gate: Any = None) -> None:
+    from extended import survey_parallel as SPL
+
+    force_one_thread()                                   # m-9: inherited forced from the parent; forced again here
+    SPL._watch_parent()
+    _WORKER["reader"] = build_reader(dict(part))
+    rn = getattr(_WORKER["reader"], "rn", None)
+    if rn is not None:
+        SPL.load_world_staggered(rn, gate)                 # Q-273 (3): one world load's transient at a time
+
+
+def _work_reader(calls: Sequence[tuple[str, tuple]]) -> list[tuple[str, Any, dict[str, float]]]:
+    """In a worker: each (method, args) on the worker's reader, in order: ("ok", (value, beside), memory) or ("err",
+    the exception, memory), made safe to cross back (`survey_parallel._portable`)."""
+    from extended import survey_parallel as SPL
+
+    rd = _WORKER["reader"]
+    out = []
+    for method, args in calls:
+        if method not in READER_CALLS:
+            raise EngineRefused(f"a worker makes only the reader calls {READER_CALLS}, not {method!r}")
+        try:
+            st, v = SPL._portable(("ok", compute(rd, method, tuple(args))))
+        except Exception as e:                              # noqa: BLE001 -- raised at the survey's own call
+            st, v = SPL._portable(("err", e))
+        out.append((st, v, _mem()))
+    return out
+
+
+class CachedReader:
+    """Q-299: the run's reader wrapped as F-13's runner part is (`survey_parallel.CachedRunner`'s form, at the reader's
+    calls): each of `READER_CALLS` served **in the procedure's own order** -- from the journal while resuming (the
+    journal's next record must be this call's, else `ParallelRefused`: the run diverged), else a worker's value
+    computed ahead (`prefetch`, told by `combined_survey.run_procedure` what it reads next), else sent to a worker and
+    waited for (with a pool: the survey's process computes no reading), else computed here -- and journaled
+    (`survey_parallel.Journal`, synced at each record). What each call wrote beside (`compute`) is replayed onto this
+    reader's own `beside` and `baseline_beside` in the same order, so the emit reads the serial run's. A worker's
+    exception is raised at the survey's call, where the serial run raises it; a worker's death or `MemoryError` is
+    `survey_parallel.WorkerCrashed` (resumable, never a refusal), noted in the checkpoint, and a call that crashed a
+    worker `survey_parallel.SERIAL_AFTER` times is computed here on the resume. Every other attribute (`starts`,
+    `control_diff`, `delta_star`, `z_check`) the inner reader's, its world loaded under the workers' lock. Each call
+    computed prints one `combined-survey-rss:` line to the run's log (the survey's process's private commit and its
+    peak, and the worker's that computed it) -- beside, never in a result."""
+
+    def __init__(self, inner: Any, *, part: Mapping[str, Any] | None = None, workers: int = 1, journal: Any = None,
+                 log: Callable[[str], None] | None = None, stagger_loads: bool = True):
+        from extended import survey_parallel as SPL
+
+        if int(workers) < 1:
+            raise SPL.ParallelRefused(f"at least one worker, got {workers}")
+        if int(workers) > 1 and part is None:
+            raise SPL.ParallelRefused("a worker builds its reader from the run's part: give the part")
+        self.inner, self.part, self.workers, self.journal = inner, part, int(workers), journal
+        self.beside: dict[str, Any] = {}
+        self.baseline_beside: dict[str, Any] = {}
+        self.stagger_loads = bool(stagger_loads)
+        self._log = log or (lambda s: print(s, flush=True))
+        self._pending: dict[str, tuple[Any, int]] = {}
+        self._consumed: set[str] = set()
+        self._pool: Any = None
+        self._gate: Any = None
+        self._serial = SPL.serial_calls(journal.folder) if journal is not None else set()
+        self.counts = {"computed": 0, "prefetched": 0, "sent": 0, "replayed": 0, "dropped": 0, "serial": 0}
+        if callable(getattr(inner, "flatten_stress", None)):
+            self.flatten_stress = lambda c: self._call("flatten_stress", c)
+
+    # -- the procedure's reads
+    def cell(self, c: Any, size: str) -> Any:
+        return self._call("cell", c, size)
+
+    def plateau(self, c: Any) -> Any:
+        return self._call("plateau", c)
+
+    def probe(self, c: Any, kind: str, size: str, base_kind: str | None) -> Any:
+        return self._call("probe", c, kind, size, base_kind)
+
+    def baselines(self, size: str) -> Any:
+        return self._call("baselines", size)
+
+    def starts(self, size: str) -> Any:
+        self._own_world()
+        return self.inner.starts(size)
+
+    def control_diff(self) -> Any:
+        self._own_world()
+        return self.inner.control_diff()
+
+    def delta_star(self) -> float:
+        return self.inner.delta_star()
+
+    def z_check(self) -> float:
+        return self.inner.z_check()
+
+    # -- the survey's own world (Q-273 part 2's form)
+    def _own_world(self) -> None:
+        from extended import survey_parallel as SPL
+
+        rn = getattr(self.inner, "rn", None)
+        if self._gate is None or rn is None or not SPL.lazy_world(rn):
+            return
+        got = False
+        while not got:
+            got = bool(self._gate.acquire(timeout=SPL.GATE_POLL_S))
+            if not got and not self._workers_alive():
+                break
+        try:
+            rn.world
+        except Exception:                                   # noqa: BLE001 -- raised again at the call
+            pass
+        finally:
+            if got:
+                self._gate.release()
+
+    def _workers_alive(self) -> bool:
+        pool = self._pool
+        if pool is None or getattr(pool, "_broken", False):
+            return False
+        return any(p.is_alive() for p in dict(getattr(pool, "_processes", None) or {}).values())
+
+    # -- one call, in the procedure's order
+    def _call(self, method: str, *args: Any) -> Any:
+        from extended import survey_parallel as SPL
+
+        key = reader_key(method, *args)
+        self._consumed.add(key)
+        pos = None
+        if self.journal is not None:
+            pos = int(self.journal._at + self.journal.appended)
+            have, got = self.journal.take(key, method)
+            if have:
+                self.counts["replayed"] += 1
+                self._pending.pop(key, None)
+                return self._served(got)
+        mem: dict[str, float] | None = None
+        if (key, pos) in self._serial:                      # f-2's form: a call that crashed a worker twice, here
+            self._pending.pop(key, None)
+            self.counts["serial"] += 1
+            self._own_world()
+            got, where = compute(self.inner, method, args), "here (after two crashes)"
+            self.counts["computed"] += 1
+        elif key in self._pending or self.workers > 1:
+            if key in self._pending:
+                fut, i = self._pending.pop(key)
+                kind = "prefetched"
+            else:
+                fut, i, kind = self._submit([[(method, args)]])[0], 0, "sent"
+            try:
+                status, got, mem = SPL._result(fut)[i]
+                if status == "err" and isinstance(got, MemoryError):
+                    raise SPL._crashed(got) from got
+            except SPL.WorkerCrashed:
+                if self.journal is not None:
+                    SPL.note_crash(self.journal.folder, key, method, pos)
+                raise
+            if status == "err":
+                raise got
+            self.counts[kind] += 1
+            where = f"a worker ({kind})"
+        else:
+            got, where = compute(self.inner, method, args), "here"
+            self.counts["computed"] += 1
+        if self.journal is not None:
+            self.journal.append(key, method, got)
+            self.journal.checkpoint(f"{method}:{len(self._consumed)}")
+        self._rss(method, args, where, mem)
+        return self._served(got)
+
+    def _served(self, got: tuple[Any, Mapping[str, Mapping[str, Any]]]) -> Any:
+        value, side = got
+        for rid, e in (side.get("beside") or {}).items():
+            if e is not None:
+                self.beside[rid] = e
+        for size, e in (side.get("baseline_beside") or {}).items():
+            if e is not None:
+                self.baseline_beside[size] = e
+        return value
+
+    def _rss(self, method: str, args: tuple, where: str, worker: Mapping[str, float] | None) -> None:
+        import json
+
+        from extended import survey_parallel as SPL
+
+        here = _mem()
+        line = {"call": method, "args": SPL._plain(list(args)), "where": where, "survey": here}
+        if worker is not None:
+            line["worker"] = dict(worker)
+        self._log("combined-survey-rss: " + json.dumps(line, sort_keys=True, default=str))
+
+    # -- ahead, in workers
+    def prefetch(self, batches: Sequence[Sequence[tuple[str, tuple]]]) -> None:
+        """Compute ahead, in the workers, what the procedure reads next (`combined_survey.run_procedure`'s hook): each
+        batch's calls in one worker, in order (a size's baselines together, so one worker builds the bundles once).
+        Changes nothing the survey reads: every call is still the survey's, in its order; a value never asked for is
+        dropped. Calls already pending, consumed, or in the journal still to replay are not sent again."""
+        if self.workers <= 1 or not batches:
+            return
+        known = set(self._pending) | self._consumed | \
+            (self.journal.pending_keys() if self.journal is not None else set())
+        todo = []
+        for b in batches:
+            calls, seen = [], set()
+            for m, a in b:
+                if m not in READER_CALLS or not callable(getattr(self.inner, m, None)):
+                    continue
+                k = reader_key(m, *a)
+                if k in known or k in seen:
+                    continue
+                seen.add(k)
+                calls.append((m, tuple(a)))
+            known |= seen
+            if calls:
+                todo.append(calls)
+        for calls, f in zip(todo, self._submit(todo)):
+            for i, (m, a) in enumerate(calls):
+                self._pending[reader_key(m, *a)] = (f, i)
+
+    def _pool_(self) -> Any:
+        if self._pool is None:
+            import multiprocessing as mp
+            from concurrent.futures import ProcessPoolExecutor
+
+            force_one_thread()                           # m-9: the workers inherit it at their spawn, before numpy
+            ctx = mp.get_context("spawn")
+            self._gate = ctx.Lock() if self.stagger_loads else None
+            self._pool = ProcessPoolExecutor(max_workers=self.workers, mp_context=ctx, initializer=_init_reader,
+                                             initargs=(dict(self.part), self._gate))
+        return self._pool
+
+    def _submit(self, batches: Sequence[Sequence[tuple[str, tuple]]]) -> list[Any]:
+        from concurrent.futures.process import BrokenProcessPool
+
+        from extended import survey_parallel as SPL
+
+        pool = self._pool_()
+        try:
+            return [pool.submit(_work_reader, list(b)) for b in batches]
+        except BrokenProcessPool as e:
+            raise SPL._crashed(e) from e
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.shutdown(wait=True, cancel_futures=True)
+            self._pool = None
+            self._gate = None
+        self.counts["dropped"] += len(self._pending)
+        self._pending.clear()
+        if self.journal is not None:
+            self.journal.close()
+
+
 __all__ = ["TASK", "SIZES", "P14", "STRESS_SIZE", "SHARED_CAP_TEXT", "news_context", "EngineRefused", "CombinedRunner",
-           "size_protocol", "Scorer", "latency_probe", "EngineReader"]
+           "size_protocol", "Scorer", "latency_probe", "EngineReader", "real_part", "force_one_thread", "json_plain", "build_reader",
+           "real_reader", "SMOKE_SEEDS", "smoke_protocol", "flatten_smoke", "reader_params", "READER_CALLS",
+           "reader_key", "compute", "CachedReader"]

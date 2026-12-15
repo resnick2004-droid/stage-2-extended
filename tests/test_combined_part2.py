@@ -156,9 +156,118 @@ def test_the_realised_risk_shares():
     assert got["booked"] == 5
     assert (got["share_asked"], got["share_micro_cap"], got["share_room_cut"], got["share_other"]) == \
         (0.4, 0.2, 0.2, 0.2)
+    assert got["share_floor_cut"] == 0.0 and got["share_intention_floor_cut"] == 0.0     # one contract a trade here
     with pytest.raises(CR.ReadingRefused, match="lacks its risks"):
         CR.risk_shares([{"contracts": 1, "realised_risk": 1.0}])
     assert CR.risk_shares([{"contracts": 0}])["booked"] == 0                  # an unbooked row is not a trade
+
+
+# ---------------------------------------------- Q-298's checkpoint: the realised-risk gate's whole-contract intention
+
+
+def _trade(ask, rpc, n, cap=None):
+    """A booked trade as the engine books it (`size_trade`: whole micros, rounded down): `n` contracts at `rpc`."""
+    return {"contracts": n, "intended_risk": float(ask), "intended_capped_risk": float(ask if cap is None else cap),
+            "risk_per_contract": float(rpc), "realised_risk": n * float(rpc)}
+
+
+def _gate_on(units, intention):
+    """The combined gate's realised-risk test (`survey_parts`'s own pooled share, start-clustered, and comparison) on
+    one unit a start, each unit's ledger counted by `survey_reading.realised_counts` under `intention`."""
+    from extended import survey_parts as SP
+    from extended import survey_reading as RD
+
+    counts = [RD.realised_counts(u, intention=intention) for u in units]
+    share = np.asarray([[1.0 if n == 0 else ok / n] for ok, n in counts])
+    booked = np.asarray([[float(n)] for _, n in counts])
+    p, se = SP.realised_pooled(*SP.realised_start_counts(share, booked))
+    return p, SP.realised_refuses(p, se)
+
+
+def _checkpoint_units(sizing=1.0):
+    """The checkpoint's ledger, synthetic: per start, four combine trades at a $1,000 ask ($45 a micro) and four funded
+    after-opening trades at S4_after = $250 ($42 to $60 a micro: 3 to 5 whole micros); `sizing` below one plants a
+    sizing defect (the contracts booked at that share of the capped intention's, rounded down)."""
+    import math
+
+    out = []
+    for i in range(110):
+        u = [_trade(1000.0, 45.0, math.floor(sizing * 1000.0 / 45.0)) for _ in range(4)]
+        for rpc in (42.0 + i % 3, 47.5 + i % 3, 55.0 + i % 3, 60.0 + i % 3):
+            u.append(_trade(250.0, rpc, math.floor(sizing * 250.0 / rpc)))
+        out.append([t for t in u if t["contracts"]])
+    return out
+
+
+def test_the_whole_contract_intention_passes_a_250_ask_at_whole_micros():
+    """The checkpoint's finding (q298-checkpoint-b): at a $250 ask and $42-60 a micro the booked risk is 3 to 5 whole
+    micros, so the allowance-capped form (F-13's) refuses the grid on whole-contract granularity alone; the combined
+    survey's whole-contract intention (`intention="whole"`) passes it -- REALISED_TOL, _SHARE, _Z, _ALPHA unchanged."""
+    from extended import survey_parts as SP
+
+    units = _checkpoint_units()
+    p_cap, refused_cap = _gate_on(units, "capped")
+    p_whole, refused_whole = _gate_on(units, "whole")
+    assert refused_cap and p_cap < SP.REALISED_SHARE, p_cap                  # the false refusal, reproduced
+    assert not refused_whole and p_whole == 1.0, p_whole
+    assert (SP.REALISED_TOL, SP.REALISED_SHARE, SP.REALISED_ALPHA) == (0.10, 0.90, 0.05)
+
+
+def test_a_sizing_defect_below_the_whole_contract_floor_still_refuses():
+    """A planted 0.75-headroom sizing defect: contracts below the floor of the capped intention -- refused."""
+    p, refused = _gate_on(_checkpoint_units(sizing=0.75), "whole")
+    assert refused and p < 0.5, p
+
+
+def test_a_room_cut_trade_is_still_a_room_cut():
+    from extended import survey_reading as RD
+
+    room = _trade(250.0, 42.0, 2)                    # the room left two micros: 84 against the floor's 210
+    assert RD.realised_counts([room], intention="whole") == (0, 1)
+    got = CR.risk_shares([room])
+    assert got["share_room_cut"] == 1.0 and got["share_floor_cut"] == 0.0
+
+
+def test_the_floor_cut_share_by_hand():
+    """Five trades, one a class: asked (4 x $60 = $240 of $250), micro cap ($600 of $1,000, 6 x $100), floor cut
+    (5 x $42 = $210 of $250: the floor cut the intention by 16 %, the trade at it), room cut (2 x $42 of $250), other
+    ($880 of $950 capped from $1,000, 2 x $440); the intention cut by the floor beyond the tolerance on two (the floor
+    cut and the room cut, both at $42 a micro: $210 < 0.9 x $250)."""
+    from extended import survey_reading as RD
+
+    rows = [_trade(250.0, 60.0, 4), _trade(1000.0, 100.0, 6, cap=600.0), _trade(250.0, 42.0, 5),
+            _trade(250.0, 42.0, 2), _trade(1000.0, 440.0, 2, cap=950.0)]
+    got = CR.risk_shares(rows)
+    assert got["booked"] == 5
+    assert [got[f"share_{k}"] for k in CR.RISK_SHARES] == [0.2] * 5, got
+    assert CR.RISK_SHARES == ("asked", "micro_cap", "floor_cut", "room_cut", "other")
+    assert got["share_intention_floor_cut"] == 0.4
+    assert RD.realised_counts(rows, intention="whole") == (4, 5)          # all but the room cut
+    assert RD.realised_counts(rows) == RD.realised_counts(rows, intention="capped") == (3, 5)   # F-13's, unchanged
+
+
+def test_the_whole_contract_intention_is_the_combined_paths_alone():
+    import inspect
+
+    from extended import combined_news as CN
+    from extended import survey_reading as RD
+    from extended import survey_runner as RN
+
+    assert RD.whole_intention(250.0, 42.0) == 210.0 and RD.whole_intention(250.0, 50.0) == 250.0
+    assert RD.whole_intention(30.0, 42.0) == 42.0                             # at least one contract
+    assert RD.whole_intention(3 * 0.1, 0.1) == 3 * 0.1                        # a whole count read whole
+    with pytest.raises(RD.ReadingRefused):
+        RD.realised_counts([{**_trade(250.0, 42.0, 5), "risk_per_contract": None}], intention="whole")
+    with pytest.raises(RD.ReadingRefused):
+        RD.realised_counts([_trade(250.0, 42.0, 5)], intention="floored")
+    assert RD.INTENTIONS == ("capped", "whole")
+    assert CE.CombinedRunner.realised_intention == "whole"
+    assert getattr(RN.DesignRunner, "realised_intention", "capped") == "capped"   # F-13's runner: its own form
+    assert 'intention=getattr(runner, "realised_intention", "capped")' in inspect.getsource(RD.design_output)
+    assert 'intention=getattr(runner, "realised_intention", "capped")' in inspect.getsource(CN.flatten_stress)
+    assert "intention: str = \"capped\"" in inspect.getsource(RD.design_arm)
+    flat = " ".join(DRAFT.read_text(encoding="utf-8").split())
+    assert "A17's cut where on, **then floored to whole contracts** at the trade's risk per contract" in flat
 
 
 def test_the_best_day_counts_and_target_raises():

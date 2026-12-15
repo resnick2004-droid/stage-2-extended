@@ -492,14 +492,17 @@ def _worse(e: T.Execution) -> tuple:
 
 def pack_day(groups: Sequence[Group], hist: T.History, i: int, contexts: Mapping[str, T.DayContext], rr: float, *,
              side_of: Callable[[str, T.Offer], int], accounts: int | None = ACCOUNTS, rules: W.Rules = T.JOURNEY,
-             cache: dict | None = None, day_ctx: T.DayContext | None = None, reading: str = "library") -> DayPack:
+             cache: dict | None = None, day_ctx: T.DayContext | None = None, reading: str = "library",
+             executor: Callable[..., T.Execution] | None = None) -> DayPack:
     """The day's packing (the module docstring): `components.schedule_day`'s chain over `groups` (already in order),
     the side `side_of(source, offer)`, at most `accounts` trades (None: no cap). `cache`, when given, keeps each
     execution by (offer, side, stop, w) for the day, so the schedules and mixes share one walk of an offer.
     `day_ctx` is the day-wide context (a source reading nothing), whose void or FOMC flag excuses a day whose bars end
     before the walk's end (`schedule_day`'s m-3 guard); without it, every source's context must be void. `reading`
-    picks the execution (`EXECUTORS`): `library` (`triggers.execute`) or `operator` (`execute_held`)."""
-    execute = EXECUTORS[reading]
+    picks the execution (`EXECUTORS`): `library` (`triggers.execute`) or `operator` (`execute_held`); `executor`, when
+    given, is used in its place under the label `reading` (Q-300: the survey's hold rule,
+    `supply_probe_survey.execute_hold`)."""
+    execute = executor if executor is not None else EXECUTORS[reading]
     if not (rules is T.JOURNEY or rules == T.JOURNEY):
         raise SupplyRefused("the probe walks under the library's base walk (triggers.JOURNEY) only")
     day = hist.days[i]

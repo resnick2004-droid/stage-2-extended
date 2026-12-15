@@ -7,6 +7,7 @@ import csv
 import dataclasses
 import importlib.util
 import json
+import math
 import sys
 import time
 import types
@@ -440,3 +441,61 @@ def test_main_runs_the_whole_glue_on_a_synthetic_runner_and_writes_only_closed_r
     assert params["control_design_id"] == "a5559446d76ce4ed" and params["cells"]["control"]["design_id"] == "a5559446d76ce4ed"
     assert seen["kw"]["coin_role"] == "survey_topstep_pilot"
     assert "pilot-plan: " in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------------------------------------ Q-300 item 4
+
+
+def _hand_designs():
+    on = {f"{s}.0.{k}": None for s in Q.SLOTS for k in Q.SLOT_KEYS}
+    on.update({f"{s}.0.on": "off" for s in Q.SLOTS})
+    a = dict(on, **{"london.0.on": "on", "london.0.S1": 0.5, "ny_am.0.on": "on", "ny_am.0.S1": 0.7, "S2": 1.0})
+    b = dict(a, **{"S2": 1.5, "phase_w": {"evaluation": 1.5}})
+    return {"control": a, "phase_w": b}
+
+
+def test_q300_s1_at_the_survey_k_sets_every_on_slot_only_and_refuses_a_held_off_session():
+    """Q-300 item 4: `at_survey_k` sets each on slot's S1 to `combined_base.s1_stop` and nothing else; the cells
+    still differ from the control only in their own keys; a cell with a session on that the map holds off refused."""
+    from test_q300_fill import _region
+
+    from extended import combined_base as CBS
+
+    reg = _region()                                          # the hand region: asia held off, ny_pm w_max 2
+    ds = _hand_designs()
+    got = Q.at_survey_k(ds, reg)
+    for name, d in ds.items():
+        diff = set(Q.differences(d, got[name]))
+        assert diff == {"london.0.S1", "ny_am.0.S1"}, name
+        assert got[name]["london.0.S1"] == CBS.s1_stop(reg, "london")
+        assert got[name]["ny_am.0.S1"] == CBS.s1_stop(reg, "ny_am")
+        assert got[name]["evening.0.S1"] is None                              # an off slot untouched
+    assert set(Q.differences(got["control"], got["phase_w"])) == set(Q.differences(ds["control"], ds["phase_w"]))
+    bad = {"control": dict(ds["control"], **{"asia.0.on": "on", "asia.0.S1": 0.4})}
+    with pytest.raises(Q.PilotRefused, match="holds off"):
+        Q.at_survey_k(bad, reg)
+    assert Q.param_problems({"task": "x", "s1": {"rule": Q.S1_SURVEY_RULE}}) == []
+
+
+def test_q300_the_survey_region_is_the_committed_map_at_its_manifests_sha():
+    reg, cite = Q.survey_region()
+    man = json.loads((ROOT / (Q.SURVEY_MAP + ".manifest.json")).read_text(encoding="utf-8"))
+    assert cite == {"rule": Q.S1_SURVEY_RULE, "map": Q.SURVEY_MAP, "map_sha256": man["sha256"]}
+    from extended import combined_base as CBS
+
+    for s in Q.SLOTS:
+        k = CBS.s1_stop(reg, s)
+        assert k is None or (math.isfinite(k) and k > 0)
+
+
+def test_q300_the_cells_at_the_survey_k_build_their_jobs(world):
+    """With S1 supplied: every cell at the survey's k is admitted by the route's space with its job and its lever
+    (the preflight's own checks), and differs from the control at the survey's k only in its declared keys."""
+    reg, _ = Q.survey_region()
+    ds = Q.at_survey_k(world.designs, reg)
+    ctl = ds["control"]
+    for name, keys in DECLARED.items():
+        assert set(Q.differences(ctl, ds[name])) == keys, name
+    for name, d in ds.items():
+        job = Q.job_for(d, world.base, **world.kw)
+        assert Q.lever_problems(name, job) == [], name

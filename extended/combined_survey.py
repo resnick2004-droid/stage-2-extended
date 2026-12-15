@@ -40,7 +40,10 @@ not adopted, a refused re-read not kept and a refused plateau candidate not acce
 never paired; a reading states its size, seed indices and starts (`Reading.size`, `seeds`, `starts`) and `paired`
 refuses two that differ (the plateau against the re-read alone across sizes, `CROSS_PAIRED`); the `rl3` probe's fill
 is stated beside it (`RL3_FILL_BESIDE`); `spec_problems` holds every key of `grid.fixed` (`combined_base.check_fixed`).
-Nothing here reads a bar or an outcome file: a reader hands it readings, and the tests' reader is synthetic.
+**Q-299:** before each step the procedure tells the reader what it reads next (`_ahead`): a reader that computes ahead
+in workers (`combined_engine.CachedReader`) starts on it; any other ignores it; every read is still the procedure's
+own call, in its order. Nothing here reads a bar or an outcome file: a reader hands it readings, and the tests' reader
+is synthetic.
 """
 from __future__ import annotations
 
@@ -498,6 +501,16 @@ def readings_equal(a: Mapping[str, Reading], b: Mapping[str, Reading]) -> dict[s
     return {"equal": bool(each) and all(each.values()), "baselines": each, "first_difference": first}
 
 
+def _ahead(reader: Any, batches: Sequence[Sequence[tuple[str, tuple]]]) -> None:
+    """Q-299: the reader told what the procedure reads next, when it computes ahead (`combined_engine.CachedReader.
+    prefetch`, in workers): batches of (call, arguments), each batch one worker's in order. **Changes no reading**:
+    every read is still the procedure's own call, in its order (a value never asked for is dropped); a reader without
+    `prefetch` (a synthetic one, the serial run's) ignores it."""
+    fn = getattr(reader, "prefetch", None)
+    if callable(fn):
+        fn([list(b) for b in batches])
+
+
 def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Mapping[str, Reading],
                   crit: float | None = None) -> Outcome:
     """Section 6's procedure (the module docstring); every read through `reader`, logged in order. `pre_gate` the
@@ -517,6 +530,8 @@ def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Map
         crit = float(PL.critical_value(0.05, 2, len(spec.plateau_seeds)))
     ds, zc = float(reader.delta_star()), float(reader.z_check())
     # (1) the screen
+    _ahead(reader, [[("baselines", ("screen",)), ("baselines", ("deciding",))]] +
+           [[("cell", (c, "screen"))] for c in spec.cells])
     screen: dict[CSP.Cell, Reading] = {}
     for c in spec.cells:
         r = reader.cell(c, "screen")
@@ -549,6 +564,7 @@ def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Map
     counts["promoted"] = len(promoted)
     beside["floored_at_screen"] = floored
     # (5) the deciding size and the candidates
+    _ahead(reader, [[("cell", (c, "deciding"))] for c in promoted])
     deciding = {}
     for c in promoted:
         deciding[c] = reader.cell(c, "deciding")
@@ -557,6 +573,8 @@ def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Map
     counts["candidates"] = len(cands)
     beside["floored_at_deciding"] = floored_d
     # (6) the re-read and the keep rule
+    _ahead(reader, [[("baselines", ("reread",))]] + [[("cell", (c, "reread"))] for c in cands] +
+           [[("plateau", (c,))] for c in cands] + [[("cell", (n, "plateau"))] for c in cands for n in s3_neighbours(c)])
     base_re = reader.baselines("reread")
     log.append(("baselines", "reread"))
     finalists = []
@@ -596,6 +614,8 @@ def run_procedure(reader: Any, spec: CombinedSpec, *, go_row: str, pre_gate: Map
     # (7) the probes, in order, on each finalist
     psize = "deciding" if spec.f2 else "reread"
     base_p = base_dec if spec.f2 else base_re
+    _ahead(reader, [[("probe", (f["cell"], "rl3", psize, None))] for f in finalists] +
+           [[("flatten_stress", (f["cell"],)) for f in finalists]])
     for f in finalists:
         c = f["cell"]
         ref = deciding[c] if spec.f2 else reader.cell(c, "reread")

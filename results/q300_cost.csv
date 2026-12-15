@@ -1,0 +1,298 @@
+section,G,rates,quantity,unit,value
+cost,48,r10,arm:the screen: the cells,hours,7.598122591530042
+cost,48,r10,arm:the screen: the cells' real paths,hours,6.178249462666863
+cost,48,r10,arm:the screen: the baselines,hours,1.0796070143529193
+cost,48,r10,arm:the screen: the baselines' real paths,hours,0.8936421899362951
+cost,48,r10,arm:the deciding size: the promoted cells,hours,2.2026984972940578
+cost,48,r10,arm:the deciding size: their real paths,hours,2.022142452437638
+cost,48,r10,arm:the deciding size: the baselines,hours,2.067003017470657
+cost,48,r10,arm:the deciding size: the baselines' real paths,hours,1.8975699833993742
+cost,48,r10,arm:the re-read: the candidates,hours,2.2026984972940578
+cost,48,r10,arm:the re-read: their real paths,hours,1.9329302854183303
+cost,48,r10,arm:the re-read: the baselines,hours,8.268012069882628
+cost,48,r10,arm:the re-read: the baselines' real paths,hours,7.255414642409373
+cost,48,r10,arm:the `rl3` probes,hours,4.141220201045724
+cost,48,r10,arm:the latency probes,hours,8.282440402091447
+cost,48,r10,arm:the plateau,hours,3.735801145441207
+cost,48,r10,arm:the stress arms,hours,1.1013492486470289
+cost,48,r10,arm:the flatten stress,hours,2.6176776417941716
+cost,48,r10,arm:before the go row: the pre-gate baseline reading,hours,2.067003017470657
+cost,48,r10,S,hours,63.476579343111815
+cost,48,r10,T1,hours,63.830014887389595
+cost,48,r10,T2,hours,32.18008410190313
+cost,48,r10,I2,hours,8.159496947692308
+cost,48,r10,chain,hours,40.33958104959544
+cost,48,r10,F1,hours,7.071891652603158
+cost,48,r10,T2_F1,hours,28.64413827560155
+cost,48,r10,chain_F1,hours,36.80363522329385
+cost,48,r10,F2,hours,9.23825563583839
+cost,48,r10,T2_F1F2,hours,24.025010457682352
+cost,48,r10,chain_F1F2,hours,32.18450740537466
+cost,48,r10,N,count,1034.0
+cost,48,r10,over_lines:T2,flag,0.0
+cost,48,r10,over_lines:T2_F1,flag,0.0
+cost,48,r10,over_lines:T2_F1F2,flag,0.0
+cost,48,filled,arm:the screen: the cells,hours,12.747034518427457
+cost,48,filled,arm:the screen: the cells' real paths,hours,11.247535372587242
+cost,48,filled,arm:the screen: the baselines,hours,1.1255240133670392
+cost,48,filled,arm:the screen: the baselines' real paths,hours,0.9316498788534285
+cost,48,filled,arm:the deciding size: the promoted cells,hours,4.373333241176383
+cost,48,filled,arm:the deciding size: their real paths,hours,3.8747352636561985
+cost,48,filled,arm:the deciding size: the baselines,hours,2.154915169071737
+cost,48,filled,arm:the deciding size: the baselines' real paths,hours,1.9782759420478515
+cost,48,filled,arm:the re-read: the candidates,hours,4.373333241176383
+cost,48,filled,arm:the re-read: their real paths,hours,3.703791060847837
+cost,48,filled,arm:the re-read: the baselines,hours,8.619660676286948
+cost,48,filled,arm:the re-read: the baselines' real paths,hours,7.563996249006491
+cost,48,filled,arm:the `rl3` probes,hours,4.634524386045269
+cost,48,filled,arm:the latency probes,hours,16.165431440715107
+cost,48,filled,arm:the plateau,hours,5.451689354954031
+cost,48,filled,arm:the stress arms,hours,2.1866666205881913
+cost,48,filled,arm:the flatten stress,hours,3.2482484793658326
+cost,48,filled,arm:before the go row: the pre-gate baseline reading,hours,2.154915169071737
+cost,48,filled,S,hours,94.38034490817343
+cost,48,filled,T1,hours,94.7337804524512
+cost,48,filled,T2,hours,47.63196688443393
+cost,48,filled,I2,hours,8.203453023492848
+cost,48,filled,chain,hours,55.83541990792678
+cost,48,filled,F1,hours,12.179185251440671
+cost,48,filled,T2_F1,hours,41.5423742587136
+cost,48,filled,chain_F1,hours,49.74582728220645
+cost,48,filled,F2,hours,15.47774661894446
+cost,48,filled,T2_F1F2,hours,33.803500949241375
+cost,48,filled,chain_F1F2,hours,42.00695397273422
+cost,48,filled,N,count,1034.0
+cost,48,filled,over_lines:T2,flag,1.0
+cost,48,filled,over_lines:T2_F1,flag,1.0
+cost,48,filled,over_lines:T2_F1F2,flag,0.0
+cost,48,filled_one_lane,arm:the screen: the cells,hours,12.747034518427457
+cost,48,filled_one_lane,arm:the screen: the cells' real paths,hours,21.171831289575987
+cost,48,filled_one_lane,arm:the screen: the baselines,hours,1.1255240133670392
+cost,48,filled_one_lane,arm:the screen: the baselines' real paths,hours,1.7536938896064536
+cost,48,filled_one_lane,arm:the deciding size: the promoted cells,hours,4.373333241176383
+cost,48,filled_one_lane,arm:the deciding size: their real paths,hours,7.293619319823433
+cost,48,filled_one_lane,arm:the deciding size: the baselines,hours,2.154915169071737
+cost,48,filled_one_lane,arm:the deciding size: the baselines' real paths,hours,3.7238135379724264
+cost,48,filled_one_lane,arm:the re-read: the candidates,hours,4.373333241176383
+cost,48,filled_one_lane,arm:the re-read: their real paths,hours,7.293619319823433
+cost,48,filled_one_lane,arm:the re-read: the baselines,hours,8.619660676286948
+cost,48,filled_one_lane,arm:the re-read: the baselines' real paths,hours,14.895254151889706
+cost,48,filled_one_lane,arm:the `rl3` probes,hours,6.664590897662744
+cost,48,filled_one_lane,arm:the latency probes,hours,23.345087958666298
+cost,48,filled_one_lane,arm:the plateau,hours,5.451689354954031
+cost,48,filled_one_lane,arm:the stress arms,hours,2.1866666205881913
+cost,48,filled_one_lane,arm:the flatten stress,hours,3.2482484793658326
+cost,48,filled_one_lane,arm:before the go row: the pre-gate baseline reading,hours,2.154915169071737
+cost,48,filled_one_lane,S,hours,130.42191567943448
+cost,48,filled_one_lane,T1,hours,130.77535122371225
+cost,48,filled_one_lane,T2,hours,65.65275227006445
+cost,48,filled_one_lane,I2,hours,8.203453023492848
+cost,48,filled_one_lane,chain,hours,73.85620529355731
+cost,48,filled_one_lane,F1,hours,22.92552517918244
+cost,48,filled_one_lane,T2_F1,hours,54.189989680473246
+cost,48,filled_one_lane,chain_F1,hours,62.393442703966095
+cost,48,filled_one_lane,F2,hours,22.49467845099678
+cost,48,filled_one_lane,T2_F1F2,hours,42.94265045497485
+cost,48,filled_one_lane,chain_F1F2,hours,51.1461034784677
+cost,48,filled_one_lane,N,count,1034.0
+cost,48,filled_one_lane,over_lines:T2,flag,1.0
+cost,48,filled_one_lane,over_lines:T2_F1,flag,1.0
+cost,48,filled_one_lane,over_lines:T2_F1F2,flag,1.0
+cost,96,r10,arm:the screen: the cells,hours,15.196245183060084
+cost,96,r10,arm:the screen: the cells' real paths,hours,12.356498925333726
+cost,96,r10,arm:the screen: the baselines,hours,1.0796070143529193
+cost,96,r10,arm:the screen: the baselines' real paths,hours,0.8936421899362951
+cost,96,r10,arm:the deciding size: the promoted cells,hours,2.2026984972940578
+cost,96,r10,arm:the deciding size: their real paths,hours,2.022142452437638
+cost,96,r10,arm:the deciding size: the baselines,hours,2.067003017470657
+cost,96,r10,arm:the deciding size: the baselines' real paths,hours,1.8975699833993742
+cost,96,r10,arm:the re-read: the candidates,hours,2.2026984972940578
+cost,96,r10,arm:the re-read: their real paths,hours,1.9329302854183303
+cost,96,r10,arm:the re-read: the baselines,hours,8.268012069882628
+cost,96,r10,arm:the re-read: the baselines' real paths,hours,7.255414642409373
+cost,96,r10,arm:the `rl3` probes,hours,4.141220201045724
+cost,96,r10,arm:the latency probes,hours,8.282440402091447
+cost,96,r10,arm:the plateau,hours,3.735801145441207
+cost,96,r10,arm:the stress arms,hours,1.1013492486470289
+cost,96,r10,arm:the flatten stress,hours,2.6176776417941716
+cost,96,r10,arm:before the go row: the pre-gate baseline reading,hours,2.067003017470657
+cost,96,r10,S,hours,77.25295139730872
+cost,96,r10,T1,hours,77.6063869415865
+cost,96,r10,T2,hours,39.06827012900158
+cost,96,r10,I2,hours,8.159496947692308
+cost,96,r10,chain,hours,47.227767076693894
+cost,96,r10,F1,hours,13.25014111527002
+cost,96,r10,T2_F1,hours,32.44319957136657
+cost,96,r10,chain_F1,hours,40.60269651905888
+cost,96,r10,F2,hours,9.23825563583839
+cost,96,r10,T2_F1F2,hours,27.824071753447377
+cost,96,r10,chain_F1F2,hours,35.98356870113969
+cost,96,r10,N,count,1034.0
+cost,96,r10,over_lines:T2,flag,0.0
+cost,96,r10,over_lines:T2_F1,flag,0.0
+cost,96,r10,over_lines:T2_F1F2,flag,0.0
+cost,96,filled,arm:the screen: the cells,hours,25.494069036854913
+cost,96,filled,arm:the screen: the cells' real paths,hours,22.495070745174484
+cost,96,filled,arm:the screen: the baselines,hours,1.1255240133670392
+cost,96,filled,arm:the screen: the baselines' real paths,hours,0.9316498788534285
+cost,96,filled,arm:the deciding size: the promoted cells,hours,4.373333241176383
+cost,96,filled,arm:the deciding size: their real paths,hours,3.8747352636561985
+cost,96,filled,arm:the deciding size: the baselines,hours,2.154915169071737
+cost,96,filled,arm:the deciding size: the baselines' real paths,hours,1.9782759420478515
+cost,96,filled,arm:the re-read: the candidates,hours,4.373333241176383
+cost,96,filled,arm:the re-read: their real paths,hours,3.703791060847837
+cost,96,filled,arm:the re-read: the baselines,hours,8.619660676286948
+cost,96,filled,arm:the re-read: the baselines' real paths,hours,7.563996249006491
+cost,96,filled,arm:the `rl3` probes,hours,4.634524386045269
+cost,96,filled,arm:the latency probes,hours,16.165431440715107
+cost,96,filled,arm:the plateau,hours,5.451689354954031
+cost,96,filled,arm:the stress arms,hours,2.1866666205881913
+cost,96,filled,arm:the flatten stress,hours,3.2482484793658326
+cost,96,filled,arm:before the go row: the pre-gate baseline reading,hours,2.154915169071737
+cost,96,filled,S,hours,118.37491479918813
+cost,96,filled,T1,hours,118.7283503434659
+cost,96,filled,T2,hours,59.62925182994128
+cost,96,filled,I2,hours,8.203453023492848
+cost,96,filled,chain,hours,67.83270485343414
+cost,96,filled,F1,hours,23.42672062402791
+cost,96,filled,T2_F1,hours,47.91589151792733
+cost,96,filled,chain_F1,hours,56.119344541420176
+cost,96,filled,F2,hours,15.47774661894446
+cost,96,filled,T2_F1F2,hours,40.1770182084551
+cost,96,filled,chain_F1F2,hours,48.38047123194795
+cost,96,filled,N,count,1034.0
+cost,96,filled,over_lines:T2,flag,1.0
+cost,96,filled,over_lines:T2_F1,flag,1.0
+cost,96,filled,over_lines:T2_F1F2,flag,1.0
+cost,96,filled_one_lane,arm:the screen: the cells,hours,25.494069036854913
+cost,96,filled_one_lane,arm:the screen: the cells' real paths,hours,42.343662579151975
+cost,96,filled_one_lane,arm:the screen: the baselines,hours,1.1255240133670392
+cost,96,filled_one_lane,arm:the screen: the baselines' real paths,hours,1.7536938896064536
+cost,96,filled_one_lane,arm:the deciding size: the promoted cells,hours,4.373333241176383
+cost,96,filled_one_lane,arm:the deciding size: their real paths,hours,7.293619319823433
+cost,96,filled_one_lane,arm:the deciding size: the baselines,hours,2.154915169071737
+cost,96,filled_one_lane,arm:the deciding size: the baselines' real paths,hours,3.7238135379724264
+cost,96,filled_one_lane,arm:the re-read: the candidates,hours,4.373333241176383
+cost,96,filled_one_lane,arm:the re-read: their real paths,hours,7.293619319823433
+cost,96,filled_one_lane,arm:the re-read: the baselines,hours,8.619660676286948
+cost,96,filled_one_lane,arm:the re-read: the baselines' real paths,hours,14.895254151889706
+cost,96,filled_one_lane,arm:the `rl3` probes,hours,6.664590897662744
+cost,96,filled_one_lane,arm:the latency probes,hours,23.345087958666298
+cost,96,filled_one_lane,arm:the plateau,hours,5.451689354954031
+cost,96,filled_one_lane,arm:the stress arms,hours,2.1866666205881913
+cost,96,filled_one_lane,arm:the flatten stress,hours,3.2482484793658326
+cost,96,filled_one_lane,arm:before the go row: the pre-gate baseline reading,hours,2.154915169071737
+cost,96,filled_one_lane,S,hours,164.34078148743794
+cost,96,filled_one_lane,T1,hours,164.69421703171574
+cost,96,filled_one_lane,T2,hours,82.61218517406618
+cost,96,filled_one_lane,I2,hours,8.203453023492848
+cost,96,filled_one_lane,chain,hours,90.81563819755903
+cost,96,filled_one_lane,F1,hours,44.09735646875843
+cost,96,filled_one_lane,T2_F1,hours,60.563506939686974
+cost,96,filled_one_lane,chain_F1,hours,68.76695996317983
+cost,96,filled_one_lane,F2,hours,22.49467845099678
+cost,96,filled_one_lane,T2_F1F2,hours,49.31616771418858
+cost,96,filled_one_lane,chain_F1F2,hours,57.51962073768143
+cost,96,filled_one_lane,N,count,1034.0
+cost,96,filled_one_lane,over_lines:T2,flag,1.0
+cost,96,filled_one_lane,over_lines:T2_F1,flag,1.0
+cost,96,filled_one_lane,over_lines:T2_F1F2,flag,1.0
+cost,144,r10,arm:the screen: the cells,hours,22.794367774590125
+cost,144,r10,arm:the screen: the cells' real paths,hours,18.53474838800059
+cost,144,r10,arm:the screen: the baselines,hours,1.0796070143529193
+cost,144,r10,arm:the screen: the baselines' real paths,hours,0.8936421899362951
+cost,144,r10,arm:the deciding size: the promoted cells,hours,2.2026984972940578
+cost,144,r10,arm:the deciding size: their real paths,hours,2.022142452437638
+cost,144,r10,arm:the deciding size: the baselines,hours,2.067003017470657
+cost,144,r10,arm:the deciding size: the baselines' real paths,hours,1.8975699833993742
+cost,144,r10,arm:the re-read: the candidates,hours,2.2026984972940578
+cost,144,r10,arm:the re-read: their real paths,hours,1.9329302854183303
+cost,144,r10,arm:the re-read: the baselines,hours,8.268012069882628
+cost,144,r10,arm:the re-read: the baselines' real paths,hours,7.255414642409373
+cost,144,r10,arm:the `rl3` probes,hours,4.141220201045724
+cost,144,r10,arm:the latency probes,hours,8.282440402091447
+cost,144,r10,arm:the plateau,hours,3.735801145441207
+cost,144,r10,arm:the stress arms,hours,1.1013492486470289
+cost,144,r10,arm:the flatten stress,hours,2.6176776417941716
+cost,144,r10,arm:before the go row: the pre-gate baseline reading,hours,2.067003017470657
+cost,144,r10,S,hours,91.02932345150562
+cost,144,r10,T1,hours,91.3827589957834
+cost,144,r10,T2,hours,45.95645615610003
+cost,144,r10,I2,hours,8.159496947692308
+cost,144,r10,chain,hours,54.115953103792336
+cost,144,r10,F1,hours,19.428390577936884
+cost,144,r10,T2_F1,hours,36.24226086713159
+cost,144,r10,chain_F1,hours,44.401757814823895
+cost,144,r10,F2,hours,9.23825563583839
+cost,144,r10,T2_F1F2,hours,31.623133049212395
+cost,144,r10,chain_F1F2,hours,39.7826299969047
+cost,144,r10,N,count,1034.0
+cost,144,r10,over_lines:T2,flag,1.0
+cost,144,r10,over_lines:T2_F1,flag,0.0
+cost,144,r10,over_lines:T2_F1F2,flag,0.0
+cost,144,filled,arm:the screen: the cells,hours,38.24110355528237
+cost,144,filled,arm:the screen: the cells' real paths,hours,33.74260611776173
+cost,144,filled,arm:the screen: the baselines,hours,1.1255240133670392
+cost,144,filled,arm:the screen: the baselines' real paths,hours,0.9316498788534285
+cost,144,filled,arm:the deciding size: the promoted cells,hours,4.373333241176383
+cost,144,filled,arm:the deciding size: their real paths,hours,3.8747352636561985
+cost,144,filled,arm:the deciding size: the baselines,hours,2.154915169071737
+cost,144,filled,arm:the deciding size: the baselines' real paths,hours,1.9782759420478515
+cost,144,filled,arm:the re-read: the candidates,hours,4.373333241176383
+cost,144,filled,arm:the re-read: their real paths,hours,3.703791060847837
+cost,144,filled,arm:the re-read: the baselines,hours,8.619660676286948
+cost,144,filled,arm:the re-read: the baselines' real paths,hours,7.563996249006491
+cost,144,filled,arm:the `rl3` probes,hours,4.634524386045269
+cost,144,filled,arm:the latency probes,hours,16.165431440715107
+cost,144,filled,arm:the plateau,hours,5.451689354954031
+cost,144,filled,arm:the stress arms,hours,2.1866666205881913
+cost,144,filled,arm:the flatten stress,hours,3.2482484793658326
+cost,144,filled,arm:before the go row: the pre-gate baseline reading,hours,2.154915169071737
+cost,144,filled,S,hours,142.36948469020282
+cost,144,filled,T1,hours,142.7229202344806
+cost,144,filled,T2,hours,71.62653677544864
+cost,144,filled,I2,hours,8.203453023492848
+cost,144,filled,chain,hours,79.82998979894148
+cost,144,filled,F1,hours,34.67425599661515
+cost,144,filled,T2_F1,hours,54.289408777141055
+cost,144,filled,chain_F1,hours,62.492861800633904
+cost,144,filled,F2,hours,15.47774661894446
+cost,144,filled,T2_F1F2,hours,46.55053546766883
+cost,144,filled,chain_F1F2,hours,54.75398849116168
+cost,144,filled,N,count,1034.0
+cost,144,filled,over_lines:T2,flag,1.0
+cost,144,filled,over_lines:T2_F1,flag,1.0
+cost,144,filled,over_lines:T2_F1F2,flag,1.0
+cost,144,filled_one_lane,arm:the screen: the cells,hours,38.24110355528237
+cost,144,filled_one_lane,arm:the screen: the cells' real paths,hours,63.51549386872795
+cost,144,filled_one_lane,arm:the screen: the baselines,hours,1.1255240133670392
+cost,144,filled_one_lane,arm:the screen: the baselines' real paths,hours,1.7536938896064536
+cost,144,filled_one_lane,arm:the deciding size: the promoted cells,hours,4.373333241176383
+cost,144,filled_one_lane,arm:the deciding size: their real paths,hours,7.293619319823433
+cost,144,filled_one_lane,arm:the deciding size: the baselines,hours,2.154915169071737
+cost,144,filled_one_lane,arm:the deciding size: the baselines' real paths,hours,3.7238135379724264
+cost,144,filled_one_lane,arm:the re-read: the candidates,hours,4.373333241176383
+cost,144,filled_one_lane,arm:the re-read: their real paths,hours,7.293619319823433
+cost,144,filled_one_lane,arm:the re-read: the baselines,hours,8.619660676286948
+cost,144,filled_one_lane,arm:the re-read: the baselines' real paths,hours,14.895254151889706
+cost,144,filled_one_lane,arm:the `rl3` probes,hours,6.664590897662744
+cost,144,filled_one_lane,arm:the latency probes,hours,23.345087958666298
+cost,144,filled_one_lane,arm:the plateau,hours,5.451689354954031
+cost,144,filled_one_lane,arm:the stress arms,hours,2.1866666205881913
+cost,144,filled_one_lane,arm:the flatten stress,hours,3.2482484793658326
+cost,144,filled_one_lane,arm:before the go row: the pre-gate baseline reading,hours,2.154915169071737
+cost,144,filled_one_lane,S,hours,198.25964729544137
+cost,144,filled_one_lane,T1,hours,198.61308283971914
+cost,144,filled_one_lane,T2,hours,99.5716180780679
+cost,144,filled_one_lane,I2,hours,8.203453023492848
+cost,144,filled_one_lane,chain,hours,107.77507110156074
+cost,144,filled_one_lane,F1,hours,65.26918775833441
+cost,144,filled_one_lane,T2_F1,hours,66.9370241989007
+cost,144,filled_one_lane,chain_F1,hours,75.14047722239354
+cost,144,filled_one_lane,F2,hours,22.49467845099678
+cost,144,filled_one_lane,T2_F1F2,hours,55.68968497340231
+cost,144,filled_one_lane,chain_F1F2,hours,63.893137996895156
+cost,144,filled_one_lane,N,count,1034.0
+cost,144,filled_one_lane,over_lines:T2,flag,1.0
+cost,144,filled_one_lane,over_lines:T2_F1,flag,1.0
+cost,144,filled_one_lane,over_lines:T2_F1F2,flag,1.0

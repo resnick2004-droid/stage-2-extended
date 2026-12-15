@@ -207,3 +207,71 @@ def test_baseline_arms_b_i3_door():
     """`survey_reading.baseline_arm`: `VENDORED_D318` only under H4-B's role (the tests' on a synthetic world), H4-B's
     role only at it, only on a registered job with the election, the news rule, M3 and A17 off."""
     _child("door")
+
+
+# ------------------------------------------------------------------------------------------------ the B-I3 parse fix
+
+
+def _stored(x):
+    """A value as H4-B's merge stored it: `repr` read back by pandas' default parser (built here apart from
+    `merge_parse`, so the check is not the code's own output)."""
+    import io
+
+    import numpy as np
+
+    v = np.asarray(x, dtype=float).ravel()
+    text = "u,v,w\n" + "".join(f"a,{'' if np.isnan(a) else repr(float(a))},b\n" for a in v)    # a row among columns
+    return pd.read_csv(io.StringIO(text))["v"].to_numpy(dtype=float).reshape(np.asarray(x).shape)
+
+
+def test_the_merge_parse_reads_repr_449_over_126_as_h4bs_merge_stored_it():
+    """The diagnosis's reference cell: `repr(449/126)` comes back as 3.563492063492064 (the exact quotient is
+    3.5634920634920637) -- the parse moves it; a blank stays a blank, a whole number and the shape are kept; the
+    run's check holds on it and refuses a parser that reads it otherwise."""
+    import numpy as np
+
+    got = IDN.merge_parse(np.array([449 / 126]))
+    assert got[0] == 3.563492063492064 and got[0] != 449 / 126
+    assert IDN.MERGE_PARSE_REFERENCE == (449, 126, 3.563492063492064)
+    m = IDN.merge_parse(np.array([[np.nan, 3.0], [12.0, 7 / 12], [np.nan, np.nan]]))    # a blank first and last
+    assert m.shape == (3, 2) and np.isnan(m[0, 0]) and m[0, 1] == 3.0 and m[1, 0] == 12.0 and np.isnan(m[2]).all()
+    assert m[1, 1] == _stored(np.array([7 / 12]))[0]
+    IDN.check_merge_parse()
+    real = IDN.merge_parse
+    try:
+        IDN.merge_parse = lambda a: np.asarray(a, dtype=float)       # planted: a correctly rounded parser
+        with pytest.raises(IDN.IdentityRefused, match="does not reproduce"):
+            IDN.check_merge_parse()
+    finally:
+        IDN.merge_parse = real
+    assert IDN.MERGE_PARSED == IDN.EXACT_KEYS and not IDN.MERGE_PARSED & IDN.DOLLAR_KEYS
+
+
+def test_b_i3_holds_on_the_stored_parse_and_a_genuine_unit_still_fails():
+    """Every k/126 for k in 0..1008 and m/12 for m in 0..12 as the runner computes them (exact) against the stored
+    values (the merge's parse): exactly compared, the bare runner's ratio values differ (the q297b-bi failure
+    reproduced: the control that the fix is what passes; `taken_mean`, and `share_months_positive` at the m the parse
+    moves -- 1 and 2 -- never the whole-number key), the parsed ones hold; then one stored cell at (k + 1)/126 and one at
+    (m + 1)/12 -- a genuine one-unit difference -- each still differs, at its unit; a dollar key is never parsed."""
+    import numpy as np
+
+    k = np.arange(0, 1008).reshape(63, 16)
+    m = (np.arange(63 * 16) % 13).reshape(63, 16)
+    exact = {"taken_mean": k / 126, "share_months_positive": m / 12, "orders_max": k.astype(float),
+             "net_month_12": k * 0.37}
+    classes = {"taken_mean": "exact", "share_months_positive": "exact", "orders_max": "exact", "net_month_12": "dollar"}
+    want = {key: (_stored(v) if classes[key] == "exact" else v.copy()) for key, v in exact.items()}
+    starts, seeds = list(range(63)), list(range(16))
+    bare = IDN.compare(exact, want, classes, starts, seeds)
+    assert not bare["holds"] and set(bare["differing"]) == {"taken_mean", "share_months_positive"}, bare
+    assert bare["differing"]["share_months_positive"] == int(np.isin(m, (1, 2)).sum())   # the m the parse moves
+    parsed = IDN.merge_parsed(exact, classes)
+    assert parsed["net_month_12"] is exact["net_month_12"]
+    ok = IDN.compare(parsed, want, classes, starts, seeds)
+    assert ok["holds"] and ok["cells"] == 4 * 63 * 16, ok
+    for key, d, (r, c) in (("taken_mean", 126, (5, 3)), ("share_months_positive", 12, (7, 2))):
+        w2 = {kk: v.copy() for kk, v in want.items()}
+        n = (k if key == "taken_mean" else m)[r, c]
+        w2[key][r, c] = _stored(np.array([(n + 1) / d]))[0]               # planted: one unit off
+        bad = IDN.compare(IDN.merge_parsed(exact, classes), w2, classes, starts, seeds)
+        assert not bad["holds"] and bad["differing"] == {key: 1} and bad["first_differing"][key] == [r, c], bad

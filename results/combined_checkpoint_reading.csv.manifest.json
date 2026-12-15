@@ -1,0 +1,91 @@
+{
+  "columns": [
+    "section",
+    "measure",
+    "key",
+    "value"
+  ],
+  "description": "Q-298 checkpoint (exploratory): the grid's first design's reading at one size",
+  "exploratory": true,
+  "git_commit": "7e6637af4647ba3deec035daf57b4ac4d8ae3455",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "base_sha256": "232cbc053117b8f789198b5969e0e16c2b02dc081c67bd2d4c3dfe379ad3d8c7",
+    "cell": "S3=1000|S2=flat|A14=off|set=1",
+    "coin_role": "combined_checkpoint",
+    "declaration": "C:/Users/resni/AppData/Local/stage2-extended-runs/q298-checkpoint-b/prereg/DRAFT_F-XX_combined_survey.md",
+    "draw_role": "combined_checkpoint_draw",
+    "export_name": "checkpoint_S3=1000__S2=flat__A14=off__set=1",
+    "journeys": [
+      {
+        "seed_index": 90,
+        "start": 250,
+        "start_date": "2020-12-18"
+      },
+      {
+        "seed_index": 81,
+        "start": 480,
+        "start_date": "2021-11-09"
+      },
+      {
+        "seed_index": 88,
+        "start": 250,
+        "start_date": "2020-12-18"
+      }
+    ],
+    "label": "EXPLORATORY (Q-298 checkpoint): one grid design before the pin; decides nothing, cited for no verdict",
+    "map_sha256": "acd621f92e60f3df7d3144b483c4eaa0a32b67e14fe78b81035f25ea1a7b187c",
+    "refused": "realised_risk: the pooled share 0.7658 of booked trades within 0.1 of the intention is below 0.9 - 1.645 x its start-clustered standard error 0.00254 (the largest start's share of booked trades 0.0143, beside: the Q-246 fix check's f-1, a few starts booking most trades raise the edge rate)",
+    "seeds": [
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95
+    ],
+    "signals": {
+      "file": "signals.csv",
+      "rows": 16144,
+      "sha256": "cfdf03707aefe0b256621a192c7fa0fcca96d87938d7b18d6972f89ea5c05df7"
+    },
+    "size": "screen",
+    "starts": 104,
+    "studio_folder": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-checkpoint\\q298b",
+    "task": "Q-298",
+    "w_grid": [
+      0.75,
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ]
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q298-checkpoint-b",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q298-checkpoint-b"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "combined_checkpoint_reading.csv",
+  "rows": 1,
+  "script": "scripts/combined_checkpoint.py",
+  "seed": 20264180,
+  "sha256": "312ae83da6826e09498eca4f88f22ef98260b66c375df36e6200e1adb643e52d",
+  "timestamp": "2026-12-14T23:45:30+00:00",
+  "variant_count": null
+}

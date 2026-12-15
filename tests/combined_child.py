@@ -12,6 +12,7 @@ path, never the bar store. Prints one JSON line last.
     python tests/combined_child.py screen     # item 2: the per-phase screen keys on the toy's own per-phase table
     python tests/combined_child.py s4         # item 3: S4 by phase against the vendored RiskPolicy, master byte for
                                               # byte at one figure, the funded trades' dollars end to end
+    python tests/combined_child.py bandsize   # Q-299 fix round 1 (Q-298): a stop under H4's narrow edge, sized
 
 **Item 19** (E-412 (2); the draft's head item 19): `survey_route.route_simulate` with the as-traded outcome
 (`rebooked`) on the toy world, at seed indices 0 to 3 against 5 and against 9, at two coin seeds (the survey build's
@@ -608,7 +609,48 @@ def screen() -> dict:
             "phases_differ": len({v["unresolved_share"] for v in by.values()}) > 1}
 
 
-COMMANDS = {"lanes": lanes, "broadcast": broadcast, "ids": ids, "s4": s4, "space": space, "beside": beside, "block": block, "probe": probe, "screen": screen}
+def bandsize() -> dict:
+    """Q-299 fix round 1 (Q-298's checkpoint review): a stop between the one band's cost floor and H4's gate band's
+    narrow edge, sized by the registered sizing (the vendored `size_trade`: whole micros rounded down, the cap) --
+    on the evaluation at S3 = $1,000 under the Combine row's micro cap, the trade at the asked risk (`asked`); at the
+    funded opening (S4 = $2,000, `tests/test_combined_build.py`'s `S4_OPEN`) under the funded row's cap, the cap binds
+    (`micro_cap`); both within the gate's whole-contract intention. The caps the file's rows (a synthetic check of the
+    classing, not the engine's per-phase caps)."""
+    from propedge.campaign.sizing import size_trade
+
+    from extended import combined_reading as CR
+    from extended import lever_space as LS
+    from extended import survey_reading as RD
+
+    problems: list[str] = []
+    rows = LS.stop_band_rows()["rows"]
+    one, h4 = LS.one_band(), LS.stop_band()
+    s = (one["lo_ticks"] + h4["lo_ticks"]) // 2
+    rpc = s * rows["combine"]["tick_value"]
+
+    def row(t):
+        return {"contracts": t.contracts, "intended_risk": t.intended_risk,
+                "intended_capped_risk": t.intended_capped_risk, "risk_per_contract": t.risk_per_contract,
+                "realised_risk": t.realised_risk}
+
+    ev = size_trade(1000.0, rpc, rows["combine"]["cap_micros"])
+    fo = size_trade(2000.0, rpc, rows["funded_below_2000"]["cap_micros"])
+    if not one["lo_ticks"] <= s < h4["lo_ticks"]:
+        problems.append(f"the stop {s} is not between the cost floor and the old edge")
+    if ev.contracts != math.floor(1000.0 / rpc) or ev.at_cap or not 0 < ev.realised_risk <= 1000.0:
+        problems.append(f"the evaluation's trade: {ev}")
+    if CR.risk_shares([row(ev)])["share_asked"] != 1.0:
+        problems.append(f"the evaluation's trade is not at the asked risk: {CR.risk_shares([row(ev)])}")
+    if not fo.at_cap or fo.contracts != rows["funded_below_2000"]["cap_micros"] or fo.realised_risk >= 2000.0:
+        problems.append(f"the funded opening's trade: {fo}")
+    if CR.risk_shares([row(fo)])["share_micro_cap"] != 1.0:
+        problems.append(f"the funded opening's trade is not classed micro_cap: {CR.risk_shares([row(fo)])}")
+    if RD.realised_counts([row(ev), row(fo)], intention="whole") != (2, 2):
+        problems.append("the two trades are not within the gate's whole-contract intention")
+    return {"ok": not problems, "problems": problems, "stop_ticks": s, "contracts": [ev.contracts, fo.contracts]}
+
+
+COMMANDS = {"bandsize": bandsize, "lanes": lanes, "broadcast": broadcast, "ids": ids, "s4": s4, "space": space, "beside": beside, "block": block, "probe": probe, "screen": screen}
 
 
 def main(argv: list[str]) -> int:

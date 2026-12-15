@@ -168,7 +168,9 @@ operator's rule (E-372 (6)) as E-410 (7) reads it -- no entry inside a window, p
 flatten kept as a stress reading beside (section 4). **The closed window 08:30 to 08:59 CT** (E-223 M-8, E-202
 (2)(a): the house's floor, which flattens a position open at its start) is read the same way -- no entry, positions
 held (section 4; the red team's m-3) -- a departure for the lead's ruling. **The stop band:** one band for every cell,
-the Combine row at Stage 2's risk, not each design's own at its risks (section 4's first row). **The m-8 experiment
+the Combine row from its cost floor to its wide edge (Q-298's checkpoint review: the narrow edge at Stage 2's risk
+stood aside whole weeks), not each design's own at its risks (section 4's first row); the baselines keep their
+registered bands. **The m-8 experiment
 waived** (E-411 (8)): the full read's light synthetic experiment of R-10's sizes (F-13 section 5, its head's item 10,
 "owed") has no synthetic, no-bar code on master that runs in under 10 minutes, so this family does not run it before
 the pin; R-10's house form is adopted unmeasured, its time-limited shares reported beside (section 11). **The
@@ -617,11 +619,11 @@ data not yet read (a purchase or the operator's setup).
 
   | item | the search's answer |
   |---|---|
-  | stops in the stop band, above the cost floor (`vendor/stage2/results/stop_band.csv`) | **one band for every cell:** the Combine row's band at Stage 2's risk, `lever_space.stop_band()` -- H4's gate band and the baselines' -- both edges inside; the route stands a day aside outside it (`below_band`, `above_band`, counted) and the gate's `stop_band` check is structurally zero. **Why not each design's own band at its risks** (F-13 round 2's `lever_space.design_band`): its funded rows at this family's funded opening risk would ask stops wider than any session's stops reach under the funded row's micro cap, so the opening's state would empty every cell's band; one band keeps the stand-aside days the same in every cell, so the cells differ only in their searched levers. The asked risk is then cut to whole micros and the allowance by the registered sizing, so the realised risk is at most the asked |
+  | stops in the stop band, above the cost floor (`vendor/stage2/results/stop_band.csv`) | **one band for every cell:** the Combine row **from its cost floor** (`cost_drag_floor_ticks`, read from the file) **to its wide edge**, `lever_space.one_band()`, both edges inside; the route stands a day aside outside it (`below_band` now below the cost floor, `above_band`, counted). **The narrow edge moved to the cost floor** (Q-298's checkpoint review, the operator's flag, exploratory; Q-299 fix round 1): H4's gate band's narrow edge (`cap_stop_ticks`, the narrowest stop carrying Stage 2's $1,500 within the Combine's micro cap, `lever_space.stop_band()`) stood aside whole weeks every cell's own risk could trade; below it and at or above the cost floor the trade is taken and sized by the registered sizing (whole micros, the phase's cap and allowance), and where the cap binds the realised risk is below the ask (`micro_cap` in `combined_reading.risk_shares`); the upper edge is unchanged. **The baselines keep their own registered bands** (H4's gate band): the change is the designs' route alone, so the pre-gate reading and the B-I identities are untouched and the gate's `stop_band` check is structurally zero. **Why not each design's own band at its risks** (F-13 round 2's `lever_space.design_band`): its funded rows at this family's funded opening risk would ask stops wider than any session's stops reach under the funded row's micro cap, so the opening's state would empty every cell's band; one band keeps the stand-aside days the same in every cell, so the cells differ only in their searched levers. The asked risk is then cut to whole micros and the allowance by the registered sizing, so the realised risk is at most the asked |
   | at least L minutes from alert to order, by hand; a resting ticket live L minutes after it is published | T4 = 5 for `p14` (3 and 2 only as counted finalist probes); `rl3`'s tickets published at 08:30 CT and live at 09:00 CT; the schedule builder refuses an order earlier than its alert plus L |
   | one position at a time per firm, five minutes flat between trades; **no two positions at once across accounts** (the operator's rule, E-372 (5)) | Stage 2 D-429's strict rule through the router and the firm path; the per-unit overlap count on the taken-trade log must be zero, refusing |
   | every trade resolving: at most 5 % reach the 15:10 CT flatten (D-212 as D-308 raised it); no time stops | the gate's resolution check (section 6) on every design, overall and in every search year, **on every phase's trades at that phase's w** (the head's item 2); under the news rule no window flattens, so the forced flatten is the 15:10 CT one; S6 dropped |
-  | realised risk within 10 % on at least 90 % of trades, in its allowance-capped form (E-022 (1), E-032) | F-13's gate (its section 6: the reading's pooled share, start-clustered, `survey_parts.REALISED_Z` at `survey_parts.REALISED_ALPHA`), each trade's intention its phase's asked risk capped by the allowance and A17's cut where on; under the election the share of trades whose loss barrier is the day's room, not the stop, reported beside |
+  | realised risk within 10 % on at least 90 % of trades, in its allowance-capped form (E-022 (1), E-032) | F-13's gate (its section 6: the reading's pooled share, start-clustered, `survey_parts.REALISED_Z` at `survey_parts.REALISED_ALPHA`), each trade's intention its phase's asked risk capped by the allowance and A17's cut where on, **then floored to whole contracts** at the trade's risk per contract, at least one (`survey_reading.whole_intention`, the combined runner's `realised_intention`; F-13's callers keep the capped form; the tolerance, share, z and alpha unchanged) -- the reason Q-298's checkpoint (exploratory, E-NNN; `results/combined_checkpoint_reading.csv`): at S4_after's ask a funded trade holds a few whole micros, so the capped form refused every cell on whole-contract granularity alone, not on sizing; the share of booked trades whose intention the floor cut by more than the tolerance reported beside (`combined_reading.risk_shares`, its `floor_cut` class and `share_intention_floor_cut`); under the election the share of trades whose loss barrier is the day's room, not the stop, reported beside |
   | no entry before 07:35:00 CT on a BLS 08:30 release day; FOMC days out | **replaced, for designs and baselines alike, by the news rule above** (the head's departures); the registered calendars are read only by the identities B-I1 to B-I3 and the playbook's live alerts are the news rule's |
   | no entry and no fill inside a verified news window; a position open at its start flattened (E-202 (2)(a), E-200 R-1); limits cancelled at its start; the closed 08:30-08:59 window for every source (E-223 M-8); **the one news-flatten convention** (E-223 M-4), every source: the flatten books at the adverse extreme of the window's first bar less two ticks, or at the position's resting stop instead if that extreme reaches it (as a stop exit) -- the as-walked and as-traded readings' convention; the deciding reading takes R-10's stopped walk to the window's start | **no entry and no fill inside any window of the news rule, and inside the closed window; positions held through them; a working ticket does not fill inside a window and is not cancelled** (Topstep's pending-order rule); **the flatten and its convention (E-223 M-4) are the stress reading of section 6 only**, on the finalists and the baselines alike, beside, never deciding |
   | **conduct tier 1** (no hedging across accounts or firms, no simulator-fill exploitation, no maximum size into major news, no trade copied across accounts, nothing that conceals a pattern) | one firm; one position at a time, each trade on one account, so none is copied and no two are open at once; `overlap` `refused`, `firms` one; S7 dropped; no flip trade (A1, A2 `steady`); nothing conceals a pattern. **No maximum size into major news** (`prohibited_strategy_max_size_into_major_news`), **mechanism M3**: on a day with a declared major release -- every BLS 08:30 ET release (`vendor/stage2/data/release_days_0830_2009_2025.csv`, `vendor/stage2/data/release_days_0830_2026.csv`) at its minute, every scheduled FOMC statement (the three statement files of F-13's line) at its minute, and BEA's GDP releases (`config/calendar_bea_gdp_releases.csv`, derived to `config/calendar_bea_gdp.csv`, landed in this family's build) at theirs, F-13's declared reading (its section 4), **and every Tier 1 event of Topstep's record** (`tier1_window.load()`; the lead's ruling, fix round 1: conduct tier 1 is hard) at its announcement minute -- CPI, NFP and PPI at 07:30 CT on the BLS days, already counted there, the FOMC rate decision at 13:00 CT and **the FOMC press conference at 13:30 CT** on every scheduled statement day (`extended/combined_floor.py`; the same minutes for M3 and for the check) -- **a trade whose contracts would equal its account state's full maximum position size** (`combine_position_size_limit` on an evaluation, the `funded_scaling_plan` tier on a funded account; `survey_reading.news_log`'s definition) **and whose entry falls before that day's release minute stands aside**, counted by reason, so no position at full size can be held into a major release under the hold-through rule; **M3 binds the baselines too** (E-411 (5)): it is the third named key of every baseline's job diff (section 1), so designs and baselines read under one conduct convention; **its check stays**: the refusing count on the taken-trade log (no position at full size open across a declared release minute, `survey_reading.news_log`, `survey.news_check`) on every path read, **every baseline arm's included**, the stress arms included, a planted violation failing it with M3 removed, on a design arm and on a baseline arm (the head's item 7) |
@@ -824,6 +826,13 @@ data not yet read (a purchase or the operator's setup).
   warm start: none** (every registered plan was chosen on data reaching into 2024-2026). **The evaluator: the replay**
   (`survey_runner.DEFAULT_EVALUATOR`): the fast evaluator refuses a per-phase design and A17 by name (E-402 (1),
   E-374), so it is not an option here.
+- **The flatten smoke and the once-record** (Q-299): after every construction (the reader, the pre-gate rows) and before
+  the once-record, the flatten stress's code is read once on `combined_engine.smoke_protocol` -- the deciding size's
+  first two seed indices (`SEED-1`'s 0 and 1, section 12) on the calendar's first start -- the four registered bundles
+  built under the flatten rule and the beside-only flatten arms of the control cell and the six baselines read and
+  scored: **the values discarded**, nothing kept but that it held, never a reading (it runs again on each resume, before
+  the header check). **The once-record is written only after it**, so a construction or a smoke that fails spends
+  nothing; the checkpoint folder is refused if it exists before a fresh once-record.
 - **The cost (E-333, before any plan; E-411 (3): every arm read has a row)** -- every term a row of
   `results/f13_pilot_cost_r10.csv` (raw sha256 `e4245972392fa24b78b0a391ec43ceb452b8fc872fe0cd17f4ebf4280ae49d45`, clean
   run `f13-pilot-r10` of `aa12409`, E-368), kind `call`, a per-unit cost the row's `wall_s` over its `units`, as
@@ -874,9 +883,17 @@ data not yet read (a purchase or the operator's setup).
   figure here and below is recomputed by the same formulas, the staged fallback's rule applied to those totals.
   **A bound and an estimate:** the rates are one pilot design's (three sessions on,
   one w, no election, no A17, no `rl3`), and every cell here is a five-session cell with new levers -- so the
-  projection is an estimate until Q-297a's rows are in (below). The survey runs in clean parts split by disjoint start
-  ranges, each within the house's 8-hour cap at 2 workers (E-287, E-288 (3)); the worker count is E-320 (4)'s on the
-  measured peak a worker (r10's `machine` rows), 2 while unmeasured.
+  projection is an estimate until Q-297a's rows are in (below). **The survey is one clean run of T(w) hours at the
+  worker count of record** -- the count `survey_parallel.WORKERS_ENV` sets (Q-299: `combined_engine.CachedReader`, the
+  reader's calls computed ahead in workers and journaled, byte-identical at any count, one worker the serial run at
+  T(1)) -- resumed after a kill from its checkpoint (`survey_parallel.RESUME_ENV`), never begun again; the worker count
+  is E-320 (4)'s on the measured peak a worker (`results/q297_pilot_cost_r2.csv`'s rows that
+  `scripts/combined_survey_run.py`'s `MEM_ROWS` reads, the larger of the two), 2 while unmeasured, the survey's own
+  process holding one world beside its workers. **The projection that governs is T(w) at the count of record, read
+  against E-326's 48-hour line, a review line (E-418, the operator's ruling)**; no part cap applies (E-288 (3)'s 8-hour
+  cap was H4's own cut rule). An interrupt (Ctrl-C) leaves the run resumable as a kill does (the run is spent only by an
+  `Exception`: a refusal or a defect); while a once-recorded combined run is neither resumed to its end nor closed by a
+  closing row, the preflight refuses every new combined run, under any declaration (Q-299 fix round 1, m-2).
 - **Q-297a's measured costs, filled by the rule below** (Q-297a's re-run `q297_pilot_cost_r2`,
   `results/q297_pilot_cost_r2.csv`, raw sha256 `e5d07eb5ce0178289f5f781e46e46022d9b7ad1120d0c5c7f74f2ca41c183201`,
   E-411; every figure here computed from that file and r10's by `tests/test_combined_survey_draft.py` (`_filled_rates`,
@@ -1265,6 +1282,10 @@ A fresh block of ten, written here and nowhere else in the repository: the guard
   tracked file; the block is not a three-way block (`three_way_seeds.in_block`). `tests/test_combined_survey_draft.py`
   refuses the block in any other declaration or tracked file and folds every tracked `.py` for its arithmetic
   construction (the design note's section 7), finding it only in itself.
+- **The flatten smoke** (section 6; Q-299) reads `SEED-1`'s indices 0 and 1 -- the deciding size's first two, under the
+  stress arms' keys -- on one start, before the once-record: the beside-only flatten arms of the control cell and the
+  six baselines, **values discarded**; the same keys the deciding flatten stress reads, so it draws nothing new and
+  decides nothing.
 - **Keys of fixed length per draw kind**, passed to a counter-based generator (the design note's 1.5); other streams
   are children of a named seed, never the seed plus an offset (E-171).
 - The design and every baseline read the same keys (the pairing). A seed chosen after a result is a variant.
@@ -1339,11 +1360,15 @@ A fresh block of ten, written here and nowhere else in the repository: the guard
    in the template's form (its section 14 step 4; `prereg/TEMPLATE_heldout_test.md`'s closed list). Refusing at every
    later step: this file still hashing to its pin (`tests/test_declarations_fixed.py`), the go row present, a clean
    checkout, the run lock held -- **Refusals first**, each refusing.
-5. **The survey** on the search years only, one clean run in parts by disjoint start ranges (section 6), from the go
-   row's runner commit: the screen of 48 cells and the six baselines, the baselines' deciding-size reading (equal to
-   the pre-gate reading, refusing) and its limit check, the promotion, the deciding size, the candidates' re-read, the
-   plateau, the probes (`rl3`, then the latency probes), the stress readings; its gates before its measures; logged;
-   each part watched to its exit.
+5. **The survey** on the search years only, **one clean run** (section 6: the worker count the lead sets in
+   `survey_parallel.WORKERS_ENV`, E-320 (4)'s on `results/q297_pilot_cost_r2.csv`'s measured peak a worker,
+   byte-identical at any count; `run.lock` taken at the `--mem-gb` that `--mem-plan` prints), from the go row's runner
+   commit, its once-record written after every construction and the flatten smoke: the screen of 48 cells and the six
+   baselines, the baselines' deciding-size reading (equal to the pre-gate reading, refusing) and its limit check, the
+   promotion, the deciding size, the candidates' re-read, the plateau, the probes (`rl3`, then the latency probes), the
+   stress readings; its gates before its measures; logged; watched to its exit -- **a run killed by the machine is
+   resumed from its checkpoint (`survey_parallel.RESUME_ENV`), never begun again, and each resume is watched to its
+   exit**.
 6. **The rounds:** none.
 7. **The finalists' row**: the ordered finalists (section 7's order), their playbooks' rules, written as a finalists'
    list file outside `prereg/` before the row, and the row in Q-158's token form (the template's section 14 step 7),

@@ -347,3 +347,6 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-13: Q-297b parts 2 (driver, spec, baselines, pre-gate runner) and 3 (news rule, M3, flatten stress) handed back; leftovers dispatched as 2b and 3b (E-415).
 - 2026-12-14: Q-297b merged (E-416: BLOCK, two fix rounds, fix check and diff read passed with minors); item 8 and item 16's identities held, the B-I runner running (E-417).
 - 2026-12-14: E-418: the operator's rulings (48 h a review line; the checkpoint; the stop-width dial); the readiness and look-back reviews; Q-298 to Q-303 queued; Q-299 and Q-300 dispatched.
+- 2026-12-15: E-419: Q-300's measurements run; the dial's second setting the wide end; the checkpoint delivered, reviewed by the operator (dry spells, slow evaluations); the export audit built (Q-298b).
+- 2026-12-15: E-420: the B-I identities hold; Q-299's fixes, the whole-contract realised-risk intention and the one band's lower edge at the cost floor merged; the commit-speed alarm fired (concurrent hooks under a heavy run).
+- 2026-12-15: the merge's identity at 4 paths held (P-14, P-16); the lead's lock take failed on a missing argument and the one-minute run went without `run.lock`, the machine idle of heavy work; noted, not repeated.
