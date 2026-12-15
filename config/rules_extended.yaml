@@ -6895,3 +6895,219 @@ rules:
       also cited a help-centre article saying Topstep covers platform fees "for many supported platforms" in the
       Combine. That page was not fetched, and the claim is not part of this entry. The old platform article
       8284139 returned HTTP 404 (one fetch); the search index now titles that URL "TopstepX™".
+
+  # ---- Q-307 (E-422), 2026-12-15: the Live call-up and the XFA's payout limits; past holiday dates; the seat's timing ----
+  - key: xfa_fate_at_live_callup
+    firm: topstep
+    value: "at the call-up every XFA closes; the trader cannot decline and stay in the XFA (move to Live or close the XFA); the XFA balances are not forfeit but set the Live starting balance (20% of the cumulative XFA balance, capped at the Account Size); while the Live account is active no passed Combine can be activated into an XFA; what happens to a payout pending at the call-up is unstated"
+    units: text
+    status: verified
+    article_id: "10657969; 13747178"
+    url: https://help.topstep.com/en/articles/10657969-live-funded-account-parameters
+    date_read: 2026-12-15
+    verified_by: rules-verifier (stage2-extended, Q-307, main tree)
+    quote: |
+      10657969, "Live Funded Account Parameters" ("Updated over a week ago"):
+      "When the call-up comes, all Express Funded Accounts (XFA) close."
+      "When you receive a Live Funded Account, all Express Funded Accounts are closed."
+      "Once the Live Team determines you're ready, your options are to move to Live or close your Express Funded Account."
+      ... "a passed Trading Combine cannot be activated into an Express Funded Account while your Live Funded Account is active."
+      "In most cases, only Express Funded Accounts with at least 1 Payout are used to calculate your LFA size."
+      13747178, "Live Funded Account Call Up and Call Down Process" ("Updated this week"):
+      "Your starting balance is 20% of your cumulative XFA balance, capped at your Account Size."
+      "Those XFA funds are not forfeit, they are used to determine your starting balance in your Live account."
+    stage2_key: null
+    stage2_value: null
+    note: >
+      NEW TO THIS RECORD. Stage 2's ledger has no key for it. Its xfa_closure_at_request note (2026-10-30) and its
+      responsible_trading_program note (2026-10-01) quote "When the call-up comes, all Express Funded Accounts (XFA)
+      close." Those notes do not settle xfa_closure_at_request, which is about a closure at the trader's own request.
+      That key stays as Stage 2 left it: this reading does not touch the closure-at-request terms.
+      FETCHES. 10657969 was fetched four times with differently worded prompts. The two "close" sentences, the
+      "Live Team" sentence and the LFA-size sentence came back verbatim in at least two fetches. The activation
+      clause came back in two; its full sentence is longer than the tool's quote limit. 13747178 was fetched twice,
+      and both lines came back verbatim both times.
+      ONE FETCH ONLY, kept out of `quote`: 10657969's FAQ "Can I decline the invitation to move to Live and stay in my
+      XFA?" (its answer begins "No."; a second fetch summarised it as "you cannot decline a call-up to Live"). Also
+      one fetch: "You can only have one (1) Live Funded Account active." and "Remember: what transfers is capped at
+      the account size." A paraphrasing fetch gave the Live start as about 20% of the transferred balance
+      available at once, with a $10,000 minimum and 80% held in Reserve. 13747178 words the start differently (the
+      line quoted above). The conversion's exact arithmetic is not part of this value.
+      WORDING CHANGE AGAINST STAGE 2'S QUOTE: on 2026-10-01 and 2026-10-30, Stage 2 quoted "Once the Risk Team
+      determines you're ready". Today the page reads "Once the Live Team determines you're ready". The team is named
+      differently; the consequence is the same.
+      PENDING PAYOUT AT THE CALL-UP: asked of 10657969, 13747178 and 8284233; absent on all three. 8284217 (see
+      xfa_seat_frees_at) also greys out the activation button while a Live Funded Account is active.
+      WHAT IT MEANS FOR A FIVE-SEAT DESIGN: a call-up ends all five XFAs at once, and the Live account blocks every
+      new activation while it is active. The engine has no Live leg; it treats an XFA's life as ended by breach,
+      abandonment or the campaign's end.
+
+  - key: live_callup_trigger
+    firm: topstep
+    value: "at the discretion of the Topstep Live Accounts Team, after an individual review; no number of payouts and no dollar threshold is required (\"Do I need 5 payouts to move to Live?\" - \"No.\"); the page gives an average of lifetime payouts before a call-up, not a threshold"
+    units: text
+    status: verified
+    article_id: "13747178; 10657969; 8284215"
+    url: https://help.topstep.com/en/articles/13747178-live-funded-account-call-up-and-call-down-process
+    date_read: 2026-12-15
+    verified_by: rules-verifier (stage2-extended, Q-307, main tree)
+    quote: |
+      13747178, "Live Funded Account Call Up and Call Down Process" ("Updated this week"):
+      "All Live transitions occur at the discretion of the Topstep Live Accounts Team."
+      FAQ "Do I need 5 payouts to move to Live?": "No. All decisions are based on overall performance and Live Account team review."
+      "Traders with Topstep average over $40k in lifetime payouts before being called up to our Live program."
+      10657969: "Once the Live Team determines you're ready, your options are to move to Live or close your Express Funded Account."
+      8284215, FAQ "Can I get called up to a Live Funded Account?": ... "The Live Team is watching your tape."
+    stage2_key: null
+    stage2_value: null
+    note: >
+      NEW TO THIS RECORD (Stage 2 has no key for it). 13747178 was fetched twice with differently worded prompts, and
+      all three of its lines came back verbatim both times. The 10657969 and 8284215 lines were each verbatim in at
+      least two fetches. ONE FETCH ONLY on 13747178, kept out of `quote`: "Moving to the Live Funded Account® (LFA)
+      isn't automatic — it's earned."; "Every trader is reviewed individually, so timing varies based on overall
+      performance and history."; "The more payouts you take in your XFA accounts, the more likely you will to be
+      selected for a review to move to Live." (the page's grammar); "100% of traders called to our Live program have
+      taken a payout during their time with Topstep." The $40k figure is the page's stated average, not a rule and not
+      a threshold.
+      No number of payouts, profit or balance that triggers a call-up was found on 13747178, 10657969, 8284215 or
+      8284233; each was asked directly. A search of help.topstep.com and topstep.com also found 13747178, the
+      topstep.com Live Funded Account Rules page (not read; a search summary called it about 217 days old) and Labs
+      pages that also say "at the Live Team's discretion" (not read for this entry).
+      FOR A MODEL: the call-up is a discretionary event with no published hazard. More payouts make a review more
+      likely (one fetch), so a long-lived, frequently paid XFA campaign is exposed to it, and this record gives no
+      rate to model it with.
+
+  - key: xfa_lifetime_payout_cap
+    firm: topstep
+    value: unstated
+    units: text
+    status: unstated
+    article_id: "8284233; 8284215; 13747178; 10657969"
+    url: https://help.topstep.com/en/articles/8284233-topstep-payout-policy
+    date_read: 2026-12-15
+    verified_by: rules-verifier (stage2-extended, Q-307, main tree)
+    quote: |
+      No official page read states a lifetime, total or per-account cap on what one Express Funded Account can pay out. The only cap is per request:
+      8284233, "Topstep Payout Policy" ("Updated over 3 weeks ago"): "Max Payout per request: 50% of your account balance up to the cap below."
+      "Payout caps apply to XFA accounts only."
+      "Live Funded Account Payouts are not capped."
+      8284215 ("Updated this week") gives only the per-payout maximum and points to the Payout Policy ("See the Payout Policy for Payout cap details by account size."); asked whether its limit is per payout or cumulative, the reader found nothing.
+    stage2_key: null
+    stage2_value: null
+    note: >
+      NEW TO THIS RECORD. Related verified Stage 2 rows are per request, not lifetime: xfa_std_cap 2000.0 and
+      xfa_cons_cap 3000.0 (50K, no DLL), and payout_max_frac_of_balance 0.5. The engine's per-request caps are not
+      contradicted by this reading. 8284233 was fetched three times; the "Max Payout per request" line, "Payout caps
+      apply to XFA accounts only." and "Live Funded Account Payouts are not capped." each came back verbatim in two.
+      8284215 was fetched three times, 13747178 twice and 10657969 four times. Each was asked about a lifetime,
+      total or per-account cap; it was absent every time. "Unstated" is not a permission and not a zero: a design
+      must not read it as "no cap" without declaring the gap. SIDE OBSERVATION, not part of this entry: 8284233
+      has a note "for traders who joined the new Topstep dashboard before January 12, 2026": "You receive 100% of
+      your first $10,000 in lifetime profits." / "After that, the 90/10 split applies." The general "90/10 profit
+      split — you keep 90%" is unchanged (Stage 2's profit_split 0.9), and a new user is not in that group.
+
+  - key: xfa_max_payouts_before_callup
+    firm: topstep
+    value: unstated
+    units: text
+    status: unstated
+    article_id: "8284233; 13747178; 8284215; 10657969"
+    url: https://help.topstep.com/en/articles/8284233-topstep-payout-policy
+    date_read: 2026-12-15
+    verified_by: rules-verifier (stage2-extended, Q-307, main tree)
+    quote: |
+      No official page read sets a maximum number of payouts on an XFA. None names a payout count or dollar total after which the XFA ends or moves to Live.
+      The only count in the call-up article is a minimum the page denies: 13747178, FAQ "Do I need 5 payouts to move to Live?": "No. All decisions are based on overall performance and Live Account team review."
+      8284233 gives a per-request maximum only: "Max Payout per request: 50% of your account balance up to the cap below."
+    stage2_key: null
+    stage2_value: null
+    note: >
+      NEW TO THIS RECORD. Asked directly of 8284233 (twice), 13747178 (twice), 8284215 and 10657969; absent every
+      time. On 8284233, a fetch summarised the gating as each request needing a new qualifying cycle (Stage 2's
+      xfa_std_winning_days 5, xfa_cons_min_days 3; not re-read today). The XFA's payout sequence has no published
+      end. What ends it is a breach, a closure, or the discretionary call-up (live_callup_trigger), which closes
+      every XFA (xfa_fate_at_live_callup). "Unstated" is not "unlimited".
+
+  - key: holiday_early_close_dates_past_years
+    firm: topstep
+    value: unstated
+    units: text
+    status: unstated
+    article_id: "13350348; topstep.com/express-funded-account-rules; 8284206"
+    url: https://help.topstep.com/en/articles/13350348-topstep-holiday-trading-hours
+    date_read: 2026-12-15
+    verified_by: rules-verifier (stage2-extended, Q-307, main tree)
+    quote: |
+      13350348, "Topstep Holiday Trading Hours" ("Updated this week"). Its dated table covers 2026 only, from "New Year's Day | Thu Jan 1, 2026" to "New Year's Day | Fri Jan 1, 2027". It has no rows and no links for 2020-2025.
+      "All account types must close positions 15 minutes before any early close."
+      "Close all positions 15 minutes before early close (e.g., close by 11:45 CT for a 12:00 CT close)"
+      "Holiday trading hours are subject to change per the exchange."
+      "Always confirm with CME holiday hours when planning trades."
+      topstep.com/express-funded-account-rules ("Last updated: June 26, 2025"; a page known to be stale), under holiday trading: "You must follow CME holiday trading schedules."
+    stage2_key: trading_hours
+    stage2_value: "flat_by_15:10_ct; reopen_17:00_ct; sunday_open_17:00_ct; friday_close_15:10_ct; holiday_flat_15_min_before_early_close"
+    note: >
+      NEW TO THIS RECORD. It re-reads the holiday clause of Stage 2's trading_hours row (verified 2026-11-14), and
+      that clause is UNCHANGED: the 15-minute rule and the two CME sentences came back verbatim in both fetches of
+      13350348. THE QUESTION: Topstep's pages publish no holiday or early-close dates for any year before 2026. A
+      second fetch, asked directly about 2020 to 2025, found none. A search of help.topstep.com and topstep.com for
+      a past-year schedule found none; e.topstep.com/fourth-of-july-holiday-trading-hours returned HTTP 404.
+      13350348 never says that Topstep adopts the CME calendar. It states its own rule (15 minutes before any early
+      close) and tells traders to confirm CME's hours. The only official sentence that ties Topstep's holiday hours
+      to CME's is "You must follow CME holiday trading schedules.", on a topstep.com page dated June 26, 2025 and known
+      to be stale (Stage 2's xfa_closure_at_request note); read twice. That page states no 15-minute cutoff, so
+      Topstep's pages do not show when the 15-minute rule began. THEREFORE the dated 2020-2023 cutoffs cannot be
+      verified on Topstep's pages. A backtest that flattens 15 minutes before each CME early close in 2020-2023 is
+      applying today's rule to CME's past calendar. That is the repository's assumption, to be declared, not a
+      reading. CME's calendar is not Topstep's page and was not read.
+      THE 2026 TABLE AGAINST STAGE 2'S TRANSCRIPTION (2026-11-14), read twice today. "Christmas Eve | Thu Dec 24,
+      2026 | 12:00 CT | 17:00 CT Sun Dec 27": Stage 2 recorded the Reopen After cell as "—". "Day After Thanksgiving
+      | Fri a 27, 2026 | SIM: 12:00 CT / Live: 11:25 CT" (the page's own typo): Stage 2 recorded "12:00 CT". The SIM
+      cutoff is the same; the Live split was not recorded then. Rows Stage 2 did not transcribe: "Good Friday | Fri
+      Apr 3, 2026 | 08:00 CT | 17:00 CT Sun Apr 5"; "Juneteenth | Fri Jun 19, 2026 | SIM: 11:45 CT / Live: 11:10 CT
+      | 17:00 CT Sun Jun 21". Also "MLK Day", "Presidents' Day", "Memorial Day" and "Labor Day" at "11:45 CT", and
+      "Independence Day | Fri Jul 3, 2026 | 11:45 CT". The page gives cutoffs only. It does not print CME's
+      early-close times, so the 15-minute arithmetic behind each row cannot be checked on the page itself. 8284206
+      (dated "October 28, 2026") has no sentence on holidays; asked directly, absent.
+
+  - key: xfa_seat_frees_at
+    firm: topstep
+    value: unstated
+    units: text
+    status: unstated
+    article_id: "8284215; 8284217; 8284204; 12060405; 8284197"
+    url: https://help.topstep.com/en/articles/8284215-express-funded-account-parameters
+    date_read: 2026-12-15
+    verified_by: rules-verifier (stage2-extended, Q-307, main tree)
+    quote: |
+      No official page read says when a breached or closed XFA stops counting toward the 5-account limit, when the activation button returns, or whether a held pass can be activated the same evening.
+      8284215, "Express Funded Account Parameters" ("Updated this week"): "Yes, up to 5 active at a time." / "If you pass a Trading Combine® while at the limit, the new XFA goes on hold until one closes." / FAQ "What happens if I breach the Maximum Loss Limit?": "Your account is liquidated and closed at the end of the day." / "Minutes after paying the Activation Fee."
+      8284217, "Express Funded Account Activation" ("September 24, 2026"): "If you already have 5 active XFAs or a Live Funded Account®, the button will be greyed out." / "You'll need to close an account before activating a new one." / "It only takes a few minutes."
+      8284204, "What is the Maximum Loss Limit?" ("Updated over 2 weeks ago"): "If your Net P&L hits the limit at any point during the day, your account is liquidated immediately." / Express Funded Account: "Your account is permanently closed."
+    stage2_key: xfa_seat_frees_at
+    stage2_value: on_closure_timing_unstated
+    note: >
+      RE-READ OF STAGE 2'S ROW (unverified_human_input_required, 2026-10-30). The reading is the same: the timing is
+      still unstated, recorded under the `unstated` status. The value is not changed. extended/levers_terms.py keeps
+      refusing the key by name (NEVER_LOADED, U-3), and nothing here alters that.
+      FETCHES. 8284215 and 8284217 were each fetched twice with differently worded prompts, and every 8284215 and
+      8284217 line came back verbatim both times. 8284204 was fetched twice; the "liquidated immediately" and
+      "permanently closed" lines were verbatim both times. Each page was asked directly about the seat's timing,
+      and it was absent every time.
+      ONE FETCH ONLY, kept out of `quote`: 12060405 (Back2Funded, "Updated over 3 weeks ago") "Back2Funded-eligible
+      XFAs do not count toward your 5-account limit until the Reactivation fee is paid" / "The eligible XFA does
+      not count toward your 5-account limit during the 30-day window." (both unchanged from Stage 2's quote).
+      12060405 does not say from what moment the closed XFA stops counting, or when a rule-violation closure takes
+      effect. Its reactivation timing: "Your account becomes available at the start of the next trading session
+      after your purchase — not immediately.", with the example "Complete purchase at 10 PM CT Tuesday → account
+      available Wednesday at 5 PM CT". That example is Back2Funded's own timing, not a new activation's.
+      A NEW COMBINE THE SAME EVENING: a purchase is not limited by the XFA seats. 8284197 (one fetch today; Stage 2
+      read it the same on 2026-09-22): "Yes. There's no limit to the number of Trading Combines you can have."
+      (Stage 2's combine_count_limit, verified, "unlimited"). Asked of 8284197, no page read says when a newly
+      bought Combine can first trade (the same evening or the next session). The purchase can be made at once; the
+      first tradable session is unstated.
+      THE TWO CLOSURE SENTENCES: 8284204 says the position is liquidated immediately at the breach, and 8284215 says
+      the account is closed at the end of the day. Read together, the position goes at once and the account's
+      closure is dated to the day's end. Neither says when the seat frees. A search of help.topstep.com found no
+      page that settles it. The engine's next-day convention and D-353's same-evening variant both remain declared
+      assumptions.
