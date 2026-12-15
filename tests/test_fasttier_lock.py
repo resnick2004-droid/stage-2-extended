@@ -1010,3 +1010,138 @@ def test_status_shows_the_leads_tickets_as_such_in_their_place(lock):
     assert len(rows) == 3, out
     assert rows[0].strip().startswith("1.") and "lead" in rows[0] and "main tree" in rows[0], out
     assert all("lead" not in r for r in rows[1:]), out
+
+
+# ------------------------------------------------------------------------------------------------ Q-308: the running heartbeat
+
+def _age_record(lock: Path, updated_age: timedelta, start_age: timedelta) -> None:
+    rec = json.loads(lock.read_text(encoding="utf-8"))
+    rec["updated"] = (F.now() - updated_age).isoformat()
+    rec["start"] = (F.now() - start_age).isoformat()
+    lock.write_text(json.dumps(rec), encoding="utf-8")
+
+
+def _run_with(lock, clock, runner, heartbeat_s):
+    return F.run(["x"], lock=lock, tree="T", min_free_gb=1.5, timeout_s=60, free_gb=lambda: 8.0, sleep=clock.sleep,
+                 monotonic=clock.monotonic, runner=runner, heartbeat_s=heartbeat_s)
+
+
+def _wait_until(pred, limit=20.0):
+    end = time.time() + limit
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_run_max_is_declared_and_the_other_bounds_are_unchanged():
+    assert F.RUN_MAX == timedelta(hours=6) and F.STALE_AFTER == timedelta(hours=2) and F.TIMEOUT_S == 3 * 3600
+
+
+def test_a_live_run_past_the_stale_bound_is_not_taken_over_its_heartbeat_is_fresh(lock, clock):
+    """The 2026-12-15 defect: a serial tier runs ~2.5 h, longer than STALE_AFTER; the heartbeat keeps `updated` fresh."""
+    seen = {}
+
+    def runner(cmd, env):
+        _age_record(lock, updated_age=timedelta(hours=2, minutes=30), start_age=timedelta(hours=2, minutes=31))
+        assert _wait_until(lambda: F.now() - F.parse_time(json.loads(lock.read_text("utf-8"))["updated"])
+                           < timedelta(minutes=1)), "the heartbeat never refreshed the record"
+        seen["token"] = json.loads(lock.read_text("utf-8"))["token"]
+        other = Clock()
+        with pytest.raises(F.WaitTimeout):                         # a contender does not take the live holder's lock
+            acquire(lock, other, timeout_s=60)
+        assert json.loads(lock.read_text("utf-8"))["token"] == seen["token"]
+        return 0
+
+    assert _run_with(lock, clock, runner, heartbeat_s=0.05) == 0
+    assert not lock.exists()
+
+
+def test_control_without_the_heartbeat_the_same_run_is_taken_over_at_two_hours(lock, clock, capsys):
+    """The planted wrapper with the heartbeat disabled (an interval no test outlives): the old behaviour."""
+    def runner(cmd, env):
+        _age_record(lock, updated_age=timedelta(hours=2, minutes=30), start_age=timedelta(hours=2, minutes=31))
+        time.sleep(0.3)
+        h = acquire(lock, Clock(), timeout_s=60)                   # taken over: pid is alive, record is 2.5 h old
+        assert json.loads(lock.read_text("utf-8"))["token"] == h.token
+        F.release(lock, h)
+        return 0
+
+    assert _run_with(lock, clock, runner, heartbeat_s=1e6) == 0
+    assert "older than 2 h" in capsys.readouterr().out
+
+
+def test_a_run_past_run_max_plus_the_stale_bound_is_taken_over_though_its_pid_lives(lock, clock, capsys):
+    plant(lock, os.getpid(), age=F.RUN_MAX + F.STALE_AFTER + timedelta(minutes=1))
+    h = acquire(lock, clock)
+    assert json.loads(lock.read_text("utf-8"))["token"] == h.token
+    assert "older than 2 h" in capsys.readouterr().out
+
+
+def test_the_heartbeat_stops_at_run_max_so_a_hung_run_ages_out(lock, clock):
+    def runner(cmd, env):
+        _age_record(lock, updated_age=timedelta(minutes=5), start_age=F.RUN_MAX + timedelta(minutes=1))
+        before = json.loads(lock.read_text("utf-8"))["updated"]
+        time.sleep(0.4)                                            # many beats at 0.05 s, none may write
+        assert json.loads(lock.read_text("utf-8"))["updated"] == before
+        return 0
+
+    assert _run_with(lock, clock, runner, heartbeat_s=0.05) == 0
+
+
+def test_a_dead_pid_is_taken_over_at_once_as_before(lock, clock, capsys):
+    plant(lock, dead_pid())
+    h = acquire(lock, clock)
+    assert json.loads(lock.read_text("utf-8"))["token"] == h.token
+    assert "not running" in capsys.readouterr().out
+
+
+def test_the_heartbeat_stops_when_the_child_exits_no_write_after_exit(lock, clock, monkeypatch):
+    calls = []
+    real = F.heartbeat_once
+    monkeypatch.setattr(F, "heartbeat_once", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    created = []
+    orig = F.Heartbeat.__init__
+    monkeypatch.setattr(F.Heartbeat, "__init__", lambda self, *a, **k: (orig(self, *a, **k), created.append(self))[0])
+
+    def runner(cmd, env):
+        assert _wait_until(lambda: len(calls) >= 2)                # it beats while the command runs
+        return 0
+
+    assert _run_with(lock, clock, runner, heartbeat_s=0.02) == 0
+    assert created and not created[0]._thread.is_alive()
+    n = len(calls)
+    time.sleep(0.3)
+    assert len(calls) == n and not lock.exists()                   # nothing after exit, and nothing re-created
+
+
+def test_a_beat_cannot_race_a_takeover_into_removing_or_recreating_a_lock(lock, clock):
+    h = acquire(lock, clock)
+    guard = Path(str(lock) + ".takeover")
+    # (a) a takeover is in progress (guard held): the beat waits and writes nothing
+    guard.write_text("{}", encoding="utf-8")
+    before = lock.read_text("utf-8")
+    assert F.heartbeat_once(lock, h) == "busy" and lock.read_text("utf-8") == before
+    guard.unlink()
+    # (b) the lock was taken over (removed): the beat does not re-create it
+    lock.unlink()
+    assert F.heartbeat_once(lock, h) == "lost" and not lock.exists() and not guard.exists()
+    # (c) another holder owns it now: untouched
+    rec = plant(lock, os.getpid(), token="usurper")
+    raw = lock.read_text("utf-8")
+    assert F.heartbeat_once(lock, h) == "lost" and lock.read_text("utf-8") == raw and not guard.exists()
+    # (d) a takeover judged the record stale; a beat that lands first changes the record, so the takeover refuses
+    lock.unlink()
+    h2 = acquire(lock, clock)
+    _age_record(lock, updated_age=timedelta(hours=3), start_age=timedelta(hours=3))
+    seen = lock.read_text("utf-8")
+    assert F.stale_reason(lock, seen) is not None
+    assert F.heartbeat_once(lock, h2) == "beat"
+    assert F._take_over(lock, seen) is False and json.loads(lock.read_text("utf-8"))["token"] == h2.token
+    # (e) a takeover that wins first: the next beat finds the lock gone
+    seen = lock.read_text("utf-8")
+    _age_record(lock, updated_age=timedelta(hours=3), start_age=timedelta(hours=3))
+    seen = lock.read_text("utf-8")
+    assert F._take_over(lock, seen) is True
+    assert F.heartbeat_once(lock, h2) == "lost" and not lock.exists()
