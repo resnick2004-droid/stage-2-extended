@@ -1,0 +1,92 @@
+{
+  "columns": [
+    "section",
+    "measure",
+    "key",
+    "value"
+  ],
+  "description": "Q-298 checkpoint (exploratory): the grid's first design's reading at one size",
+  "exploratory": true,
+  "git_commit": "2005eaf55639618264707aa8ed50c26568a72d38",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "base_sha256": "232cbc053117b8f789198b5969e0e16c2b02dc081c67bd2d4c3dfe379ad3d8c7",
+    "cell": "S3=1500|S2=table|A14=off|set=1",
+    "cell_chosen": "--cell",
+    "coin_role": "combined_checkpoint",
+    "declaration": "C:/Users/resni/AppData/Local/stage2-extended-runs/q298-ck-d2/prereg/DRAFT_F-XX_combined_survey.md",
+    "draw_role": "combined_checkpoint_draw",
+    "export_name": "checkpoint_S3=1500__S2=table__A14=off__set=1",
+    "journeys": [
+      {
+        "seed_index": 94,
+        "start": 780,
+        "start_date": "2023-01-09"
+      },
+      {
+        "seed_index": 90,
+        "start": 870,
+        "start_date": "2023-05-15"
+      },
+      {
+        "seed_index": 88,
+        "start": 1020,
+        "start_date": "2023-12-11"
+      }
+    ],
+    "label": "EXPLORATORY (Q-298 checkpoint): one grid design before the pin; decides nothing, cited for no verdict",
+    "map_sha256": "acd621f92e60f3df7d3144b483c4eaa0a32b67e14fe78b81035f25ea1a7b187c",
+    "refused": null,
+    "seeds": [
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95
+    ],
+    "signals": {
+      "file": "signals.csv",
+      "rows": 27337,
+      "sha256": "de064589ddb20e53e996ebecd54ec20b8085c60802fd407ff9a3b76d6c7965a3"
+    },
+    "size": "screen",
+    "starts": 104,
+    "studio_folder": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-checkpoint\\q298d",
+    "task": "Q-298",
+    "w_grid": [
+      0.75,
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ]
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q298-ck-d2",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q298-ck-d2"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "combined_checkpoint_reading.csv",
+  "rows": 32,
+  "script": "scripts/combined_checkpoint.py",
+  "seed": 20264180,
+  "sha256": "2e172d2a652eae41408830d02a3f077203966ec9242958d5b5de9aa23ebc2a7e",
+  "timestamp": "2026-12-15T10:41:17+00:00",
+  "variant_count": null
+}

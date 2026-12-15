@@ -100,6 +100,8 @@ LIGHT: dict[str, tuple[tuple[tuple[str, ...], str], ...]] = {
         (("--funded-cls", "another"), "argparse refuses an unknown class before anything runs"),
         (("--q100", "--control"), "ap.error: --q100 applies to the U1 comparison, not a control"),
         (("--q100", "another"), "argparse refuses an unknown --q100 form before anything runs"),),
+    "scripts/checkpoint_audit.py": (
+        (("--bars", "none"), "Q-298c: no bar calendar (the latency checked exact); no bar read"),),
     "scripts/rd01_reading.py": (
         (("--plan",), "prints the guards' findings and what would run; reads nothing"),
         (("--purpose",), "argparse refuses: the three purposes run as one (no --purpose option)"),),

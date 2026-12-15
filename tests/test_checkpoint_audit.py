@@ -13,6 +13,21 @@ What is held:
 * the script writes into the folder, refuses to write over an earlier audit, and skips a Studio that does not answer;
 * the Studio parity join on a payload built from the toy finds a planted difference;
 * the engine reading's refusal is reported from a manifest.
+
+Q-298c adds:
+* **the latency against the bar calendar**: an entry a minute late because the bar at the alert plus the latency is
+  missing PASSes (counted), the same entry with that bar present FAILs, and without a calendar the check is exact;
+  the calendar comes from the bars' `ts` read through the one door (the script; the module reads no bar);
+* **the gate's realised-risk prediction in its own form** (the whole-contract intention, E-420), pooled over the
+  journeys as starts, agrees with an engine reading that did not refuse and is a FAIL against one that refused on
+  realised risk; a planted under-sizing predicts refusal (FLAG; FAIL beside a reading that did not refuse);
+* **the engine's capped intention**: an evaluation trade cut to its room is within the tolerance (the engine records
+  the capped intention cut to the room), one below it is not;
+* **conduct by phase**: an evaluation trade above the line is REPORTed, a funded one FLAGs;
+* **the router replay**: the toy's router is the engine's (stamps at routing, an account first seen waiting since
+  that day); a pass-over explained by a major-news stand-aside (M3: an untaken signal before a release, routed to the
+  account first in line, which stood aside at full size) PASSes, and the same day without the release FLAGs;
+* **each journey's line** in the headline: its sessions and its first and last trade dates.
 """
 from __future__ import annotations
 
@@ -46,36 +61,46 @@ def _days(n: int, first: str = "2021-03-01") -> list[str]:
 
 def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, seed_index: int = 81,
         newest: bool = False) -> dict:
-    """A clean export: one journey traded by a toy engine of the audit's rules (the module docstring). `newest`
-    plants a rotation defect: a used account whose last trade ended most recently is chosen first."""
+    """A clean export: one journey traded by a toy engine of the audit's rules (the module docstring). Its router is
+    the engine's (`shared_days.TradeRouter`): a stamp set at routing, an account first seen waiting since that day
+    (opened at a pass or a failure, it is first seen the next session), ties in (start, funded first, index).
+    `newest` plants a rotation defect: the account routed most recently is chosen first."""
     R, want = CA.rules(), CA.intended_of(CELL)
     tv = R.tick * R.point_value
     days = _days(n_days)
     accts: list[dict] = []
     counter = {"combine": 0, "funded": 0}
 
-    def open_acct(kind: str) -> None:
-        accts.append({"name": f"{kind}-{counter[kind]}", "idx": counter[kind], "kind": kind, "cum": 0.0, "peak": 0.0, "best": 0.0,
-                      "last_exit": None, "n": 0, "alive": True, "days": set(), "day_net": {}})
+    def open_acct(kind: str, start: int) -> None:
+        accts.append({"name": f"{kind}-{counter[kind]}", "idx": counter[kind], "kind": kind, "cum": 0.0, "peak": 0.0,
+                      "best": 0.0, "last_exit": None, "n": 0, "alive": True, "days": set(), "day_net": {},
+                      "start": start})
         counter[kind] += 1
 
-    open_acct("combine")
-    open_acct("combine")
+    open_acct("combine", 0)
+    open_acct("combine", 0)
+    stamp: dict[str, int] = {}
+    tick = 0
     rows, sigs = [], []
     k_all = 0
     for di, d in enumerate(days):
         skip = dry is not None and dry[0] <= di < dry[0] + dry[1]
+        for a in accts:
+            if a["alive"] and a["start"] <= di:
+                stamp.setdefault(a["name"], tick)
         for si, (sess, m) in enumerate(SESSIONS):
             alert = SE.clock(d, m)
             sigs.append({"date": d, "session": sess, "component": f"{sess}.0", "alert_ct": alert.isoformat(),
                          "entry_ct": SE.clock(d, m + LAT).isoformat(), "side": "long", "stop_ticks": STOP})
             if skip:
                 continue
-            live = [a for a in accts if a["alive"] and d not in a["days"]]
+            live = [a for a in accts if a["alive"] and a["start"] <= di and d not in a["days"]]
             if not live:
                 continue
-            a = min(live, key=lambda x: (-math.inf if x["last_exit"] is None else
-                                         (-1 if newest else 1) * x["last_exit"].value, accts.index(x)))
+            a = min(live, key=lambda x: ((-1 if newest else 1) * stamp[x["name"]],
+                                         (x["start"], 0 if x["kind"] == "funded" else 1, x["idx"])))
+            tick += 1
+            stamp[a["name"]] = tick
             t_in, t_out = SE.clock(d, m + LAT), SE.clock(d, m + LAT + 15)
             sd = 1 if k_all % 2 == 0 else -1
             k_all += 1
@@ -126,11 +151,11 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
             if a["kind"] == "combine":
                 if a["cum"] >= max(R.profit_target, a["best"] / R.consistency_frac) - 0.005:
                     a["alive"] = False
-                    open_acct("funded")
-                    open_acct("combine")
+                    open_acct("funded", di + 1)
+                    open_acct("combine", di + 1)
                 elif kind_x == "floor":
                     a["alive"] = False
-                    open_acct("combine")
+                    open_acct("combine", di + 1)
             elif a["n"] >= 4:
                 a["alive"] = False
         for a in accts:                                       # the end of the day: the peak and the best day
@@ -180,7 +205,9 @@ def test_a_clean_toy_export_passes_everything(clean):
     assert c["funded_timing"]["status"] == "REPORT"
     ex = c["exits"]["counts"]
     assert ex["need_cuts_verified"] >= 1 and ex["floor_cuts"] >= 1 and ex["room_wrong"] == 0
-    assert c["risk_fidelity"]["counts"]["gate_share_lower"] == 1.0
+    rf = c["risk_fidelity"]["counts"]
+    assert rf["intention"] == "whole" and rf["within_lower"] == rf["trades"] == len(info["log"])
+    assert rf["gate_line_holds"] and not rf["gate_predicts_refusal"]
     assert c["risk_fidelity"]["counts"]["by_phase"]["funded_opening"]["at_cap"] >= 1
     assert len(info["log"]) > 40 and c["eval_timing"]["counts"]["evaluations"] >= 3
 
@@ -307,7 +334,138 @@ def test_rotation_passes_over_only_an_account_that_can_take_the_trade():
     c = CA.rotation(CA.prepare(_rot_log(2000.0)), R)
     assert c.status == "FLAG" and c.counts["passed_over"] == 1
     c = CA.rotation(CA.prepare(_rot_log(one - 1.0)), R)     # X had no room for one micro at the stop: the engine's able
-    assert c.status == "PASS" and c.counts["passed_over_without_room"] == 1
+    assert c.status == "PASS" and c.counts["passed_over"] == 0
+
+
+def _rot_signals(log: pd.DataFrame, m3: bool) -> pd.DataFrame:
+    """The signal table of `_rot_log`: its four booked signals and, on day 2 before A's, one nobody booked whose entry
+    precedes a major release when `m3`."""
+    rows = [{"date": r.h4_trade_date, "alert_ct": r.signal_time, "entry_ct": r.timestamp_in, "stop_ticks": str(STOP),
+             "m3_release_after_entry": "False"} for r in log.itertuples()]
+    d1 = log["h4_trade_date"].iloc[2]
+    rows.append({"date": d1, "alert_ct": SE.clock(d1, 500).isoformat(), "entry_ct": SE.clock(d1, 500 + LAT).isoformat(),
+                 "stop_ticks": str(STOP), "m3_release_after_entry": str(bool(m3))})
+    return pd.DataFrame(rows).astype(str)
+
+
+def test_a_pass_over_explained_by_a_major_news_stand_aside_passes():
+    R = CA.rules()
+    log = _rot_log(2000.0)
+    want = CA.Intended(combine=2000.0, funded_opening=2000.0, funded_after=250.0, paid=None)  # X at its 50-micro cap: full
+    c = CA.rotation(CA.prepare(log), R, _rot_signals(log, m3=True), want)
+    assert c.status == "PASS" and c.counts["m3_stand_asides_replayed"] == 1
+    assert c.detail["m3_stand_asides"] == [f"{log['h4_trade_date'].iloc[2]} combine-0"]
+    c = CA.rotation(CA.prepare(log), R, _rot_signals(log, m3=False), want)
+    assert c.status == "FLAG" and c.counts["passed_over"] == 1 and c.counts["m3_stand_asides_replayed"] == 0
+    # below its full size X would have booked the signal, so M3 does not explain the pass-over
+    small = CA.Intended(combine=1000.0, funded_opening=2000.0, funded_after=250.0, paid=None)
+    c = CA.rotation(CA.prepare(log), R, _rot_signals(log, m3=True), small)
+    assert c.status == "FLAG" and c.counts["m3_stand_asides_replayed"] == 0
+
+
+def _bar_calendar(t: pd.DataFrame, drop: list[pd.Timestamp]) -> np.ndarray:
+    lo = int(t["signal_time"].min().timestamp()) - 3600
+    hi = int(t["timestamp_out"].max().timestamp()) + 3600
+    bars = np.arange(lo - lo % 60, hi, 60, dtype=np.int64)
+    return bars[~np.isin(bars, [int(x.timestamp()) for x in drop])]
+
+
+def test_the_latency_takes_the_first_bar_at_or_after_a_missing_bar(clean):
+    _, info, _ = clean
+    R = CA.rules()
+    log = info["log"].copy()
+    i = 4
+    late = pd.Timestamp(log.at[i, "timestamp_in"]) + pd.Timedelta(minutes=1)
+    log.at[i, "timestamp_in"] = late.isoformat()               # the fill a minute after alert + latency
+    t = CA.prepare(log)
+    lat = lambda bars: next(c for c in CA.mechanics(t, info["days"], R, bars) if c.key == "latency")  # noqa: E731
+    gap = _bar_calendar(t, [late - pd.Timedelta(minutes=1)])  # no bar at alert + latency
+    c = lat(gap)
+    assert c.status == "PASS" and c.counts["after_a_missing_bar"] == 1 and "missing" in c.summary
+    c = lat(_bar_calendar(t, []))                             # the bar is there: a minute late is a defect
+    assert c.status == "FAIL" and c.counts["violations"] == 1
+    assert lat(None).status == "FAIL"                         # no calendar: exact
+    clean_t = CA.prepare(info["log"])
+    assert next(c for c in CA.mechanics(clean_t, info["days"], R, _bar_calendar(clean_t, []))
+                if c.key == "latency").status == "PASS"
+    # two minutes late over a one-bar gap: still the first bar at or after, so a FAIL
+    log.at[i, "timestamp_in"] = (late + pd.Timedelta(minutes=1)).isoformat()
+    t2 = CA.prepare(log)
+    assert next(c for c in CA.mechanics(t2, info["days"], R, _bar_calendar(t2, [late - pd.Timedelta(minutes=1)]))
+                if c.key == "latency").status == "FAIL"
+
+
+def test_the_bar_calendar_is_sorted_unique_epoch_seconds():
+    ct = ["2021-03-03 16:00", "2021-03-02 17:00", "2021-03-03 09:30", "2021-03-02 17:00"]
+    ts = [int(pd.Timestamp(x, tz=CA.CHICAGO).timestamp()) for x in ct]
+    got = CA.bar_calendar(pd.Series(ts))
+    assert got.dtype == np.int64 and list(got) == sorted(set(ts))
+    # the module reads no bar: the script reads them through the one door (extended.reader.read_bars)
+    src = (ROOT / "extended" / "checkpoint_audit.py").read_text(encoding="utf-8")
+    assert "read_table" not in src and "read_parquet" not in src and "read_bars(" not in src
+    script = (ROOT / "scripts" / "checkpoint_audit.py").read_text(encoding="utf-8")
+    assert "RDR.read_bars(" in script and 'columns=["ts"]' in script
+
+
+def test_the_gate_prediction_is_the_whole_contract_one_and_checked_against_the_reading(clean):
+    f, info, _ = clean
+    held = {"parameters": {"refused": None, "cell": CELL, "studio_folder": str(f)}}
+    refused = {"parameters": {"refused": "realised_risk: the pooled share is below the line", "cell": CELL,
+                              "studio_folder": str(f)}}
+    c = _checks(CA.audit_export(f, reading=held))["risk_fidelity"]
+    assert c["status"] == "PASS" and c["counts"]["agrees_with_reading"] is True
+    c = _checks(CA.audit_export(f, reading=refused))["risk_fidelity"]
+    assert c["status"] == "FAIL" and c["counts"]["agrees_with_reading"] is False and "DISAGREES" in c["summary"]
+    # a planted under-sizing: every trade at half its contracts, far from the whole-contract intention
+    R, want = CA.rules(), CA.intended_of(CELL)
+    t = CA.prepare(info["log"]).assign(contracts=lambda x: (x["contracts"] // 2).clip(lower=1))
+    rf = [CA.risk_fidelity(t, R, want), CA.risk_fidelity(t, R, want)]   # two journeys: the gate's two starts
+    g = CA.risk_gate(rf)
+    assert g["status"] == "FLAG" and rf[0].status == "FLAG" and rf[0].counts["gate_predicts_refusal"]
+    rf = [CA.risk_fidelity(t, R, want), CA.risk_fidelity(t, R, want)]
+    assert CA.risk_gate(rf, held)["status"] == "FAIL" and CA.risk_gate(
+        [CA.risk_fidelity(t, R, want), CA.risk_fidelity(t, R, want)], refused)["status"] == "FLAG"
+
+
+def test_an_evaluation_trade_cut_to_its_room_is_within_the_engines_intention(clean):
+    """The engine records an evaluation's capped intention cut to the room (`sizing.py:596`): a trade sized to its room
+    is within the gate's tolerance; one at half its room is not."""
+    _, info, _ = clean
+    R, want = CA.rules(), CA.intended_of(CELL)
+    t = CA.prepare(info["log"])
+    i = t.index[t["kind"] == "combine"][0]
+    rpc = STOP * R.tick * R.point_value
+    room = 24.5 * rpc                                         # room for 24 micros, below the 40 the design asks
+    t.loc[i, "h4_room"], t.loc[i, "contracts"] = room, 24
+    r = CA.risk_rows(t, R, want).loc[i]
+    assert r["cls"] == "room_cut" and r["within_whole"] and r["within_capped"] and r["capped"] == room
+    t.loc[i, "contracts"] = 12
+    r = CA.risk_rows(t, R, want).loc[i]
+    assert not r["within_whole"] and not r["within_capped"]
+
+
+def test_conduct_reports_an_evaluation_trade_and_flags_a_funded_one(clean):
+    _, info, _ = clean
+    R = CA.rules()
+    t = CA.prepare(info["log"])
+    ev = t.copy()
+    ev.loc[ev.index[ev["kind"] == "combine"][0], "dollars_risked"] = R.conduct_line + 1.0
+    c = CA.conduct(ev, R)
+    assert c.status == "REPORT" and c.counts["evaluation"] == 1 and c.counts["funded"] == 0
+    assert "conduct.py:40" in c.summary
+    fu = ev.copy()
+    fu.loc[fu.index[fu["kind"] == "funded"][0], "dollars_risked"] = R.conduct_line + 1.0
+    c = CA.conduct(fu, R)
+    assert c.status == "FLAG" and c.counts["funded"] == 1 and c.counts["evaluation"] == 1
+
+
+def test_the_headline_names_each_journey_with_its_sessions_and_trade_dates(clean):
+    f, info, a = clean
+    (line,) = a["journey_lines"]
+    days = sorted(info["log"]["h4_trade_date"])
+    assert line == (f"start {info['days'][0]}, seed 81: {len(info['days'])} sessions, {len(info['log'])} trades, "
+                    f"trades {days[0]} to {days[-1]}")
+    assert f"- {line}" in CA.render_md(a)
 
 
 def test_a_planted_six_session_dry_run_flags(tmp_path):
@@ -392,7 +550,7 @@ def test_the_script_writes_the_audit_and_skips_a_silent_studio(tmp_path):
     f = tmp_path / "export"
     toy(f)
     cmd = [sys.executable, str(ROOT / "scripts" / "checkpoint_audit.py"), str(f), "--studio-run", "none-such",
-           "--studio-url", "http://127.0.0.1:9", "--reading", str(tmp_path / "no_reading.csv")]
+           "--studio-url", "http://127.0.0.1:9", "--reading", str(tmp_path / "no_reading.csv"), "--bars", "none"]
     r = subprocess.run(cmd, cwd=str(ROOT), env=_env(), capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, (r.stdout[-2000:], r.stderr[-2000:])
     a = json.loads((f / "audit.json").read_text(encoding="utf-8"))
