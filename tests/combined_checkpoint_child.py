@@ -114,6 +114,15 @@ def main(out_dir: str) -> dict:
     ranked = CK.draw(keys, NAME)
     if sorted(ranked) != sorted(set(keys)) or ranked != CK.draw(list(reversed(keys)), NAME):
         problems.append("the draw is not an order-free ranking of every unit")
+    # Q-304 #13 (E-429): under the regime scale the export refuses (normalised dollars are no whole count of real
+    # micros); the export's own checks run on the same world and draw at the regime off (`rx`)
+    from extended import combined_conventions as CC
+
+    why = _refused(lambda: CK.journey_files(rn, sched, ranked, starts, NAME, n=2))
+    if CK.REGIME_KEY != CC.REGIME_KEY or not rn.conventions.regime or why is None or "#13" not in why:
+        problems.append(f"the export under the regime scale is not refused: {why}")
+    rx = _runner(w)
+    rx._conventions = CC.declared(regime=False)
     # Q-305 (#16): the journeys only from starts with a full year left (the toy world holds a year and a session)
     out["toy_sessions"] = len(rn.world.dates)
     eligible = CK.full_year(starts)
@@ -123,9 +132,9 @@ def main(out_dir: str) -> dict:
     if any(int(s.horizon) < CK.FULL_YEAR_SESSIONS for s in starts if int(s.index) in eligible):
         problems.append("full_year admits a start with less than a year left")
     top = max(int(s.horizon) for s in starts)
-    if _refused(lambda: CK.journey_files(rn, sched, ranked, starts, NAME, n=1, min_sessions=top + 1)) is None:
+    if _refused(lambda: CK.journey_files(rx, sched, ranked, starts, NAME, n=1, min_sessions=top + 1)) is None:
         problems.append("journeys were drawn with no start holding the sessions the rule asks")
-    files, journeys = CK.journey_files(rn, sched, ranked, starts, NAME, n=2)
+    files, journeys = CK.journey_files(rx, sched, ranked, starts, NAME, n=2)
     if not all(int(j["start"]) in eligible for j in journeys):
         problems.append("a journey was drawn from a start without a full year left")
     first_two = [k for k in ranked if int(k[0]) in eligible][:2]
@@ -196,6 +205,20 @@ def main(out_dir: str) -> dict:
             if reason not in {"m3", SR.STAND_ASIDE_D272, SR.UNSIZED, *CK.RACE_STAND_ASIDES.values()}:
                 problems.append(f"an unknown stand-aside reason {reason!r}")
         out["stand_asides"][str(j["start_date"])] = side["reason"].value_counts().to_dict()
+    # E-430's planted control: M3 binding no account (its test planted off) leaves no "m3" row in any sidecar
+    from extended import combined_news as CN
+
+    keep_binds = CN.M3Draw.binds
+    try:
+        CN.M3Draw.binds = lambda self, lt: False
+        rc = _runner(w)
+        rc._conventions = CC.declared(regime=False)
+        _f, ctrl = CK.journey_files(rc, sched, ranked, starts, NAME, n=2)
+    finally:
+        CN.M3Draw.binds = keep_binds
+    out["control_m3_rows"] = int(sum(int((j["stand_asides"]["reason"] == "m3").sum()) for j in ctrl))
+    if out["control_m3_rows"] != 0 or not ctrl:
+        problems.append(f"the control (M3 binding none) kept {out['control_m3_rows']} m3 stand-asides")
     side_files = [f for f in files if f.endswith(CK.STAND_ASIDES_SUFFIX)]
     if len(side_files) != len(journeys):
         problems.append(f"{len(side_files)} sidecars for {len(journeys)} journeys")

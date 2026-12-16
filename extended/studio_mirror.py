@@ -134,9 +134,11 @@ def design_job(cell_id: str, declaration: Path | str = DRAFT) -> tuple[dict[str,
     design = {**dict(spec.raw["grid"]["fixed"]), **CSP.design_keys(cell)}
     # the base job's bankroll is no Studio field (the Studio's run is unconstrained, `DIFFERENCES`): not read
     base = RN.base_job(seed=int(CKS.issue(CKS.COIN_ROLE)), bankroll=math.inf)
+    # Q-304 #7 (merge with Q-305): the family's A3 `cap` at one trade a session, as `CombinedRunner.job` passes it
+    one = CSP.A3_CAP_ONE and design.get("A3") == CSP.A3_FIXED
     args, _, _ = RN.job_args(design, base, trades_per_day=1, phase_w=design.get(SP.PHASE_W_KEY),
                              dll=design.get(SP.DLL_KEY), funded_after=design.get(SP.FUNDED_AFTER_KEY),
-                             paid=design.get(SP.PAID_KEY))
+                             paid=design.get(SP.PAID_KEY), **({"a3_cap_one": True} if one else {}))
     args = CN.with_keys(args, rule=CN.NewsRule.load(CN.HOLD), m3=CFL.m3_spec(), cap=CN.SHARED_CAP)
     return design, dict(args), base
 

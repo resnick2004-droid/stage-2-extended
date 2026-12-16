@@ -142,9 +142,15 @@ class RungSpec:
     combine_costs: tuple[Cost, ...]
     funded_costs: tuple[tuple[Cost, ...], ...]
     availability: tuple[tuple[tuple[float, float], ...], ...] = ()
+    #: Q-306b (E-433): each rung's regime scale (Q-304's s: its dollars a tick are the tick value x s, its stop stays
+    #: in real ticks); () = one at every rung, the unscaled tables (the identity's)
+    tick_scales: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
         K = len(self.stop_ticks)
+        if self.tick_scales and (len(self.tick_scales) != K
+                                 or any(not (math.isfinite(float(s)) and float(s) > 0) for s in self.tick_scales)):
+            raise StateSolveRefused("one positive, finite tick scale per rung")
         if not K or len(self.shares) != K or len(self.combine_costs) != K:
             raise StateSolveRefused("one share and one Combine cost per rung")
         if len(self.funded_costs) != len(self.funded_caps) or any(len(c) != K for c in self.funded_costs):
@@ -158,8 +164,13 @@ class RungSpec:
     def K(self) -> int:
         return len(self.stop_ticks)
 
+    def tv(self, k: int) -> float:
+        """Rung k's dollars a tick a micro: the tick value at the rung's regime scale (Q-304 #13: the tick value
+        scales, not the distance)."""
+        return float(self.tick_value) * (float(self.tick_scales[k]) if self.tick_scales else 1.0)
+
     def rpc(self, k: int) -> float:
-        return float(self.stop_ticks[k]) * float(self.tick_value)
+        return float(self.stop_ticks[k]) * self.tv(k)
 
     def without_costs(self) -> "RungSpec":
         z = Cost(0.0, 0.0)
@@ -513,7 +524,7 @@ class StateCombineDP(_Active, sp.CombineDP):
         """Action (r, R) at real rung k, per state: contracts, legality, the whole-tick target used, p, the net win and
         loss, and which exit."""
         spec, nS = self._spec, self.nS
-        tv, stop = float(spec.tick_value), float(spec.stop_ticks[k])
+        tv, stop = spec.tv(k), float(spec.stop_ticks[k])         # Q-306b: the rung's scaled tick
         rpc = stop * tv
         cost = spec.combine_costs[k]
         unit = rpc + cost.stop_side
@@ -621,7 +632,7 @@ class StateFundedDP(_Active, sp.FundedDP):
 
     def bracket(self, r: float, R: float, k: int) -> dict[str, np.ndarray]:
         spec, nS = self._spec, self.nS
-        tv, stop = float(spec.tick_value), float(spec.stop_ticks[k])
+        tv, stop = spec.tv(k), float(spec.stop_ticks[k])         # Q-306b: the rung's scaled tick
         rpc = stop * tv
         tier = self._tier()
         ct1 = np.array([spec.funded_costs[j][k].target_side for j in range(len(spec.funded_caps))])[tier]
@@ -1226,20 +1237,28 @@ def fills_stop_extra(cfg: Mapping[str, Any]) -> float:
 
 def spec_from_inputs(raw: Mapping[str, Any], cfg: Mapping[str, Any]) -> RungSpec:
     """A `RungSpec` from `state_solve_inputs.load_inputs`' dict: costs per tier (cents to dollars a micro on a target
-    exit; the stop side adds the fills profile's stop slippage at the tick value)."""
+    exit; the stop side adds the fills profile's stop slippage at the rung's scaled tick value -- Q-306b, E-433: the
+    rung's `tick_scales`, Q-304's s, as Q-304's race prices a slippage's ticks at its scaled tick)."""
     from extended.state_solve_inputs import COMBINE_TIER, tiers_of
 
     tv = float(cfg["rungs"]["tick_value"])
-    extra = fills_stop_extra(cfg) * tv
-    cost = lambda cents: Cost(float(cents) / 100.0, float(cents) / 100.0 + extra)   # noqa: E731
+    scales = tuple(float(s) for s in raw["tick_scales"])
+    if len(scales) != len(raw["stop_ticks"]):
+        raise StateSolveRefused("one tick scale per rung (state_solve_inputs.load_inputs)")
+    slip = fills_stop_extra(cfg)
+
+    def cost(cents: float, k: int) -> Cost:
+        return Cost(float(cents) / 100.0, float(cents) / 100.0 + slip * tv * scales[k])
+
     tiers = tiers_of(cfg)
     fc = tuple(sorted((float(k), int(v)) for k, v in cfg["rungs"]["funded_caps"].items()))
     return RungSpec(stop_ticks=tuple(int(s) for s in raw["stop_ticks"]), shares=tuple(raw["shares"]), tick_value=tv,
                     combine_cap=int(cfg["rungs"]["combine_cap_micros"]), funded_caps=fc,
                     rrs=tuple(float(r) for r in raw["rrs"]),
-                    combine_costs=tuple(cost(c) for c in raw["cost_cents"][COMBINE_TIER]),
-                    funded_costs=tuple(tuple(cost(c) for c in raw["cost_cents"][t]) for t, _ in tiers[1:]),
-                    availability=tuple(raw["availability"]))
+                    combine_costs=tuple(cost(c, k) for k, c in enumerate(raw["cost_cents"][COMBINE_TIER])),
+                    funded_costs=tuple(tuple(cost(c, k) for k, c in enumerate(raw["cost_cents"][t]))
+                                       for t, _ in tiers[1:]),
+                    availability=tuple(raw["availability"]), tick_scales=scales)
 
 
 __all__ = ["Overrides", "NEUTRAL", "Cost", "RungSpec", "vendored_rungs", "lottery", "n_room", "BracketOutcomes",

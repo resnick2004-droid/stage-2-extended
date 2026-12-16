@@ -2,15 +2,18 @@
 
 The adapter's checks run in child processes (`tests/state_solve_synthetic.py`, one section each: the vendored tree goes
 on the child's path, never the runner's); the input interface's in this process (`extended/state_solve_inputs.py`
-imports no engine); the scripts as the lead runs them, on a synthetic input file in a temporary folder. The full-space
-identity is marked `heavy` (the lead runs it under `run.lock`). No bar, no atlas, no walk, no outcome, no randomness.
+imports no engine; Q-306b's regime scale, E-433, is Q-304's `combined_conventions`, also engine-free); the scripts as
+the lead runs them, on a synthetic input file in a temporary folder. The full-space identity is marked `heavy` (the
+lead runs it under `run.lock`). No bar, no atlas, no walk, no outcome, no randomness.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +21,8 @@ import pandas as pd
 import pytest
 import yaml
 
+from extended import combined_conventions as CC
+from extended import s1_range as S1R
 from extended import state_solve_inputs as SI
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -204,17 +209,23 @@ def test_a_planted_heldout_row_is_refused(tmp_path):
 
 
 def test_normaliser_door():
-    """Ruling (f): without Q-304's normaliser the stop scaling raises NotImplementedError("Q-304 not merged"); a
-    synthetic identity scaler passes the stops through; a bad scaler is refused."""
+    """Ruling (f), E-433: the door reads Q-304's regime scale only -- no scale and no scaler is refused, a config
+    normaliser blank or other than `combined_conventions:regime_scale` is refused (the solve writes none of its own);
+    a synthetic scaler's scales pass through; a non-positive one is refused; a row whose date the scale lacks is
+    refused by Q-304's `scale_for`."""
     df = pd.DataFrame(sig_rows(DAYS[:3]))
-    with pytest.raises(NotImplementedError, match="Q-304 not merged"):
-        SI.normalise_stops(df)
-    with pytest.raises(NotImplementedError, match="Q-304 not merged"):
-        SI.normalise_stops(df, normaliser="extended.no_such_module:scale")
-    out = SI.normalise_stops(df, scaler=lambda r: r["stop_ticks"].to_numpy(float))
-    assert np.array_equal(out, df["stop_ticks"].to_numpy(float))
     with pytest.raises(SI.InputRefused):
-        SI.normalise_stops(df, scaler=lambda r: -r["stop_ticks"].to_numpy(float))
+        SI.normalise_stops(df)
+    for bad in ("", "extended.no_such_module:scale", "extended.combined_conventions:world_scale"):
+        with pytest.raises(SI.InputRefused):
+            SI.q304_normaliser(bad)
+    assert SI.q304_normaliser(SI.NORMALISER) is CC.regime_scale
+    out = SI.normalise_stops(df, scaler=lambda r: np.full(len(r), 1.5))
+    assert np.array_equal(out, np.full(len(df), 1.5))
+    with pytest.raises(SI.InputRefused):
+        SI.normalise_stops(df, scaler=lambda r: -np.ones(len(r)))
+    with pytest.raises(CC.ConventionRefused):
+        SI.normalise_stops(df, {DAYS[0]: 1.0})
 
 
 def tiny_map() -> pd.DataFrame:
@@ -236,8 +247,8 @@ def test_build_and_load_inputs(tmp_path):
            2: pd.DataFrame(sig_rows(DAYS[:20]))[list(SI.SIGNAL_ALLOWLIST)]}
     sk = {1: {"asia": 0.7, "london": 0.7, "ny_am": 0.7}, 2: {"asia": 1.5, "london": 1.5, "ny_am": 1.5}}
     rows = SI.build_inputs(sig, DAYS, tiny_map(), sk, K=3, rrs=[1.0, 2.0, 3.0], line=0.05, band=(45.0, 3000.0),
-                           supply_cap=5, tiers=SI.tiers_of(cfg), cost_cents=lambda s, c: 100.0 + s / 10 + c / 100,
-                           scaler=lambda r: r["stop_ticks"].to_numpy(float))
+                           supply_cap=5, tiers=SI.tiers_of(cfg), cost_cents=lambda s, c, x: 100.0 + s / 10 + c / 100,
+                           scaler=lambda r: np.ones(len(r)))
     assert tuple(rows.columns) == SI.INPUT_COLUMNS
     for s in (1, 2):
         d = rows[rows["dial_setting"] == s]
@@ -262,6 +273,203 @@ def test_build_and_load_inputs(tmp_path):
     Path(str(g) + ".manifest.json").write_text(Path(str(f) + ".manifest.json").read_text(), encoding="utf-8")
     with pytest.raises(SI.InputRefused):
         SI.load_inputs(g, 1, cfg)
+
+
+# ------------------------------------------------------------------------------------------------ Q-306b: the scale
+
+#: a synthetic stop reference's days: 2021's first quarter (the signal days' level) and Q-304's reference quarter
+D21 = [str(x.date()) for x in pd.date_range("2021-01-01", "2021-03-31")]
+DREF = [str(x.date()) for x in pd.date_range("2023-10-02", "2023-12-29")]
+
+
+def stop_reference(level: float, days: list[str] | None = None, ref_level: float = 100.0) -> pd.DataFrame:
+    """Every S1 session's trail measure at `level` in 2021 and `ref_level` later (s = ref_level / level in 2021)."""
+    days = D21 + DREF if days is None else days
+    return pd.DataFrame([{"session": s, "day": d, "trail_ticks": level if d < "2022" else ref_level}
+                         for s in S1R.SESSIONS for d in days])
+
+
+def scaled_cost(stop: int, cap: int, x: float) -> float:
+    """A synthetic cost a micro in cents: a fee (stop and cap dependent, scale-free) and one tick's slippage at the
+    scaled tick (50 cents at s = 1)."""
+    return 62.0 + stop / 10 + cap / 100 + 50.0 * x
+
+
+SK = {1: {"asia": 0.7, "london": 0.7, "ny_am": 0.7}, 2: {"asia": 1.5, "london": 1.5, "ny_am": 1.5}}
+
+
+def signals() -> dict[int, pd.DataFrame]:
+    return {1: pd.DataFrame(sig_rows(DAYS))[list(SI.SIGNAL_ALLOWLIST)],
+            2: pd.DataFrame(sig_rows(DAYS[:20]))[list(SI.SIGNAL_ALLOWLIST)]}
+
+
+def build_at(cfg: dict, scale=None, scaler=None, sig=None) -> pd.DataFrame:
+    return SI.build_inputs(signals() if sig is None else sig, DAYS, tiny_map(), SK, K=3, rrs=[1.0, 2.0, 3.0],
+                           line=0.05, band=(45.0, 3000.0), supply_cap=5, tiers=SI.tiers_of(cfg),
+                           cost_cents=scaled_cost, scale=scale, scaler=scaler)
+
+
+def unscaled_reference(cfg: dict) -> pd.DataFrame:
+    """Q-306's merged build, written out independently: the band and the rungs on the stops' own ticks, the costs at
+    the unscaled tick (the pre-Q-306b input file's rows, without `tick_scale`)."""
+    rows = []
+    for setting, sig in sorted(signals().items()):
+        take = sig[~sig["m3_release_after_entry"].astype(bool)]
+        take = take[(take["stop_ticks"] >= 45.0) & (take["stop_ticks"] <= 3000.0)]
+        take = take.sort_values(["date", "session", "alert_ct"], kind="stable").drop_duplicates(["date", "session"])
+        a = SI.day_supply(take, DAYS, 5)
+        st = take["stop_ticks"].to_numpy(float)
+        order = np.argsort(st, kind="stable")
+        n = len(st)
+        cuts = [round(j * n / 3) for j in range(4)]
+        for j in range(3):
+            idx = order[cuts[j]:cuts[j + 1]]
+            stop = max(1, int(round(float(np.median(st[idx])))))
+            members = take["session"].to_numpy()[idx]
+            for rr in (1.0, 2.0, 3.0):
+                ok = np.array([SI.resolves(tiny_map(), s, rr, SK[setting][str(s)], 0.05) for s in members])
+                for tier, cap in SI.tiers_of(cfg):
+                    rows.append({"dial_setting": setting, "rung": j + 1, "stop_ticks": stop, "share": len(idx) / n,
+                                 "R": rr, "availability": a * float(ok.mean()), "contracts_cap_tier": tier,
+                                 "cost_per_contract_cents": scaled_cost(stop, cap, 1.0)})
+    return pd.DataFrame(rows)
+
+
+def test_at_scale_one_the_inputs_equal_the_unscaled_build():
+    """E-433: where Q-304's scale is one on every day (the 2021 level the reference quarter's), the input rows are the
+    unscaled build's -- every column of Q-306's merged rule, written out independently -- with `tick_scale` one."""
+    cfg = yaml.safe_load((ROOT / "config" / "state_solve_v1.yaml").read_text(encoding="utf-8"))
+    by_date = SI.regime_by_date(stop_reference(100.0), cfg["inputs"]["normaliser"])
+    assert set(by_date.values()) == {1.0}
+    rows = build_at(cfg, scale=by_date)
+    assert tuple(rows.columns) == SI.INPUT_COLUMNS and (rows["tick_scale"] == 1.0).all()
+    want = unscaled_reference(cfg)
+    pd.testing.assert_frame_equal(rows.drop(columns="tick_scale").reset_index(drop=True), want, check_dtype=False,
+                                  check_exact=True)
+
+
+def test_a_planted_scale_two_doubles_the_risk_a_micro_not_the_ticks(tmp_path):
+    """E-433, against Q-304's scaling (the tick value, not the distance): at s = 2 on every signal day the rungs, their
+    stops in ticks, shares and availability are the s = 1 build's, `tick_scale` is 2, the cost a micro adds exactly one
+    more tick's slippage at the doubled tick (the fee unchanged), and the loaded rungs' risk a micro (stop x tick value
+    x tick_scale) is Q-304's `scale_blocks` on the unscaled risk. The rungs split on the stops' dollars at the scale:
+    two stops' order reverses where their scales do."""
+    cfg = yaml.safe_load((ROOT / "config" / "state_solve_v1.yaml").read_text(encoding="utf-8"))
+    tv = float(cfg["rungs"]["tick_value"])
+    one = SI.regime_by_date(stop_reference(100.0))
+    two = SI.regime_by_date(stop_reference(50.0))
+    assert {two[d] for d in DAYS} == {2.0}
+    r1, r2 = build_at(cfg, scale=one), build_at(cfg, scale=two)
+    same = ["dial_setting", "rung", "stop_ticks", "share", "R", "availability", "contracts_cap_tier"]
+    pd.testing.assert_frame_equal(r1[same], r2[same], check_exact=True)
+    assert (r2["tick_scale"] == 2.0).all()
+    assert np.allclose(r2["cost_per_contract_cents"] - r1["cost_per_contract_cents"], 50.0, rtol=0, atol=1e-9)
+    raws = []
+    for name, rows in (("one", r1), ("two", r2)):
+        f = tmp_path / f"{name}.csv"
+        rows.to_csv(f, index=False)
+        Path(str(f) + ".manifest.json").write_text(json.dumps({"parameters": {"span_first": D21[0],
+                                                                              "span_last": DREF[-1]}}), encoding="utf-8")
+        raws.append(SI.load_inputs(f, 1, cfg))
+    a, b = raws
+    assert a["stop_ticks"] == b["stop_ticks"] and b["tick_scales"] == (2.0,) * 3 and a["tick_scales"] == (1.0,) * 3
+
+    @dataclasses.dataclass(frozen=True)
+    class Blk:
+        risk_per_contract: object
+
+    rpc1 = np.array([s * tv * x for s, x in zip(a["stop_ticks"], a["tick_scales"])])
+    rpc2 = np.array([s * tv * x for s, x in zip(b["stop_ticks"], b["tick_scales"])])
+    assert np.array_equal(rpc2, CC.scale_blocks([Blk(rpc1)], [2.0])[0].risk_per_contract)
+    # the split is on the dollars at the scale: the wider stop at a quarter of the scale ranks first
+    rg = SI.quantile_rungs(np.array([100.0, 100.0, 50.0, 50.0]), 2, np.array([0.5, 0.5, 2.0, 2.0]))
+    assert [(r["stop_ticks"], r["tick_scale"]) for r in rg] == [(100, 0.5), (50, 2.0)]
+    assert [(r["stop_ticks"], r["tick_scale"]) for r in SI.quantile_rungs(np.array([100.0, 100.0, 50.0, 50.0]), 2)] \
+        == [(50, 1.0), (100, 1.0)]
+
+
+def test_the_solve_reads_the_scaled_rungs():
+    """E-433 through the solve (a child, the vendored tree on its path): the builder's real cost function at planted
+    s = 1 and s = 2, loaded into the solve's spec -- at s = 1 the unscaled spec, at s = 2 the risk a micro and dollars a
+    tick doubled as Q-304's blocks and facts are, the ticks unchanged, the fee unchanged, the slippages doubled; the
+    tables at s = 2 size half the micros at a fixed ask and keep the exactness and the room cap."""
+    out = section("scale")
+    assert out["problems"] == [], out["problems"]
+    assert out["ev_combine"]["states_checked"] > 0 and out["ev_funded"]["states_checked"] > 0
+
+
+def test_the_builder_reads_the_worlds_scale_and_records_the_files():
+    """E-433's ruling on B (a child: the builder script imports the vendored tree): on a stub world (s = 2 in 2021) and
+    a stub stop reference file (s = 1), `scripts/state_solve_inputs.py` builds every rung at the world's scale and its
+    manifest's `regime_check` records the difference (all days compared, some differing, the largest relative gap 1);
+    a file that agrees records none; a world without the reference quarter and a synthetic world are refused with
+    nothing written."""
+    out = section("builder")
+    assert out["problems"] == [], out["problems"]
+    assert out["differs"]["regime_check"]["days_differ"] > 0 and out["agrees"]["regime_check"]["days_differ"] == 0
+    assert out["no_reference_quarter"] == "refused" and out["synthetic"] == "refused"
+
+
+def test_the_scale_is_q304s_world_scale(monkeypatch):
+    """E-433: the solve's scale is the survey's -- `regime_by_date` on the stop reference (the route's trail measure in
+    ticks, gaps blank) equals `combined_conventions.world_scale` on a world whose `survey_route.trailing` gives the same
+    measure in points, day for day, exactly (one scale pooled over the S1 sessions); a scale pooled over one session
+    differs (control)."""
+    from extended import survey_route as SR
+
+    days = D21 + DREF
+    vals = {s: np.array([np.nan if (i + j) % 23 == 0 else 40.0 + (i * (j + 3)) % 17 + (30.0 if d > "2022" else 0.0)
+                         for i, d in enumerate(days)]) for j, s in enumerate(S1R.SESSIONS)}
+    ref = pd.DataFrame([{"session": s, "day": d, "trail_ticks": vals[s][i]} for s in S1R.SESSIONS
+                        for i, d in enumerate(days)])
+    monkeypatch.setattr(SR, "trailing", lambda hist, **kw: {s: v * 0.25 for s, v in vals.items()})
+    world = types.SimpleNamespace(hist=types.SimpleNamespace(days=days), day_kinds={}, cal=None, synthetic=False)
+    got, want = SI.regime_by_date(ref), CC.world_scale(world)
+    assert got == want and len(set(got.values())) > 10
+    one = CC.regime_scale({s: vals[s] for s in S1R.SESSIONS}, [S1R.SESSIONS[-1]], days)
+    assert not np.array_equal(np.array([got[d] for d in days]), one)
+
+
+def test_a_history_without_the_reference_quarter_is_refused(monkeypatch):
+    """E-433: a stop reference (a world) holding no day of 2023-10-02 to 2023-12-29 is refused by Q-304's own check,
+    as `world_scale` refuses a real world without it -- no synthetic fallback in the solve's path; so is a reference
+    missing an S1 session or out of order."""
+    from extended import survey_route as SR
+
+    with pytest.raises(CC.ConventionRefused):
+        SI.regime_by_date(stop_reference(50.0, days=D21))
+    monkeypatch.setattr(SR, "trailing", lambda hist, **kw: {s: np.full(len(D21), 12.5) for s in S1R.SESSIONS})
+    with pytest.raises(CC.ConventionRefused):
+        CC.world_scale(types.SimpleNamespace(hist=types.SimpleNamespace(days=D21), day_kinds={}, cal=None,
+                                             synthetic=False))
+    ref = stop_reference(50.0)
+    with pytest.raises(SI.InputRefused):
+        SI.regime_by_date(ref[ref["session"] != S1R.SESSIONS[0]])
+    with pytest.raises(SI.InputRefused):
+        SI.regime_by_date(ref.iloc[::-1])
+
+
+def test_the_2024_refusal_holds_on_the_scale_path(tmp_path):
+    """E-433: nothing on the scale path reads 2024-01-02 or later -- a stop reference carrying it is refused by the
+    reader and by `regime_by_date` (before Q-304, which refuses it itself), a signal row on it by the builder before any
+    scale is taken, and a scale lookup on it by Q-304's `scale_for`."""
+    cfg = yaml.safe_load((ROOT / "config" / "state_solve_v1.yaml").read_text(encoding="utf-8"))
+    late = stop_reference(50.0, days=D21 + DREF + ["2024-01-02"])
+    f = tmp_path / "ref.csv"
+    late.to_csv(f, index=False)
+    with pytest.raises(SI.HeldOutRow):
+        SI.read_stop_reference(f)
+    with pytest.raises(SI.HeldOutRow):
+        SI.regime_by_date(late)
+    with pytest.raises(CC.ConventionRefused):
+        CC.regime_scale({s: np.full(len(D21) + 1, 9.0) for s in S1R.SESSIONS}, S1R.SESSIONS, D21 + ["2024-01-02"])
+    scale = SI.regime_by_date(stop_reference(50.0))
+    sig = signals()
+    sig[1] = pd.concat([sig[1], sig[1].iloc[:1].assign(date="2024-01-02")], ignore_index=True)
+    with pytest.raises(SI.HeldOutRow):
+        build_at(cfg, scale={**scale, "2024-01-02": 2.0}, sig=sig)
+    with pytest.raises(CC.ConventionRefused):
+        SI.normalise_stops(sig[1].tail(1), {"2024-01-02": 2.0})
 
 
 # ------------------------------------------------------------------------------------------------ the scripts
@@ -295,7 +503,8 @@ def synthetic_input(tmp_path: Path, rungs=((61, 0.4), (147, 0.6)), name: str = "
         for k, (stop, share) in enumerate(rungs, start=1):
             for rr in (1.0, 1.5, 2.0, 2.5, 3.0):
                 for t, _ in SI.tiers_of(cfg):
-                    rows.append({"dial_setting": s, "rung": k, "stop_ticks": stop + 10 * (s - 1), "share": share,
+                    rows.append({"dial_setting": s, "rung": k, "stop_ticks": stop + 10 * (s - 1), "tick_scale": 1.0,
+                                 "share": share,
                                  "R": rr, "availability": 0.9 - 0.1 * rr, "contracts_cap_tier": t,
                                  "cost_per_contract_cents": 137.0})
     f = tmp_path / f"{name}.csv"

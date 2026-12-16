@@ -1031,6 +1031,9 @@ def simulate_lockstep_path(
         # the router sees it, and its slot frees like any failed attempt's; a draw without the room cap never is.
         for c in trading_c:
             oor = getattr(c.draw, "out_of_room", None)
+            at = getattr(c.draw, "q304_session", None)   # Q-119 (Q-304 #13): the session the check is for
+            if at is not None:                           # Q-119 (Q-304 #13): a scaled race only
+                at(day - c.start_day)                    # Q-119 (Q-304 #13)
             if oor is not None and oor(c.B, c.F):
                 c.finish_out_of_room(day - c.start_day, day)
                 combines_out_of_room += 1
@@ -1250,6 +1253,9 @@ def simulate_lockstep_path(
             # close could not read.
             for c in trading_c:
                 oor = getattr(c.draw, "out_of_room", None)
+                at = getattr(c.draw, "q304_session", None)   # Q-119 (Q-304 #13): the next session's
+                if at is not None:                           # Q-119 (Q-304 #13): a scaled race only
+                    at(day + 1 - c.start_day)                # Q-119 (Q-304 #13)
                 if c.alive and oor is not None and oor(c.B, c.F):
                     c.finish_out_of_room(day - c.start_day, day)
                     combines_out_of_room += 1

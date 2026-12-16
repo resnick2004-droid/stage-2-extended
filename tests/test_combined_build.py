@@ -210,7 +210,8 @@ def space_text_problems(text: str) -> list[str]:
             bad.append(f"setting {n}")
     if f"**searched jointly, {len(CSP.SETTINGS)} settings**" not in a1517:
         bad.append("the settings' count")
-    if "| `one` (required by the per-phase w" not in _row(text, "A3") or CSP.A3_FIXED != "one":
+    if "| `cap` -- one trade an account a session (required by the per-phase w" not in _row(text, "A3") \
+            or CSP.A3_FIXED != "cap" or CSP.A3_CAP_ONE is not True:      # Q-304 #7
         bad.append("A3")
     if f"the {CSP.N_CELLS} cells of section 6's grid" not in " ".join(text.split()):
         bad.append(f"the {CSP.N_CELLS} cells")

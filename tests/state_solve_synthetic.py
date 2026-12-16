@@ -27,6 +27,10 @@ Sections:
   somewhere (control); a state off the check table's grid is refused.
 * `readout` -- the five choices at named states on a tiny solve, the export through the vendored `export_policy`,
   the comparison rows and purchases per 21 sessions.
+* `scale` -- Q-306b (E-433): the input builder at planted regime scales through Q-304's normaliser and the builder's
+  real cost function: at s = 1 the unscaled spec; at s = 2 the rungs' risk a micro doubles (Q-304's `scale_blocks`,
+  `scale_facts`) while their ticks stay, the fee stays and the slippages' dollars double; the tables at s = 2 size half
+  the micros at a fixed ask (control: the unscaled table's differ), keep the exactness and the room cap.
 """
 from __future__ import annotations
 
@@ -34,6 +38,7 @@ import copy
 import json
 import sys
 import traceback
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO = Path(sys.argv[1])
@@ -603,8 +608,271 @@ def section_agree() -> dict:
     return {"problems": probs, **out}
 
 
+# ------------------------------------------------------------------------------------------------ Q-306b: the scale
+
+
+def scale_inputs(level: float, cfg: dict, tmp: Path) -> dict:
+    """The input builder end to end at a planted regime scale: a stop reference whose 2021 level is `level` and whose
+    reference quarter's is 100 (so s = 100 / level on the signal days), Q-304's scale through the config's normaliser,
+    the builder's real cost function (`scripts/state_solve_inputs.py`'s `cost_fn`), loaded back as the solve loads it."""
+    import importlib.util
+    import json as _json
+
+    import pandas as pd
+
+    from extended import s1_range as S1R
+    from extended import state_solve_inputs as SI
+
+    spec_ = importlib.util.spec_from_file_location("ssi_script", REPO / "scripts" / "state_solve_inputs.py")
+    mod = importlib.util.module_from_spec(spec_)
+    spec_.loader.exec_module(mod)
+    d21 = [str(x.date()) for x in pd.date_range("2021-01-01", "2021-03-31")]
+    d23 = [str(x.date()) for x in pd.date_range("2023-10-02", "2023-12-29")]
+    ref = pd.DataFrame([{"session": s, "day": d, "trail_ticks": level if d < "2022" else 100.0}
+                        for s in S1R.SESSIONS for d in d21 + d23])
+    scale = SI.regime_by_date(ref, cfg["inputs"]["normaliser"])
+    days = [d for d in d21 if d >= "2021-03-01"]
+    sig = []
+    for i, d in enumerate(days):
+        for j, s in enumerate(("asia", "london", "ny")):
+            sig.append({"date": d, "session": s, "component": "p14", "alert_ct": f"0{j + 1}:00",
+                        "entry_ct": f"0{j + 1}:05", "stop_ticks": 50 + 10 * ((i + j) % 7), "news_day": False,
+                        "m3_release_after_entry": (i + j) % 5 == 0})
+    sig = pd.DataFrame(sig)[list(SI.SIGNAL_ALLOWLIST)]
+    res_map = pd.DataFrame([{"section": "grid", "session": s, "w": w, "k": 1.0, "share": 0.01}
+                            for s in ("asia", "london", "ny") for w in (1.0, 2.0, 3.0)])
+    rows = SI.build_inputs({1: sig}, days, res_map, {1: {"asia": 1.0, "london": 1.0, "ny": 1.0}}, K=2,
+                           rrs=[1.0, 2.0, 3.0], line=0.05, band=(45.0, 3000.0), supply_cap=5,
+                           tiers=SI.tiers_of(cfg), cost_cents=mod.cost_fn(cfg), scale=scale)
+    f = tmp / f"inputs_{level:g}.csv"
+    rows.to_csv(f, index=False)
+    Path(str(f) + ".manifest.json").write_text(_json.dumps({"parameters": {"span_first": days[0],
+                                                                           "span_last": d23[-1]}}), encoding="utf-8")
+    raw = SI.load_inputs(f, 1, cfg)
+    return {"rows": rows, "raw": raw, "spec": SS.spec_from_inputs(raw, cfg), "scale": scale, "days": days,
+            "cost": mod.cost_fn(cfg)}
+
+
+def section_scale() -> dict:
+    """Q-306b (E-433): at s = 1 the solve's spec is the unscaled one; at a planted s = 2 each rung's risk a micro and
+    dollars a tick double while its stop in ticks stays (as Q-304's `scale_blocks` / `scale_facts` scale them), the
+    fee stays and the slippages' dollars double; the solve's tables at s = 2 size half the micros at a fixed ask,
+    keep the zero-edge exactness (net = minus the costs) and the room cap; a spec carrying the unscaled tick (control)
+    sizes differently."""
+    import dataclasses
+    import tempfile
+
+    import yaml
+
+    from extended import combined_conventions as CC
+    from extended import state_solve_inputs as SI
+
+    probs, out = [], {}
+    cfg = SS.config(REPO / SS.CONFIG_REL)
+    fills = yaml.safe_load((REPO / "vendor" / "stage2" / "config" / "fills.yaml").read_text(encoding="utf-8"))
+    prof = fills["profiles"][str(cfg["costs"]["fills_profile"])]
+    tv = float(cfg["rungs"]["tick_value"])
+    entry, slip = float(prof["entry_slippage_ticks"]) * tv, float(prof[str(cfg["costs"]["stop_extra_key"])]) * tv
+    with tempfile.TemporaryDirectory() as td:
+        one, two = scale_inputs(100.0, cfg, Path(td)), scale_inputs(50.0, cfg, Path(td))
+    s1 = {one["scale"][d] for d in one["days"]}
+    s2 = {two["scale"][d] for d in two["days"]}
+    out["scales"] = [sorted(s1), sorted(s2)]
+    if s1 != {1.0} or s2 != {2.0}:
+        probs.append(f"planted scales {s1} {s2}")
+    a, b = one["spec"], two["spec"]
+    same = ["dial_setting", "rung", "stop_ticks", "share", "R", "availability", "contracts_cap_tier"]
+    if not one["rows"][same].equals(two["rows"][same]):
+        probs.append("the rungs, shares or availability moved with the scale")
+    if a.stop_ticks != b.stop_ticks or a.tick_scales != (1.0,) * a.K or b.tick_scales != (2.0,) * b.K:
+        probs.append(f"tick counts or scales: {a.stop_ticks} {b.stop_ticks} {a.tick_scales} {b.tick_scales}")
+    # s = 1: the spec the unscaled build gives (the pre-Q-306b cost: the fee plus the entry slippage at the tick)
+    plain = dataclasses.replace(a, tick_scales=())
+    if [a.rpc(k) for k in range(a.K)] != [plain.rpc(k) for k in range(a.K)]:
+        probs.append("s = 1: the risk a micro is not the unscaled one")
+    for k, stop in enumerate(a.stop_ticks):
+        for t, cap in SI.tiers_of(cfg):
+            if abs(one["cost"](stop, cap, 1.0) - two["cost"](stop, cap, 2.0) + 100.0 * entry) > 1e-9:
+                probs.append(f"rung {k} tier {t}: the cost at s = 2 is not the fee plus twice the entry slippage")
+    # s = 2 against Q-304's own scaling: the blocks' risk a micro and the facts' dollars a tick, times s
+    rpc1 = np.array([a.rpc(k) for k in range(a.K)])
+    blk = CC.scale_blocks([_Blk(rpc1)], [2.0])[0].risk_per_contract
+    fact = CC.scale_facts({(0, 0): _Fact(tv)}, [2.0])[(0, 0)].tick_value
+    rpc2 = np.array([b.rpc(k) for k in range(b.K)])
+    out["rpc"] = [rpc1.tolist(), rpc2.tolist()]
+    if not np.allclose(rpc2, blk, rtol=0, atol=1e-12) or not np.allclose(rpc2, 2 * rpc1, rtol=0, atol=1e-12):
+        probs.append(f"s = 2: risk a micro {rpc2} against Q-304's {blk}")
+    if any(abs(b.tv(k) - fact) > 1e-12 for k in range(b.K)):
+        probs.append("s = 2: dollars a tick not Q-304's facts' scaled tick value")
+    if list(SS.vendored_rungs(b).risk_per_contract) != [2 * x for x in SS.vendored_rungs(a).risk_per_contract]:
+        probs.append("s = 2: the vendored rungs' risk a micro did not double")
+    for k in range(a.K):
+        ca, cb = a.combine_costs[k], b.combine_costs[k]
+        if (abs((cb.target_side - ca.target_side) - entry) > 1e-9
+                or abs((cb.stop_side - ca.stop_side) - entry - slip) > 1e-9):
+            probs.append(f"rung {k}: the slippages' dollars did not double (fee unchanged)")
+    # the tables at s = 2 (the tiny synthetic spec, its scale planted): half the micros at a fixed ask, exactness, room
+    base = tiny_spec()
+    scaled = dataclasses.replace(base, tick_scales=(2.0, 2.0))
+    cfg_t = tiny_cfg()
+    c1, _ = tables(SS.problem(cfg_t, RULES, base))
+    c2, f2 = tables(SS.problem(cfg_t, RULES, scaled))
+    a_fix = next(i for i, (r, _) in enumerate(c1.actions) if r > 0 and not c1.is_room_sized(r))
+    r, R = c1.actions[a_fix]
+    for k in range(base.K):
+        b1, b2 = c1.bracket(r, R, k), c2.bracket(r, R, k)
+        want = np.minimum(np.floor(r / (2 * base.stop_ticks[k] * TV) + 1e-9), base.combine_cap)
+        if not np.array_equal(b2["n"], np.full(c2.nS, want)) or np.array_equal(b1["n"], b2["n"]):
+            probs.append(f"rung {k}: micros at ask {r:g} under s = 2 are {np.unique(b2['n'])}, want {want}")
+        if not np.array_equal(b1["l"], b2["l"]):
+            probs.append(f"rung {k}: the loss in ticks moved with the scale")
+    for t, dpo in (("combine", c2), ("funded", f2)):
+        pr, info = ev_check(dpo, 1e-9)
+        probs += [f"s = 2 {t}: {x}" for x in pr]
+        out[f"ev_{t}"] = info
+        try:
+            SS.check_room_cap(dpo)
+        except SS.RoomCapViolation as exc:
+            probs.append(f"s = 2 {t}: {exc}")
+    return {"problems": probs, **out}
+
+
+@dataclass(frozen=True)
+class _Blk:
+    risk_per_contract: object
+
+
+@dataclass(frozen=True)
+class _Fact:
+    tick_value: float
+
+
+def builder_fixture(tmp: Path, file_level: float) -> tuple[Path, list[str], list[str]]:
+    """A stub stop reference (every S1 session at `file_level` in 2021, 100 in the reference quarter), a tiny map and
+    supply probe with their manifests' `line` and `caps`, one signal list a dial setting, and the config pointing at
+    them (absolute paths). Returns (the config, the signal arguments, the days)."""
+    import json as _json
+
+    import pandas as pd
+    import yaml
+
+    from extended import s1_range as S1R
+    from extended import state_solve_inputs as SI
+
+    days = [str(x.date()) for x in pd.date_range("2021-01-01", "2021-03-31")] + \
+        [str(x.date()) for x in pd.date_range("2023-10-02", "2023-12-29")]
+    ref = tmp / "stop_reference.csv"
+    pd.DataFrame([{"session": s, "day": d, "trail_ticks": file_level if d < "2022" else 100.0}
+                  for s in S1R.SESSIONS for d in days]).to_csv(ref, index=False)
+    cfg = SS.config(REPO / SS.CONFIG_REL)
+    sess = ("asia", "london", "ny")
+    mp = tmp / "map.csv"
+    pd.DataFrame([{"section": "grid", "session": s, "w": float(w), "k": k, "share": 0.01}
+                  for s in sess for w in cfg["funded_menu"]["rrs"] for k in (0.5, 1.0, 2.0)]).to_csv(mp, index=False)
+    Path(str(mp) + ".manifest.json").write_text(_json.dumps({"parameters": {"line": 0.05}}), encoding="utf-8")
+    sup = tmp / "supply"
+    sup.mkdir()
+    pr = sup / "q300_supply_probe.csv"
+    pd.DataFrame([{"section": "k", "coordinate": c, "measure": f"k_{s}", "value": 1.0}
+                  for c in cfg["inputs"]["coordinates"].values() for s in sess]).to_csv(pr, index=False)
+    Path(str(pr) + ".manifest.json").write_text(_json.dumps({"parameters": {"caps": {"band_lo_ticks": 45,
+                                                                                     "band_hi_ticks": 3000}}}),
+                                                encoding="utf-8")
+    march = [d for d in days if "2021-03-01" <= d <= "2021-03-31"]
+    args = []
+    for setting in cfg["dial_settings"]:
+        rows = [{"date": d, "session": s, "component": "p14", "alert_ct": f"0{j + 1}:00", "entry_ct": f"0{j + 1}:05",
+                 "stop_ticks": 50 + 10 * ((i + j + int(setting)) % 7), "news_day": False,
+                 "m3_release_after_entry": (i + j) % 5 == 0} for i, d in enumerate(march) for j, s in enumerate(sess)]
+        f = tmp / f"signals_{setting}.csv"
+        pd.DataFrame(rows)[list(SI.SIGNAL_ALLOWLIST)].to_csv(f, index=False)
+        args += ["--signals", f"{setting}={f}"]
+    cfg["inputs"].update({"stop_reference": str(ref), "map": str(mp), "supply_dir": str(sup)})
+    cp = tmp / "cfg.yaml"
+    cp.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    return cp, args, days
+
+
+def section_builder() -> dict:
+    """E-433's ruling on B: the builder (`scripts/state_solve_inputs.py` `main`, on a stub world and a stub stop
+    reference, writing to a temporary folder) builds at the **world's** scale (`world_scale`: s = 2 in 2021) where the
+    file's differs (s = 1), and its manifest's side section records the difference (the days compared, the days that
+    differ, the largest relative gap); where the file agrees the section shows no difference; the supply's day list is
+    the file's days the world holds (a file day the world lacks dropped and recorded, the counts beside); a world
+    without the reference quarter and a synthetic world are refused before anything is written."""
+    import importlib.util
+    import json as _json
+    import tempfile
+    import types
+
+    import pandas as pd
+
+    from extended import s1_range as S1R
+    from extended import survey_route as SR
+
+    probs, out = [], {}
+    spec_ = importlib.util.spec_from_file_location("ssi_script_b", REPO / "scripts" / "state_solve_inputs.py")
+    mod = importlib.util.module_from_spec(spec_)
+    spec_.loader.exec_module(mod)
+
+    def world(days: list[str], synthetic: bool = False):
+        lv = np.array([50.0 if d < "2022" else 100.0 for d in days]) * 0.25          # points: s = 2 in 2021
+        SR.trailing = lambda hist, **kw: {s: lv.copy() for s in S1R.SESSIONS}        # noqa: E731 (the stub's measure)
+        return types.SimpleNamespace(hist=types.SimpleNamespace(days=list(days)), day_kinds={}, cal=None,
+                                     synthetic=synthetic)
+
+    gone = ["2021-03-06", "2021-03-07"]                       # file days the world lacks (the survey trades none)
+    for name, file_level, want_differ in (("differs", 100.0, True), ("agrees", 50.0, False)):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cp, args, days = builder_fixture(tmp, file_level)
+            res = tmp / "out"
+            res.mkdir()
+            wdays = [d for d in days if d not in gone] if want_differ else days
+            mod.main(["--config", str(cp), *args, "--results-dir", str(res)], world=world(wdays))
+            rows = pd.read_csv(res / "state_solve_inputs.csv")
+            par = _json.loads((res / "state_solve_inputs.csv.manifest.json").read_text(encoding="utf-8"))["parameters"]
+            side = par["regime_check"]
+            out[name] = {"tick_scales": sorted(set(rows["tick_scale"].astype(float))), "regime_check": side,
+                         "source": par.get("regime_source")}
+            if set(rows["tick_scale"].astype(float)) != {2.0}:
+                probs.append(f"{name}: the rows are not at the world's scale (2): {sorted(set(rows['tick_scale']))}")
+            if side.get("days_compared") != len(wdays) or par.get("regime_source") != "combined_conventions.world_scale":
+                probs.append(f"{name}: the side section {side}")
+            sd = dict(side.get("supply_days") or {})
+            lost = sd.pop("signals_dropped", None)
+            if (lost is None or set(lost) != {str(x) for x in (1, 2)}
+                    or (want_differ and not all(v > 0 for v in lost.values()))
+                    or (not want_differ and any(v != 0 for v in lost.values()))):
+                probs.append(f"{name}: the signals on dropped days {lost}")
+            want_sd = {"file": len(days), "world": len(wdays), "used": len(wdays),
+                       "dropped": gone if want_differ else []}
+            if sd != want_sd:
+                probs.append(f"{name}: the supply days {sd}, want {want_sd}")
+            if want_differ and not (side.get("days_differ", 0) > 0 and abs(side.get("max_rel_gap", 0) - 1.0) < 1e-12):
+                probs.append(f"{name}: the difference is not recorded: {side}")
+            if not want_differ and (side.get("days_differ") != 0 or side.get("max_rel_gap") != 0.0):
+                probs.append(f"{name}: an agreeing file recorded a difference: {side}")
+    for name, mk in (("no_reference_quarter", lambda d: world([x for x in d if x < "2022"])),
+                     ("synthetic", lambda d: world(d, synthetic=True))):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cp, args, days = builder_fixture(tmp, 100.0)
+            res = tmp / "out"
+            res.mkdir()
+            try:
+                mod.main(["--config", str(cp), *args, "--results-dir", str(res)], world=mk(days))
+                probs.append(f"{name}: not refused")
+            except SystemExit as exc:
+                out[name] = "refused" if "REFUSED" in str(exc) else str(exc)
+            if any(res.iterdir()):
+                probs.append(f"{name}: something was written")
+    return {"problems": probs, **out}
+
+
 SECTIONS = {"twin": section_twin, "ev": section_ev, "room": section_room, "allowance": section_allowance,
-            "payout": section_payout, "oracle": section_oracle, "readout": section_readout, "agree": section_agree}
+            "payout": section_payout, "oracle": section_oracle, "readout": section_readout, "agree": section_agree,
+            "scale": section_scale, "builder": section_builder}
 
 if __name__ == "__main__":
     try:

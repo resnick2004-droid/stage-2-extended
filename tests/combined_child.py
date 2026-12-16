@@ -379,7 +379,7 @@ def space() -> dict:
     for c in cells:
         d = CSP.design_of(c, base, rule)
         ids.add(SS.design_id(d))
-        j = RN.design_job(d, rsp, **kw)
+        j = RN.design_job(d, rsp, a3_cap_one=CSP.A3_CAP_ONE, **kw)   # Q-304 #7: the family's A3, as the engine's job
         proto = j.args["draws"]["protocol"]
         ev, op, af = arch[c.archetype]
         a15, a17 = CSP.SETTINGS[c.setting]
@@ -401,6 +401,9 @@ def space() -> dict:
             bad.append("A17")
         if "routing_rule" in j.args["draws"] or "A15" in j.provenance and "wired" in str(j.provenance["A15"]):
             bad.append("A15 (longest_waiting adds no keyword)")
+        if j.provenance.get("A3") != RN.A3_CAP_ONE_TEXT or proto.params.get("consistency_cap_exits") is not True \
+                or any(lf.max_trades not in (0, 1) for lf, _ in SR._policy_leaves(pol)):   # 0: the paid table's no trade
+            bad.append("A3 cap at one trade a session (Q-304 #7)")
         if bad:
             problems.append(f"{c.name}: {bad}")
         counts["elected"] += int(c.a14 == "elected")
@@ -423,6 +426,11 @@ def space() -> dict:
         refused["a base carrying A17 floor"] = False
     except CSP.SpaceRefused:
         refused["a base carrying A17 floor"] = True
+    # Q-304 #7, the A3 check's control: a per-phase cell's job without the family's cap_one is refused, never run at
+    # the protocol's slots
+    c_pw = next(c for c in cells if len(set(arch[c.archetype])) > 1)
+    refused["A3 cap at the protocol's slots on a per-phase cell"] = _refused_runner(
+        lambda: RN.design_job(CSP.design_of(c_pw, base, rule), rsp, **kw), "a per-phase w needs A3 'one'")
     problems += [f"not refused: {k}" for k, v in refused.items() if not v]
     # the channel's control: A17 on the design reaches the job; without the key the held cells' job, unchanged
     j0 = RN.design_job(base, rsp, **kw)
@@ -436,7 +444,7 @@ def space() -> dict:
     orig = SP.STATE_KEY
     try:
         SP.STATE_KEY = "A17_dropped"
-        killed = RN.design_job(d2, rsp, **kw).args.get("state_sizing") is None
+        killed = RN.design_job(d2, rsp, a3_cap_one=CSP.A3_CAP_ONE, **kw).args.get("state_sizing") is None
     finally:
         SP.STATE_KEY = orig
     refused["mutant: the A17 channel dropped (killed)"] = killed
@@ -552,6 +560,7 @@ def probe() -> dict:
     kw = dict(base=b, side_rules=RC.RW.SIDE_RULES, source_params={"rl3": RC.RW.RL3_PARAMS})
     cell = CSP.Cell(1500.0, "table", "elected", 2)
     fin = CSP.design_of(cell, base)
+    kw["a3_cap_one"] = CSP.A3_CAP_ONE                     # Q-304 #7: the family's A3, as the engine's job passes it
     jf = RN.design_job(fin, rsp, band=CSP.BAND, **kw)
     jp = RN.design_job(CP.rl3_probe(fin), rsp, band=CSP.BAND, **kw)
     diff = CP.job_diff(jf, jp)

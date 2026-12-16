@@ -96,7 +96,10 @@ def test_every_field_is_read_from_the_engine(exports):
         assert m.spec[k] == SM.param_default(k) and "vendored default" in rows[k]["source"]
     assert m.spec["seat_frees"] == "next_session"
     assert m.spec["no_trade_standard_path_only"] is False and m.spec["decision_inputs_cents"] is False
-    assert m.spec["need_aware_exits"] is True and m.spec["consistency_cap_exits"] is False
+    # Q-304 #7 (merge): the family's A3 is `cap`, so D-313's consistency cap is on (`policy_for`), as the engine's job
+    from extended import combined_space as CSP
+
+    assert m.spec["need_aware_exits"] is True and m.spec["consistency_cap_exits"] is (CSP.A3_FIXED == "cap")
     assert m.spec["one_at_a_time"] == draws["one_at_a_time"] and m.spec["hold_to_own_exit"] is True
     assert m.spec["purchase_budget"] == list(path["purchase_budget"])
     assert m.spec["max_concurrent_combines"] == path["max_concurrent_combines"]

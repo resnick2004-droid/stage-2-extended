@@ -6,13 +6,15 @@ availability from, the guarded readers of what that file is built from, and the 
     sig = SI.read_signals(path)                             # the signal list, through its column allowlist only
     rows = SI.build_inputs(...)                             # scripts/state_solve_inputs.py's rows (the lead runs it)
 
-**The file** `results/state_solve_inputs.csv` has exactly the columns `INPUT_COLUMNS` (the brief's A3, fixed):
-one row per (dial setting, rung, R, contract tier). Within a (setting, rung) the stop and share are one value; within
-a (setting, rung, R) the availability is one value; within a (setting, rung, tier) the cost is one value -- each held
-on load. The contract tiers are `combine` and `funded_<balance from>` for each rung of the funded ladder (the config's
-`rungs.funded_caps`). `cost_per_contract_cents` is what one micro pays on a **target exit** (the round turn and the
-entry's slippage); the stop side adds the fills profile's stop slippage (`costs.stop_extra_key` of the config's
-`costs.fills_profile` in `vendor/stage2/config/fills.yaml`), read by the solve, never typed.
+**The file** `results/state_solve_inputs.csv` has exactly the columns `INPUT_COLUMNS` (the brief's A3, with Q-306b's
+`tick_scale` added): one row per (dial setting, rung, R, contract tier). Within a (setting, rung) the stop, the tick
+scale and the share are one value; within a (setting, rung, R) the availability is one value; within a (setting, rung,
+tier) the cost is one value -- each held on load. The contract tiers are `combine` and `funded_<balance from>` for each
+rung of the funded ladder (the config's `rungs.funded_caps`). `tick_scale` is the rung's dollars a tick as a multiple
+of a micro's (Q-304's s; the solve's risk a micro is stop_ticks x tick value x tick_scale). `cost_per_contract_cents`
+is what one micro pays on a **target exit** (the round turn and the entry's slippage at the rung's scaled tick); the
+stop side adds the fills profile's stop slippage (`costs.stop_extra_key` of the config's `costs.fills_profile` in
+`vendor/stage2/config/fills.yaml`) at the same scaled tick, read by the solve, never typed.
 
 **The held-out years.** Every date a builder reads -- the signal list's `date`, the stop reference's `day` -- is
 refused from 2024-01-02 on (`HeldOutRow`, a `reader.ReadRefused`), and the input file's manifest must carry its span
@@ -26,10 +28,21 @@ that carries an outcome column (`OUTCOME_PREFIXES`: `result_*`, `exit_ct_*`, `r_
 is not the declared signal list. The checkpoint's own `signals.csv` carries `side` (`combined_checkpoint.SIGNAL_COLUMNS`),
 which is never requested and never parsed.
 
-**Regime normalisation is Q-304's** (ruling (f)): `normalise_stops` is the one door. It calls the normaliser the config
-names (`inputs.normaliser`: "module:function", blank until Q-304 merges) and otherwise raises
-`NotImplementedError("Q-304 not merged")`, unless a caller passes a scaler (a test's synthetic one). Nothing here
-normalises by itself.
+**Regime normalisation is Q-304's** (ruling (f); Q-306b, E-433): `normalise_stops` is the one door, and it reads the
+scale the survey's designs and re-read baselines read -- Q-304's #13 (`combined_conventions`), which normalises a stop
+in its **tick value, not its distance**: a row keeps its stop in real ticks (the walk's, the band's), and its dollars a
+tick are a micro's times s_d, the day's regime scale. `regime_by_date` computes {day: s_d} with the function the config
+names (`inputs.normaliser`, which must be `NORMALISER`, `combined_conventions.regime_scale`: the function
+`combined_conventions.world_scale` calls) on the stop reference's trail measure (`survey_route.trailing`'s arrays, the
+file's `trail_ticks`, E-417) pooled over every S1 session, the reference the pooled median over 2023-10-02 to
+2023-12-29 -- refused where the history holds no such day (a real world's rule: no synthetic fallback here). The real
+builder (`scripts/state_solve_inputs.py`) takes its scale from `combined_conventions.world_scale` on the run's own
+world (E-433's ruling: the survey's path, at the run's commit and void days); `regime_by_date` is the tests' path and
+the builder's cross-check (`compare_scales`, a side section of its manifest).
+`normalise_stops` returns each row's s_d (`combined_conventions.scale_for`). The rungs then split on the stops' dollars
+at the scale (stop ticks x s_d), each rung keeps its members' median stop in real ticks and carries their median scale
+(`tick_scale`), and its cost a micro is priced at that scale (the fee unscaled, a slippage's ticks at the scaled tick,
+as Q-304's race prices them). Nothing here normalises by itself; a caller may pass a scaler (a test's synthetic one).
 
 This module imports no engine (no vendored path is touched): the test runner imports it directly.
 """
@@ -51,8 +64,10 @@ from extended import reader as R
 
 TASK = "Q-306"
 #: the input file's columns, in this order (the brief's A3, fixed)
-INPUT_COLUMNS = ("dial_setting", "rung", "stop_ticks", "share", "R", "availability", "contracts_cap_tier",
-                 "cost_per_contract_cents")
+INPUT_COLUMNS = ("dial_setting", "rung", "stop_ticks", "tick_scale", "share", "R", "availability",
+                 "contracts_cap_tier", "cost_per_contract_cents")
+#: Q-306b (E-433): the one normaliser the config may name -- Q-304's regime scale, the function `world_scale` calls
+NORMALISER = "extended.combined_conventions:regime_scale"
 #: the signal list's readable columns (the note's 2.3; the brief's A3)
 SIGNAL_ALLOWLIST = ("date", "session", "component", "alert_ct", "entry_ct", "stop_ticks", "news_day",
                     "m3_release_after_entry")
@@ -132,42 +147,106 @@ def read_stop_reference(path: Path | str) -> pd.DataFrame:
 # ------------------------------------------------------------------------------------------------ the normaliser's door
 
 
-def normalise_stops(rows: pd.DataFrame, *, normaliser: str = "", scaler: Callable[[pd.DataFrame], Any] | None = None
-                    ) -> np.ndarray:
-    """The rows' stops in ticks, regime-normalised by Q-304's normaliser (ruling (f)): `scaler(rows)` when a caller
-    passes one (a test's synthetic scaler), else the config's "module:function" (called with the rows), else
-    `NotImplementedError("Q-304 not merged")`. The result is one positive stop per row."""
-    if scaler is None:
-        if not str(normaliser or "").strip():
-            raise NotImplementedError("Q-304 not merged")
-        mod, _, fn = str(normaliser).partition(":")
-        try:
-            scaler = getattr(importlib.import_module(mod), fn)
-        except (ImportError, AttributeError) as exc:
-            raise NotImplementedError(f"Q-304 not merged ({normaliser}: {exc})") from exc
-    out = np.asarray(scaler(rows), float)
+def q304_normaliser(normaliser: str) -> Callable[..., Any]:
+    """The function the config's `inputs.normaliser` names, which must be `NORMALISER` (Q-304's `regime_scale`):
+    blank or any other name is refused -- the solve writes no normaliser of its own (E-433)."""
+    name = str(normaliser or "").strip()
+    if not name:
+        raise InputRefused(f"REFUSED (Q-306b): the config names no normaliser; the solve reads Q-304's ({NORMALISER})")
+    if name != NORMALISER:
+        raise InputRefused(f"REFUSED (Q-306b): the normaliser is Q-304's {NORMALISER}, not {name}")
+    mod, _, fn = name.partition(":")
+    return getattr(importlib.import_module(mod), fn)
+
+
+def regime_by_date(ref: pd.DataFrame, normaliser: str = NORMALISER) -> dict[str, float]:
+    """Q-304's world scale on the stop reference (`read_stop_reference`'s frame): {day: s_d}, the config's normaliser
+    (`combined_conventions.regime_scale`, as `world_scale` calls it) on the reference's trail measure (the route's
+    `survey_route.trailing`, in ticks: the scale is a ratio of medians, so the unit cancels) pooled over every S1
+    session (`s1_range.SESSIONS`, `world_scale`'s pool), over the reference's days in order. Refused: a day from
+    2024-01-02 on (here and by Q-304's own check), sessions other than the S1 sessions, sessions not on the same days
+    in order, and a history without the reference quarter (Q-304's `ConventionRefused`; no synthetic fallback)."""
+    from extended import s1_range as S1R
+
+    fn = q304_normaliser(normaliser)
+    if list(ref.columns) != ["session", "day", "trail_ticks"]:
+        raise InputRefused(f"REFUSED (Q-306b): the stop reference's columns are {list(ref.columns)}")
+    refuse_heldout(ref["day"], "the stop reference")
+    sessions = tuple(S1R.SESSIONS)
+    got = sorted(set(ref["session"].astype(str)))
+    if got != sorted(sessions):
+        raise InputRefused(f"REFUSED (Q-306b): the stop reference's sessions are {got}, not the S1 sessions {sessions}")
+    days = list(dict.fromkeys(str(d)[:10] for d in ref["day"]))
+    if days != sorted(days):
+        raise InputRefused("REFUSED (Q-306b): the stop reference's days are not in order")
+    trail = {}
+    for s in sessions:
+        g = ref[ref["session"].astype(str) == s]
+        if [str(d)[:10] for d in g["day"]] != days:
+            raise InputRefused(f"REFUSED (Q-306b): the stop reference's {s} rows are not the same days in order")
+        trail[s] = pd.to_numeric(g["trail_ticks"], errors="raise").to_numpy(float)
+    sc = np.asarray(fn(trail, sessions, days), float)
+    return {d: float(v) for d, v in zip(days, sc)}
+
+
+def compare_scales(used: Mapping[str, float], other: Mapping[str, float]) -> dict[str, Any]:
+    """The cross-check's side section (E-433's ruling): the scale the build used (the world's) against another (the
+    stop reference file's `regime_by_date`) -- the days compared (in both), the days that differ (not exactly equal),
+    the largest relative gap |used - other| / other over the days compared, and the days in one only. A check only:
+    nothing reads it back."""
+    both = sorted(set(used) & set(other))
+    gaps = [abs(float(used[d]) - float(other[d])) / abs(float(other[d])) for d in both
+            if float(used[d]) != float(other[d])]
+    return {"days_compared": len(both), "days_differ": len(gaps), "max_rel_gap": float(max(gaps)) if gaps else 0.0,
+            "days_used_only": len(set(used) - set(other)), "days_other_only": len(set(other) - set(used))}
+
+
+def normalise_stops(rows: pd.DataFrame, scale: Mapping[str, float] | None = None, *,
+                    scaler: Callable[[pd.DataFrame], Any] | None = None) -> np.ndarray:
+    """The rows' regime normalisation, Q-304's way (ruling (f), E-433): **in the tick value, not the distance** -- each
+    row's stop stays in real ticks and this returns its s_d, the tick value's multiple on the row's date
+    (`combined_conventions.scale_for` on `scale`, `regime_by_date`'s map; a date it lacks or one after 2023-12-29 is
+    refused there), or `scaler(rows)` when a caller passes one (a test's synthetic scaler). Neither: refused. The
+    result is one positive, finite scale per row."""
+    if scaler is not None:
+        out = np.asarray(scaler(rows), float)
+    elif scale is not None:
+        from extended import combined_conventions as CC
+
+        out = CC.scale_for(list(rows["date"]), scale)
+    else:
+        raise InputRefused("REFUSED (Q-306b): no regime scale -- the solve reads its stops at Q-304's scale "
+                           "(regime_by_date)")
     if out.shape != (len(rows),) or not np.all(np.isfinite(out)) or np.any(out <= 0):
-        raise InputRefused("REFUSED (Q-306): the normaliser must return one positive, finite stop per row")
+        raise InputRefused("REFUSED (Q-306b): the normalisation is one positive, finite scale per row")
     return out
 
 
 # ------------------------------------------------------------------------------------------------ the builder
 
 
-def quantile_rungs(stops: np.ndarray, K: int) -> list[dict[str, Any]]:
-    """K quantile rungs of `stops`: the rows split at the j/K quantiles (each row in one rung, ties kept together by
-    a stable rank), each rung's stop the median of its rows rounded to a whole tick (at least one), its share its rows'
-    share. Rungs whose rows coincide are kept apart (their stops may be equal)."""
-    s = np.sort(np.asarray(stops, float))
-    n = len(s)
+def quantile_rungs(stops: np.ndarray, K: int, scales: np.ndarray | None = None) -> list[dict[str, Any]]:
+    """K quantile rungs of the stops' dollars at the scale (stop ticks x `scales`, each row's s_d; all ones without
+    one): the rows split at the j/K quantiles of that product (each row in one rung, ties kept in the rows' order by a
+    stable rank), each rung's stop the median of its rows' **real ticks** rounded to a whole tick (at least one), its
+    `tick_scale` the median of its rows' scales, its share its rows' share, `members` its rows' positions. Rungs whose
+    rows coincide are kept apart (their stops may be equal). At every scale one the split is the stops' own."""
+    st = np.asarray(stops, float)
+    sc = np.ones_like(st) if scales is None else np.asarray(scales, float)
+    if sc.shape != st.shape:
+        raise InputRefused("REFUSED (Q-306b): one scale a stop")
+    key = st * sc
+    order = np.argsort(key, kind="stable")
+    n = len(st)
     if n < K or K < 1:
         raise InputRefused(f"REFUSED (Q-306): {n} stops cannot make {K} rungs")
     cuts = [round(j * n / K) for j in range(K + 1)]
     out = []
     for j in range(K):
-        part = s[cuts[j]:cuts[j + 1]]
-        out.append({"rung": j + 1, "stop_ticks": max(1, int(round(float(np.median(part))))),
-                    "share": len(part) / n, "lo": float(part[0]), "hi": float(part[-1])})
+        idx = order[cuts[j]:cuts[j + 1]]
+        out.append({"rung": j + 1, "stop_ticks": max(1, int(round(float(np.median(st[idx]))))),
+                    "tick_scale": float(np.median(sc[idx])), "share": len(idx) / n,
+                    "lo": float(key[idx].min()), "hi": float(key[idx].max()), "members": idx})
     return out
 
 
@@ -196,13 +275,15 @@ def resolves(res_map: pd.DataFrame, session: str, w: float, k: float, line: floa
 def build_inputs(signals: Mapping[int, pd.DataFrame], days: Sequence[Any], res_map: pd.DataFrame,
                  session_k: Mapping[int, Mapping[str, float]], *, K: int, rrs: Sequence[float], line: float,
                  band: tuple[float, float], supply_cap: int, tiers: Sequence[tuple[str, int]],
-                 cost_cents: Callable[[int, int], float], normaliser: str = "",
+                 cost_cents: Callable[[int, int, float], float], scale: Mapping[str, float] | None = None,
                  scaler: Callable[[pd.DataFrame], Any] | None = None) -> pd.DataFrame:
     """The input file's rows. Per dial setting: the takeable signals (not stood aside by M3's news floor,
-    `m3_release_after_entry`; inside the band `band` on the normalised stop), their stops in K quantile rungs, the day
-    supply a (`day_supply` over `days`), and per rung and R the availability a x the share of the rung's signals whose
-    session resolves R at the setting's k (`resolves`). Per rung and tier the cost a micro pays at the tier's cap size
-    (`cost_cents(stop_ticks, cap)`). No direction, no walked result, no outcome is read."""
+    `m3_release_after_entry`; inside the band `band` on the stop in real ticks, the route's stand-aside rule), each
+    row's regime scale (`normalise_stops` on `scale`, `regime_by_date`'s map, or a test's `scaler`), the K quantile
+    rungs of their stops' dollars at the scale (`quantile_rungs`), the day supply a (`day_supply` over `days`), and per
+    rung and R the availability a x the share of the rung's signals whose session resolves R at the setting's k
+    (`resolves`). Per rung and tier the cost a micro pays at the tier's cap size and the rung's scale
+    (`cost_cents(stop_ticks, cap, tick_scale)`). No direction, no walked result, no outcome is read."""
     refuse_heldout(days, "the solve's day list")
     rows = []
     for setting, sig in sorted(signals.items()):
@@ -211,25 +292,24 @@ def build_inputs(signals: Mapping[int, pd.DataFrame], days: Sequence[Any], res_m
             raise ColumnRefused(f"REFUSED (Q-306): setting {setting}'s signals carry {bad}")
         refuse_heldout(sig["date"], f"setting {setting}'s signals")
         take = sig[~sig["m3_release_after_entry"].astype(bool)].copy()
-        take["stop_norm"] = normalise_stops(take, normaliser=normaliser, scaler=scaler)
-        take = take[(take["stop_norm"] >= band[0] - 1e-9) & (take["stop_norm"] <= band[1] + 1e-9)]
+        take["tick_scale"] = normalise_stops(take, scale, scaler=scaler)
+        st = take["stop_ticks"].astype(float)
+        take = take[(st >= band[0] - 1e-9) & (st <= band[1] + 1e-9)]
         take = take.sort_values(["date", "session", "alert_ct"], kind="stable").drop_duplicates(["date", "session"])
         a = day_supply(take, [str(R._day(d)) for d in days], supply_cap)
-        rungs = quantile_rungs(take["stop_norm"].to_numpy(), K)
-        order = np.argsort(take["stop_norm"].to_numpy(), kind="stable")
-        sess = take["session"].to_numpy()[order]
-        n = len(order)
-        cuts = [round(j * n / K) for j in range(K + 1)]
-        for j, rg in enumerate(rungs):
-            members = sess[cuts[j]:cuts[j + 1]]
+        rungs = quantile_rungs(take["stop_ticks"].to_numpy(float), K, take["tick_scale"].to_numpy(float))
+        sess = take["session"].to_numpy()
+        for rg in rungs:
+            members = sess[rg["members"]]
             for rr in rrs:
                 ok = np.array([resolves(res_map, s, rr, session_k[setting][str(s)], line) for s in members])
                 av = a * float(ok.mean()) if len(ok) else 0.0
                 for tier, cap in tiers:
                     rows.append({"dial_setting": int(setting), "rung": int(rg["rung"]), "stop_ticks": int(rg["stop_ticks"]),
-                                 "share": float(rg["share"]), "R": float(rr), "availability": float(av),
-                                 "contracts_cap_tier": str(tier),
-                                 "cost_per_contract_cents": float(cost_cents(int(rg["stop_ticks"]), int(cap)))})
+                                 "tick_scale": float(rg["tick_scale"]), "share": float(rg["share"]), "R": float(rr),
+                                 "availability": float(av), "contracts_cap_tier": str(tier),
+                                 "cost_per_contract_cents": float(cost_cents(int(rg["stop_ticks"]), int(cap),
+                                                                             float(rg["tick_scale"])))})
     return pd.DataFrame(rows, columns=list(INPUT_COLUMNS))
 
 
@@ -264,9 +344,10 @@ def check_manifest_span(path: Path | str) -> tuple[date, date]:
 
 def load_inputs(path: Path | str, setting: int, cfg: Mapping[str, Any], *, expected_sha256: str | None = None
                 ) -> dict[str, Any]:
-    """One dial setting's rungs from the input file: {"stop_ticks", "shares", "rrs", "availability" (per rung, (R,
-    share) pairs), "cost_cents" ({tier: per-rung cents})}. Refused: a sha256 other than `expected_sha256` (when given:
-    the config's), a manifest span reaching the held-out years, columns other than `INPUT_COLUMNS`, a value not single
+    """One dial setting's rungs from the input file: {"stop_ticks", "tick_scales", "shares", "rrs", "availability"
+    (per rung, (R, share) pairs), "cost_cents" ({tier: per-rung cents})}. Refused: a sha256 other than
+    `expected_sha256` (when given: the config's), a tick scale not positive and finite, a manifest span reaching the
+    held-out years, columns other than `INPUT_COLUMNS`, a value not single
     where the interface makes it one, shares not summing to one, a rung, R or tier missing."""
     if expected_sha256 is not None:
         got = sha256_file(path)
@@ -283,13 +364,17 @@ def load_inputs(path: Path | str, setting: int, cfg: Mapping[str, Any], *, expec
     tiers = [t for t, _ in tiers_of(cfg)]
     rungs = sorted(int(x) for x in df["rung"].unique())
     rrs = sorted(float(x) for x in df["R"].unique())
-    stops, shares, avail, cents = [], [], [], {t: [] for t in tiers}
+    stops, scales, shares, avail, cents = [], [], [], [], {t: [] for t in tiers}
     for k in rungs:
         d = df[df["rung"].astype(int) == k]
-        for col in ("stop_ticks", "share"):
+        for col in ("stop_ticks", "tick_scale", "share"):
             if d[col].nunique() != 1:
                 raise InputRefused(f"REFUSED (Q-306): rung {k} carries more than one {col}")
         stops.append(int(d["stop_ticks"].iloc[0]))
+        sc = float(d["tick_scale"].iloc[0])
+        if not (math.isfinite(sc) and sc > 0):
+            raise InputRefused(f"REFUSED (Q-306b): rung {k}'s tick scale is positive and finite, got {sc}")
+        scales.append(sc)
         shares.append(float(d["share"].iloc[0]))
         tab = []
         for rr in rrs:
@@ -310,10 +395,11 @@ def load_inputs(path: Path | str, setting: int, cfg: Mapping[str, Any], *, expec
         raise InputRefused(f"REFUSED (Q-306): the rungs' shares sum to {sum(shares)}, not one")
     if any(not (s > 0 and math.isfinite(s)) for s in stops):
         raise InputRefused("REFUSED (Q-306): a rung's stop is a positive whole number of ticks")
-    return {"stop_ticks": tuple(stops), "shares": tuple(shares), "rrs": tuple(rrs), "availability": tuple(avail),
-            "cost_cents": {t: tuple(v) for t, v in cents.items()}}
+    return {"stop_ticks": tuple(stops), "tick_scales": tuple(scales), "shares": tuple(shares), "rrs": tuple(rrs),
+            "availability": tuple(avail), "cost_cents": {t: tuple(v) for t, v in cents.items()}}
 
 
-__all__ = ["INPUT_COLUMNS", "SIGNAL_ALLOWLIST", "OUTCOME_PREFIXES", "InputRefused", "HeldOutRow", "ColumnRefused",
-           "refuse_heldout", "read_signals", "read_stop_reference", "normalise_stops", "quantile_rungs", "day_supply",
-           "resolves", "build_inputs", "tiers_of", "sha256_file", "check_manifest_span", "load_inputs"]
+__all__ = ["INPUT_COLUMNS", "NORMALISER", "SIGNAL_ALLOWLIST", "OUTCOME_PREFIXES", "InputRefused", "HeldOutRow",
+           "ColumnRefused", "refuse_heldout", "read_signals", "read_stop_reference", "q304_normaliser",
+           "regime_by_date", "compare_scales", "normalise_stops", "quantile_rungs", "day_supply", "resolves",
+           "build_inputs", "tiers_of", "sha256_file", "check_manifest_span", "load_inputs"]
