@@ -246,6 +246,38 @@ def test_the_floor_cut_share_by_hand():
     assert RD.realised_counts(rows) == RD.realised_counts(rows, intention="capped") == (3, 5)   # F-13's, unchanged
 
 
+def test_a_need_scaled_trade_is_set_apart_from_the_gate():
+    """E-434: a trade Q-304 #8 scaled down to meet the need at the least target (`need_scaled`, fewer contracts than
+    `contracts_asked`) is a declared need cut, not off-intention -- set apart from the gate's within and booked counts
+    and from the shares, counted beside; a need-scaled flag on a trade not scaled (contracts equal the ask) refuses.
+    The gate's line is unchanged."""
+    from extended import survey_parts as SP
+    from extended import survey_reading as RD
+
+    rows = [_trade(250.0, 60.0, 4), _trade(1000.0, 100.0, 6, cap=600.0), _trade(250.0, 42.0, 5),
+            _trade(250.0, 42.0, 2), _trade(1000.0, 440.0, 2, cap=950.0)]
+    scaled = {**_trade(1000.0, 25.0, 5), "need_scaled": True, "contracts_asked": 40}   # 5 of 40: off-intention alone
+    assert RD.realised_counts([scaled], intention="whole") == (0, 0)
+    assert RD.realised_counts(rows + [scaled], intention="whole") == RD.realised_counts(rows, intention="whole")
+    assert RD.realised_counts(rows + [scaled]) == RD.realised_counts(rows)
+    assert RD.realised_need_scaled(rows + [scaled]) == 1 and RD.realised_need_scaled(rows) == 0
+    got, base = CR.risk_shares(rows + [scaled]), CR.risk_shares(rows)
+    assert got["need_scaled"] == 1 and got["share_need_scaled"] == pytest.approx(1 / 6) and base["need_scaled"] == 0
+    assert {k: v for k, v in got.items() if "need_scaled" not in k} == {k: v for k, v in base.items()
+                                                                       if "need_scaled" not in k}
+    # without the flag the same trade is off-intention: what E-434 sets apart
+    plain = {k: v for k, v in scaled.items() if k not in ("need_scaled", "contracts_asked")}
+    assert RD.realised_counts([plain], intention="whole") == (0, 1)
+    # the planted control: a flag on a trade not scaled (contracts equal the ask, or no ask) refuses
+    for bad in ({**scaled, "contracts_asked": 5}, {**scaled, "contracts_asked": None}, {**scaled, "contracts_asked": 4}):
+        with pytest.raises(RD.ReadingRefused, match="E-434"):
+            RD.realised_counts([bad], intention="whole")
+        with pytest.raises(CR.ReadingRefused, match="E-434"):
+            CR.risk_shares([bad])
+    assert not RD.need_scaled({**scaled, "need_scaled": "False"}) and RD.need_scaled({**scaled, "need_scaled": "True"})
+    assert (SP.REALISED_TOL, SP.REALISED_SHARE, SP.REALISED_ALPHA) == (0.10, 0.90, 0.05)   # the line unchanged
+
+
 def test_the_whole_contract_intention_is_the_combined_paths_alone():
     import inspect
 

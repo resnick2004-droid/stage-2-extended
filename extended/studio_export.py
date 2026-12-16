@@ -91,6 +91,16 @@ EXTRA: tuple[str, ...] = ("h4_baseline", "h4_start", "h4_start_date", "h4_seed_i
                           "h4_trade_idx", "h4_acct", "h4_law", "h4_exit_code", "h4_exit", "h4_R", "h4_G_ticks",
                           "h4_L_ticks", "h4_stop_ticks", "h4_room", "h4_d")
 COLUMNS: tuple[str, ...] = CANONICAL + OPTIONAL + EXTRA
+#: Q-305b (E-430): the checkpoint export's own block under Q-304's conventions, after `COLUMNS` and before the per-R
+#: columns, all of it or none (`check_columns`): the trade's regime scale s (#13; 1 with the scale off) and its dollars
+#: a tick a contract (a micro's times s: `contracts` are the engine's reference contracts, `dollars_risked` the stop
+#: times `h4_d`, so the Studio's risk a contract -- `dollars_risked / contracts`, Stage 2's `day_blocks` -- is the
+#: engine's scaled one), and #8's notes as the engine's race logged them (`combined_conventions.PlaceableRace`):
+#: the whole-tick target and floor-cut level, the room the barrier was placed at, the need asked and its kind, the
+#: contracts asked before the cost-floor scaling, whether it scaled, the declared corner. Blank where the race wrote none.
+Q304_COLUMNS: tuple[str, ...] = ("h4_regime_scale", "h4_contract_tick_value", "h4_G_whole", "h4_L_whole",
+                                 "h4_room_placed", "h4_need_asked", "h4_need_kind", "h4_contracts_asked",
+                                 "h4_need_scaled", "h4_min_target_corner")
 #: the Studio's per-R column patterns (`studio/logs.py` RR_COL, EXIT_COL): an export column must match none
 STUDIO_RESERVED = (re.compile(r"^(r_net|mae_r)_(\d+(?:\.\d+)?)$"), re.compile(r"^(t_out|exit_kind)_(\d+(?:\.\d+)?)$"))
 
@@ -199,9 +209,28 @@ def _contracts(d: float, micro_tick_value: float) -> int:
     return int(round(n))
 
 
+def _scale_of(scale: Mapping[int, float] | None, day_idx: int) -> float:
+    """Q-305b: the regime scale of block day `day_idx` (1 without a scale), refused unless positive and finite."""
+    if scale is None:
+        return 1.0
+    if int(day_idx) not in scale:
+        raise ExportRefused(f"REFUSED (Q-304 #13): no regime scale for the block day {day_idx}")
+    s = float(scale[int(day_idx)])
+    if not (math.isfinite(s) and s > 0):
+        raise ExportRefused(f"REFUSED (Q-304 #13): the block day {day_idx}'s regime scale {s!r} is not positive")
+    return s
+
+
 def build_log(rows: pd.DataFrame, sources: Mapping[tuple[int, int], TradeSource], open_at: Callable[[str, int], float],
-              *, tick_size: float, micro_tick_value: float, symbol: str = SYMBOL) -> pd.DataFrame:
-    """One journey's H4-B trades rows as a Studio trade log (the module's docstring), in entry order."""
+              *, tick_size: float, micro_tick_value: float, symbol: str = SYMBOL,
+              scale: Mapping[int, float] | None = None) -> pd.DataFrame:
+    """One journey's H4-B trades rows as a Studio trade log (the module's docstring), in entry order.
+
+    Q-305b (`scale`, {block day: s}, Q-304 #13): the engine's dollars a tick a contract on that day are a micro's
+    times s, so a position of `d` dollars a tick is `d / (micro x s)` reference contracts -- a whole count, at or under
+    the engine's cap -- and its dollars (`pnl_gross`, `pnl_net`, `dollars_risked`) are the engine's as booked; the
+    prices stay the market's (ticks of `tick_size`). The Studio replays it exactly: its risk a contract is
+    `dollars_risked / contracts` (Stage 2's `day_blocks`), the engine's scaled one."""
     out = []
     seen: set[tuple[int, int]] = set()
     for h in rows.to_dict("records"):
@@ -221,7 +250,7 @@ def build_log(rows: pd.DataFrame, sources: Mapping[tuple[int, int], TradeSource]
         law, code = str(h["law"]), _num(h["exit_code"])
         L, G, d = _num(h["L_ticks"]), _num(h["G"]), float(h["d"])
         kind, reason = _exit_of(law, code, L, s.stop_ticks, s.limit)
-        n = _contracts(d, micro_tick_value)
+        n = _contracts(d, micro_tick_value * _scale_of(scale, key[0]))
         entry = float(open_at(s.date, s.entry))
         if not math.isfinite(entry):
             raise ExportRefused(f"REFUSED: no open at trade {key}'s fill bar")
@@ -275,9 +304,11 @@ def build_log(rows: pd.DataFrame, sources: Mapping[tuple[int, int], TradeSource]
 
 
 def reconcile(log: pd.DataFrame, rows: pd.DataFrame, sources: Mapping[tuple[int, int], TradeSource],
-              open_at: Callable[[str, int], float], *, tick_size: float, micro_tick_value: float) -> int:
+              open_at: Callable[[str, int], float], *, tick_size: float, micro_tick_value: float,
+              scale: Mapping[int, float] | None = None) -> int:
     """Every exported trade against its H4-B row, re-derived from the row, the schedule and the opens (not from
-    `build_log`); refuses on the first problems found. Returns the number of trades checked."""
+    `build_log`); refuses on the first problems found. Returns the number of trades checked. `scale` (Q-305b): the
+    block days' regime scale, as `build_log` took it (the contracts are then reference contracts at a micro x s)."""
     check_columns(list(log.columns))
     probs: list[str] = []
     lk = [(int(a), int(b)) for a, b in zip(log["h4_day_idx"], log["h4_trade_idx"])]
@@ -315,7 +346,8 @@ def reconcile(log: pd.DataFrame, rows: pd.DataFrame, sources: Mapping[tuple[int,
         e = float(open_at(day, fb))
         if float(r["entry_price"]) != e:
             p.append("entry price is not the fill bar's open")
-        if abs(int(r["contracts"]) * float(micro_tick_value) - d) > 1e-9 * max(1.0, abs(d)):
+        sc = float(scale[k[0]]) if scale is not None and k[0] in scale else (1.0 if scale is None else float("nan"))
+        if not abs(int(r["contracts"]) * float(micro_tick_value) * sc - d) <= 1e-9 * max(1.0, abs(d)):
             p.append("contracts")
         if abs(float(r["stop"]) - (e - sd * S * tick_size)) > EPS:
             p.append("stop level")
@@ -399,9 +431,12 @@ def per_r_grid(cols: Sequence[str]) -> list[float]:
 def check_columns(cols: Sequence[str]) -> None:
     """The export's columns are exactly `COLUMNS` -- Stage 2's canonical ones first, in order; none the Studio reads as
     a per-R outcome -- or (Q-305, #14) `COLUMNS` followed by exactly `per_r_columns` of the grid its `r_net_<R>`
-    columns name: every R with all four of its columns, nothing else the Studio reads as a per-R column."""
+    columns name: every R with all four of its columns, nothing else the Studio reads as a per-R column. Q-305b:
+    `Q304_COLUMNS` may stand, whole and in order, between `COLUMNS` and the per-R columns."""
     cols = [str(c) for c in cols]
     head, tail = cols[: len(COLUMNS)], cols[len(COLUMNS):]
+    if tail[: len(Q304_COLUMNS)] == list(Q304_COLUMNS):
+        tail = tail[len(Q304_COLUMNS):]
     bad = [c for c in head if any(p.match(c) for p in STUDIO_RESERVED)]
     ok = not bad and head == list(COLUMNS)
     if ok and tail:
@@ -433,6 +468,31 @@ def read_log_text(text: str) -> pd.DataFrame:
 
 def day_set_text(dates: Sequence[str]) -> str:
     return "date\n" + "".join(f"{d}\n" for d in dates)
+
+
+#: Q-305b: the day set's second column under the regime scale (the Studio reads the `date` column only,
+#: `studio/logs.py` `read_sessions`)
+DAY_SCALE_COLUMN = "regime_scale"
+
+
+def day_set_text_scaled(dates: Sequence[str], scales: Sequence[float]) -> str:
+    """Q-305b: the day set with each session's regime scale beside its date (Q-304 #13; the audit reads the crumb and
+    out-of-room thresholds at the session's scale from it), each written at full precision (`repr`)."""
+    if len(dates) != len(scales):
+        raise ExportRefused("REFUSED: one regime scale a session of the day set")
+    bad = [d for d, s in zip(dates, scales) if not (math.isfinite(float(s)) and float(s) > 0)]
+    if bad:
+        raise ExportRefused(f"REFUSED (Q-304 #13): a session's regime scale is not positive ({bad[0]})")
+    return f"date,{DAY_SCALE_COLUMN}\n" + "".join(f"{d},{float(s)!r}\n" for d, s in zip(dates, scales))
+
+
+def read_day_set(path: Path | str) -> tuple[list[str], dict[str, float] | None]:
+    """A day set's dates and, when it carries them (Q-305b), each session's regime scale."""
+    df = pd.read_csv(path, dtype={"date": str}, float_precision="round_trip")
+    days = [str(x)[:10] for x in df["date"]]
+    if DAY_SCALE_COLUMN not in df.columns:
+        return days, None
+    return days, {d: float(s) for d, s in zip(days, df[DAY_SCALE_COLUMN])}
 
 
 def journey_days(dates: Sequence[str], start: int, horizon: int) -> list[str]:
@@ -809,4 +869,5 @@ __all__ = ["DRAW_SEED", "N_JOURNEYS", "ARM", "READING", "CANONICAL", "OPTIONAL",
            "read_log_text", "day_set_text", "journey_days", "log_name", "guard_out_dir", "write_export",
            "verify_result_file", "scan_keys", "gather_rows", "draw_journeys", "check_rows_light",
            "sources_from_bundle", "settings_note", "readings_summary", "PER_R_PREFIXES", "PER_R_KINDS",
-           "rr_label", "per_r_columns", "per_r_grid"]
+           "rr_label", "per_r_columns", "per_r_grid", "Q304_COLUMNS", "DAY_SCALE_COLUMN", "day_set_text_scaled",
+           "read_day_set"]

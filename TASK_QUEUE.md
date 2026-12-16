@@ -64,7 +64,7 @@ Rows whose state begins with `done` are moved, verbatim and under their section,
 | Q-306 | The state solve (E-422 #1-5, #20, #21): Stage 2's state DP and derived slot rent rebuilt on this survey's conditions; every account state's action decided by measured outcomes (evaluation at low room: close or trade what is left at 1:1/1:2/1:3; funded after the opening incl. collect; the opening; payout timing; the paid phase); validated on the real paths against the simple rules; the revised grid | lead + worker | built (E-431); Q-306b merged (E-435); next under run.lock: its identity rerun, then B, C0, C | E-422 | heavy (to be computed) | 0 | E-422 |
 | Q-307 | Topstep rules re-read on the official pages (E-422 #22, #11): the Live call-up and any payout cap; the early-close dates 2020-2023; `xfa_seat_frees_at` | rules-verifier | done (E-423, E-424, E-425) | E-422 | light | 0 | E-422 |
 | Q-308 | The fast-tier lock's holder heartbeats while its command runs (commit-speed alarm) | worker (wt-verify) | done (E-432) | E-384 (6) (c) | light | 0 | E-432 |
-| Q-305b | The checkpoint export and audit on Q-304's conventions: the export under #13's regime scale faithful to the Studio, the audit reading Q-304's new log fields | worker (wt-features) | running (wt-features; E-433, E-434) | E-430 | light | 0 | E-430 |
+| Q-305b | The checkpoint export and audit on Q-304's conventions: the export under #13's regime scale faithful to the Studio, the audit reading Q-304's new log fields | worker (wt-features) | done (E-436) | E-430 | light | 0 | E-430 |
 
 ## Done before the bootstrap (the handoff's section 7)
 

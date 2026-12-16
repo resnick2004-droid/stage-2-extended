@@ -312,11 +312,38 @@ def whole_intention(capped: float, risk_per_contract: Any) -> float:
     return max(1, math.floor(float(capped) / rpc + WHOLE_EPS)) * rpc
 
 
+def need_scaled(r: Mapping[str, Any]) -> bool:
+    """E-434: whether a booked trade is Q-304 #8's declared need cut by count -- the race scaled its contracts down from
+    the ask (`contracts_asked`) to reach the need at the least target (`combined_conventions.PlaceableRace._rescale`:
+    `need_scaled`). A flag on a trade that was not scaled (no ask, or no fewer contracts than asked) refuses."""
+    flag = r.get("need_scaled")
+    if flag is None or flag is False or (isinstance(flag, float) and math.isnan(flag)) \
+            or str(flag).strip().lower() in ("", "false", "0", "0.0", "nan", "none"):
+        return False
+    asked, n = r.get("contracts_asked"), r.get("contracts")
+    try:
+        ok = asked is not None and n is not None and 1 <= int(n) < int(asked)
+    except (TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise ReadingRefused(f"REFUSED (E-434): a trade flagged need-scaled holds {n!r} contracts of the {asked!r} "
+                             "asked -- not scaled down")
+    return True
+
+
+def realised_need_scaled(trades: Sequence[Mapping[str, Any]]) -> int:
+    """E-434: one lane's booked trades set apart from the realised-risk gate as #8's need cuts by count (`need_scaled`),
+    counted beside it."""
+    return sum(1 for r in trades if r.get("contracts") and need_scaled(r))
+
+
 def realised_counts(trades: Sequence[Mapping[str, Any]], intention: str = "capped") -> tuple[int, int]:
     """(within, booked) of one lane's ledger: its booked trades (contracts above zero) and how many have a realised
     risk within `survey_parts.REALISED_TOL` of the intention -- the allowance-capped one (`intention` "capped",
     F-13's) or that one floored to whole contracts ("whole", the combined survey's; `whole_intention`). A booked trade
-    without its figures refuses."""
+    without its figures refuses. E-434: a trade Q-304 #8 scaled down to meet the need at the least target
+    (`need_scaled`) is a declared need cut, not off-intention: set apart from both counts (`realised_need_scaled`
+    counts it beside); a need-scaled flag on a trade not scaled refuses. The gate's line is unchanged."""
     from extended import survey_parts as SP
 
     if intention not in INTENTIONS:
@@ -324,6 +351,8 @@ def realised_counts(trades: Sequence[Mapping[str, Any]], intention: str = "cappe
     n = ok = 0
     for r in trades:
         if not r.get("contracts"):
+            continue
+        if need_scaled(r):
             continue
         real, want = r.get("realised_risk"), r.get("intended_capped_risk")
         if real is None or want is None or not (math.isfinite(float(real)) and math.isfinite(float(want))) \
@@ -1100,7 +1129,7 @@ def load_world(root: Path | None = None, coin_role: str = SVS.COIN_ROLE, *, coin
 __all__ = ["TASK", "SEARCH_BLOCK", "REAL_OUTCOMES", "BASELINE_LATENCY", "MATCHED_BASELINES", "SIDES", "FIRM", "TESTS_ROLE", "YEAR", "KEEP",
            "ReadingRefused", "BaselineJob", "World", "check_world", "check_news", "CLOCK_ZONE", "CLOCK_OPEN", "bar_ts",
            "max_size_micros", "news_log", "M3_COUNT", "m3_add", "BUSY_KEYS", "busy_of", "busy_add", "Start", "starts_of", "calendar_set",
-           "required_keys", "INTENTIONS", "WHOLE_EPS", "whole_intention", "realised_counts", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
+           "required_keys", "INTENTIONS", "WHOLE_EPS", "whole_intention", "realised_counts", "need_scaled", "realised_need_scaled", "realised_share", "stress_news", "stress_news_output", "exit_minute", "booked", "intervals", "positions_of", "table_sides",
            "unit_rows", "table_band", "matrices", "kept", "design_arm", "design_latency", "real_arms", "baseline_arm", "check_protocol",
            "IDENTITY_COIN_ROLE", "IDENTITY_OFF_KEYS", "identity_arm",
            "Prepared", "design_id", "table_report", "prepared", "design_output", "baseline_output", "full_output",
