@@ -400,6 +400,9 @@ def lever_lines(job: Any) -> tuple[tuple[str, str, str], ...]:
                "all": "every trade the routing gives the account, no daily stop",
                "cap": ("an evaluation stops for the day once its gain reaches the day's consistency allowance and "
                        "closes a winning trade there (D-313); funded accounts trade on")}[a3]
+    if a3 == "cap" and all(lf.max_trades == 1 for lf, _ in SR._policy_leaves(path["risk_policy"])):
+        a3_text = ("one trade per account per trading day; an evaluation's winning trade closes at the day's "  # Q-304 #7
+                   "consistency allowance, a declared margin under the firm's 55 % (D-313)")
     house = {"off": "a failed evaluation is replaced; no house-money rule",
              "stop": ("once net cash rises above the bankroll, buy no more evaluations and pay no rebill (house "
                       "money); activate a pass only if net cash stays above zero after its fee, else it waits"),

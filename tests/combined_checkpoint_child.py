@@ -114,6 +114,13 @@ def main(out_dir: str) -> dict:
     ranked = CK.draw(keys, NAME)
     if sorted(ranked) != sorted(set(keys)) or ranked != CK.draw(list(reversed(keys)), NAME):
         problems.append("the draw is not an order-free ranking of every unit")
+    # Q-305b (item 1): under the regime scale (#13, the declared conventions) the export is built -- contracts the
+    # engine's reference contracts, the scale in per-trade columns and the day set -- and reconciled (`journey_files`)
+    from extended import combined_conventions as CC
+
+    if CK.REGIME_KEY != CC.REGIME_KEY or not rn.conventions.regime:
+        problems.append("the runner's conventions do not carry the regime scale")
+    rx = rn
     # Q-305 (#16): the journeys only from starts with a full year left (the toy world holds a year and a session)
     out["toy_sessions"] = len(rn.world.dates)
     eligible = CK.full_year(starts)
@@ -123,9 +130,9 @@ def main(out_dir: str) -> dict:
     if any(int(s.horizon) < CK.FULL_YEAR_SESSIONS for s in starts if int(s.index) in eligible):
         problems.append("full_year admits a start with less than a year left")
     top = max(int(s.horizon) for s in starts)
-    if _refused(lambda: CK.journey_files(rn, sched, ranked, starts, NAME, n=1, min_sessions=top + 1)) is None:
+    if _refused(lambda: CK.journey_files(rx, sched, ranked, starts, NAME, n=1, min_sessions=top + 1)) is None:
         problems.append("journeys were drawn with no start holding the sessions the rule asks")
-    files, journeys = CK.journey_files(rn, sched, ranked, starts, NAME, n=2)
+    files, journeys = CK.journey_files(rx, sched, ranked, starts, NAME, n=2)
     if not all(int(j["start"]) in eligible for j in journeys):
         problems.append("a journey was drawn from a start without a full year left")
     first_two = [k for k in ranked if int(k[0]) in eligible][:2]
@@ -134,6 +141,48 @@ def main(out_dir: str) -> dict:
         problems.append("the journeys are not the first eligible units in the salt's ranking (each with a trade)")
     written = SE.write_export(out_dir, files)
     out["files"] = sorted(x.name for x in written.iterdir())
+    # Q-305b: the scale's columns and the day set's -- each trade's scale its session's, its dollars a tick a contract
+    # a micro's times it, the position's the contracts times that, the risk the stop times the position's; #8's notes
+    # beside; no below-minimum row booked; the manifest names the cell and the scale
+    mtv = float(RN.micro_tick_value())
+    scales_seen: list[float] = []
+    n_notes = 0
+    for name, text in files.items():
+        if not name.endswith("_days.csv"):
+            continue
+        days_s, by_date = SE.read_day_set(Path(out_dir) / name)
+        if by_date is None:
+            problems.append(f"{name}: the day set carries no regime scale")
+            continue
+        log = SE.read_log_text(files[name[: -len("_days.csv")] + ".csv"])
+        cols = list(log.columns)
+        if cols[len(SE.COLUMNS): len(SE.COLUMNS) + len(SE.Q304_COLUMNS)] != list(SE.Q304_COLUMNS):
+            problems.append(f"{name}: the Q-304 columns are not after the export's own")
+        for r in log.to_dict("records"):
+            s_ = float(r["h4_regime_scale"])
+            scales_seen.append(s_)
+            if abs(s_ - by_date[str(r["h4_trade_date"])[:10]]) > 1e-12:
+                problems.append(f"{name}: a trade's scale is not its session's")
+            ctv = float(r["h4_contract_tick_value"])
+            if abs(ctv - mtv * s_) > 1e-12 * max(1.0, ctv):
+                problems.append(f"{name}: dollars a tick a contract {ctv!r} is not a micro's times the scale")
+            if abs(float(r["h4_d"]) - ctv * int(r["contracts"])) > 1e-9 * max(1.0, float(r["h4_d"])):
+                problems.append(f"{name}: the position's dollars a tick are not the contracts times a contract's")
+            if abs(float(r["dollars_risked"]) - float(r["h4_stop_ticks"]) * float(r["h4_d"])) > 1e-6:
+                problems.append(f"{name}: the dollars risked are not the stop times the position's dollars a tick")
+            if float(r["contracts"]) != int(r["contracts"]) or int(r["contracts"]) < 1:
+                problems.append(f"{name}: contracts {r['contracts']!r} are not a whole count")
+            if str(r["h4_law"]) == "below_min":
+                problems.append(f"{name}: a below-minimum race row booked as a trade")
+            n_notes += int(any(pd.notna(r.get(c)) and str(r.get(c)) != "" for c in
+                               ("h4_G_whole", "h4_L_whole", "h4_room_placed", "h4_need_asked")))
+    out["scale_min"], out["scale_max"] = (min(scales_seen), max(scales_seen)) if scales_seen else (None, None)
+    out["q304_notes"] = n_notes
+    if not scales_seen or not any(abs(x - 1.0) > 1e-9 for x in scales_seen):
+        problems.append("the toy export's trades carry no regime scale other than 1")
+    man = json.loads(CK.export_manifest(rid, NAME, "screen", files, journeys, regime=True, conventions=True))
+    if man.get("cell") != rid or not (man.get("regime_scale") or {}):
+        problems.append(f"the export manifest does not name the cell and the scale: {man}")
     # Q-305 (#14): the per-R columns -- at the trade's own R, an uncut trade's own outcome exactly
     from extended import three_way_baseline as TB
 
@@ -196,6 +245,19 @@ def main(out_dir: str) -> dict:
             if reason not in {"m3", SR.STAND_ASIDE_D272, SR.UNSIZED, *CK.RACE_STAND_ASIDES.values()}:
                 problems.append(f"an unknown stand-aside reason {reason!r}")
         out["stand_asides"][str(j["start_date"])] = side["reason"].value_counts().to_dict()
+    # E-430's planted control: M3 binding no account (its test planted off) leaves no "m3" row in any sidecar
+    from extended import combined_news as CN
+
+    keep_binds = CN.M3Draw.binds
+    try:
+        CN.M3Draw.binds = lambda self, lt: False
+        rc = _runner(w)
+        _f, ctrl = CK.journey_files(rc, sched, ranked, starts, NAME, n=2)
+    finally:
+        CN.M3Draw.binds = keep_binds
+    out["control_m3_rows"] = int(sum(int((j["stand_asides"]["reason"] == "m3").sum()) for j in ctrl))
+    if out["control_m3_rows"] != 0 or not ctrl:
+        problems.append(f"the control (M3 binding none) kept {out['control_m3_rows']} m3 stand-asides")
     side_files = [f for f in files if f.endswith(CK.STAND_ASIDES_SUFFIX)]
     if len(side_files) != len(journeys):
         problems.append(f"{len(side_files)} sidecars for {len(journeys)} journeys")

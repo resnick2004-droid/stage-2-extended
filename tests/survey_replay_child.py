@@ -112,14 +112,14 @@ def _eq(a, b, path="") -> list[str]:
 
 
 #: the identity's mutants of `survey_replay.replay` (one exact text each): each must make the identity fail
+#: (Q-304: re-aimed at the replay's one `account_draw` factory -- the same four faults: an account kind's draws left
+#: unwrapped, the horizon a day short, the race reading the walked outcome; the last now on both kinds' one door)
 REPLAY_MUTANTS = {
-    "combine-draw-unwrapped": ('    kw["combine_draw_factory"] = lambda i, d: TB.RaceOver(own(cf(i, d)), unit, lane, '
-                               'outcome, log, counts, book)\n', ""),
-    "funded-draw-unwrapped": ('    kw["funded_draw_factory"] = lambda i, d: TB.RaceOver(own(ff(i, d)), unit, lane, '
-                              'outcome, log, counts, book)\n', ""),
+    "combine-draw-unwrapped": ('    kw["combine_draw_factory"] = account_draw(cf)\n', ""),
+    "funded-draw-unwrapped": ('    kw["funded_draw_factory"] = account_draw(ff)\n', ""),
     "horizon-short": ("horizon_days=n + 1", "horizon_days=n"),
-    "outcome-as-walked": ("TB.RaceOver(own(ff(i, d)), unit, lane, outcome,",
-                          "TB.RaceOver(own(ff(i, d)), unit, lane, \"as_walked\","),
+    "outcome-as-walked": ("TB.RaceOver(draw, unit, lane, outcome,",
+                          "TB.RaceOver(draw, unit, lane, \"as_walked\","),
 }
 
 

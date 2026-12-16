@@ -191,6 +191,10 @@ DEFAULT_EVALUATOR = "replay"
 PROTOCOL_PARAMS = {"need_aware_exits": True}
 A8_STOP_BUYING = {"on": False, "off": True}
 A3_RULES = ("one", "all", "cap")
+#: Q-304 #7 (E-422 (4)): A3 `cap` at one trade an account a session -- the combined family's fixed value (the operator's
+#: rule, E-372 (5), with the evaluation's D-313 cap on); only a caller that names it (`a3_cap_one`) runs it
+A3_CAP_ONE_TEXT = ("cap at one trade an account a session (Q-304 #7): every leaf's max_trades 1, the evaluation's "
+                   "D-313 cap on (consistency_cap_exits)")
 A18_RULES = ("elig", "lock")
 
 
@@ -360,12 +364,21 @@ def base_job(*, seed: int, bankroll: float) -> BaseJob:
                    conduct=ConductModel(rtp=False, enforcement_p=0.0))
 
 
-def check_sizing(sizing: Any, tick_value: float) -> None:
-    """Refuse a draw sizing that is not the registered job's: its room cap and stand-aside set, every field equal."""
+def check_sizing(sizing: Any, tick_value: float, args: Mapping[str, Any] | None = None) -> None:
+    """Refuse a draw sizing that is not the registered job's: its room cap and stand-aside set, every field equal.
+    Q-304 #18: one declared variant admitted -- the registered sizing with its room cap on the funded kind too -- and
+    only on a job carrying the combined family's conventions with it on (`args`; `combined_conventions.
+    declared_sizing_ok`, duck-typed through the conventions' own method)."""
     want = registered_sizing(tick_value)
     if getattr(sizing, "room_cap", None) is None or getattr(sizing, "stand_aside", None) is None:
         raise RunnerRefused("REFUSED (E-315 (3)): the design's draw sets no room cap or no stand-aside; the survey's job "
                             "sets both as the registered job does (score_fv3_grid.py 1256-1257)")
+    conv = None if args is None else args.get(SRP.CONV_KEY)
+    if conv is not None and sizing != want:
+        if not getattr(type(conv), "IS_CONVENTIONS", False) or not conv.sizing_ok(sizing, want):
+            raise RunnerRefused(f"REFUSED (E-315 (3), Q-304 #18): the design's sizing {sizing!r} is neither the "
+                                f"registered job's {want!r} nor its declared room-capped variant")
+        return
     if sizing != want:
         raise RunnerRefused(f"REFUSED (E-315 (3)): the design's sizing {sizing!r} is not the registered job's {want!r}")
 
@@ -472,7 +485,7 @@ def paid_node(w_after: float, max_trades: int | None) -> Any:
 
 
 def policy_for(protocol: Any, a3: str, phase_w: Any = None, funded_cls: Any = None, *, funded_after_risk: Any = None,
-               paid: Any = None) -> Any:
+               paid: Any = None, cap_one: bool = False) -> Any:
     """The design's risk policy: the protocol's two legs at its R (every leaf reads it, `with_rr`), each leaf's session
     trade limit A3's (`one`: one trade an account an engine session, the trading day; `all` and `cap`: the protocol's
     slots) -- A3 as E-321 (5) rules it (the module docstring).
@@ -488,7 +501,11 @@ def policy_for(protocol: Any, a3: str, phase_w: Any = None, funded_cls: Any = No
     the protocol's `funded_risk`); `paid` = `PAID_TABLE` a paid account takes the registered table's leaf at its own
     state (`paid_node`: its dollars, no trade where it trades none, its R the after's w). Either given builds the
     balance table even at one w for every phase (A3 `one` required); the after leaf at the opening's dollars and no
-    paid read is the table above exactly."""
+    paid read is the table above exactly.
+
+    **Q-304 #7, `cap_one`** (False: everything above, unchanged): A3 `cap` at one trade an account a session -- every
+    leaf's max_trades 1, as `one`'s, the protocol's D-313 cap on (`job_args`) -- admitted wherever `one` is (a per-phase
+    w, the per-phase dollars). Named only with A3 `cap`."""
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
@@ -496,7 +513,10 @@ def policy_for(protocol: Any, a3: str, phase_w: Any = None, funded_cls: Any = No
 
     if a3 not in A3_RULES:
         raise RunnerRefused(f"REFUSED: A3 is one of {A3_RULES}, got {a3!r}")
-    mt = 1 if a3 == "one" else None
+    if cap_one and a3 != "cap":
+        raise RunnerRefused(f"REFUSED (Q-304 #7): cap_one names A3 'cap', got {a3!r}")
+    mt = 1 if a3 == "one" or cap_one else None
+    one = a3 == "one" or cap_one                                 # one trade an account a session
     if paid not in (None, PAID_TABLE):
         raise RunnerRefused(f"REFUSED (Q-297b item 3): a paid account reads {PAID_TABLE!r} or nothing, got {paid!r}")
     if paid is None and funded_after_risk is not None and float(funded_after_risk) == float(protocol.funded_risk):
@@ -510,7 +530,7 @@ def policy_for(protocol: Any, a3: str, phase_w: Any = None, funded_cls: Any = No
             w = float(protocol.combine_rr)
             phase_w = SR.PhaseW(evaluation=w, funded_open=w, funded_after=w)
     if phase_w is not None:                                      # Q-203c
-        if a3 != "one":
+        if not one:
             raise RunnerRefused(f"REFUSED (Q-203c): a per-phase w needs A3 'one' (the funded opening is one trade; the "
                                 f"policy decides R once a session), got {a3!r}")
         pw = phase_w
@@ -550,13 +570,14 @@ class DesignJob:
 
 
 def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, name: str = "survey",
-             phase_w: Any = None, dll: Any = None, funded_after: Any = None, paid: Any = None
+             phase_w: Any = None, dll: Any = None, funded_after: Any = None, paid: Any = None, a3_cap_one: bool = False
              ) -> tuple[dict[str, Any], Any, dict[str, str]]:
     """(args, levers, provenance): the design's firm-path arguments on the base job (the module docstring).
     `phase_w` (Q-203c) a w for each phase (`survey_route.phase_w_of`; None or one w for all: the one-w job unchanged).
     `dll` (Q-282) A14, the DLL election (`dll_election.LEVELS`; None or `none`: the job unchanged).
     `funded_after` and `paid` (Q-297b item 3; `policy_for`): the asked risk after the funded opening (S4 the
-    opening's) and the paid accounts' read of the registered table (`PAID_TABLE`); None for both: the job unchanged."""
+    opening's) and the paid accounts' read of the registered table (`PAID_TABLE`); None for both: the job unchanged.
+    `a3_cap_one` (Q-304 #7; `policy_for`'s `cap_one`): A3 `cap` at one trade an account a session; False: unchanged."""
     from extended import dll_election as DE
     from extended import use_vendored_stage2
 
@@ -633,10 +654,11 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
                          trades_per_day=tpd, payout_path=a5, max_concurrent_accounts=seats, params=params)
     except Exception as e:                                       # a tier-1 refusal of the protocol is a defect
         raise RunnerRefused(f"REFUSED: the design's protocol is refused: {e}") from e
+    one = {"cap_one": True} if a3_cap_one else {}               # Q-304 #7: nothing passed otherwise
     if funded_after is None and paid is None:
-        policy = policy_for(proto, a3) if pw is None else policy_for(proto, a3, pw, cls)
+        policy = policy_for(proto, a3, **one) if pw is None else policy_for(proto, a3, pw, cls, **one)
     else:                                                        # Q-297b item 3: the funded dollars by phase
-        policy = policy_for(proto, a3, pw, cls, funded_after_risk=funded_after, paid=paid)
+        policy = policy_for(proto, a3, pw, cls, funded_after_risk=funded_after, paid=paid, **one)
     rules = base.rules if election is None else DE.elected_rules(base.rules, election)   # Q-282: the caps doubled
     path = dict(edge=0.0, rules=rules, initial_bankroll=float(base.initial_bankroll), max_concurrent_accounts=seats,
                 subscription=float(sub), billing_days=int(rules.billing_days), activation=float(act),
@@ -659,6 +681,8 @@ def job_args(design: Mapping[str, Any], base: BaseJob, *, trades_per_day: int, n
     prov = {k: RUNNER_MAP[k] for k in RUNNER_MAP}
     prov.update({k: HELD_TEXT.get(k, f"held at {v!r}") for k, v in HELD_CELLS.items()})
     prov["joint_cap"] = JOINT_CAP
+    if a3_cap_one:                                               # Q-304 #7: the base adds nothing
+        prov["A3"] = A3_CAP_ONE_TEXT
     prov.update({k: f"declared reading {v!r}" for k, v in DECLARED_READINGS.items()})
     if a15 != HELD_CELLS["A15"]:
         prov["A15"] = f"wired (Q-203b): {a15!r} -- {ROUTING_TEXT[a15]}"
@@ -695,7 +719,7 @@ def _job_key(design: Mapping[str, Any], key: str, given: Any) -> Any:
 
 def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, side_rules: Mapping[str, Any],
                source_params: Mapping[str, Mapping[str, Any]], trades_per_day: int = 1,
-               phase_w: Any = None, dll: Any = None, band: Any = None) -> DesignJob:
+               phase_w: Any = None, dll: Any = None, band: Any = None, a3_cap_one: bool = False) -> DesignJob:
     """The survey design's route (`survey_parts.expand` onto the route's space, then `survey_route.route`) and its job
     (`job_args`). `trades_per_day` is raised to the table's busiest day by `prepare`. `phase_w` (Q-203c) a w for each
     phase, carried by the route and the job alike (None, or one w for all: the one-w job unchanged). `dll` (Q-282)
@@ -728,7 +752,8 @@ def design_job(design: Mapping[str, Any], rspace: SS.Space, *, base: BaseJob, si
     if ws != [float(_lever(design, "S2"))]:
         raise RunnerRefused(f"REFUSED: the route's components read the w {ws}, not the design's one S2")
     args, lv, prov = job_args({**rt.firm_levers, "S2": design["S2"], **wired}, base, trades_per_day=trades_per_day,
-                              phase_w=rt.phase_w, dll=dll, funded_after=funded_after, paid=paid)
+                              phase_w=rt.phase_w, dll=dll, funded_after=funded_after, paid=paid,
+                              **({"a3_cap_one": True} if a3_cap_one else {}))
     return DesignJob(dict(design), rt, args, lv, prov, causal_min_rpc(rt, base.tick_value))
 
 
@@ -1022,7 +1047,7 @@ def prepare(job: DesignJob, hist: Any, *, cal: Any, day_kinds: Mapping[str, str]
     args = {**job.args, "draws": {**job.args["draws"], "protocol": proto}}
     if args["path"]["risk_policy"] is not checked:       # E-323 m2-7: the object the run uses, by identity
         raise RunnerRefused("REFUSED: the policy that runs is not the policy checked")
-    check_sizing(args["draws"]["sizing"], tick_value)
+    check_sizing(args["draws"]["sizing"], tick_value, args)
     return Prepared(job, table, facts, blocks, dates, args, report)
 
 
@@ -1067,7 +1092,7 @@ def run_unit(prep: Prepared, start: int, seed_indices: Sequence[int], horizon: i
         raise RunnerRefused(f"REFUSED: the runner reads the race only, got outcome {kw.get('outcome')!r}")
     if "min_rpc" in kw:
         raise RunnerRefused("REFUSED: the out-of-room threshold is the design's declared one (causal_min_rpc)")
-    check_sizing(prep.args["draws"]["sizing"], micro_tick_value())
+    check_sizing(prep.args["draws"]["sizing"], micro_tick_value(), prep.args)
     rec, acct = SR.route_simulate(prep.table, prep.blocks, prep.args, prep.facts, int(start), list(seed_indices),
                                   int(horizon), dates=list(prep.dates), levers=prep.job.levers, seed=int(seed),
                                   part=int(part), history=int(history), block_sessions=len(prep.dates),

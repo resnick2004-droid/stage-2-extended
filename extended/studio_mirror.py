@@ -39,6 +39,14 @@ M3's news stand-asides (the export's `_stand_asides.csv`), the news rule's windo
 and A12's levers, the paid table's R (the engine reads its dollars only), the bankroll (the Studio's run is
 unconstrained and reports the bankroll it needed).
 
+**Q-305b: the design's real job.** The job is built through the path `combined_engine.CombinedRunner.job` takes,
+the account conventions included (`combined_conventions.apply` with the runner's own `conventions`, after the news
+keys): the seat freed the same evening, the 4-5 PM CT request, the room cap on every phase, A3 `cap` with its margin,
+M3 decided at routing, the crumb's close, the whole-tick placement, the regime scale. A convention with a Studio field
+is that field; one without is a row `conventions.<key>` beside its difference (`DIFFERENCES`). `convention_problems`
+holds every convention the declared conventions give (`expected_conventions`, computed from them, not from the job)
+against the mirror, a missing or other value a problem.
+
 **The check** (`check`): the spec POSTed to the Studio's `/api/validate` (`STUDIO_URL`; that endpoint only), once for
 each `--log` given; any problem fails, and every field is listed with its value and its engine source.
 """
@@ -75,6 +83,17 @@ DIFFERENCES: tuple[tuple[str, str], ...] = (
                 "reads their dollars and their no-trade rule"),
     ("bankroll", "the engine's journey runs on the registered bankroll; the Studio's run is unconstrained and reports "
                  "the bankroll it needed"),
+    # Q-305b: the design's account conventions (Q-304) the Studio has no field for (rows `conventions.<key>`)
+    ("payout_timing", "Q-304 #12: the engine requests a payout 4-5 PM CT (`payout_timing` 4_to_5pm_ct, the request "
+                      "day not excluded); the Studio's replay runs the vendored path's default (a request after 5 PM "
+                      "CT, the next session the request day)"),
+    ("margin", "Q-304 #7: the evaluation's consistency allowance and pass need carry the margin m "
+               "(`combined_conventions.margin_class`); the Studio's consistency cap and need walk read 0.55 itself"),
+    ("placeable", "Q-304 #8: the engine places a need-cut target and a floor-cut level at whole ticks and scales the "
+                  "contracts to the cost floor (`combined_conventions.PlaceableRace`); the Studio's need walk closes "
+                  "at the need on its carried R grid, and its room cut is the vendored one"),
+    ("crumb_room", "Q-304 #9: a funded account whose room at a close is under one micro at the cost floor is closed "
+                   "out of room (`combined_conventions.crumb_class`); the Studio has no such close"),
 )
 
 
@@ -122,6 +141,7 @@ def design_job(cell_id: str, declaration: Path | str = DRAFT) -> tuple[dict[str,
     arguments by the engine's `survey_runner.job_args` with the combined runner's news keys, and the base job."""
     from extended import checkpoint_seeds as CKS
     from extended import combined_checkpoint as CK
+    from extended import combined_conventions as CC
     from extended import combined_floor as CFL
     from extended import combined_news as CN
     from extended import combined_space as CSP
@@ -134,11 +154,30 @@ def design_job(cell_id: str, declaration: Path | str = DRAFT) -> tuple[dict[str,
     design = {**dict(spec.raw["grid"]["fixed"]), **CSP.design_keys(cell)}
     # the base job's bankroll is no Studio field (the Studio's run is unconstrained, `DIFFERENCES`): not read
     base = RN.base_job(seed=int(CKS.issue(CKS.COIN_ROLE)), bankroll=math.inf)
+    # Q-304 #7 (merge with Q-305): the family's A3 `cap` at one trade a session, as `CombinedRunner.job` passes it
+    one = CSP.A3_CAP_ONE and design.get("A3") == CSP.A3_FIXED
     args, _, _ = RN.job_args(design, base, trades_per_day=1, phase_w=design.get(SP.PHASE_W_KEY),
                              dll=design.get(SP.DLL_KEY), funded_after=design.get(SP.FUNDED_AFTER_KEY),
-                             paid=design.get(SP.PAID_KEY))
+                             paid=design.get(SP.PAID_KEY), **({"a3_cap_one": True} if one else {}))
     args = CN.with_keys(args, rule=CN.NewsRule.load(CN.HOLD), m3=CFL.m3_spec(), cap=CN.SHARED_CAP)
+    # Q-305b: the design arms' account conventions, as `combined_engine.CombinedRunner.job` applies them after the news
+    # keys (`combined_conventions.apply` with the runner's `conventions`, `combined_conventions.declared()`)
+    args = CC.apply(args, design_conventions())
     return design, dict(args), base
+
+
+def design_conventions() -> Any:
+    """The conventions a design's job carries: `combined_engine.CombinedRunner.conventions`' own reading (read through
+    the runner's property on a bare instance -- no world, no bar)."""
+    from extended import combined_engine as CE
+
+    return CE.CombinedRunner.conventions.fget(_Bare())
+
+
+class _Bare:
+    """A stand-in carrying only what `CombinedRunner.conventions` reads (its cache slot)."""
+
+    _conventions = None
 
 
 def param_default(key: str) -> Any:
@@ -292,7 +331,97 @@ def build(folder: Path | str, *, log: str = "", declaration: Path | str = DRAFT)
         if on:
             problems.append(f"the engine runs {on}, which the Studio replays only from a log carrying each trade's "
                             "outcome and exit at several R (Q-305 #14's columns); this export carries none")
+    # Q-305b: the design's account conventions (Q-304), each read from the job: a Studio field where the Studio has
+    # one (seat_frees, room_cap, consistency_cap_exits, above), a row with its value beside the differences otherwise
+    for k, (v, src) in convention_rows(args).items():
+        rows.append({"field": f"conventions.{k}", "value": v, "source": src})
+    from extended import combined_floor as CFL
+
+    problems += convention_problems(Mirror(spec, rows), design_conventions(), m3_text(CFL.m3_spec()))
     return Mirror(spec, rows, [{"what": a, "why": b} for a, b in DIFFERENCES], problems)
+
+
+#: Q-305b: the conventions a design's job carries that are Studio fields (the spec's key, the same name)
+CONVENTION_SPEC_FIELDS = ("seat_frees", "room_cap", "consistency_cap_exits")
+#: Q-305b: the conventions with no Studio field (rows `conventions.<key>`, each named in `DIFFERENCES` where the
+#: Studio's replay differs)
+CONVENTION_ROWS = ("payout_timing", "margin", "m3", "crumb_room", "placeable", "min_target_ticks", "regime",
+                   "half_days", "scope")
+
+
+def m3_text(spec: Any) -> Any:
+    """M3's spec (`combined_news.M3Spec`) as plain words: its calendars and its minutes' sha256 (no minute shown)."""
+    import hashlib
+
+    if spec is None:
+        return None
+    mins = ",".join(str(int(x)) for x in getattr(spec, "minutes", ()))
+    return {"decided": "at routing (Q-304 #6)", "calendars": [str(c) for c in getattr(spec, "calendars", ())],
+            "minutes_sha256": hashlib.sha256(mins.encode()).hexdigest()}
+
+
+def convention_rows(args: Mapping[str, Any]) -> dict[str, tuple[Any, str]]:
+    """The conventions of a design's job with no Studio field (`CONVENTION_ROWS`), each (value, its engine source),
+    read from the job itself."""
+    from extended import combined_conventions as CC
+
+    conv = CC.check(args.get(CC.KEY))
+    path = args["path"]
+    if conv is None:
+        return {}
+    timing = path["payout_timing"] if "payout_timing" in path else path_default("payout_timing")
+    ccls, fcls = path.get("combine_account_cls"), path.get("funded_account_cls")
+    k = "job args[combined_conventions.KEY]"
+    return {"payout_timing": (timing, "job path['payout_timing'] (Q-304 #12)"),
+            "margin": (getattr(ccls, "Q304_MARGIN", None),
+                       "job path['combine_account_cls'].Q304_MARGIN (Q-304 #7, combined_conventions.margin_class)"),
+            "m3": (m3_text(args.get("m3")), "job args['m3'] (Q-304 #6: M3 decided at routing)"),
+            "crumb_room": (getattr(fcls, "Q304_CRUMB_ROOM", None),
+                           "job path['funded_account_cls'].Q304_CRUMB_ROOM (Q-304 #9, combined_conventions.crumb_class)"),
+            "placeable": (bool(conv.placeable), f"{k}.placeable (Q-304 #8)"),
+            "min_target_ticks": (int(conv.min_target_ticks), f"{k}.min_target_ticks (Q-304 #8's cost floor)"),
+            "regime": (bool(conv.regime), f"{k}.regime (Q-304 #13: carried by the log, h4_regime_scale)"),
+            "half_days": (bool(conv.half_days), f"{k}.half_days (Q-304 #11, held off: E-430)"),
+            "scope": (str(conv.scope), f"{k}.scope (E-429: the design's)")}
+
+
+def expected_conventions(conv: Any, m3: Any) -> dict[str, Any]:
+    """What the mirror must show of the conventions `conv` (`combined_conventions.Conventions`) with M3 `m3`
+    (`m3_text`), as `combined_engine.CombinedRunner.job` applies them: computed from the conventions, not the job."""
+    from extended import survey_runner as RN
+
+    reg = tuple(getattr(RN.registered_sizing(RN.micro_tick_value()), "room_cap", None) or ())
+    room = sorted({*reg, "combine", "funded"}) if conv.room_cap_funded else (sorted(reg) or None)
+    from extended import combined_space as CSP
+
+    return {"seat_frees": conv.seat_frees, "room_cap": room, "consistency_cap_exits": CSP.A3_FIXED == "cap",
+            "payout_timing": conv.payout_timing, "margin": float(conv.margin) if float(conv.margin) > 0 else None,
+            "m3": m3, "crumb_room": conv.crumb_room if conv.crumb else None, "placeable": bool(conv.placeable),
+            "min_target_ticks": int(conv.min_target_ticks), "regime": bool(conv.regime),
+            "half_days": bool(conv.half_days), "scope": str(conv.scope)}
+
+
+def convention_problems(m: Mirror, conv: Any, m3: Any) -> list[str]:
+    """Q-305b: every convention of the design's job (`expected_conventions`) against the mirror -- the spec's field
+    where the Studio has one, else the row `conventions.<key>` -- each missing or other value a problem."""
+    want = expected_conventions(conv, m3)
+    rows = {r["field"]: r["value"] for r in m.fields}
+    out = []
+    for k, v in want.items():
+        if k in CONVENTION_SPEC_FIELDS:
+            have, where = (m.spec[k], "spec") if k in m.spec else (None, "")
+            got = sorted(have) if k == "room_cap" and have is not None else have
+        else:
+            have = rows.get(f"conventions.{k}", _MISSING)
+            got, where = (None if have is _MISSING else have), ("row" if have is not _MISSING else "")
+        if not where:
+            out.append(f"the convention {k!r} of the design's job is not in the mirror")
+        elif not (got == v or (isinstance(v, float) and isinstance(got, float) and math.isclose(got, v))):
+            out.append(f"the convention {k!r}: the design's job {v!r}, the mirror's {got!r} ({where})")
+    return out
+
+
+_MISSING = object()
 
 
 def validate(spec: Mapping[str, Any], url: str = STUDIO_URL, timeout: float = STUDIO_TIMEOUT_S
@@ -339,4 +468,5 @@ def report(m: Mirror, checked: Mapping[str, Sequence[str]]) -> str:
 
 __all__ = ["TASK", "STUDIO_URL", "PARAM_DEFAULTS", "NEEDS_PER_R", "DIFFERENCES", "MirrorRefused", "Mirror",
            "export_cell", "carries_per_r", "design_job", "param_default", "path_default", "build", "validate", "check",
-           "report"]
+           "report", "design_conventions", "CONVENTION_SPEC_FIELDS", "CONVENTION_ROWS", "m3_text", "convention_rows",
+           "expected_conventions", "convention_problems"]

@@ -742,7 +742,9 @@ def _context(trigger: Any, cal: DC.Sources, hist: T.History, i: int,
         return ctx
     if not getattr(type(rule), "IS_NEWS_RULE", False):
         raise RouteRefused(f"REFUSED: the route's news windows carry a {type(rule).__name__}, not a news rule")
-    return rule.apply(ctx, windows=ctx.windows)
+    ctx = rule.apply(ctx, windows=ctx.windows)
+    half = getattr(news_windows, "half_day_context", None)   # Q-304 #11: a verified half-day (combined_conventions)
+    return ctx if half is None else half(ctx, trigger, cal, _date(hist.days[i]))
 
 
 def _plans(rt: Route, hist: T.History, st: Mapping[str, list[tuple[int | None, str]]]
@@ -801,18 +803,24 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
         own = (float(sl.w),)                                 # Q-203c: and at every phase's w, its own first
         if pw is not None:
             own = own + tuple(R for R in grid if R != float(sl.w))
+        admits = getattr(news_windows, "half_day_admits", None)   # Q-304 #11 (combined_conventions.HalfDayWindows)
         for (s, a, b), days in sorted(groups.items()):
             trig = sl.trigger(a, b)
             reads = trig.calendar_reads()
             for i in days:
                 if (reads, i) not in cache:
                     cache[(reads, i)] = _context(trig, cal, hist, i, news_windows)
+            # Q-304 #11: on a verified half-day a session ending after the early close less 15 minutes stays void
+            late = set() if admits is None else {i for i in days if not admits(_date(hist.days[i]), a, b)}
+            for i in late:
+                cache.setdefault((reads, i, "late"), dataclasses.replace(cache[(reads, i)], void=True))
             fee = float(fee_for_stop(int(s)))
             if not (math.isfinite(fee) and fee >= 0):
                 raise RouteRefused(f"REFUSED: the fee at stop {s} is {fee!r}")
             spec = DT.DesignSpec(f"{name}@{s}:{a}-{b}", Windowed(trig, a, b), sl.side_of(trig), int(s), T.JOURNEY,
                                  "journey", True, sl.entry_kind)
-            out = DT.build_trades(spec, hist, lambda i, r=reads: cache[(r, i)], day_kinds=day_kinds, rr_grid=own,
+            out = DT.build_trades(spec, hist, lambda i, r=reads, z=late: cache[(r, i, "late") if i in z else (r, i)],
+                                  day_kinds=day_kinds, rr_grid=own,
                                   fresh_rr=own[0], fee_micro_eq=fee, tick_value=tick_value,
                                   market_entry_ticks=market_entry_ticks, days=days, tick=tick)
             c["traded_days"] += len(days)
@@ -1184,6 +1192,13 @@ class AccountingDraw:
         object.__setattr__(self, "_events", events)      # Q-305 (#23a): the stand-asides, one row each, when kept
         from extended import survey_replay as SRP
 
+        if events is not None:                       # E-430: M3's routing-time stand-asides into the same rows
+            m = inner
+            while m is not None and not getattr(type(m), "IS_M3_DRAW", False):
+                m = getattr(m, "wrapped_draw", None) if hasattr(type(m), "wrapped_draw") else None
+            if m is not None:
+                m.m3_events = events
+
         inner = SRP.base_draw(inner)                 # Q-203b: A17's wrapper over the vendored draw admitted (the
         if type(inner).__name__ != "TierSizedDraw":  # wrapper itself is the one held, set above)
             refuse_pnl_reader(f"the vendored draw {type(inner).__name__}", rt_trades)
@@ -1267,6 +1282,9 @@ UNSIZED = "unsized_room"
 RACE_OVER = TB.RaceOver
 _SWAP_LOCK = threading.Lock()
 UNBOOKED_LAWS = ("missed", "day_end")
+#: Q-304 #8: an allowance no contract can carry at the floor (`combined_conventions`) -- booked nothing, so not `taken`;
+#: its count is written only where the log holds one, so no other job's accounting (or records digest) changes
+CONVENTION_LAWS = ("below_min",)
 
 
 def reconcile(tally: Mapping[str, int], log: Sequence[Mapping[str, Any]]) -> dict[str, int]:
@@ -1279,9 +1297,13 @@ def reconcile(tally: Mapping[str, int], log: Sequence[Mapping[str, Any]]) -> dic
         raise RouteRefused(f"REFUSED: the race logged {logged} trades, the accounting handed it {handed}: a record "
                            "the accounting never saw")
     out = {"handed_to_race": handed, "logged": logged, "day_ended": handed - logged,
-           "taken": sum(1 for r in log if r.get("law") not in UNBOOKED_LAWS)}
+           "taken": sum(1 for r in log if r.get("law") not in UNBOOKED_LAWS + CONVENTION_LAWS)}
     for law in UNBOOKED_LAWS:
         out[law] = sum(1 for r in log if r.get("law") == law)
+    for law in CONVENTION_LAWS:                          # Q-304 #8: present only where the conventions logged one
+        n = sum(1 for r in log if r.get("law") == law)
+        if n:
+            out[law] = n
     return out
 
 
@@ -1432,5 +1454,5 @@ __all__ = ["TASK", "FIRM", "LEVER_ROUTE", "ROUTE", "LIBRARY", "FIRM_PATH", "DROP
            "check_caps", "check_trail", "masked_problems", "own_rr", "check_taken_rr", "check_policy_reads",
            "TABLE_SOURCES", "FLIP_SOURCE", "COLLECT_SOURCE", "PNL_READERS", "own_ws", "pnl_channel_is_own",
            "refuse_pnl_reader", "AccountingDraw", "STAND_ASIDE_D272", "UNSIZED", "route_simulate", "RACE_OVER", "UNBOOKED_LAWS", "reconcile",
-           "PHASE_NAMES", "ACCOUNT_KINDS", "PhaseW", "phase_w_of", "carried_ws", "funded_start_balance",
+           "CONVENTION_LAWS", "PHASE_NAMES", "ACCOUNT_KINDS", "PhaseW", "phase_w_of", "carried_ws", "funded_start_balance",
            "probe_states", "PROBE_OFFSETS", "check_phase_rr"]

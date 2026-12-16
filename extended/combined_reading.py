@@ -281,13 +281,16 @@ def risk_shares(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     tolerance), other -- from each trade's `intended_risk`, `intended_capped_risk`, `realised_risk` and
     `risk_per_contract` (where a row lacks it, its realised risk over its contracts); a booked trade without them
     refuses. Beside: `share_intention_floor_cut`, the booked trades whose intention the floor cut by more than the
-    tolerance, whatever they realised."""
+    tolerance, whatever they realised. E-434: a trade Q-304 #8 scaled down to meet the need at the least target
+    (`survey_reading.need_scaled`; a flag on a trade not scaled refuses) is a declared need cut, not off-intention: set
+    apart from the classes and the booked count, counted beside (`need_scaled`, `share_need_scaled` of every booked
+    trade)."""
     from extended import survey_parts as SP
     from extended import survey_reading as RD
 
     tol = SP.REALISED_TOL + 1e-12
     n = {k: 0 for k in RISK_SHARES}
-    cut = 0
+    cut = apart = 0
     rows = _booked(rows)
     for r in rows:
         try:
@@ -296,6 +299,13 @@ def risk_shares(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             raise ReadingRefused(f"REFUSED (Q-297b item 18): a booked trade lacks its risks: {e}") from e
         if not (ask > 0 and cap > 0 and real >= 0):
             raise ReadingRefused(f"REFUSED (Q-297b item 18): a booked trade's risks {ask}, {cap}, {real}")
+        try:
+            scaled = RD.need_scaled(r)
+        except RD.ReadingRefused as e:
+            raise ReadingRefused(str(e)) from e
+        if scaled:                                         # E-434: a declared need cut, apart from the gate
+            apart += 1
+            continue
         rpc = r.get("risk_per_contract")
         try:
             whole = RD.whole_intention(cap, real / float(r["contracts"]) if rpc is None else rpc)
@@ -313,9 +323,11 @@ def risk_shares(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             n["room_cut"] += 1
         else:
             n["other"] += 1
-    tot = len(rows)
+    every = len(rows)
+    tot = every - apart
     return {"booked": tot, **{f"share_{k}": (n[k] / tot if tot else float("nan")) for k in RISK_SHARES},
-            "share_intention_floor_cut": (cut / tot if tot else float("nan"))}
+            "share_intention_floor_cut": (cut / tot if tot else float("nan")),
+            "need_scaled": apart, "share_need_scaled": (apart / every if every else float("nan"))}
 
 
 def best_day_counts(rows: Sequence[Mapping[str, Any]], *, profit_target: float, frac: float) -> dict[str, Any]:

@@ -156,7 +156,7 @@ PRIOR_RTH = (RTH_OPEN, W.slot(15, 0) - 1)
 RL3_SUBS = {("pd", "hi"): 0, ("pd", "lo"): 1, ("on", "hi"): 2, ("on", "lo"): 3, ("pdc", "lvl"): 4,
             ("rn100", "up"): 5, ("rn100", "dn"): 6}
 
-WINDOW_KINDS = ("news", "closed", "bls", "unscheduled")
+WINDOW_KINDS = ("news", "closed", "bls", "unscheduled", "early_close")   # Q-304 #11: a half-day's flat time
 #: windows after which an RL3 ticket is re-written (4.6); an unscheduled release cancels it for the day (4.7 (d))
 REWRITE_AFTER = ("news", "closed")
 
@@ -242,7 +242,9 @@ class History:
 class Window:
     """A window in slots: no fill on the bars stamped `first` .. `last` (inclusive). `kind`: 'news' (a verified release
     window), 'closed' (08:30-08:59), 'bls' (a report day to 07:35), 'unscheduled' (a release known only from its minute,
-    `first`). `source`: its provenance (the record key or calendar file)."""
+    `first`), 'early_close' (Q-304 #11: a verified half-day's early close less 15 minutes to the day's end -- added only
+    by `combined_conventions.HalfDayWindows`, on the combined family's design route). `source`: its provenance (the
+    record key or calendar file)."""
 
     first: int
     last: int
@@ -798,9 +800,13 @@ def post_window_fill(order: W.Order, o, h, l, c, *, tick: float = W.TICK, slip_t
 def rules_for(live: int, ctx: DayContext, base: W.Rules = JOURNEY) -> W.Rules:
     """The walk for an order going live at `live`: `base`, or -- when a window starts after `live` and before the
     base's end -- walked to that window's flatten index and closed there at the price (`flatten="close"`). Under the
-    hold rule (`ctx.hold`) always `base`: no window ends a walk."""
+    hold rule (`ctx.hold`) no news window ends a walk -- `base`, but where a half-day's `early_close` window (Q-304 #11)
+    starts after `live` and before the base's end: every position is flat by then, held rule or not."""
     if getattr(ctx, "hold", False):
-        return base
+        ec = next((w for w in ctx.all_windows() if w.kind == "early_close" and w.first > int(live)), None)
+        if ec is None or ec.flatten_index >= int(base.walk_end):
+            return base
+        return replace(base, name=f"{base.name}+{ec.kind}@{ec.first}", walk_end=ec.flatten_index, flatten="close")
     nxt = next((w for w in ctx.all_windows() if w.first > int(live)), None)
     if nxt is None or nxt.flatten_index >= int(base.walk_end):
         return base

@@ -181,7 +181,17 @@ def main(argv: list[str] | None = None) -> int:
                            f"*{CK.STAND_ASIDES_SUFFIX} lists the signals its accounts stood aside from, with the "
                            f"reason (never a trade). "
                            f"{SIGNALS}: one row a signal of the design, walked at w {list(CK.W_GRID)}.\n")
+    prep = RD.prepared(rn, sched)
+    regime = prep.args.get(CK.REGIME_KEY) is not None
+    conventions = prep.args.get(CK.Q304_KEY) is not None
+    if regime:                                                # Q-305b (E-430): the export under the regime scale
+        files["README.txt"] += ("Under Q-304's regime scale (#13) each trade's dollars a tick a contract are a micro's "
+                                "times its session's scale (h4_regime_scale, h4_contract_tick_value; each day set's "
+                                "regime_scale column): 'contracts' are the engine's reference contracts and every "
+                                "dollar is the engine's as booked; the Studio sizes from dollars_risked / contracts.\n")
     files[SIGNALS] = full.to_csv(index=False, lineterminator="\n")
+    files[CK.EXPORT_MANIFEST] = CK.export_manifest(rid, name, a.size, files, journeys, regime=regime,
+                                                   conventions=conventions)
     folder = SE.write_export(a.out, files)
     rows = [{"section": "reading", "measure": "refused", "key": "", "value": float(bool(reading.refused))}]
     comp = np.asarray(getattr(reading, "composite", np.zeros(0)), float).ravel()
@@ -199,6 +209,9 @@ def main(argv: list[str] | None = None) -> int:
               "coin_role": CKS.COIN_ROLE, "draw_role": CKS.DRAW_ROLE, "w_grid": list(CK.W_GRID),
               "full_year_sessions": CK.FULL_YEAR_SESSIONS, "per_r_grid": list(CK.W_GRID),
               "stand_asides": [int(len(j["stand_asides"])) for j in journeys],
+              "regime_scale": {"on": regime, "column": "h4_regime_scale" if conventions else None,
+                               "journeys_trade_scale_min_max": [j.get("regime_scale") for j in journeys]},
+              "q304_conventions": conventions, "export_manifest": CK.EXPORT_MANIFEST,
               "refused": reading.refused, "starts": len(starts), "seeds": list(prot.seeds),
               "journeys": [{k: j[k] for k in ("start", "start_date", "seed_index")} for j in journeys],
               "studio_folder": str(folder)}
