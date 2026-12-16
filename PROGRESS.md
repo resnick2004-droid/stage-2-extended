@@ -358,3 +358,5 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-16: E-433: Q-304 merged (the engine fixes, paired with the re-read baselines; identity at 4 paths and the path-triggered slow tier pass on the merge); Q-305b and Q-306b dispatched. E-434: #8's need-scaled trades set apart beside the realised-risk gate.
 - 2026-12-16: E-435: Q-306b merged (the state solve reads Q-304's regime scale; its identity path unscaled); the B-I identities' full run holds run.lock (q304-bi).
 - 2026-12-16: E-436: Q-305b merged (the export under the regime scale in the Studio's native form, the mirror on the real job, the audit on Q-304's fields).
+- 2026-12-16: E-437: Q-306c dispatched (the stop-width dial as a run option; a signal list per setting for B); the dial's coordinates confirmed.
+- 2026-12-16: E-438: the B-I identities hold on the merged engine (q304-bi at 4791a65); the state solve's identity holds on master (q306b-ssid at 0740ed0).
