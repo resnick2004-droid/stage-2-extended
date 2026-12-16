@@ -63,6 +63,14 @@ engine's reference contracts (whole, at or under its cap), its dollars as booked
 export's manifest `EXPORT_MANIFEST`). (2) **#8's notes** as the race logged them (`G_whole`, `L_whole`, `room_placed`,
 `need_asked`, `need_kind`, `contracts_asked`, `need_scaled`, `min_target_corner`; `with_q304`), and #8's `below_min`
 (no trade) a stand-aside of its own.
+
+**Q-306c (E-437): the signal list alone, per stop-width dial setting.** `signals_only` is `signal_table` at an empty
+grid -- `SIGNAL_COLUMNS` only, each slot's trades walked at its own w alone -- written by the script's `--signals-only`
+mode with `signals_manifest`'s JSON beside it (the commit, the cell, the dial setting, the span, the file's sha256). The
+rows never read the cell's S2, S3, A14 or rotation setting: the route the table is cut from is the base's slots (their
+windows, S1's stops at the dial setting, `combined_base.DIAL_COORDS`), the side rules, the news rule and M3; a cell
+changes only the w a trade is walked at (S2), which no row reads. The file is the state solve's input
+(`state_solve_inputs.read_signals`: its allowlist never parses `side`).
 """
 from __future__ import annotations
 
@@ -271,6 +279,51 @@ def signal_table(runner: Any, schedule: Mapping[str, Any], grid: Sequence[float]
         rows.append(row)
     cols = list(SIGNAL_COLUMNS) + [f"{p}_w{x:g}" for x in grid for p in ("result", "exit_ct", "r_net")]
     return pd.DataFrame(rows, columns=cols)
+
+
+# ------------------------------------------------------------------------------------------------ Q-306c: signals only
+
+#: Q-306c: the signals-only mode's JSON beside the signals file
+SIGNALS_MANIFEST = "signals_manifest.json"
+
+
+def signals_only(runner: Any, schedule: Mapping[str, Any]) -> pd.DataFrame:
+    """Q-306c: the per-signal table's `SIGNAL_COLUMNS` alone -- `signal_table` at an empty grid, so each slot's trades
+    are walked at its own w only (the route's table needs one walk; no other w, no journey, no export). A trade's
+    existence, its alert, fill, side and stop never read the w (`design_trades.build_trades`: the offers, the admission,
+    the fill, the OCO and the volatility drop come before the walk), so the rows are the full table's row for row.
+    Every date refused from 2024-01-02 on."""
+    out = signal_table(runner, schedule, grid=())
+    if list(out.columns) != list(SIGNAL_COLUMNS):
+        raise CheckpointRefused(f"REFUSED (Q-306c): the signals-only columns are {list(out.columns)}")
+    check_dates(out["date"].astype(str), "the signal list")
+    return out
+
+
+def signals_text(table: pd.DataFrame) -> str:
+    """The signals file's text, as the full run writes `signals.csv` (`to_csv`, no index, LF), its `SIGNAL_COLUMNS`."""
+    return table[list(SIGNAL_COLUMNS)].to_csv(index=False, lineterminator="\n")
+
+
+def signals_manifest(text: str, *, commit: str | None, clean_problem: str | None, cell_id: str, dial: int,
+                     coord: float, base_sha256: str, map_sha256: str, last: str, file: str = "signals.csv") -> str:
+    """Q-306c: the JSON beside the signals-only file: the commit (and why the checkout is not a clean run, or None),
+    the cell, the dial setting and its coordinate, the base's and the map's sha256, the rows' span (first and last
+    date; `--last` beside) and the file's sha256 (of its LF text: equal to `state_solve_inputs.sha256_file`'s
+    line-ending-free hash)."""
+    import hashlib
+    import io
+    import json
+
+    df = pd.read_csv(io.StringIO(text), usecols=["date"], dtype={"date": str})
+    days = sorted(str(d)[:10] for d in df["date"])
+    check_dates(days, "the signal list")
+    man = {"task": "Q-306c", "commit": commit, "clean_run_problem": clean_problem, "cell": str(cell_id),
+           "dial_setting": int(dial), "dial_coordinate": float(coord), "base_sha256": str(base_sha256),
+           "map_sha256": str(map_sha256), "rows": len(days), "span_first": days[0] if days else None,
+           "span_last": days[-1] if days else None, "last": str(last), "columns": list(SIGNAL_COLUMNS),
+           "file": str(file), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    return json.dumps(man, indent=1) + "\n"
 
 
 # ------------------------------------------------------------------------------------------------ the journeys
@@ -694,4 +747,4 @@ __all__ = ["TASK", "W_GRID", "SEARCH_LAST", "HELD_OUT_FIRST", "N_JOURNEYS", "SIZ
            "check_export_names", "FULL_YEAR_SESSIONS", "STAND_ASIDE_COLUMNS", "STAND_ASIDES_SUFFIX",
            "RACE_STAND_ASIDES", "EXIT_KIND", "full_year", "Widened", "widened", "per_r_outcomes", "with_per_r",
            "stand_aside_rows", "Q304_NOTES", "Q304_KEY", "scale_map", "with_q304", "EXPORT_MANIFEST",
-           "export_manifest"]
+           "export_manifest", "SIGNALS_MANIFEST", "signals_only", "signals_text", "signals_manifest"]

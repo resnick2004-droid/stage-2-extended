@@ -120,8 +120,9 @@ YEAR = 252
 #: (`scripts/h4_rebaseline.py` `run_h4_b`: role `h4b_coins`, part H4-B) -- and only there (`identity_arm`)
 IDENTITY_COIN_ROLE = "h4b_coins"
 #: the job keys B-I3 runs without (the draft's section 1: "the registered keys, M3 and the election off"; A17's state
-#: rule, which no registered job carries, refused alike)
-IDENTITY_OFF_KEYS = ("dll_election", "news_rule", "m3", "state_sizing", "q304_conventions", "regime_scale")
+#: rule, which no registered job carries, refused alike; Q-306c: the stop-width dial's key, `combined_base.DIAL_KEY`)
+IDENTITY_OFF_KEYS = ("dll_election", "news_rule", "m3", "state_sizing", "q304_conventions", "regime_scale",
+                     "stop_dial")
 #: Q-297b item 7: M3's stand-asides on a path and in a major-news report (`combined_news.M3_COUNT`, held equal)
 M3_COUNT = "m3_stood_aside"
 #: the prepared designs kept between `table_keys`, `design_run` and the real path's thunk (most recent first)

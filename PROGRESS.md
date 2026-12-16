@@ -360,3 +360,5 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-16: E-436: Q-305b merged (the export under the regime scale in the Studio's native form, the mirror on the real job, the audit on Q-304's fields).
 - 2026-12-16: E-437: Q-306c dispatched (the stop-width dial as a run option; a signal list per setting for B); the dial's coordinates confirmed.
 - 2026-12-16: E-438: the B-I identities hold on the merged engine (q304-bi at 4791a65); the state solve's identity holds on master (q306b-ssid at 0740ed0).
+- 2026-12-16: E-439: Q-306c merged (the stop-width dial as a run option; a signal list per setting); next under run.lock the two signal passes, then B.
+- 2026-12-16: E-440: the state solve's inputs built at both dial settings under the regime scale (B and the K = 12 check's rungs), collected, their sha256s in the config; C0 next.

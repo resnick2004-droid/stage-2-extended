@@ -1,0 +1,98 @@
+{
+  "columns": [
+    "dial_setting",
+    "rung",
+    "stop_ticks",
+    "tick_scale",
+    "share",
+    "R",
+    "availability",
+    "contracts_cap_tier",
+    "cost_per_contract_cents"
+  ],
+  "description": "Q-306 B: the state solve's rungs (K quantile rungs of the takeable signals' stops at Q-304's regime scale, E-433), availability per R and cost a micro per tier, per dial setting; no direction, no walked result, no outcome read",
+  "exploratory": false,
+  "git_commit": "88f34477c20f5a9cd82548fb2258eb3412b904ec",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "K": 6,
+    "band_ticks": [
+      45.0,
+      3000.0
+    ],
+    "coordinates": {
+      "1": "3/6",
+      "2": "6/6"
+    },
+    "decision": "E-422",
+    "files": {
+      "config": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q306-b\\config\\state_solve_v1.yaml",
+      "map": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q306-b\\results\\combined_resolution_map.csv",
+      "signals_1": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\signals-out\\dial1\\signals.csv",
+      "signals_2": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\signals-out\\dial2\\signals.csv",
+      "stop_reference": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q306-b\\results\\combined_stop_reference.csv",
+      "supply_probe": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q306-b\\results\\q300_band45\\q300_supply_probe.csv"
+    },
+    "line": 0.05,
+    "normaliser": "extended.combined_conventions:regime_scale",
+    "regime_check": {
+      "days_compared": 1034,
+      "days_differ": 0,
+      "days_other_only": 0,
+      "days_used_only": 0,
+      "max_rel_gap": 0.0,
+      "source": "stop_reference",
+      "supply_days": {
+        "dropped": [],
+        "file": 1034,
+        "signals_dropped": {
+          "1": 0,
+          "2": 0
+        },
+        "used": 1034,
+        "world": 1034
+      }
+    },
+    "regime_reference": [
+      "2023-10-02",
+      "2023-12-29"
+    ],
+    "regime_sessions": [
+      "evening",
+      "asia",
+      "london",
+      "ny"
+    ],
+    "regime_source": "combined_conventions.world_scale",
+    "regime_window": 20,
+    "sha256": {
+      "config": "9567a3a5d6d7512d5109b491cfd1ee477d42c8eccba9d3329b3339af2848ec09",
+      "map": "c045c16d0352bf0f5322e2dba8a0c0aa2828a78dd5999c42eb4137d20b3ddf2b",
+      "signals_1": "bdec28bb1a51c37380f0a67a31a43d437f00fe59e691dd25438c1c5d393f584c",
+      "signals_2": "9f912598f956238854374fd8234e6fafe8b56f3cec60f24b942344764c86721b",
+      "stop_reference": "d5f35d856acac9cfd57e0ffa29dc7269878c0d5e28393d6642053d694320c55a",
+      "supply_probe": "47e558d06fff06626c93dd2fd39d2c258267a9942429f1723889c9708090b7ce"
+    },
+    "span_first": "2020-01-02",
+    "span_last": "2023-12-29",
+    "supply_cap": 5,
+    "task": "Q-306"
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q306-b",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q306-b"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "state_solve_inputs.csv",
+  "rows": 240,
+  "script": "scripts/state_solve_inputs.py",
+  "seed": null,
+  "sha256": "a29501f6e7a8313b276553391112ac05ceb776d2ef5724670a55d271ff5c43b4",
+  "timestamp": "2026-12-16T21:27:13+00:00",
+  "variant_count": null
+}

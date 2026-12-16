@@ -99,9 +99,9 @@ costs:
 
 inputs:
   file: results/state_solve_inputs.csv
-  sha256: ""                 # blank until B runs (the lead fills it under a decision row before C runs)
+  sha256: "ba29d33c2f4379841f6d50527beab509a132a01dde0fd557c1d6f50fdda5d06b"   # E-440: B (clean run q306-b at 88f3447); (the lead fills it under a decision row before C runs)
   check_k12_file: results/state_solve_inputs_k12.csv   # the K = 12 check's rungs (`state_solve_inputs.py --k12`)
-  check_k12_sha256: ""       # blank until that file is written (the lead fills it before `--check k12` runs)
+  check_k12_sha256: "097267c43b6d1379365de56fa8f5b1b4862a649b1988b576ccc1fd1d5c8a2a73"   # E-440: clean run q306-b-k12 at 88f3447; (the lead fills it before `--check k12` runs)
   columns: [dial_setting, rung, stop_ticks, tick_scale, share, R, availability, contracts_cap_tier, cost_per_contract_cents]
   map: results/combined_resolution_map.csv
   stop_reference: results/combined_stop_reference.csv
