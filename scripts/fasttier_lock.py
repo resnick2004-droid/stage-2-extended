@@ -38,11 +38,17 @@ pytest through `run`, which:
    rules. A ticket with neither mark (a tree without Q-207, which orders by arrival alone) keeps its arrival place
    against every ticket, so a mixed set of trees never sees two heads of the line;
 3. **takes over a stale holder**, saying so: its pid is not running (a hook that crashed or was killed), or its record
-   is older than 2 hours (a hung run, or a reused pid), or the file has been unreadable for over a minute (a hook killed
+   has not been refreshed for 2 hours (a hung run, or a reused pid; a live run refreshes it, item 5), or the file has been unreadable for over a minute (a hook killed
    between creating and writing it). A takeover is serialised by a short-lived guard file and removes the lock only if
    it is still the very record judged stale, so two waiters cannot both take it and a fresh holder is never removed;
 4. **waits, holding the lock, until free physical memory is at least 1.5 GB**, with the same polling; while it waits
-   it refreshes its record (`updated`), so a waiting holder is never mistaken for a hung one;
+   it refreshes its record (`updated`), so a waiting holder is never mistaken for a hung one. **While the command runs**
+   (Q-308, the commit-speed alarm: a serial tier takes about 2.5 h, longer than STALE_AFTER) a heartbeat thread in the
+   wrapper refreshes `updated` every POLL_S and stops when the command exits, so a live run is never taken over as
+   stale. The heartbeat also stops once the run's age (from the record's `start`) passes RUN_MAX (6 h), the hung-run
+   backstop: the record then ages and a hung run is taken over STALE_AFTER later. A reused pid is still caught: a dead
+   wrapper writes no heartbeat. A beat is written under the takeover's guard file, after checking the token, so it can
+   never race a takeover into removing a live holder or into re-creating a lock that was just taken over;
 5. **runs the command** with the token in `S2X_FASTTIER_TOKEN` (a commit made from inside the fast tier re-enters
    under the lock it already holds instead of waiting on itself), and returns its exit code; with `S2X_FASTTIER_TEE`
    set (the hook sets it, Q-161) the command's output is also copied into that file, and the command is killed if
@@ -70,6 +76,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -85,6 +92,7 @@ POLL_S = 30                      # poll a held lock / short memory every 30 s
 PRINT_EVERY_S = 60               # one line a minute while waiting
 TIMEOUT_S = 3 * 3600             # the whole wait, lock and memory, at most 3 hours
 STALE_AFTER = timedelta(hours=2)  # a holder whose record is older than this is taken over
+RUN_MAX = timedelta(hours=6)     # Q-308: a running command's heartbeat stops at this age (from the record's `start`)
 MIN_FREE_GB = 1.5                # free physical memory before pytest starts
 UNREADABLE_GRACE_S = 60          # an empty or garbled lock younger than this may be a write in flight
 GUARD_GRACE_S = 60               # a takeover guard older than this was left by a crash
@@ -691,6 +699,59 @@ def refresh(path: Path, holder: Holder, phase: str) -> bool:
     return True
 
 
+def heartbeat_once(path: Path, holder: Holder, phase: str = "fast-tier") -> str:
+    """Q-308: one beat of a running command's heartbeat. Under the takeover's guard file (so a takeover and a beat are
+    serialised: a beat never writes into a record a takeover is removing, nor re-creates a removed lock), refresh
+    `updated` if the lock is still this holder's and the run is younger than RUN_MAX. Returns "beat", "busy" (the guard
+    is held; try again next poll), "lost" (not this holder's any more) or "expired" (older than RUN_MAX: no more beats)."""
+    guard = Path(str(path) + ".takeover")
+    if not try_create(guard, {"pid": os.getpid(), "token": "guard", "start": now().isoformat()}):
+        return "busy"
+    try:
+        rec = _parse(_read_raw(path) or "")
+        if rec is None or rec.get("token") != holder.token:
+            return "lost"
+        t0 = parse_time(rec.get("start"))
+        if t0 is None or now() - t0 > RUN_MAX:
+            return "expired"
+        if not refresh(path, holder, phase):
+            return "lost"
+        return "beat"
+    finally:
+        _unlink(guard)
+
+
+class Heartbeat:
+    """Q-308: beats `heartbeat_once` every `interval_s` on a daemon thread until `stop()` (the command has exited) or
+    until a beat reports "lost" or "expired". `stop()` joins the thread, so no write follows it."""
+
+    def __init__(self, path: Path, holder: Holder, interval_s: float = POLL_S, phase: str = "fast-tier"):
+        self.path, self.holder, self.interval_s, self.phase = path, holder, interval_s, phase
+        self.beats = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="fasttier-heartbeat", daemon=True)
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.interval_s):
+            try:
+                what = heartbeat_once(self.path, self.holder, self.phase)
+            except OSError:
+                continue
+            if what == "beat":
+                self.beats += 1
+            elif what in ("lost", "expired"):
+                return
+
+    def start(self) -> "Heartbeat":
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join()
+
+
 def release(path: Path, holder: Holder) -> None:
     """Remove the lock if, and only if, it is still this holder's."""
     rec = _parse(_read_raw(path) or "")
@@ -748,7 +809,8 @@ def _subprocess_runner(cmd: list[str], env: dict, tee: str | None = None) -> int
 def run(cmd: list[str], lock: Path, tree: str, min_free_gb: float = MIN_FREE_GB, timeout_s: float = TIMEOUT_S,
         poll_s: float = POLL_S, free_gb: Callable = available_gb, sleep: Sleep = time.sleep,
         monotonic: Clock = time.monotonic, runner: Callable[[list[str], dict], int] = _subprocess_runner,
-        env: dict | None = None, max_slots: int | None = None, reserve_gb: float | None = None) -> int:
+        env: dict | None = None, max_slots: int | None = None, reserve_gb: float | None = None,
+        heartbeat_s: float | None = None) -> int:
     """Run `cmd` in a slot of the lock, after the memory wait; its exit code. Raises WaitTimeout / LockLost.
 
     `S2X_FASTTIER_TEE` in the environment names a file the command's output is copied into (Q-161); it is removed from
@@ -778,7 +840,11 @@ def run(cmd: list[str], lock: Path, tree: str, min_free_gb: float = MIN_FREE_GB,
         _say(f"fast-tier lock taken ({sp}; slot {holder.record.get('slot', 0) + 1} of {n_slots}; "
              f"{'memory unknown' if gb is None else f'{gb:.1f} GB free'})")
         env[ENV_TOKEN] = holder.token
-        return _run(cmd, env)
+        hb = Heartbeat(sp, holder, poll_s if heartbeat_s is None else heartbeat_s).start()
+        try:
+            return _run(cmd, env)
+        finally:
+            hb.stop()                                     # no write after the command exits
     finally:
         release(sp, holder)
 
