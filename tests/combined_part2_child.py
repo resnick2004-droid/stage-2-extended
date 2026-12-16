@@ -385,9 +385,15 @@ def wiring() -> dict:
     nw = rn.world.news_windows
     from extended import combined_conventions as CC   # Q-304 #11: the rule's windows under the verified half-days
 
-    inner = nw.inner if isinstance(nw, CC.HalfDayWindows) else None
+    # E-429: #11 held off for both arms (`half_days` false), so the world reads the rule's windows bare; with it on,
+    # wrapped by the verified half-days
+    if rn.conventions.half_days:
+        inner = nw.inner if isinstance(nw, CC.HalfDayWindows) else None
+    else:
+        inner = None if isinstance(nw, CC.HalfDayWindows) else nw
     if not (isinstance(inner, CN.DayWindows) and inner.news_rule is rule and nw.news_rule is rule):
-        problems.append(f"the runner's world reads {type(nw).__name__}, not the rule's windows under the half-days")
+        problems.append(f"the runner's world reads {type(nw).__name__}, not the rule's windows (half-days "
+                        f"{rn.conventions.half_days})")
     other = CN.M3Spec(tuple(m3.minutes[1:]), m3.calendars)          # planted: M3 off the floor's calendar
     if _refused(lambda: _runner(w, rule, other)) is None:
         problems.append("M3 on another calendar than the floor's is not refused")

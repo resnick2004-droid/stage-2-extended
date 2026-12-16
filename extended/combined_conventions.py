@@ -1,12 +1,27 @@
-"""Q-304 (E-422 (4); the operator's review of the second checkpoint exports, items #7-#13 and #18): **the combined
-family's account and evaluation conventions**, each on the design arms only, each declared in the draft
-(`prereg/DRAFT_F-XX_combined_survey.md`, section 3's "The account conventions"); the baselines keep their registered
-conventions (no baseline job carries `KEY`, and nothing of the baselines, the pre-gate or the B-I identities imports
-this module: `tests/test_combined_conventions.py`'s grep guard).
+"""Q-304 (E-422 (4); the operator's review of the second checkpoint exports, items #7-#13 and #18; fix round 1, the
+lead's ruling E-429): **the combined family's account and evaluation conventions**, each declared in the draft
+(`prereg/DRAFT_F-XX_combined_survey.md`, section 3's "The account conventions"), split in two (E-429, the objective's
+"same convention", CHARTER section 2: a firm or market convention on the design arms alone is a false-pass channel):
+
+* **(A) the mechanics** (`MECHANICS`) -- what the firm, the exchange or the platform does: M3 decided at routing (#6),
+  the whole-tick placement of a target or a floor-cut level (#8's placement, not its contract scaling), the crumb
+  closed at the close (#9), the seat (#10), the half-days (#11), the 4-5 PM CT request (#12), the regime scale (#13).
+  They apply to the designs **and** to the re-read baselines (naive coin, P-14, P-15, P-16 and their elected
+  variants as the survey re-reads them), paired on the same coin keys: `mechanics_job` puts a baseline job under
+  `Conventions.mechanics()` (the switch `BASELINE_CONVENTIONS` = "mechanics", read by `combined_engine.EngineReader`),
+  and the reader refuses a baseline whose mechanics differ from the designs' (`baseline_problems`).
+* **(B) the design's policy** (`POLICY`) -- how a design chooses to trade: #7's margin under the consistency cap, #8's
+  cost-floor contract scaling, #18's room cap on every phase. Design-only, the design's fixed values; a baseline keeps
+  its registered policy (E-422 (a): P-16 unchanged as a policy).
+
+The B-I identities stay at the registered convention, every convention off: the registered baselines' modules, the
+pre-gate and the identities name nothing of this module (`tests/test_combined_conventions.py`'s grep guard) and the
+identities' door refuses both job keys (`survey_reading.IDENTITY_OFF_KEYS`).
 
     from extended import combined_conventions as CC
     conv = CC.declared()                          # the family's values: the margin, the cost floor, the switches
     args = CC.apply(job.args, conv)               # a design job's arguments under them (the job's KEY says so)
+    bjob = CC.mechanics_job(baseline_job, conv, CC.world_scale(world))   # a re-read baseline's: the mechanics alone
 
 **#7, the consistency cap with a margin.** A3 is `cap` (`combined_space.A3_FIXED`): one trade an account a session
 (the operator's rule, E-372 (5); `survey_runner.policy_for` under a per-phase w) with the evaluation's D-313 cap on
@@ -24,7 +39,9 @@ lifted only above 0.55 x) is the firm's, unchanged. Each call tells the account'
 / d) -- is placed at whole ticks: **rounded up** for a pass need (the need met exactly or exceeded by under one tick of
 the position), **rounded down** for the consistency allowance (so the cap is never crossed by the rounding; the
 draft's interpretation, stated). A cut target under the cost floor (`min_target_ticks`, the Combine row's
-`cost_drag_floor_ticks`, `lever_space.one_band()`'s lower edge) takes **fewer contracts** -- the most, down from the
+`cost_drag_floor_ticks`, `lever_space.one_band()`'s lower edge) takes **fewer contracts** (the design's policy; a
+baseline's race, scope `mechanics`, places the whole-tick target at its registered count and trades nothing where that
+target is under one tick, `below_min`) -- the most, down from the
 sized count, whose cut target is at least the floor -- so the need is still met; it never skips the need: a pass need
 that no count reaches at the floor takes one contract at the floor (the need then exceeded by more than a tick, the
 declared corner); an allowance that one contract cannot carry at the floor is no trade (`below_min`). The loss barrier
@@ -43,7 +60,12 @@ signal it cannot fund. Counted on the path (`FUNDED_OUT_OF_ROOM`).
 `xfa_seat_frees_at` is not verified (`levers_terms.NEVER_LOADED`, U-3; the lead's Q-307 verifies it), so the switch is
 the lead's to set before the pin.
 
-**#11, holiday half-days keep their early sessions** (`HalfDayWindows`, on the design world's route only). A search-year
+**#11, holiday half-days keep their early sessions** (`HalfDayWindows`), **built and held off for both arms**
+(`Conventions.half_days` False, E-429): the re-read baselines' registered tables hold no row on an early close (P-14
+walks the A1 days, P-15 and P-16 coin the A1 days, `combined_additions` keeps early closes out for designs and
+baselines alike), so admitting a design's half-day sessions would trade the designs on days the baselines cannot --
+the pairing E-429 forbids; the baselines' half-day rows are a generator item of their own (the lead's). The rule as
+built: A search-year
 date of `config/calendar_early_closes.csv` of kind holiday or early_close whose source records the bar store's last bar
 "(as scheduled)" is a verified half-day (the lead's ruling on Q-307: Topstep's article 13350348 states the 15-minute
 rule with a 2026 table only, so the exchange's schedule as the store confirms it stands for the date's close). On one,
@@ -60,14 +82,16 @@ is the request day; the next session counts toward the next cycle (`FundedAccoun
 any phase. The evaluation's low-room action is the state solve's (Q-306); here the evaluation side is the constraint
 only (D-313's cut, unchanged). `survey_runner.check_sizing` admits this variant only on a job carrying `KEY`.
 
-**#13, regime normalisation** (`regime_scale`, `scale_prepared`), **built and held off** (`Conventions.regime` False):
-s_d = the reference level / day d's level, the level the median of the route's trail measure (`survey_route.trailing`,
-the S1 sessions the route's slots read) pooled over the 20 trading days ending at d (each T(d') from days before d'
-only, so nothing after d's open is read), the reference the same pooled median over 2023-10-02 to 2023-12-29; sizing,
-the caps and the per-micro costs act on risk_per_contract x s_d (the blocks' `risk_per_contract`, the facts'
-`tick_value`), the walk and the coin in real ticks. Applied to the design arms only it would compare design-normalised
-designs with baseline-registered baselines, against the draft's "each baseline runs under the design's convention ...
-the same fill and cost mechanics" (section 1) -- the brief's STOP condition: the lead rules before it is switched on.
+**#13, regime normalisation** (`regime_scale`, `world_scale`, `scale_prepared`, `mechanics_job`), **on for the designs
+and the re-read baselines together** (E-429; `Conventions.regime` True): s_d = the reference level / day d's level,
+the level the median of the route's trail measure (`survey_route.trailing`) pooled over the 20 trading days ending at
+d (each T(d') from days before d' only, so nothing after d's open is read), the reference the same pooled median over
+2023-10-02 to 2023-12-29. One world scale serves every arm (`world_scale`: all four S1 sessions pooled, so a design's
+and a baseline's day carry the same s_d whatever slots each reads -- the build's interpretation). Sizing, the caps and
+the per-micro costs act on risk_per_contract x s_d (the blocks' `risk_per_contract`, the facts' `tick_value`), the walk
+and the coin in real ticks (no coin key moves: the dates, the blocks' days and the facts' keys are the same). The
+dollar thresholds a micro is read against -- D-318's declared least risk a micro, #9's crumb room, A17's stop in
+ticks -- are read at the session's scale (`PlaceableRace.q304_session`, `q304_scale_for`; `StateSizedDraw.scale_days`).
 
 Nothing here reads a bar, a result file or an outcome; nothing draws randomness.
 """
@@ -98,6 +122,25 @@ REF_FIRST, REF_LAST = "2023-10-02", "2023-12-29"
 LAST_READ = "2023-12-29"
 #: #13: the trailing sessions the level's median pools
 LEVEL_SESSIONS = 20
+#: #13: the job's key carrying the regime scale (`survey_replay.REGIME_KEY`, held equal by a test)
+REGIME_KEY = "regime_scale"
+#: #13: on a synthetic world only (the tests' toy, which holds no reference quarter), the reference is the pooled
+#: median over its last this many sessions; a real world always reads the reference quarter
+SYNTHETIC_REF_SESSIONS = 60
+#: E-429 (the lead's split): the scopes a job's conventions take -- a design's (mechanics and the design's policy) or a
+#: re-read baseline's (the mechanics alone)
+SCOPES = ("design", "mechanics")
+#: E-429 (A): the mechanics -- what the firm, the exchange or the platform does -- each on the designs and the re-read
+#: baselines alike, paired (`mechanics_key`): M3 at routing (#6, the job's `m3`), the whole-tick placement (#8's
+#: `placeable`), the crumb's end (#9), the seat (#10), the half-days (#11), the request window (#12), the regime scale
+#: (#13), and the cost floor and a micro's dollars a tick they are read at
+MECHANICS = ("min_target_ticks", "tick_value", "seat_frees", "payout_timing", "placeable", "crumb", "half_days",
+             "regime")
+#: E-429 (B): the design's policy -- how a design chooses to trade -- on the designs only: #7's margin, #8's cost-floor
+#: contract scaling (the design scope's race), #18's room cap on every phase
+POLICY = ("margin", "room_cap_funded", "scope")
+#: E-429: the re-read baselines' conventions (`combined_engine.EngineReader`'s switch)
+BASELINE_CONVENTIONS = "mechanics"
 #: #9: the path's count of funded accounts ended out of room
 FUNDED_OUT_OF_ROOM = "funded_out_of_room"
 EPS = 1e-9
@@ -106,7 +149,8 @@ TOL = 1e-9
 TEXT = ("the combined family's account conventions (Q-304, the draft's section 3): the consistency cap's margin "
         f"{MARGIN:g} (#7), whole-tick placeable levels and the cost-floor minimum target (#8), a crumb funded account "
         "ended at the close (#9), the seat freed by the declared switch (#10), payout requests 4-5 PM CT (#12), the "
-        "room cap on every phase (#18); the regime scale held off (#13)")
+        "room cap on every phase (#18), the regime scale (#13); the half-days held off (#11); the mechanics on the "
+        "re-read baselines too (E-429)")
 
 
 class ConventionRefused(ValueError):
@@ -128,8 +172,9 @@ class Conventions:
     room_cap_funded: bool = True
     placeable: bool = True
     crumb: bool = True
-    half_days: bool = True
-    regime: bool = False
+    half_days: bool = False
+    regime: bool = True
+    scope: str = SCOPES[0]
     IS_CONVENTIONS = True
 
     def __post_init__(self) -> None:
@@ -139,24 +184,41 @@ class Conventions:
             raise ConventionRefused(f"REFUSED: seat_frees is one of {SEAT_FREES}, got {self.seat_frees!r}")
         if self.payout_timing != PAYOUT_TIMING:
             raise ConventionRefused(f"REFUSED: the family's payout timing is {PAYOUT_TIMING!r}")
-        if self.regime:
-            raise ConventionRefused("REFUSED (#13): the regime scale is held off until the lead rules on its pairing "
-                                    "with the baselines (the draft's section 1)")
+        if self.scope not in SCOPES:
+            raise ConventionRefused(f"REFUSED: the conventions' scope is one of {SCOPES}, got {self.scope!r}")
+        if self.scope == "mechanics" and (float(self.margin) != 0.0 or self.room_cap_funded):
+            raise ConventionRefused("REFUSED (E-429): a baseline's conventions are the mechanics alone -- no margin "
+                                    "(#7) and no room cap on every phase (#18), the design's policy")
+        if self.regime and not self.placeable:
+            raise ConventionRefused("REFUSED (#13): the regime scale is read on the placeable race (its out-of-room "
+                                    "threshold and the crumb at the day's scale)")
         if int(self.min_target_ticks) < 1 or not float(self.tick_value) > 0:
             raise ConventionRefused("REFUSED: the cost floor is a positive whole tick count, a micro's tick positive")
 
     @property
     def crumb_room(self) -> float:
-        """#9: one micro's dollars at the cost floor."""
+        """#9: one micro's dollars at the cost floor (at the reference level; the day's scale on it under #13)."""
         return float(self.min_target_ticks) * float(self.tick_value)
 
-    def place(self, race: Any) -> Any:
+    def mechanics(self) -> "Conventions":
+        """E-429 (A): these conventions' mechanics alone -- a re-read baseline's: the design's policy off (no margin,
+        no room cap on every phase, the race placing whole ticks without the cost-floor scaling)."""
+        return dataclasses.replace(self, margin=0.0, room_cap_funded=False, scope="mechanics")
+
+    def mechanics_key(self) -> tuple:
+        """The mechanics' values (`MECHANICS`), equal on a design and its re-read baselines (`pairing_problems`)."""
+        return tuple((k, getattr(self, k)) for k in MECHANICS)
+
+    def place(self, race: Any, scale: Any = None) -> Any:
         """`survey_replay.replay`'s hook: the account's race -- built through the race's one door
         (`three_way_baseline.RaceOver`, which `survey_route.route_simulate` swaps for its accounted door) -- made
-        #8's `PlaceableRace` in place (its class, its own state); unchanged when #8 is off."""
+        #8's `PlaceableRace` in place (its class, its own state), with the window's regime scale (#13) where the job
+        carries one; unchanged when #8 is off."""
         if not self.placeable:
+            if scale is not None:
+                raise ConventionRefused("REFUSED (#13): the regime scale is read on the placeable race")
             return race
-        return PlaceableRace.adopt(race, self)
+        return PlaceableRace.adopt(race, self, scale)
 
     def sizing_ok(self, sizing: Any, registered: Any) -> bool:
         """`survey_runner.check_sizing`'s one admitted variant (#18): the registered sizing with its room cap on the
@@ -250,7 +312,9 @@ def crumb_class(base: type, room: float) -> type:
     def trade_day(self: Any, rules: Any, policy: Any, cap: float, rel_day: int, calendar_day: int, *a: Any,
                   **k: Any) -> Any:
         out = base.trade_day(self, rules, policy, cap, rel_day, calendar_day, *a, **k)
-        if not self.closed and self.ended_on is None and float(self.B) - float(self.F) < room - EPS:
+        at = getattr(getattr(self, "draw", None), "q304_scale_for", None)   # #13: the next session's scale
+        s = 1.0 if at is None else float(at(int(rel_day) + 1))
+        if not self.closed and self.ended_on is None and float(self.B) - float(self.F) < room * s - EPS:
             self.close_abandoned(int(calendar_day))   # closed by the trader, as the policy's abandon closes one (D-329)
             self.q304_out_of_room = True
             mark = getattr(type(getattr(self, "draw", None)), "mark_out_of_room", None)
@@ -277,8 +341,9 @@ def room_capped_sizing(sizing: Any) -> Any:
 
 
 def apply(args: Mapping[str, Any], conv: Conventions) -> dict[str, Any]:
-    """A design job's arguments under the conventions: the protocol's `seat_frees`, the path's `payout_timing`, the
-    Combine class with #7's margin, the funded class with #9's end, the sizing with #18's room cap, and `KEY`."""
+    """A job's arguments under the conventions: the protocol's `seat_frees`, the path's `payout_timing`, the funded
+    class with #9's end, and `KEY`; on a design's (scope `design`) also the Combine class with #7's margin and the
+    sizing with #18's room cap. The regime scale (#13) is the prepared job's (`scale_prepared`, `mechanics_job`)."""
     from extended import use_vendored_stage2
 
     use_vendored_stage2()
@@ -293,7 +358,9 @@ def apply(args: Mapping[str, Any], conv: Conventions) -> dict[str, Any]:
     if conv.room_cap_funded:
         draws["sizing"] = room_capped_sizing(draws["sizing"])
     path["payout_timing"] = conv.payout_timing
-    path["combine_account_cls"] = margin_class(path.get("combine_account_cls") or CombineAccount, float(conv.margin))
+    if float(conv.margin) > 0:                           # #7, the design's policy (E-429 (B)): a baseline's none
+        path["combine_account_cls"] = margin_class(path.get("combine_account_cls") or CombineAccount,
+                                                   float(conv.margin))
     if conv.crumb:
         path["funded_account_cls"] = crumb_class(path.get("funded_account_cls") or FundedAccount, conv.crumb_room)
     return {**dict(args), "draws": draws, "path": path, KEY: conv}
@@ -333,15 +400,19 @@ class PlaceableRace(TB.RaceOver):
     TAKES_NEED_KIND = True
 
     def __init__(self, inner: Any, unit: Any, lane: int, outcome: str, log: Any, counts: Any, book: Any = None, *,
-                 conv: Conventions):
+                 conv: Conventions, scale: Any = None):
         super().__init__(inner, unit, lane, outcome, log, counts, book)
-        self._own(conv)
+        self._own(conv, scale)
 
-    def _own(self, conv: Conventions) -> None:
+    def _own(self, conv: Conventions, scale: Any = None) -> None:
         object.__setattr__(self, "_conv", check(conv))
         object.__setattr__(self, "_kind", None)
         object.__setattr__(self, "q304_oor", False)  # never `out_of_room`: D-318's method name
         object.__setattr__(self, "_notes", {})
+        if scale is not None and not conv.regime:
+            raise ConventionRefused("REFUSED (#13): a regime scale on conventions with the regime off")
+        object.__setattr__(self, "_scale", None if scale is None else np.asarray(scale, dtype=float))
+        object.__setattr__(self, "_session_s", None)
 
     def _note(self, h: int, j: int, room: float, info: dict, out: float) -> None:
         """The race's log row with #8's notes beside (what moved, and from what); its `room` the account's room as
@@ -353,15 +424,58 @@ class PlaceableRace(TB.RaceOver):
         super()._note(h, j, room, {**info, **notes}, out)
 
     @classmethod
-    def adopt(cls, race: Any, conv: Conventions) -> "PlaceableRace":
+    def adopt(cls, race: Any, conv: Conventions, scale: Any = None) -> "PlaceableRace":
         """A race the door built (exactly the race's class, `three_way_baseline.RaceOver` as captured when this class
-        was made), made this class in place -- its wrapped draw, unit, lane, log, book and state untouched."""
+        was made), made this class in place -- its wrapped draw, unit, lane, log, book and state untouched; `scale`
+        the window's regime scale (#13), one a block day of the window, or None."""
         base = cls.__mro__[1]
         if type(race) is not base:
             raise ConventionRefused(f"REFUSED (#8): the door built a {type(race).__name__}, not the race {base.__name__}")
         object.__setattr__(race, "__class__", cls)
-        race._own(conv)
+        race._own(conv, scale)
         return race
+
+    # -- #13: the day's scale, read where a dollar figure meets the room
+
+    def _block_of(self, rel_day: int) -> int | None:
+        """The window's block day an account's session `rel_day` reads (the vendored draw's own mapping, as A17's
+        `_index` reads it); the nearest earlier block day where that session has none; None before the first."""
+        b = _base(object.__getattribute__(self, "_inner"))
+        t = int(rel_day) if b.relative_days else int(b.start_day) + 1 + int(rel_day)
+        while t >= 0:
+            h = int(b.table.historical_day(t))
+            if h >= 0:
+                return h
+            t -= 1
+        return None
+
+    def q304_scale_for(self, rel_day: int) -> float:
+        """#13: the regime scale of the account's session `rel_day` (1 without a scale)."""
+        sc = object.__getattribute__(self, "_scale")
+        if sc is None:
+            return 1.0
+        h = self._block_of(rel_day)
+        return float(sc[0]) if h is None else float(sc[min(int(h), len(sc) - 1)])
+
+    def q304_session(self, rel_day: int) -> None:
+        """`levers_path`'s call before D-318's out-of-room check: the session that check is for (#13)."""
+        object.__setattr__(self, "_session_s", self.q304_scale_for(rel_day))
+
+    def out_of_room(self, balance: float, floor: float) -> bool:
+        """D-318's out-of-room test (the vendored draw's) with its threshold -- the declared causal least risk a micro
+        (`survey_replay.causal_offered`) -- at the session's regime scale (#13): the least micro costs that many times
+        more where the day's level is below the reference. Without a scale, the wrapped draw's own test."""
+        inner = object.__getattribute__(self, "_inner")
+        if object.__getattribute__(self, "_scale") is None:
+            return inner.out_of_room(balance, floor)
+        s = object.__getattribute__(self, "_session_s")
+        if s is None:
+            raise ConventionRefused("REFUSED (#13): the out-of-room test read before its session (q304_session)")
+        object.__setattr__(self, "_session_s", None)
+        b = _base(inner)
+        if not b.rule.room_capped(b.kind) or b._rpc is None:
+            return False
+        return float(balance) - float(floor) + 1e-9 < float(b._min_offered_rpc(b._rr)) * float(s)
 
     def need_kind(self, kind: str | None) -> None:
         object.__setattr__(self, "_kind", kind)
@@ -410,7 +524,19 @@ class PlaceableRace(TB.RaceOver):
             need = float(need)
             d, e, xt, _xs = costs(n)
             x = (need + e + xt) / d
-            if x < G_full - TOL:                                       # the need cuts the target
+            if x < G_full - TOL and conv.scope == "mechanics":       # E-429 (A): a baseline's, placed whole
+                G_pick = whole_target(x, kind)
+                if G_pick < 1:                                         # no whole tick: the platform places none
+                    notes.update(need_asked=need, need_kind=kind)
+                    info = {"law": "below_min", "kind": f.kinds.get(float(R)), "R": float(R), "G": float("nan"),
+                            "need": need, **notes}
+                    super()._note(h, j, room, info, math.nan)
+                    return math.nan, info
+                notes.update(need_asked=need, need_kind=kind)
+                lt["need_asked"], lt["need_kind"] = need, kind
+                lt["need"] = float(G_pick) * d - e - xt
+                notes["G_whole"] = int(G_pick)
+            elif x < G_full - TOL:                                     # the need cuts the target
                 floor_t = int(conv.min_target_ticks)
                 reach: dict[int, int] = {}                             # count -> its whole cut target, need reachable
                 for m in range(n, 0, -1):
@@ -694,18 +820,149 @@ def scale_facts(facts: Mapping[tuple[int, int], Any], scale: Sequence[float]) ->
             for k, f in facts.items()}
 
 
-def scale_prepared(prep: Any, scale: Sequence[float]) -> Any:
-    """#13 on a prepared design job (`survey_runner.Prepared`): the blocks and facts scaled, the scale on the job's
-    arguments (`regime_scale`). Refused under A17 (its stop in ticks is read from the risk a micro); nothing calls this
-    while the convention is held off (`Conventions.regime`), the lead's ruling first."""
-    s = np.asarray(scale, float)
-    if prep.args.get("state_sizing") is not None:
-        raise ConventionRefused("REFUSED (#13): A17's state rule reads each stop in ticks from the risk a micro; under "
-                                "the scale it would read the scaled dollars -- not wired while #13 is held off")
-    if s.shape != (len(prep.blocks),) or not np.all(np.isfinite(s) & (s > 0)):
+def world_scale(world: Any, *, reference: float | None = None) -> dict[str, float]:
+    """#13 on a world (E-429: one scale for the designs and the re-read baselines alike, so both arms read the same
+    dollars a day): {date: s_d} over the world's history, the level the pooled median of the route's trail measure
+    (`survey_route.trailing`, pooled over every session of `s1_range.SESSIONS`) over the `LEVEL_SESSIONS`
+    trading days ending at d, the reference the same over the reference quarter. A synthetic world (the tests' toy,
+    no reference quarter) reads its last `SYNTHETIC_REF_SESSIONS` sessions instead; a real one never does."""
+    from extended import s1_range as S1R
+    from extended import survey_route as SR
+
+    hist = world.hist
+    days = [str(d)[:10] for d in hist.days]
+    trail = SR.trailing(hist, day_kinds=world.day_kinds, cal=world.cal)
+    sessions = tuple(S1R.SESSIONS)
+    if reference is None and not any(REF_FIRST <= d <= REF_LAST for d in days):
+        if not getattr(world, "synthetic", False):
+            raise ConventionRefused(f"REFUSED (#13): a real world's history holds the reference quarter {REF_FIRST} "
+                                    f"to {REF_LAST}")
+        X = pooled(trail, sessions)[-SYNTHETIC_REF_SESSIONS:].ravel()
+        X = X[np.isfinite(X)]
+        if not X.size:
+            raise ConventionRefused("REFUSED (#13): the synthetic world's last sessions hold no trail measure")
+        reference = float(np.median(X))
+    s = regime_scale(trail, sessions, days, reference=reference)
+    return {d: float(v) for d, v in zip(days, s)}
+
+
+def scale_for(dates: Sequence[Any], by_date: Mapping[str, float]) -> np.ndarray:
+    """The scale of each of `dates` (a job's block days), refused where one is not in the world's history."""
+    ds = _check_days(dates)
+    missing = [d for d in ds if d not in by_date]
+    if missing:
+        raise ConventionRefused(f"REFUSED (#13): no scale for {len(missing)} block days (first {missing[0]})")
+    return np.asarray([by_date[d] for d in ds], dtype=float)
+
+
+def _scaled_args(args: Mapping[str, Any], s: np.ndarray) -> dict[str, Any]:
+    conv = check(args.get(KEY))
+    if conv is None or not conv.regime:
+        raise ConventionRefused("REFUSED (#13): the scale goes on a job carrying the conventions with the regime on")
+    if args.get(REGIME_KEY) is not None:
+        raise ConventionRefused("REFUSED (#13): the job is scaled already")
+    if not (s.ndim == 1 and np.all(np.isfinite(s) & (s > 0))):
         raise ConventionRefused("REFUSED (#13): one positive scale a block day")
-    args = {**dict(prep.args), "regime_scale": s}
+    return {**dict(args), REGIME_KEY: s}
+
+
+def scale_prepared(prep: Any, by_date: Mapping[str, float]) -> Any:
+    """#13 on a prepared design job (`survey_runner.Prepared`): its blocks' risk a micro and its facts' dollars a tick
+    times each day's scale (`world_scale`), the scale on the job's arguments (`REGIME_KEY`: the race reads it for the
+    out-of-room threshold and the crumb, A17 for its stop in ticks, `survey_replay.regime_window`)."""
+    s = scale_for(prep.dates, by_date)
+    if len(s) != len(prep.blocks):
+        raise ConventionRefused("REFUSED (#13): one scale a block day")
+    args = _scaled_args(prep.args, s)
     return dataclasses.replace(prep, blocks=scale_blocks(prep.blocks, s), facts=scale_facts(prep.facts, s), args=args)
+
+
+def mechanics_job(job: Any, conv: Conventions, by_date: Mapping[str, float] | None = None) -> Any:
+    """E-429 (A): a re-read baseline's job (`survey_reading.BaselineJob`, as `combined_baselines.survey_jobs` builds
+    it) under the design's mechanics -- `apply` with `conv.mechanics()` (its registered policy kept: no margin, no room
+    cap on every phase, no cost-floor scaling), and under #13 its blocks and facts at the same world scale as the
+    designs' (`by_date`). Its name, dates, blocks' days and facts' keys are the job's own (the coin's keys unchanged)."""
+    mech = check(conv).mechanics()
+    if mech.half_days:
+        raise ConventionRefused("REFUSED (#11, E-429): the re-read baselines' tables hold no early-close row: the "
+                                "half-days stay off for both arms until the baselines' own half-day rows are built")
+    args = apply(job.args, mech)
+    blocks, facts = job.blocks, job.facts
+    if mech.regime:
+        if by_date is None:
+            raise ConventionRefused("REFUSED (#13): the regime scale is on: the world's scale is required")
+        s = scale_for(job.dates, by_date)
+        if len(s) != len(blocks):
+            raise ConventionRefused("REFUSED (#13): one scale a block day")
+        args = _scaled_args(args, s)
+        blocks, facts = scale_blocks(blocks, s), scale_facts(facts, s)
+    return dataclasses.replace(job, args=args, blocks=blocks, facts=facts)
+
+
+def mechanics_of(args: Mapping[str, Any]) -> dict[str, Any]:
+    """What a job's arguments carry of the mechanics (E-429 (A)), read from the arguments themselves: the conventions'
+    mechanics, M3's spec (#6), the seat switch (#10), the request window (#12), the funded class's crumb room (#9)
+    and whether the regime scale is on (#13)."""
+    conv = check(args.get(KEY))
+    fcls = args["path"].get("funded_account_cls")
+    proto = args["draws"]["protocol"]
+    return {"conventions": None if conv is None else conv.mechanics_key(),
+            "m3": args.get("m3"),
+            "seat_frees": dict(getattr(proto, "params", None) or {}).get("seat_frees"),
+            "payout_timing": args["path"].get("payout_timing"),
+            "crumb_room": getattr(fcls, "Q304_CRUMB_ROOM", None),
+            "regime": args.get(REGIME_KEY) is not None}
+
+
+def expected_mechanics(conv: Conventions, m3: Any) -> dict[str, Any]:
+    """`mechanics_of` as a design job of the runner carrying `conv` and `m3` reads (`combined_engine.CombinedRunner.job`:
+    `apply`, and the prepared job's scale under #13) -- what every re-read baseline must read too."""
+    c = check(conv)
+    return {"conventions": c.mechanics_key(), "m3": m3, "seat_frees": c.seat_frees, "payout_timing": c.payout_timing,
+            "crumb_room": c.crumb_room if c.crumb else None, "regime": bool(c.regime)}
+
+
+def baseline_problems(conv: Conventions, m3: Any, args: Mapping[str, Any], dates: Sequence[Any],
+                      by_date: Mapping[str, float] | None) -> list[str]:
+    """E-429: a re-read baseline's job against the designs' mechanics (`expected_mechanics`), the design's policy
+    absent from it, and under #13 its scale the world's on each of its days. Empty: paired."""
+    want, got = expected_mechanics(conv, m3), mechanics_of(args)
+    out = [f"mechanic {k}: the designs' {want[k]!r}, the baseline's {got[k]!r}" for k in want
+           if not (want[k] is got[k] or want[k] == got[k])]
+    cb = check(args.get(KEY))
+    if cb is not None and (cb.scope != "mechanics" or float(cb.margin) != 0.0 or cb.room_cap_funded):
+        out.append("the baseline carries the design's policy (E-429 (B))")
+    if getattr(args["path"].get("combine_account_cls"), "Q304_MARGIN", None) is not None:
+        out.append("the baseline's evaluation carries the margin (#7, the design's policy)")
+    sc = args.get(REGIME_KEY)
+    if sc is not None:
+        if by_date is None:
+            out.append("the baseline is scaled, the designs are not")
+        elif not np.allclose(np.asarray(sc, float), scale_for(dates, by_date), rtol=0.0, atol=TOL):
+            out.append("the baseline's regime scale is not the world's")
+    return out
+
+
+def pairing_problems(design_args: Mapping[str, Any], baseline_args: Mapping[str, Any], *,
+                     design_dates: Sequence[Any] = (), baseline_dates: Sequence[Any] = ()) -> list[str]:
+    """E-429: a design's job and a re-read baseline's carry the same mechanics (`mechanics_of`), and under #13 the
+    same scale on every day both read; the design's policy (`POLICY`) is never on the baseline's. Empty: paired."""
+    a, b = mechanics_of(design_args), mechanics_of(baseline_args)
+    out = [f"mechanic {k}: the design's {a[k]!r}, the baseline's {b[k]!r}" for k in a if a[k] != b[k]
+           and not (k == "m3" and a[k] is b[k])]
+    cb = check(baseline_args.get(KEY))
+    if cb is not None and (cb.scope != "mechanics" or float(cb.margin) != 0.0 or cb.room_cap_funded):
+        out.append("the baseline carries the design's policy (E-429 (B))")
+    if getattr(baseline_args["path"].get("combine_account_cls"), "Q304_MARGIN", None) is not None:
+        out.append("the baseline's evaluation carries the margin (#7, the design's policy)")
+    sa, sb = design_args.get(REGIME_KEY), baseline_args.get(REGIME_KEY)
+    if sa is not None and sb is not None and design_dates and baseline_dates:
+        da = {str(d)[:10]: float(v) for d, v in zip(design_dates, sa)}
+        db = {str(d)[:10]: float(v) for d, v in zip(baseline_dates, sb)}
+        off = [d for d in set(da) & set(db) if abs(da[d] - db[d]) > TOL]
+        if off:
+            out.append(f"the regime scale differs on {len(off)} days (first {sorted(off)[0]})")
+    return out
 
 
 __all__ = ["TASK", "KEY", "TEXT", "MARGIN", "SEAT_FREES", "PAYOUT_TIMING", "REF_FIRST", "REF_LAST", "LAST_READ",
@@ -713,4 +970,7 @@ __all__ = ["TASK", "KEY", "TEXT", "MARGIN", "SEAT_FREES", "PAYOUT_TIMING", "REF_
            "margin_class", "crumb_class", "room_capped_sizing", "apply", "declared_sizing_ok", "whole_target",
            "PlaceableRace", "races_out_of_room", "publish_out_of_room", "pooled", "day_levels", "reference_level",
            "regime_scale", "scale_blocks", "scale_facts", "scale_prepared", "HALF_DAY_KINDS", "HALF_DAY_VERIFIED",
-           "EARLY_CLOSE_LEAD", "HALF_DAY_VOIDS", "verified_half_days", "HalfDayWindows", "half_day_windows"]
+           "EARLY_CLOSE_LEAD", "HALF_DAY_VOIDS", "verified_half_days", "HalfDayWindows", "half_day_windows",
+           "REGIME_KEY", "SYNTHETIC_REF_SESSIONS", "SCOPES", "MECHANICS", "POLICY", "BASELINE_CONVENTIONS",
+           "world_scale", "scale_for", "mechanics_job", "mechanics_of", "pairing_problems", "expected_mechanics",
+           "baseline_problems"]

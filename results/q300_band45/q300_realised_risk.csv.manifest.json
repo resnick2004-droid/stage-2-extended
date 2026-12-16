@@ -1,0 +1,112 @@
+{
+  "columns": [
+    "section",
+    "session",
+    "coordinate",
+    "k",
+    "phase",
+    "level",
+    "measure",
+    "unit",
+    "value"
+  ],
+  "description": "Q-300 item 2 (exploratory): realised dollars at risk per session, phase and coordinate under the registered sizing, day-weighted over the days with a stop; P-16's registered funded opening beside",
+  "exploratory": true,
+  "git_commit": "1e7b20a01902ecee117324ed8ab47306b7ed7504",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "band_sha256": "b7557a2d1bea447f19a54325a865692b11ace966c2222d69fbc2168740bbb227",
+    "band_source": "vendor/stage2/results/stop_band.csv",
+    "caps": {
+      "band_hi_ticks": 3000,
+      "band_lo_ticks": 45,
+      "cap_ticks": 4000,
+      "floor_ticks": 45
+    },
+    "coordinates": [
+      "0/6",
+      "1/6",
+      "2/6",
+      "3/6",
+      "4/6",
+      "5/6",
+      "6/6"
+    ],
+    "days": 1034,
+    "declared_coordinate": "3/6",
+    "map": "C:/Users/resni/AppData/Local/stage2-extended-runs/q300-fill-b45/results/combined_resolution_map.csv",
+    "map_sha256": "acd621f92e60f3df7d3144b483c4eaa0a32b67e14fe78b81035f25ea1a7b187c",
+    "sizing": {
+      "combine_room": 2000.0,
+      "p16_opening": 2000.0,
+      "p16_stop_ticks": 150,
+      "rule": {
+        "combine_limit_micros": 50,
+        "fee_schedule": [
+          1.22,
+          3.78
+        ],
+        "headroom_frac": 1.0,
+        "ladder_minis": [
+          2,
+          3,
+          5
+        ],
+        "ladder_source": "funded_scaling_plan (article 8284223, read 2026-10-03)",
+        "ladder_thresholds": [
+          0.0,
+          1500.0,
+          2000.0
+        ],
+        "micros_per_mini": 10,
+        "mode": "current_tier",
+        "room_cap": [
+          "combine"
+        ],
+        "stand_aside": {
+          "combine": {
+            "floor_risk_per_contract": 22.5,
+            "min_risk_share": 0.0
+          },
+          "funded": {
+            "floor_risk_per_contract": 22.5,
+            "min_risk_share": 0.0
+          }
+        }
+      },
+      "s3_levels": [
+        1000.0,
+        1500.0,
+        2000.0
+      ],
+      "s4_after": 250.0,
+      "s4_opening": 2000.0,
+      "s4_opening_rr": 3.0,
+      "tick_value": 0.5
+    },
+    "span": [
+      "2020-01-02",
+      "2023-12-29"
+    ],
+    "stops": "C:/Users/resni/AppData/Local/stage2-extended-runs/q300-fill-b45/results/combined_stop_reference.csv",
+    "stops_sha256": "b26aeeac4bd87f12a81e34c66d9587148d5cef50807485fe2c706d316fa3838a",
+    "task": "Q-300"
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q300-fill-b45",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q300-fill-b45"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "q300_realised_risk.csv",
+  "rows": 2112,
+  "script": "scripts/q300_fill.py",
+  "seed": null,
+  "sha256": "d6e61dea74a75593c5a4df00ad3e579f10ba3a01bf4c7cbe3b797419301f5fb8",
+  "timestamp": "2026-12-15T14:34:48+00:00",
+  "variant_count": null
+}

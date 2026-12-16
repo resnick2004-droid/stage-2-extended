@@ -10,7 +10,10 @@ line last.
     python tests/combined_conventions_child.py journey   # #8, #9, #18 on the toy journey, against a planted run
     python tests/combined_conventions_child.py seat      # #10: same evening against the declared fallback
     python tests/combined_conventions_child.py halfday   # #11: a synthetic early close on the toy route
-    python tests/combined_conventions_child.py regime    # #13: the scale's own checks (held off)
+    python tests/combined_conventions_child.py regime    # #13: the scale's own checks
+    python tests/combined_conventions_child.py mechanics # E-429: the baselines' mechanics, the policy the design's
+    python tests/combined_conventions_child.py scaled    # #13 on the toy journey: sizing, fee, out of room, A17
+    python tests/combined_conventions_child.py paired    # E-429 on the combined runner: designs and baselines paired
 
 Every check has its control: the planted run, the other switch, or the stand-in without the change. No randomness is
 drawn here but the toy journey's, on the tests' own coin role (`survey_runner_child.coin_seed`).
@@ -47,6 +50,12 @@ from extended import triggers as T  # noqa: E402
 from extended import walker as W  # noqa: E402
 
 PHASES = {"evaluation": 1.5, "funded_open": 3.0, "funded_after": 1.0}
+
+
+def _decl(**over):
+    """The declared conventions with the regime scale off unless named (the sections that run a job unscaled; #13's
+    own sections scale their jobs)."""
+    return CC.declared(**{"regime": False, **over})
 LANES = (0, 1, 2, 3)
 TOL = 1e-6
 
@@ -253,7 +262,7 @@ def accounts() -> dict:
     from propedge.contract.payout_timing import REQUEST_4_TO_5PM
 
     problems: list[str] = []
-    conv = CC.declared()
+    conv = _decl()
     rules = RC.base().rules
     pol = NS(trades_per_day=1, stop_day_on_win=False, stop_day_on_loss=False, payout_path="standard",
              payout_frac=1.0, keep_balance=0.0)
@@ -290,7 +299,7 @@ def accounts() -> dict:
     gate = {}
     for name, sizing, args in (("registered", reg, None), ("variant_bare", var, None),
                                ("variant_conv", var, {CC.KEY: conv}),
-                               ("variant_off", var, {CC.KEY: CC.declared(room_cap_funded=False)}),
+                               ("variant_off", var, {CC.KEY: _decl(room_cap_funded=False)}),
                                ("other_conv", dataclasses.replace(var, headroom_frac=0.5), {CC.KEY: conv})):
         try:
             RN.check_sizing(sizing, tv, args)
@@ -343,13 +352,13 @@ def _whole(x) -> bool:
 
 def journey() -> dict:
     problems: list[str] = []
-    conv = CC.declared()
+    conv = _decl()
     prep_on = Q282.prep_of(_job(conv))
     start = RC.window(prep_on)[0]
     on = _sim(prep_on)
     # the planted runs: #9's and #18's (no crumb's end, no funded room cap); #8's (placeable off)
-    planted = _sim(Q282.prep_of(_job(CC.declared(crumb=False, room_cap_funded=False))))
-    unplaced = _sim(Q282.prep_of(_job(CC.declared(placeable=False))))
+    planted = _sim(Q282.prep_of(_job(_decl(crumb=False, room_cap_funded=False))))
+    unplaced = _sim(Q282.prep_of(_job(_decl(placeable=False))))
     rows, logs = _rows(on), _logs(on)
     prows, plogs = _rows(planted), _logs(planted)
     ulogs = _logs(unplaced)
@@ -438,7 +447,7 @@ def seat() -> dict:
     problems: list[str] = []
     out = {}
     for sw in CC.SEAT_FREES:
-        prep = Q282.prep_of(_job(CC.declared(seat_frees=sw), A6=1))
+        prep = Q282.prep_of(_job(_decl(seat_frees=sw), A6=1))
         if prep.args["draws"]["protocol"].params.get("seat_frees") != sw:
             problems.append(f"{sw}: the protocol carries {prep.args['draws']['protocol'].params}")
         rec = _sim(prep)
@@ -461,7 +470,7 @@ def seat() -> dict:
     if out["next_session"]["same_evening"] != 0:
         problems.append(f"next_session (the fallback): a seat freed the same evening {out}")
     try:
-        CC.declared(seat_frees="tomorrow")
+        _decl(seat_frees="tomorrow")
         problems.append("an undeclared seat switch was not refused")
     except CC.ConventionRefused:
         pass
@@ -630,7 +639,7 @@ def regime() -> dict:
     refused = {}
     for name, fn in (("late_day", lambda: CC.regime_scale(trail, ["ny"], days + ["2024-01-02"])),
                      ("no_reference", lambda: CC.reference_level(trail, ["ny"], days[:20])),
-                     ("switched_on", lambda: CC.declared(regime=True))):
+                     ("regime_unplaced", lambda: CC.declared(placeable=False))):
         try:
             fn()
             refused[name] = False
@@ -642,8 +651,295 @@ def regime() -> dict:
                                                                   "risk": [before.realised_risk, after.realised_risk]}}
 
 
+# ------------------------------------------------------------------------------------------------ E-429: the split
+
+
+def _rdc():
+    import survey_reading_child as RDC
+
+    return RDC
+
+
+def mechanics() -> dict:
+    """E-429 (A)/(B): a baseline's conventions are the design's mechanics alone (the same `mechanics_key`, the policy
+    off); the baseline-scope race places whole ticks without the cost floor's contract scaling (the design scope's
+    control scales); `mechanics_job` changes a toy baseline's job in the mechanics' keys only, its dates, blocks' days
+    and facts' keys (the coin's) unchanged, and under #13 scales its blocks and facts by the world's day scale;
+    `baseline_problems` passes it and catches each planted unpaired job."""
+    from extended import combined_baselines as CB
+
+    problems: list[str] = []
+    d = _decl()
+    m = d.mechanics()
+    if m.mechanics_key() != d.mechanics_key() or (m.margin, m.room_cap_funded, m.scope) != (0.0, False, "mechanics"):
+        problems.append(f"mechanics(): {m}")
+    refused = {}
+    for name, fn in (("mechanics_with_margin", lambda: dataclasses.replace(m, margin=0.005)),
+                     ("mechanics_with_room_cap", lambda: dataclasses.replace(m, room_cap_funded=True)),
+                     ("unknown_scope", lambda: dataclasses.replace(d, scope="baseline"))):
+        try:
+            fn()
+            refused[name] = False
+        except CC.ConventionRefused:
+            refused[name] = True
+    if not all(refused.values()):
+        problems.append(f"not refused: {refused}")
+    # the race: the baseline scope against the design scope on the same toy job
+    jm, jd = _job(m), _job(d)
+    reg_sizing = _job(None).args["draws"]["sizing"]
+    if getattr(jm.args["path"].get("combine_account_cls"), "Q304_MARGIN", None) is not None \
+            or jm.args["draws"]["sizing"] != reg_sizing or jd.args["draws"]["sizing"] == reg_sizing:
+        problems.append("the mechanics' job carries the margin or the funded room cap (or the design's lacks it)")
+    lm, ld = _logs(_sim(Q282.prep_of(jm))), _logs(_sim(Q282.prep_of(jd)))
+    cut = [e for e in lm if e.get("G_whole") is not None]
+    frac = [e for e in cut if not _whole(e["G"]) or int(round(e["G"])) != int(e["G_whole"])]
+    scaled = [e for e in lm if e.get("need_scaled") or e.get("min_target_corner")]
+    under = [e for e in cut if int(e["G_whole"]) < m.min_target_ticks]
+    unmet = [e for e in cut if e.get("need_kind") != "consistency"
+             and not (-TOL <= float(e["need"]) - float(e["need_asked"]) < float(e["d"]) - TOL)]
+    l_whole = [e for e in lm if e.get("L_whole") is not None]
+    d_scaled = [e for e in ld if e.get("need_scaled")]
+    if frac or scaled or unmet:
+        problems.append(f"the baseline scope's race: fractional {len(frac)}, scaled {len(scaled)}, unmet {len(unmet)}")
+    if not (cut and under and l_whole):
+        problems.append(f"the baseline scope met no cut ({len(cut)}), no cut under the floor ({len(under)}) or no "
+                        f"floor-cut level ({len(l_whole)}): its checks have no case")
+    if not d_scaled:
+        problems.append("the design scope's control scaled no contracts")
+    # mechanics_job on a toy re-read baseline
+    RDC = _rdc()
+    w = RDC.world()
+    job = w.baselines["p14"]
+    jb = CC.mechanics_job(job, d)
+    diff = set(CB.job_diff(job.args, jb.args))
+    allowed = {"path.payout_timing", "path.funded_account_cls", "draws.protocol.params.seat_frees"}
+    other = sorted(k for k in diff if k not in allowed and not k.startswith(CC.KEY))
+    if other or not {"path.payout_timing", "draws.protocol.params.seat_frees"} <= diff:
+        problems.append(f"mechanics_job changed {sorted(diff)}")
+    if jb.blocks is not job.blocks or jb.facts is not job.facts or tuple(jb.dates) != tuple(job.dates):
+        problems.append("mechanics_job moved the blocks, the facts or the dates with the regime off")
+    by_date = {str(x)[:10]: 2.0 for x in job.dates}
+    dr = _decl(regime=True)
+    js = CC.mechanics_job(job, dr, by_date)
+    rpc0 = [np.asarray(b.risk_per_contract, float) for b in job.blocks if b.risk_per_contract is not None]
+    rpc1 = [np.asarray(b.risk_per_contract, float) for b in js.blocks if b.risk_per_contract is not None]
+    if not (all(np.allclose(b, 2.0 * a) for a, b in zip(rpc0, rpc1)) and set(js.facts) == set(job.facts)
+            and all(abs(js.facts[k].tick_value - 2.0 * job.facts[k].tick_value) < TOL for k in job.facts)):
+        problems.append("mechanics_job under #13 did not scale the blocks and facts by the day's scale")
+    refused["half_days_on_a_baseline"] = _refuses(lambda: CC.mechanics_job(job, _decl(half_days=True)),
+                                                  CC.ConventionRefused)
+    if not refused["half_days_on_a_baseline"]:
+        problems.append("#11 on a re-read baseline was not refused")
+    if CC.baseline_problems(dr, None, js.args, js.dates, by_date) or CC.baseline_problems(d, None, jb.args, jb.dates,
+                                                                                            None):
+        problems.append("a paired baseline was flagged")
+    planted = {
+        "seat next_session": CC.mechanics_job(job, _decl(seat_frees="next_session")).args,
+        "the design's policy": {**CC.apply(job.args, d), },
+        "no conventions (a design-only mechanic)": job.args,
+        "another scale": CC.mechanics_job(job, dr, {k: 3.0 for k in by_date}).args,
+    }
+    caught = {k: bool(CC.baseline_problems(dr if k == "another scale" else d, None, a, job.dates,
+                                           by_date if k == "another scale" else None))
+              for k, a in planted.items()}
+    if not all(caught.values()):
+        problems.append(f"a planted unpaired baseline was not caught: {caught}")
+    return {"ok": not problems, "problems": problems, "refused": refused, "caught": caught,
+            "counts": {"cut": len(cut), "under_floor": len(under), "floor_cut": len(l_whole),
+                       "design_scaled": len(d_scaled), "diff": sorted(diff)}}
+
+
+def scaled() -> dict:
+    """#13 on the toy journey: the prepared job's blocks and facts at the day's scale (`scale_prepared`); every trade
+    sized on the scaled risk a micro; the fee in R lower at s = 2 than at s = 1 on the same coin; the out-of-room
+    threshold read at the session's scale (more evaluations end out of room at s = 3); A17 reads its stop in whole
+    ticks at the scaled tick; a regime-on job without its scale, and a scale without the regime, refused."""
+    from extended import survey_parts as SP
+
+    problems: list[str] = []
+    dr = _decl(regime=True)
+    prep = Q282.prep_of(_job(dr))
+    runs = {}
+    for k in (1.0, 2.0, 3.0):
+        p2 = CC.scale_prepared(prep, {str(x)[:10]: k for x in prep.dates})
+        runs[k] = (p2, _sim(p2))
+    rows = {k: _rows(r) for k, (_, r) in runs.items()}
+    logs = {k: _logs(r) for k, (_, r) in runs.items()}
+    bad_rpc = [r for r in rows[2.0] if r.get("risk_per_contract") is not None and r.get("contracts")
+               and not any(abs(float(r["risk_per_contract"]) - 2.0 * float(x)) < TOL
+                           for x in np.asarray(prep.blocks[int(r["historical_day"]) + RC.window(prep)[0]]
+                                               .risk_per_contract, float))]
+
+    def fee_r(rs):
+        v = [float(r["fee"]) / float(r["realised_risk"]) for r in rs if r.get("fee") and r.get("realised_risk")]
+        return float(np.mean(v)) if v else float("nan")
+
+    f1, f2 = fee_r(rows[1.0]), fee_r(rows[2.0])
+    if bad_rpc:
+        problems.append(f"{len(bad_rpc)} trades not sized on the scaled risk a micro")
+    if not (math.isfinite(f1) and math.isfinite(f2) and f2 < f1 - TOL):
+        problems.append(f"the fee in R did not fall: {f1} -> {f2}")
+    oor = {k: sum(int(getattr(p, "combines_out_of_room", 0) or 0) + int(getattr(p, CC.FUNDED_OUT_OF_ROOM, 0) or 0)
+                  for p in r.paths) for k, (_, r) in runs.items()}
+    # the identity: at s = 1 on every day the scaled journey is the unscaled one, row for row
+    plain = _rows(_sim(Q282.prep_of(_job(_decl()))))
+    if [sorted((k, repr(v)) for k, v in r.items()) for r in plain] != \
+            [sorted((k, repr(v)) for k, v in r.items()) for r in rows[1.0]]:
+        problems.append("the journey at s = 1 is not the unscaled journey")
+    # the thresholds at the session's scale, on stand-ins (the toy's counts move with the whole path, not asserted):
+    # D-318's least micro and #9's crumb room, a room between 1x and 3x each
+    th = _thresholds(problems)
+    # A17 under the scale
+    j0 = _job(None)                                      # A17 is held by the space: set on the firm levers (q282's)
+    d0 = Q282.design(RC.toy_space()[0], dll=DE.ELECTED, phase_w=PHASES, A3="cap")
+    args, levers, prov = RN.job_args({**j0.route.firm_levers, "S2": d0["S2"], "A17": "floor_target"}, RC.base(),
+                                     trades_per_day=1, phase_w=j0.route.phase_w, dll=d0.get(SP.DLL_KEY),
+                                     a3_cap_one=True)
+    j17 = dataclasses.replace(j0, args=CC.apply(args, dr), levers=levers, provenance=prov)
+    if j17.args.get("state_sizing") is None:
+        problems.append("the A17 job carries no state sizing")
+    p17 = CC.scale_prepared(Q282.prep_of(j17), {str(x)[:10]: 2.0 for x in prep.dates})
+    try:
+        r17 = _rows(_sim(p17))
+        a17 = len(r17)
+    except Exception as e:  # noqa: BLE001
+        a17 = f"refused: {e}"
+        problems.append(f"A17 under the scale: {e}")
+    refused = {}
+    for name, fn in (("regime_without_scale", lambda: _sim(prep)),
+                     ("scale_without_regime", lambda: _sim(dataclasses.replace(
+                         prep, args={**dict(prep.args), CC.KEY: _decl(), CC.REGIME_KEY: np.ones(len(prep.blocks))}))),
+                     ("scaled_twice", lambda: CC.scale_prepared(runs[2.0][0], {str(x)[:10]: 2.0 for x in prep.dates}))):
+        try:
+            fn()
+            refused[name] = False
+        except (CC.ConventionRefused, SRP.ReplayRefused):
+            refused[name] = True
+    if not all(refused.values()):
+        problems.append(f"not refused: {refused}")
+    return {"ok": not problems, "problems": problems, "refused": refused,
+            "counts": {"trades": {str(k): len(v) for k, v in rows.items()}, "fee_r": [f1, f2],
+                       "out_of_room": {str(k): v for k, v in oor.items()}, "a17_trades": a17, "thresholds": th}}
+
+
+class _Stub:
+    """`PlaceableRace`'s #13 reading on a stand-in race: the methods themselves, the state set by hand."""
+
+    q304_scale_for = CC.PlaceableRace.q304_scale_for
+    _block_of = CC.PlaceableRace._block_of
+    q304_session = CC.PlaceableRace.q304_session
+    out_of_room = CC.PlaceableRace.out_of_room
+
+
+def _thresholds(problems: list[str]) -> dict:
+    from propedge.campaign.lockstep import FundedAccount
+
+    least = 100.0
+    base = NS(rule=NS(room_capped=lambda kind: True), kind="combine", _rpc=[[least]], _rr=1.0,
+              _min_offered_rpc=lambda rr: least, relative_days=True, start_day=0,
+              table=NS(historical_day=lambda t: int(t)))
+    out = {}
+    for s in (1.0, 3.0):
+        r = _Stub()
+        r._inner, r._scale, r._session_s = base, np.full(10, s), None
+        r.q304_session(2)
+        out[f"d318_{s}"] = bool(r.out_of_room(1000.0 + 2.0 * least, 1000.0))
+    r = _Stub()
+    r._inner, r._scale, r._session_s = base, np.full(10, 3.0), None
+    out["d318_before_session_refused"] = _refuses(lambda: r.out_of_room(1000.0, 900.0), CC.ConventionRefused)
+    conv = _decl(regime=True)
+    Crumb = CC.crumb_class(FundedAccount, conv.crumb_room)
+    rules = RC.base().rules
+    pol = NS(trades_per_day=1, stop_day_on_win=False, stop_day_on_loss=False, payout_path="standard",
+             payout_frac=1.0, keep_balance=0.0)
+    for s in (1.0, 3.0):
+        d = _Plain([])
+        d.q304_scale_for = lambda rel, s=s: s
+        a = Crumb(index=0, activation_day=0, draw=d, horizon_days=100, floor_start=-2000.0)
+        a.B = a.F + 2.0 * conv.crumb_room
+        a.trade_day(rules, pol, 1e9, 0, 1)
+        out[f"crumb_{s}"] = bool(a.q304_out_of_room)
+    want = {"d318_1.0": False, "d318_3.0": True, "d318_before_session_refused": True, "crumb_1.0": False,
+            "crumb_3.0": True}
+    if out != want:
+        problems.append(f"the thresholds at the session's scale: {out}, want {want}")
+    return out
+
+
+def paired() -> dict:
+    """E-429 on the combined runner (the toy world): the reader's re-read baselines carry the designs' mechanics --
+    `expected_mechanics` read off a design's prepared job equals each baseline's, the same world scale on every day,
+    the same coin (`world.coin`) -- and a planted unpaired baseline (the seat's fallback on the baselines alone) or a
+    switch off the mechanics is refused before any arm is read; the world scale on a real world without the reference
+    quarter refuses."""
+    import combined_part2_child as P2
+    from extended import combined_baselines as CB
+    from extended import combined_engine as CE
+    from extended import combined_survey as CV
+    from extended import survey_parts as SP
+    from extended import survey_reading as RD
+
+    problems: list[str] = []
+    RDC = _rdc()
+    rule, m3 = P2._news()
+    w = RDC.world()
+    sp = RDC._W["sp"]
+    rn = P2._runner(w, rule, m3)
+    spec = CV.load_spec(P2.DRAFT.read_bytes())
+    rd = CE.EngineReader(rn, spec, CE.Scorer(None, None, None), base_design={}, gate=lambda v: None, gate_keys=(),
+                         news_ctx=P2._toy_ctx())
+    sched = SP.make_schedule()(RDC.toy(sp))
+    prep = RD.prepared(rn, sched)
+    want = CC.expected_mechanics(rn.conventions, rn.m3)
+    got_design = CC.mechanics_of(prep.args)
+    if got_design != want and not all(got_design[k] is want[k] or got_design[k] == want[k] for k in want):
+        problems.append(f"the design's prepared job reads {got_design}, the runner's mechanics {want}")
+    jobs = rd._paired(CB.survey_jobs(rn.world, rule=rule, m3=m3))
+    for b, j in jobs.items():
+        bad = CC.pairing_problems(prep.args, j.args, design_dates=prep.dates, baseline_dates=j.dates)
+        if bad:
+            problems.append(f"{b}: {bad}")
+    sc = rn.regime_scale
+    if sc is None or not rn.conventions.regime:
+        problems.append("the regime scale is not on in the runner")
+    coin = rn.world.coin()
+    if coin != rn.world.coin():
+        problems.append("the world's coin is not one field for every arm")
+    refused = {}
+    orig = rn.baseline_jobs
+    try:
+        rn.baseline_jobs = lambda js: {b: CC.mechanics_job(j, dataclasses.replace(rn.conventions,
+                                                                                    seat_frees="next_session"), sc)
+                                       for b, j in js.items()}
+        refused["planted: the seat's fallback on the baselines alone"] = _refuses(
+            lambda: rd._paired(CB.survey_jobs(rn.world, rule=rule, m3=m3)), CE.EngineRefused)
+    finally:
+        rn.baseline_jobs = orig
+    sw = CC.BASELINE_CONVENTIONS
+    try:
+        CC.BASELINE_CONVENTIONS = "none"
+        refused["the switch off the mechanics"] = _refuses(lambda: rn.baseline_jobs({}), CE.EngineRefused)
+    finally:
+        CC.BASELINE_CONVENTIONS = sw
+    refused["a real world without the reference quarter"] = _refuses(
+        lambda: CC.world_scale(dataclasses.replace(w, synthetic=False)), CC.ConventionRefused)
+    if not all(refused.values()):
+        problems.append(f"not refused: {refused}")
+    return {"ok": not problems, "problems": problems, "refused": refused,
+            "counts": {"baselines": sorted(jobs), "mechanics": {k: repr(v)[:80] for k, v in want.items()},
+                       "scale_days": len(sc or {})}}
+
+
+def _refuses(fn, exc) -> bool:
+    try:
+        fn()
+    except exc:
+        return True
+    return False
+
+
 SECTIONS = {"router": router, "margin": margin, "accounts": accounts, "journey": journey, "seat": seat,
-            "halfday": halfday, "regime": regime}
+            "halfday": halfday, "regime": regime, "mechanics": mechanics, "scaled": scaled, "paired": paired}
 
 
 if __name__ == "__main__":

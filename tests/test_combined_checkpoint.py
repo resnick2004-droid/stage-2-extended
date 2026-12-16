@@ -11,6 +11,15 @@ What is held:
   two journeys written as Studio logs into a guarded folder (reconciled by `studio_export.reconcile`); the taken
   columns mark one signal a booked trade; the licence guard finds nothing on the table;
 * **the script's preflight** refuses a day from 2024-01-02 on and an out folder inside a git tree, before reading.
+
+Q-305 (E-422) adds, on the toy world (the child):
+* **#14 the per-R columns**: every journey log carries `r_net_`, `mae_r_`, `t_out_`, `exit_kind_` at every R of
+  `W_GRID` after its own columns (`studio_export.check_columns`); at the trade's own R an uncut trade (the full target
+  and stop, a race, walk or move law) reproduces its booked net exactly, its exit kind and its exit time; every
+  excursion covers the loss at its R; no new number lies in the licence guard's level band;
+* **#16 full-year journeys**: only starts with `FULL_YEAR_SESSIONS` left are drawn, the first eligible units of the
+  salt's unchanged ranking (ineligible units ranked ahead are passed over); a rule no start meets refuses;
+* **#23a the stand-aside sidecars**: one a journey, their columns, known reasons only, none a booked trade.
 """
 from __future__ import annotations
 
@@ -64,7 +73,14 @@ def test_the_checkpoint_on_the_toy_world(tmp_path):
     assert got["signals"] > 0 and got["booked"] > 0 and got["coin"][1] == CSS.PARTS["CS-T"]
     assert not any("price" in c or c.endswith(("_open", "_high", "_low", "_close")) for c in got["columns"])
     assert got["timestamp_findings"] == ["timestamp"]           # why the table sits in the guarded folder
-    assert len([f for f in got["files"] if not f.endswith("_days.csv")]) == 2
+    assert len([f for f in got["files"] if not f.endswith(("_days.csv", "_stand_asides.csv"))]) == 2
+    # Q-305: the per-R identity held on the uncut trades (the child's problems list is empty), with cut trades beside
+    assert got["uncut"] > 0 and got["cut"] > 0
+    # Q-305 (#16): the full-year rule passed over ineligible units ranked ahead in the salt's order
+    assert got["eligible_starts"] >= 1 and got["ranked_ineligible_before"] > 0
+    # Q-305 (#23a): one sidecar a journey, M3's stand-asides in them
+    assert len([f for f in got["files"] if f.endswith("_stand_asides.csv")]) == 2
+    assert sum(v.get("m3", 0) for v in got["stand_asides"].values()) > 0
     # Q-298 fix round 1: the real grid's first cell id (with '|') names the files through its file-safe stem
     assert "|" in got["cell_id"] and all(f.startswith("zero-edge_" + got["export_name"]) for f in got["files"])
     assert all(SE.illegal_name(f) is None for f in got["files"])

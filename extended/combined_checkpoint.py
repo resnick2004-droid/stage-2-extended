@@ -34,6 +34,23 @@ beside -- into a folder `studio_export.guard_out_dir` admits (never `results/`, 
 the fill bars' real opens, by design, for the operator's app); the per-signal table beside them (its clock times beside
 the stops' ticks are refused in a results file by the licence guard's timestamp rule; it holds no price). **Every date is checked**: a day from 2024-01-02 on is
 refused (`check_dates`) before a world, a table or a log is touched.
+
+**Q-305 (E-422).** (#16) **Full-year journeys**: a sample journey is drawn only among the units whose start has at
+least `FULL_YEAR_SESSIONS` sessions left in the search block (`full_year`; `survey_reading.YEAR`, a year of sessions,
+every start's longest horizon), the draw salt and its ranking unchanged -- an ineligible unit is passed over in the
+ranking, as a unit with no booked trade is. (#14) **Per-R outcomes**: each journey trade log carries, for every R of
+`W_GRID`, the trade's **uncut** zero-edge outcome and exit (`per_r_outcomes`): the engine's own redraw
+(`three_way_baseline.RaceOver._law`, the race, the walk or the move by the trade's walked kind at that R) on the unit's
+own coin field (`three_way_journey.CoinLanes` at the reading's coin seed and part, the trade's own key: one uniform
+for every R), at the full stop (no room cut) and the full target at R (no need cut) -- so a trade the engine booked
+uncut reproduces its `pnl_net` exactly at its own R. The columns are the Studio's (`studio_export.per_r_columns`):
+`r_net_<R>` (net, in units of `dollars_risked`), `mae_r_<R>` (a redraw has no path: the full stop's loss after costs,
+the room below which the engine's race cuts its barrier, never less than the trade's loss at R -- the Studio then
+settles a trade risking more than the room as its pessimistic rule does), `t_out_<R>` (the walked exit at R, the time
+limit on a time exit, as `studio_export.build_log` times the trade's own) and `exit_kind_<R>`. No price.
+(#23a) **Stand-asides**: every stand-aside the engine records on the journey -- M3's, the registered stand-aside's
+(D-272), an unsized trade (the room for less than one micro, D-313), the race's day end -- is a row of the journey's
+sidecar `<log>_stand_asides.csv` (`STAND_ASIDE_COLUMNS`), never a trade row.
 """
 from __future__ import annotations
 
@@ -58,6 +75,27 @@ SIZES = ("screen", "deciding")
 RESULT_KIND = {"t": "target", "s": "stop", "f": "flat", "b": "breakeven"}
 SIGNAL_COLUMNS = ("date", "session", "component", "alert_ct", "entry_ct", "side", "stop_ticks", "news_day",
                   "m3_release_after_entry")
+#: Q-305 (#16): a sample journey's least sessions left in the search block -- a year of sessions
+#: (`survey_reading.YEAR`, read at import, never typed here)
+def _year() -> int:
+    from extended import survey_reading as RD
+
+    return int(RD.YEAR)
+
+
+FULL_YEAR_SESSIONS = _year()
+#: Q-305 (#23a): the stand-aside sidecar's columns (one row a stand-aside; no price)
+STAND_ASIDE_COLUMNS = ("date", "session", "signal_time", "account", "reason", "h4_day_idx", "h4_trade_idx")
+#: Q-305 (#23a): the race's unbooked laws kept as stand-asides (`survey_route.UNBOOKED_LAWS`)
+RACE_STAND_ASIDES = {"day_end": "day_end_race", "missed": "missed"}
+#: Q-305 (#14): an exit code of the redraw (`three_way_baseline`: race and walk 1 / -1 / 0, the move's 3) as the Studio's
+#: exit kind
+EXIT_KIND = {1: "target", -1: "stop", 0: "flatten", 3: "breakeven"}
+
+
+#: Q-304 #13: the prepared job's key carrying the regime scale (`combined_conventions.REGIME_KEY`, held equal by the
+#: checkpoint's test)
+REGIME_KEY = "regime_scale"
 
 
 class CheckpointRefused(RuntimeError):
@@ -237,8 +275,12 @@ def export_names(name: str, dates: Sequence[str], seeds: Sequence[int]) -> list[
     for d in dates:
         for c in seeds:
             base = SE.log_name(name, str(d), int(c))
-            out += [f"{base}.csv", f"{base}_days.csv"]
+            out += [f"{base}.csv", f"{base}_days.csv", f"{base}{STAND_ASIDES_SUFFIX}"]
     return out
+
+
+#: Q-305 (#23a): the stand-aside sidecar's file name after a journey's log stem
+STAND_ASIDES_SUFFIX = "_stand_asides.csv"
 
 
 def check_export_names(names: Sequence[str]) -> None:
@@ -267,9 +309,12 @@ def draw(keys: Sequence[tuple[int, int]], name: str, n: int | None = None) -> li
     return ranked if n is None else ranked[: int(n)]
 
 
-def unit_rows(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: int, name: str) -> list[dict]:
+def unit_rows(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: int, name: str,
+              stand_asides: list | None = None) -> list[dict]:
     """One unit's booked trades as H4-B's trade rows (ticks and times only), from its race log, the unit re-run alone
-    with the reading's coin seed and part."""
+    with the reading's coin seed and part. Q-305 (#23a): with `stand_asides` (a list) the unit's stand-asides are
+    appended to it as raw records (`survey_route.AccountingDraw._event`'s, and the race log's unbooked laws):
+    {"i", "j", "acct", "reason"}, `i` the block day."""
     from extended import survey_reading as RD
     from extended import survey_runner as RN
     from extended import wave42 as W42
@@ -278,8 +323,18 @@ def unit_rows(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: 
     prep = RD.prepared(runner, schedule)
     check_dates(prep.dates, "the prepared table")
     seed, part = w.coin()
+    events: list = []
     run = RN.run_unit(prep, int(start.index), [int(seed_index)], int(start.horizon), arm=RN.POINT, seed=seed,
-                      part=part, history=0, calendar=RD.calendar_set(prep.dates))
+                      part=part, history=0, calendar=RD.calendar_set(prep.dates), events=events)
+    if stand_asides is not None:
+        for e in (events[0] if events else []):
+            stand_asides.append({"i": int(start.index) + int(e["h"]), "j": int(e["j"]), "acct": e["acct"],
+                                 "reason": str(e["reason"])})
+        for r in run.records.logs[0]:
+            law = str(r.get("law", ""))
+            if law in RACE_STAND_ASIDES:
+                stand_asides.append({"i": int(r["i"]), "j": int(r["j"]), "acct": r.get("acct"),
+                                     "reason": RACE_STAND_ASIDES[law]})
     subs: dict[tuple[int, int], int] = {}
     at: dict[tuple[int, int], int] = {}
     for i, j in sorted(prep.facts):
@@ -292,19 +347,37 @@ def unit_rows(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: 
                                          run.records.logs[0])
 
 
+def full_year(starts: Sequence[Any], need: int | None = None) -> set[int]:
+    """Q-305 (#16): the start indices with at least `need` sessions left in the search block (`FULL_YEAR_SESSIONS` by
+    default; a start's `horizon` is its sessions left, `survey_reading.starts_of`)."""
+    k = FULL_YEAR_SESSIONS if need is None else int(need)
+    return {int(s.index) for s in starts if int(s.horizon) >= k}
+
+
 def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tuple[int, int]],
-                  starts: Sequence[Any], name: str, n: int = N_JOURNEYS) -> tuple[dict[str, str], list[dict]]:
-    """The first `n` ranked units with a booked trade as Studio trade logs (`studio_export.build_log`, reconciled),
-    with their day sets: ({file name: text}, [each journey's rows]). The texts carry real opens: write them only
-    through `studio_export.write_export`."""
+                  starts: Sequence[Any], name: str, n: int = N_JOURNEYS, *, min_sessions: int | None = None,
+                  grid: Sequence[float] = W_GRID) -> tuple[dict[str, str], list[dict]]:
+    """The first `n` ranked units with a booked trade whose start has a full year left (Q-305 #16, `full_year` at
+    `min_sessions`) as Studio trade logs (`studio_export.build_log`, reconciled) carrying the per-R columns at `grid`
+    (#14, `per_r_outcomes`), with their day sets and stand-aside sidecars (#23a): ({file name: text}, [each journey's
+    rows, its per-R values and its stand-asides]). The texts carry real opens: write them only through
+    `studio_export.write_export`."""
     from extended import studio_export as SE
     from extended import survey_reading as RD
 
     w = runner.world
     prep = RD.prepared(runner, schedule)
+    if prep.args.get(REGIME_KEY) is not None:
+        # Q-304 #13 (E-429): under the regime scale a journey's dollars are normalised (a micro's dollars a tick
+        # x s_d), so its trades are no whole count of real micros at the platform's tick value: the Studio's log
+        # cannot carry them -- refused until the lead rules how the checkpoint exports under #13
+        raise CheckpointRefused("REFUSED (Q-304 #13): the Studio export prices real micros; this journey is read "
+                                "under the regime scale (normalised dollars)")
     by_index = {int(s.index): s for s in starts}
     srcs = SE.sources_from_bundle(prep.table.trades, prep.facts, list(prep.dates))
     pos = {d: i for i, d in enumerate(w.dates)}
+    ok = full_year(starts, min_sessions)
+    wide = widened(runner, schedule, grid)
 
     def open_at(day: str, bar: int) -> float:
         return float(w.hist.o[pos[str(day)]][int(bar)])
@@ -314,8 +387,11 @@ def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tup
     for st_i, ci in ranked:
         if len(taken) >= n:
             break
+        if int(st_i) not in ok:
+            continue                                     # Q-305 (#16): not a full year left
         st = by_index[int(st_i)]
-        rows = unit_rows(runner, schedule, st, ci, name)
+        raw: list = []
+        rows = unit_rows(runner, schedule, st, ci, name, stand_asides=raw)
         if not rows:
             continue
         df = pd.DataFrame(rows)
@@ -323,13 +399,163 @@ def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tup
         tv = float(w.tick_value)
         log = SE.build_log(df, srcs, open_at, tick_size=0.25, micro_tick_value=tv)
         SE.reconcile(log, df, srcs, open_at, tick_size=0.25, micro_tick_value=tv)
+        per = per_r_outcomes(runner, schedule, st, ci, rows, wide, grid)
+        log = with_per_r(log, per, grid)
+        side = stand_aside_rows(raw, wide, prep.dates)
+        check_dates(side["date"].astype(str), "a journey's stand-asides")
         base = SE.log_name(name, str(st.date), int(ci))
         files[f"{base}.csv"] = SE.to_csv_text(log)
         files[f"{base}_days.csv"] = SE.day_set_text(SE.journey_days(w.dates, int(st.index), int(st.horizon)))
-        taken.append({"start": int(st.index), "start_date": str(st.date), "seed_index": int(ci), "rows": rows})
+        files[f"{base}{STAND_ASIDES_SUFFIX}"] = side.to_csv(index=False, lineterminator="\n")
+        taken.append({"start": int(st.index), "start_date": str(st.date), "seed_index": int(ci), "rows": rows,
+                      "per_r": per, "stand_asides": side})
     if len(taken) < n:
-        raise CheckpointRefused(f"REFUSED: {len(taken)} units with a booked trade, fewer than {n}")
+        raise CheckpointRefused(f"REFUSED: {len(taken)} units with a booked trade and a full year left, fewer "
+                                f"than {n}")
     return files, taken
+
+
+# ------------------------------------------------------------------------------------------------ Q-305 (#14, #23a)
+
+
+@dataclasses.dataclass(frozen=True)
+class Widened:
+    """The design's route table walked at every R of a grid, keyed as the engine's facts (block day, index in the day):
+    each trade's facts with a kind at every R (`facts`), its walked exit at every R (`exits`, bar-end minutes) and
+    its session (`session`)."""
+
+    facts: Mapping[tuple[int, int], Any]
+    exits: Mapping[tuple[int, int], Mapping[float, float]]
+    session: Mapping[tuple[int, int], str]
+    grid: tuple[float, ...]
+
+
+def widened(runner: Any, schedule: Mapping[str, Any], grid: Sequence[float] = W_GRID) -> Widened:
+    """`route_trades` keyed as the prepared job's facts (`survey_route.facts`' keying: the table's order, the index
+    within each block day), each fact given a kind at every R of `grid` from the widened table -- refused unless the
+    widened row is the fact's own trade (its date, alert, fill and stop) and agrees with every kind the fact carries."""
+    from extended import survey_reading as RD
+
+    prep = RD.prepared(runner, schedule)
+    trades, aux = route_trades(runner, schedule, grid)
+    if len(trades) != len(prep.table.trades):
+        raise CheckpointRefused(f"REFUSED: the widened table has {len(trades)} rows, the route's {len(prep.table.trades)}")
+    at = {str(d): i for i, d in enumerate(prep.dates)}
+    day_n: dict[int, int] = {}
+    facts, exits, sess = {}, {}, {}
+    g = tuple(float(x) for x in grid)
+    for p, r in enumerate(trades.to_dict("records")):
+        i = at[str(r["date"])]
+        j = day_n.get(i, 0)
+        day_n[i] = j + 1
+        f = prep.facts.get((i, j))
+        if f is None:
+            raise CheckpointRefused(f"REFUSED: the widened row {p} has no fact ({i}, {j})")
+        if (int(r["decision_slot_minutes"]), int(round(float(r["entry_t"]))), int(r["S"])) != (
+                int(f.decision), int(f.entry), int(f.stop_ticks)):
+            raise CheckpointRefused(f"REFUSED: the widened row {p} is not the fact ({i}, {j})'s trade")
+        kinds = {x: str(r[f"o_{x:g}"]) for x in g}
+        for R, k in f.kinds.items():
+            if float(R) in kinds and kinds[float(R)] != str(k):
+                raise CheckpointRefused(f"REFUSED: the fact ({i}, {j}) walks {k!r} at R {R:g}, the widened row "
+                                        f"{kinds[float(R)]!r}")
+        facts[(i, j)] = dataclasses.replace(f, kinds={**{float(R): str(k) for R, k in f.kinds.items()}, **kinds})
+        exits[(i, j)] = {x: float(r[f"exit_t_{x:g}"]) for x in g}
+        sess[(i, j)] = str(aux["session_name"].iloc[p])
+    return Widened(facts, exits, sess, g)
+
+
+def per_r_outcomes(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: int,
+                   rows: Sequence[Mapping[str, Any]], wide: Widened, grid: Sequence[float] = W_GRID
+                   ) -> dict[tuple[int, int], dict[str, Any]]:
+    """Each booked trade's uncut zero-edge outcome at every R of `grid` (the module docstring): {(day_idx, trade_idx):
+    {column: value}} in `studio_export.per_r_columns`' names. The redraw is the engine's (`RaceOver._law`) on a coin
+    field built exactly as the run's (`three_way_baseline.simulate`: `CoinLanes(seed, part, history 0, start,
+    [seed index], no guard, the arm's twin)`, `_Unit` on the same facts' keys, so every trade's sub and key are the
+    run's), lane 0, at the trade's own dollars a tick and fee, an infinite room and no need."""
+    import math
+
+    from extended import studio_export as SE
+    from extended import survey_reading as RD
+    from extended import survey_runner as RN
+    from extended import three_way_baseline as TB
+    from extended import three_way_journey as J
+
+    w = runner.world
+    prep = RD.prepared(runner, schedule)
+    seed, part = w.coin()
+    arm = RN.ARMS[RN.POINT]
+    coins = J.CoinLanes(seed, part, 0, int(start.index), [int(seed_index)], None, arm.twin)
+    unit = TB._Unit(wide.facts, prep.blocks, int(start.index), coins, arm)
+    race = TB.RaceOver(None, unit, 0, "race", None, None)
+    g = [float(x) for x in grid]
+    out: dict[tuple[int, int], dict[str, Any]] = {}
+    for h in rows:
+        i, j = int(h["day_idx"]), int(h["trade_idx"])
+        f = wide.facts[(i, j)]
+        d, fee = float(h["d"]), float(h["fee"])
+        risk = float(f.stop_ticks) * d
+        n = int(round(d / float(f.tick_value)))
+        e = f.e_ticks * d + fee + float(arm.worse_ticks) * d
+        xs = f.xs_ticks * d + float(arm.worse_ticks) * d
+        full_loss = (risk + e + xs) / risk
+        day = str(prep.dates[i])
+        vals: dict[str, Any] = {}
+        for R in g:
+            lt = {"rr": R, "risk_per_contract": float(f.stop_ticks) * float(f.tick_value), "fee": fee,
+                  "contracts": n, "need": None}
+            v, info = race._law(i - int(start.index), j, risk, lt, math.inf, [math.inf, 0.0, False], math.nan)
+            lab = SE.rr_label(R)
+            if not math.isfinite(float(v)):
+                vals.update({f"r_net_{lab}": float("nan"), f"mae_r_{lab}": float("nan"), f"t_out_{lab}": "",
+                             f"exit_kind_{lab}": ""})
+                continue
+            code = int(info["exit"])
+            kind = EXIT_KIND.get(code)
+            if kind is None:
+                raise CheckpointRefused(f"REFUSED: the redraw of ({i}, {j}) at R {R:g} exits with code {code!r}")
+            r_net = float(v) / risk
+            if kind == "flatten":
+                x_min = int(f.limit)
+            else:
+                x_min = min(max(int(round(float(wide.exits[(i, j)][R]))), int(f.entry)), int(f.limit))
+            vals.update({f"r_net_{lab}": r_net, f"mae_r_{lab}": max(full_loss, -r_net),
+                         f"t_out_{lab}": _ct(day, x_min), f"exit_kind_{lab}": kind})
+        out[(i, j)] = vals
+    return out
+
+
+def with_per_r(log: pd.DataFrame, per: Mapping[tuple[int, int], Mapping[str, Any]],
+               grid: Sequence[float] = W_GRID) -> pd.DataFrame:
+    """The trade log with the per-R columns after its own (`studio_export.per_r_columns`), matched on the log's
+    (`h4_day_idx`, `h4_trade_idx`); refused where a trade has none."""
+    from extended import studio_export as SE
+
+    cols = SE.per_r_columns(grid)
+    keys = list(zip(log["h4_day_idx"].astype(int), log["h4_trade_idx"].astype(int)))
+    miss = [k for k in keys if k not in per]
+    if miss:
+        raise CheckpointRefused(f"REFUSED: {len(miss)} trades carry no per-R outcomes, e.g. {miss[:3]}")
+    extra = pd.DataFrame([[per[k][c] for c in cols] for k in keys], columns=cols, index=log.index)
+    return pd.concat([log, extra], axis=1)
+
+
+def stand_aside_rows(raw: Sequence[Mapping[str, Any]], wide: Widened, dates: Sequence[str]) -> pd.DataFrame:
+    """The journey's stand-aside sidecar (`STAND_ASIDE_COLUMNS`), in time order: each raw record's date, session,
+    alert (Chicago), account (`kind-index`) and reason."""
+    rows = []
+    for e in raw:
+        i, j = int(e["i"]), int(e["j"])
+        f = wide.facts.get((i, j))
+        if f is None:
+            raise CheckpointRefused(f"REFUSED: a stand-aside on ({i}, {j}) has no fact")
+        a = e.get("acct")
+        acct = f"{a[0]}-{int(a[1])}" if isinstance(a, (tuple, list)) and len(a) == 2 else str(a)
+        day = str(dates[i])
+        rows.append({"date": day, "session": wide.session[(i, j)], "signal_time": _ct(day, int(f.decision)),
+                     "account": acct, "reason": str(e["reason"]), "h4_day_idx": i, "h4_trade_idx": j})
+    out = pd.DataFrame(rows, columns=list(STAND_ASIDE_COLUMNS))
+    return out.sort_values(["h4_day_idx", "signal_time", "h4_trade_idx", "account"], kind="stable").reset_index(drop=True)
 
 
 def taken_columns(table: pd.DataFrame, journeys: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
@@ -352,4 +578,6 @@ __all__ = ["TASK", "W_GRID", "SEARCH_LAST", "HELD_OUT_FIRST", "N_JOURNEYS", "SIZ
            "CheckpointRefused", "check_dates", "CheckpointRunner", "first_cell", "pick_cell", "route_trades",
            "signal_table",
            "draw", "unit_rows", "journey_files", "taken_columns", "export_name", "export_names",
-           "check_export_names"]
+           "check_export_names", "FULL_YEAR_SESSIONS", "STAND_ASIDE_COLUMNS", "STAND_ASIDES_SUFFIX",
+           "RACE_STAND_ASIDES", "EXIT_KIND", "full_year", "Widened", "widened", "per_r_outcomes", "with_per_r",
+           "stand_aside_rows"]

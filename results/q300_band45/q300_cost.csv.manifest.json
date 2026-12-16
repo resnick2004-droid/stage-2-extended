@@ -1,0 +1,68 @@
+{
+  "columns": [
+    "section",
+    "G",
+    "rates",
+    "quantity",
+    "unit",
+    "value"
+  ],
+  "description": "Q-300 item 4 (exploratory): the draft's section 6 cost formulas at G = 48, 96, 144",
+  "exploratory": true,
+  "git_commit": "1e7b20a01902ecee117324ed8ab47306b7ed7504",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "G": [
+      48,
+      96,
+      144
+    ],
+    "band_sha256": "b7557a2d1bea447f19a54325a865692b11ace966c2222d69fbc2168740bbb227",
+    "band_source": "vendor/stage2/results/stop_band.csv",
+    "caps": {
+      "band_hi_ticks": 3000,
+      "band_lo_ticks": 45,
+      "cap_ticks": 4000,
+      "floor_ticks": 45
+    },
+    "coordinates": [
+      "0/6",
+      "1/6",
+      "2/6",
+      "3/6",
+      "4/6",
+      "5/6",
+      "6/6"
+    ],
+    "cost_file": "results/f13_pilot_cost_r10.csv",
+    "days": 1034,
+    "declared_coordinate": "3/6",
+    "fill_file": "results/q297_pilot_cost_r2.csv",
+    "map": "C:/Users/resni/AppData/Local/stage2-extended-runs/q300-fill-b45/results/combined_resolution_map.csv",
+    "map_sha256": "acd621f92e60f3df7d3144b483c4eaa0a32b67e14fe78b81035f25ea1a7b187c",
+    "span": [
+      "2020-01-02",
+      "2023-12-29"
+    ],
+    "stops": "C:/Users/resni/AppData/Local/stage2-extended-runs/q300-fill-b45/results/combined_stop_reference.csv",
+    "stops_sha256": "b26aeeac4bd87f12a81e34c66d9587148d5cef50807485fe2c706d316fa3838a",
+    "task": "Q-300"
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q300-fill-b45",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q300-fill-b45"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "q300_cost.csv",
+  "rows": 297,
+  "script": "scripts/q300_fill.py",
+  "seed": null,
+  "sha256": "9655de1507bb493dda0aa6f0dc1bad044f2867bf50b3e77a4b5942f84c2c882f",
+  "timestamp": "2026-12-15T14:34:48+00:00",
+  "variant_count": null
+}

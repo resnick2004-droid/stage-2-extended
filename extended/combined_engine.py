@@ -184,6 +184,32 @@ class CombinedRunner(RN.DesignRunner):
             self._conventions = CC.declared()
         return self._conventions
 
+    @property
+    def regime_scale(self) -> Mapping[str, float] | None:
+        """Q-304 #13 (E-429): the world's regime scale, {date: s_d} (`combined_conventions.world_scale`), read once
+        and shared by the design arms and the re-read baselines; None with the regime off."""
+        if not self.conventions.regime:
+            return None
+        if getattr(self, "_regime_scale", None) is None:
+            self._regime_scale = CC.world_scale(self.world)
+        return self._regime_scale
+
+    def prepared_hook(self, prep: Any) -> Any:
+        """`survey_reading.prepared`'s and the flatten stress's hook: a design's prepared job at the world's regime
+        scale (#13), unchanged with the regime off or on a job without the conventions."""
+        if CC.KEY not in prep.args or self.regime_scale is None:
+            return prep
+        return CC.scale_prepared(prep, self.regime_scale)
+
+    def baseline_jobs(self, jobs: Mapping[str, Any]) -> dict[str, Any]:
+        """E-429 (A): the re-read baselines' jobs (`combined_baselines.survey_jobs`) under the design's mechanics
+        (`combined_conventions.mechanics_job`, the switch `combined_conventions.BASELINE_CONVENTIONS`), each at the
+        world's regime scale where it is on; their registered policy kept."""
+        if CC.BASELINE_CONVENTIONS != "mechanics":
+            raise EngineRefused(f"REFUSED (E-429): the re-read baselines take the mechanics, got "
+                                f"{CC.BASELINE_CONVENTIONS!r}")
+        return {b: CC.mechanics_job(j, self.conventions, self.regime_scale) for b, j in jobs.items()}
+
     def design_run(self, schedule: Mapping[str, Any], protocol: Any, busy_out: dict | None = None) -> Any:
         """F-13's `design_run` (the design's arm alone, its real path deferred), with `busy_out` (Q-297b item 13)
         filled with the race router's D-429 count over every path."""
@@ -279,6 +305,20 @@ class EngineReader:
         self.beside: dict[str, dict[str, Any]] = {}
         self.baseline_beside: dict[str, dict[str, Any]] = {}
 
+    def _paired(self, jobs: Mapping[str, Any]) -> dict[str, Any]:
+        """E-429 (A): on the combined runner, the re-read baselines under the design's mechanics, each checked paired
+        with the designs' (`combined_conventions.baseline_problems`: what `CombinedRunner.job` and the prepared scale
+        give every design) before any arm is read; a stand-in runner (no conventions: its designs carry none) keeps
+        them as built."""
+        if not isinstance(self.rn, CombinedRunner):
+            return dict(jobs)
+        out = self.rn.baseline_jobs(jobs)
+        for b, j in out.items():
+            bad = CC.baseline_problems(self.rn.conventions, self.rn.m3, j.args, j.dates, self.rn.regime_scale)
+            if bad:
+                raise EngineRefused(f"REFUSED (E-429): baseline {b} is not paired with the designs' mechanics: {bad}")
+        return out
+
     def starts(self, size: str) -> Sequence[str]:
         from extended import survey_reading as RD
 
@@ -372,6 +412,7 @@ class EngineReader:
             jobs = CB.survey_jobs(w, rule=self.rn.news_rule, m3=self.rn.m3, bundles=rb)
         except CB.BaselineRefused as e:
             raise EngineRefused(str(e)) from e
+        jobs = self._paired(jobs)                         # E-429 (A): the design's mechanics on every baseline
         arms, reps, busy = {}, {}, {}
         for b, j in jobs.items():
             reps[b], busy[b] = {}, {}
@@ -452,6 +493,7 @@ class EngineReader:
             jobs = CB.survey_jobs(w, rule=rule, m3=self.rn.m3, bundles=self.rn.rule_bundles(rule), stress=True)
         except CB.BaselineRefused as e:
             raise EngineRefused(str(e)) from e
+        jobs = self._paired(jobs)                         # E-429 (A): as the deciding baselines
         sw = CN.stress_world(w, rule)
         out: dict[str, Any] = {}
         for b in CB.SIX:

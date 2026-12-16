@@ -327,6 +327,9 @@ def flatten_stress(runner: Any, schedule: Mapping[str, Any], protocol: Any, rule
     job = runner.job(schedule, w.base)
     prep = RN.prepare(job, sw.hist, cal=sw.cal, day_kinds=sw.day_kinds, news_windows=sw.news_windows,
                       fee_for_stop=sw.fee_for_stop, tick_value=sw.tick_value, market_entry_ticks=sw.market_entry_ticks)
+    hook = getattr(runner, "prepared_hook", None)      # Q-304 #13: the combined runner's regime scale
+    if hook is not None:
+        prep = hook(prep)
     prep = dataclasses.replace(prep, args=with_keys(prep.args, rule=rule, m3=m3))
     starts = RD.starts_of(prep.dates, protocol)
     seeds = tuple(int(c) for c in protocol.seeds)
@@ -597,6 +600,9 @@ class M3Draw:
         object.__setattr__(self, "_sizing", sizing)
         object.__setattr__(self, "m3_stood_aside", 0)
         object.__setattr__(self, "m3_passed_on", 0)
+        #: E-430: the lane's stand-aside rows (`survey_route.AccountingDraw` sets the list when the lane keeps them):
+        #: one row a pass at routing, the shape of `AccountingDraw._event`'s, reason "m3"
+        object.__setattr__(self, "m3_events", None)
         router, key = getattr(inner, "router", None), getattr(inner, "key", None)
         register = getattr(router, "register", None)
         if register is not None and key is not None:
@@ -606,7 +612,7 @@ class M3Draw:
         return getattr(object.__getattribute__(self, "_inner"), name)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name in ("m3_stood_aside", "m3_passed_on"):
+        if name in ("m3_stood_aside", "m3_passed_on", "m3_events"):
             object.__setattr__(self, name, value)
             return
         setattr(object.__getattribute__(self, "_inner"), name, value)
@@ -639,6 +645,11 @@ class M3Draw:
             return True
         object.__setattr__(self, "m3_passed_on", self.m3_passed_on + 1)
         object.__setattr__(self, "m3_stood_aside", self.m3_stood_aside + 1)
+        ev = object.__getattribute__(self, "m3_events")
+        if ev is not None:                               # E-430: the pass kept as a stand-aside row
+            key = getattr(inner, "key", None)
+            ev.append({"acct": tuple(key) if isinstance(key, (tuple, list)) else key,
+                       "kind": str(getattr(inner, "kind", "")), "h": int(h), "j": int(j), "reason": "m3"})
         return False
 
     @property

@@ -174,7 +174,12 @@ def main(argv: list[str] | None = None) -> int:
     full = CK.taken_columns(table, journeys)
     which = "the grid's first cell" if a.cell is None else "the grid cell named by --cell"
     files["README.txt"] = (f"{LABEL}\nDesign {rid} ({which}; its files are named {name}), size {a.size}; three journeys drawn by the "
-                           f"checkpoint's draw salt. Upload each trade log with its day set to the Campaign Studio. "
+                           f"checkpoint's draw salt from the starts with at least {CK.FULL_YEAR_SESSIONS} sessions left "
+                           f"(a full year, Q-305). Upload each trade log with its day set to the Campaign Studio. "
+                           f"Each trade log carries every trade's uncut outcome and exit at each w of "
+                           f"{list(CK.W_GRID)} (r_net_, mae_r_, t_out_, exit_kind_ columns); each journey's "
+                           f"*{CK.STAND_ASIDES_SUFFIX} lists the signals its accounts stood aside from, with the "
+                           f"reason (never a trade). "
                            f"{SIGNALS}: one row a signal of the design, walked at w {list(CK.W_GRID)}.\n")
     files[SIGNALS] = full.to_csv(index=False, lineterminator="\n")
     folder = SE.write_export(a.out, files)
@@ -192,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
               "cell_chosen": "first" if a.cell is None else "--cell",
               "size": a.size, "map_sha256": pf["map_sha256"], "base_sha256": pf["base_sha256"],
               "coin_role": CKS.COIN_ROLE, "draw_role": CKS.DRAW_ROLE, "w_grid": list(CK.W_GRID),
+              "full_year_sessions": CK.FULL_YEAR_SESSIONS, "per_r_grid": list(CK.W_GRID),
+              "stand_asides": [int(len(j["stand_asides"])) for j in journeys],
               "refused": reading.refused, "starts": len(starts), "seeds": list(prot.seeds),
               "journeys": [{k: j[k] for k in ("start", "start_date", "seed_index")} for j in journeys],
               "studio_folder": str(folder)}

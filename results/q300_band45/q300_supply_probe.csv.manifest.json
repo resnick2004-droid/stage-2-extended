@@ -1,0 +1,176 @@
+{
+  "columns": [
+    "section",
+    "coordinate",
+    "bracket",
+    "news_rule",
+    "period",
+    "measure",
+    "unit",
+    "value"
+  ],
+  "description": "Q-300 item 3 (exploratory, deciding nothing but the stop-width dial's settings; no seed): the supply probe at the combined survey's conditions -- S1 at each coordinate of its span, the one band, w 1/1.5/2/3, the survey's news rule (hold), all five sessions, P-14 -- search years only",
+  "exploratory": true,
+  "git_commit": "1e7b20a01902ecee117324ed8ab47306b7ed7504",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "accounts": 5,
+    "band_source": "vendor/stage2/results/stop_band.csv",
+    "base_sha256": "232cbc053117b8f789198b5969e0e16c2b02dc081c67bd2d4c3dfe379ad3d8c7",
+    "caps": {
+      "band_hi_ticks": 3000,
+      "band_lo_ticks": 45,
+      "cap_ticks": 4000,
+      "floor_ticks": 45
+    },
+    "configurations": 28,
+    "coordinates": [
+      "0/6",
+      "1/6",
+      "2/6",
+      "3/6",
+      "4/6",
+      "5/6",
+      "6/6"
+    ],
+    "days": 1034,
+    "declared": {
+      "entry": "market",
+      "latency": 5,
+      "sessions": [
+        "evening",
+        "asia",
+        "london",
+        "ny_am",
+        "ny_pm"
+      ]
+    },
+    "executions_walked": 129033,
+    "executor": "triggers.execute (the hold rule read from the context)",
+    "gap_minutes": 5,
+    "idle_rule": "supply_probe.idle_split",
+    "k": {
+      "0/6": {
+        "asia": 0.2448979591836734,
+        "evening": 0.4782146652497343,
+        "london": 0.1573426573426573,
+        "ny_am": 0.066079295154185,
+        "ny_pm": 0.066079295154185
+      },
+      "1/6": {
+        "asia": 0.2584095201162814,
+        "evening": 0.5222804683682569,
+        "london": 0.17915906379505178,
+        "ny_am": 0.06788956346980107,
+        "ny_pm": 0.066079295154185
+      },
+      "2/6": {
+        "asia": 0.27192108104888935,
+        "evening": 0.5663462714867794,
+        "london": 0.20097547024744628,
+        "ny_am": 0.06969983178541717,
+        "ny_pm": 0.066079295154185
+      },
+      "3/6": {
+        "asia": 0.2854326419814973,
+        "evening": 0.610412074605302,
+        "london": 0.2227918766998408,
+        "ny_am": 0.07151010010103324,
+        "ny_pm": 0.066079295154185
+      },
+      "4/6": {
+        "asia": 0.2989442029141053,
+        "evening": 0.6544778777238245,
+        "london": 0.2446082831522353,
+        "ny_am": 0.07332036841664932,
+        "ny_pm": 0.066079295154185
+      },
+      "5/6": {
+        "asia": 0.31245576384671325,
+        "evening": 0.6985436808423471,
+        "london": 0.26642468960462984,
+        "ny_am": 0.07513063673226542,
+        "ny_pm": 0.066079295154185
+      },
+      "6/6": {
+        "asia": 0.3259673247793212,
+        "evening": 0.7426094839608697,
+        "london": 0.2882410960570243,
+        "ny_am": 0.0769409050478815,
+        "ny_pm": 0.066079295154185
+      }
+    },
+    "m3_calendars": [
+      "bea",
+      "bls",
+      "fomc"
+    ],
+    "map": "C:/Users/resni/AppData/Local/stage2-extended-runs/q300-probe-b45/results/combined_resolution_map.csv",
+    "map_sha256": "acd621f92e60f3df7d3144b483c4eaa0a32b67e14fe78b81035f25ea1a7b187c",
+    "news_rule": {
+      "key": {
+        "files": {
+          "config/calendar_bea_gdp_releases.csv": "fafc279911df99eadde9f69b794f991ba9ef67934ce3330f04c35cc109756b82",
+          "config/calendar_bea_intl_trade_releases.csv": "0b2aa334b43949d53babd767b6b25a2316a4dd3ca459d3674a67fab45d2de91b",
+          "config/calendar_bea_personal_income_outlays_releases.csv": "df4f32b5186afb7d5d2b76af83569079158d467faabc890373ac1157b548890f",
+          "config/calendar_census_advance_durable_goods_releases.csv": "8ce2b7f1949109ff0e1995859f1f5a1f9e3f238aa501d98d10ecd8213af13fac",
+          "config/calendar_census_advance_retail_sales_releases.csv": "c21131cc673aff499efbec1cfa73e03060a7b3d8076d086c3dc80a434429b576",
+          "config/calendar_census_construction_spending_releases.csv": "dbc17ae49f5ce202e37a201a464cf5ea957b1da080acc64b32e8176613f41f98",
+          "config/calendar_census_factory_orders_releases.csv": "e95a5d7807064924a4607b8d0b151518537886a94f459f010991be9a06866a7d",
+          "config/calendar_census_new_residential_construction_releases.csv": "020e85a155b68cf2510ab0ea54c44af67cf51ca601f281bf814fbcb146d8794f",
+          "config/calendar_census_new_residential_sales_releases.csv": "a833b2a2ecd676c603ab67315132d7a9d891b9d9297d56909e7412754da86801",
+          "config/calendar_conference_board_confidence_releases.csv": "a70336d9830c1a7000ab9917410e1d914383e7c17341aeb5bf3aaa521d6d913f",
+          "config/calendar_dol_ui_claims_releases.csv": "b062adfda123e347ee40e290a16fa17d4e60357edaf62d3fdb8c1b66d9a188f5",
+          "config/calendar_eia_wpsr_releases.csv": "f4d14219a74403eb3c053af70636f3b05455c439887885a43e5f3d7dbccfa20d",
+          "config/calendar_fomc_minutes.csv": "d3ba124d86abe47cf02447e16a8857fd49afd829f3cc878a356dbe89c19ef417",
+          "config/calendar_umich_sentiment_releases.csv": "f878034578aaf1e74e2ca85117e82655c53320ebf65833cbe1e2099c47b82bbb",
+          "config/rules_extended.yaml": "e3c934591289ffee4363d82e41948cddcd64c861af202d10e4d137ff523e9378",
+          "vendor/stage2/config/sources/eia_wpsr_release_dates.txt": "cad200056c0eb58c0417afa1c4099ad0a309cc1eb8cce1359c45b925826fb880",
+          "vendor/stage2/config/sources/fomc_statements.csv": "c027236f4941a8ba20f0a741aa6a10422f6a74596e8d5dfe524137b3801a18b9",
+          "vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv": "752ee3318d10faeb0d1428e24d777daef6f574512863a967a1e4dc383e0f30be",
+          "vendor/stage2/config/sources/fomc_statements_2026q3.csv": "71e6d2f2ef7b85fff51f9c54160d538b0935209b5d03eaf542cfe5445293af69",
+          "vendor/stage2/data/release_days_0830_2009_2025.csv": "30c5c1994d11e5c42f111f6738263152cca68e180184e71f63fcdbee90878d26",
+          "vendor/stage2/data/release_days_0830_2026.csv": "e8459aa925b25fc2663d9bcf3a083cfe6ddb31ee6a29edb8b9cdf1454b2074ea",
+          "vendor/stage2/data/releases_bls_all_2009_2025.csv": "a8773e71f57f68e55ff327fc5bc8966a0779314eabc70d1a7ff99776b15e03ee"
+        },
+        "mode": "hold"
+      },
+      "mode": "hold"
+    },
+    "routing": "longest_waiting",
+    "side_rule": "with_breakout",
+    "span": [
+      "2020-01-02",
+      "2023-12-29"
+    ],
+    "stops": "C:/Users/resni/AppData/Local/stage2-extended-runs/q300-probe-b45/results/combined_stop_reference.csv",
+    "stops_sha256": "b26aeeac4bd87f12a81e34c66d9587148d5cef50807485fe2c706d316fa3838a",
+    "task": "Q-300",
+    "trades_routed": 134057,
+    "trail_days_checked": 1034,
+    "w": [
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ],
+    "walk": "triggers.JOURNEY"
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q300-probe-b45",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q300-probe-b45"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "q300_supply_probe.csv",
+  "rows": 5355,
+  "script": "scripts/supply_probe_survey.py",
+  "seed": null,
+  "sha256": "134747c5d258afe9e9d48fd9ed54653038f9706a857ab8912fd3011e29b8ee19",
+  "timestamp": "2026-12-15T14:38:03+00:00",
+  "variant_count": 28
+}

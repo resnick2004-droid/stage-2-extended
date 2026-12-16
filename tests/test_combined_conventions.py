@@ -87,11 +87,43 @@ def test_holiday_half_days_keep_their_early_sessions():
     assert c["half_rows"] > 0 and c["late_sessions"] and c["verified_half_days"] > 0
 
 
-def test_the_regime_scale_is_built_and_held_off():
+def test_the_regime_scale_is_built():
     """#13: s_d = 1 on the reference quarter's level, 2 at half of it; the level at day d reads nothing after d; a 2020
     funded opening capped at the unscaled level reaches its ask at the scaled one; the fee in R falls; a read past
-    2023-12-29, a history without the reference quarter and the switch itself are refused."""
+    2023-12-29, a history without the reference quarter and the regime without the whole-tick placement are
+    refused."""
     _child("regime")
+
+
+def test_the_regime_scale_on_the_toy_journey():
+    """#13 on (E-429): at s = 1 on every day the journey is the unscaled one row for row; at s = 2 every trade sized on
+    twice the risk a micro and the fee in R lower; D-318's least micro and #9's crumb room read at the session's scale
+    (a room between 1x and 3x out only at 3x; the test before its session refused); A17 runs under the scale; a
+    regime job without its scale, a scale without the regime and a scale twice are refused."""
+    c = _child("scaled")["counts"]
+    assert c["fee_r"][1] < c["fee_r"][0] and c["a17_trades"] > 0
+
+
+def test_the_baselines_carry_the_designs_mechanics_and_not_its_policy():
+    """E-429 (A)/(B): `Conventions.mechanics()` keeps every mechanic and drops the policy (m, the funded room cap); the
+    baseline scope cuts targets to whole ticks without the cost floor's contract scaling (the design scope's control
+    scales), some cut under 45 ticks; `mechanics_job` moves a toy baseline's job in the mechanics' keys only (dates,
+    blocks and facts' keys -- the coin's -- unchanged; scaled under #13); planted unpaired baselines (the seat's
+    fallback, the design's policy, no conventions at all, another scale) are caught."""
+    out = _child("mechanics")
+    assert all(out["caught"].values()) and all(out["refused"].values())
+    assert out["counts"]["cut"] > 0 and out["counts"]["under_floor"] > 0 and out["counts"]["design_scaled"] > 0
+
+
+def test_a_design_and_its_reread_baselines_are_paired_on_the_combined_runner():
+    """E-429 on the toy combined runner: the reader's six re-read baselines (`EngineReader._paired`) each carry the
+    mechanics read off a design's prepared job (`pairing_problems` empty: the conventions' mechanics key, M3, the seat,
+    the payout timing, the crumb, the regime scale on every shared day); a planted design-only mechanic (the seat's
+    fallback on the baselines alone) and the switch off `mechanics` are refused before any arm is read; a real world
+    without the reference quarter refuses the scale."""
+    out = _child("paired")
+    assert all(out["refused"].values()) and len(out["counts"]["baselines"]) == 6
+    assert out["counts"]["scale_days"] > 0
 
 
 def test_whole_targets_round_up_for_a_pass_and_down_for_the_allowance():
@@ -99,28 +131,49 @@ def test_whole_targets_round_up_for_a_pass_and_down_for_the_allowance():
     assert CC.whole_target(45.8, "consistency") == 45 and CC.whole_target(45.0, "consistency") == 45
     assert CC.whole_target(45.000000000001, None) == 45            # float noise is not a tick
     with pytest.raises(CC.ConventionRefused):
-        CC.Conventions(min_target_ticks=45, tick_value=0.5, regime=True)
+        CC.Conventions(min_target_ticks=45, tick_value=0.5, regime=True, placeable=False)
+    with pytest.raises(CC.ConventionRefused):
+        CC.Conventions(min_target_ticks=45, tick_value=0.5, scope="mechanics")        # its margin is policy
+    with pytest.raises(CC.ConventionRefused):
+        CC.Conventions(min_target_ticks=45, tick_value=0.5, scope="baseline")
     with pytest.raises(CC.ConventionRefused):
         CC.Conventions(min_target_ticks=45, tick_value=0.5, payout_timing="after_5pm_ct")
 
 
-def test_the_baselines_and_the_identities_never_read_the_conventions():
-    """Every item behind the design's job key: nothing of the baselines, the pre-gate or the B-I identities names the
-    conventions' module or key; the replay's duck-typed key is the module's."""
+def test_the_registered_baselines_and_the_identities_never_read_the_conventions():
+    """E-429: the mechanics reach the re-read baselines only through the reader (`combined_engine`'s `_paired`, the
+    switch `BASELINE_CONVENTIONS`); the registered baselines' modules, the pre-gate (which reads the reader's own call)
+    and the B-I identities name none of the conventions, the scale or the switch; the identities' door refuses both
+    job keys; the replay's duck-typed keys are the module's; the policy and mechanics classes split the fields."""
+    import dataclasses
+
+    from extended import survey_reading as RD
     from extended import survey_replay as SRP
 
-    assert SRP.CONV_KEY == CC.KEY
+    assert SRP.CONV_KEY == CC.KEY and SRP.REGIME_KEY == CC.REGIME_KEY
+    assert {CC.KEY, CC.REGIME_KEY} <= set(RD.IDENTITY_OFF_KEYS)
+    assert CC.BASELINE_CONVENTIONS == "mechanics"
+    fields = {f.name for f in dataclasses.fields(CC.Conventions)}
+    assert set(CC.MECHANICS) | set(CC.POLICY) == fields and not set(CC.MECHANICS) & set(CC.POLICY)
     for rel in ("extended/combined_baselines.py", "extended/combined_pregate.py", "scripts/combined_pregate.py",
                 "identity/combined_baseline_runner_identity.py", "scripts/h4_rebaseline.py"):
         text = (ROOT / rel).read_text(encoding="utf-8")
-        for token in ("combined_conventions", CC.KEY, "HalfDayWindows", "a3_cap_one"):
+        for token in ("combined_conventions", CC.KEY, CC.REGIME_KEY, "HalfDayWindows", "a3_cap_one", "mechanics_job",
+                      "BASELINE_CONVENTIONS", "prepared_hook"):
             assert token not in text, (rel, token)
 
 
 def test_the_draft_states_the_conventions():
+    """The draft states the conventions and E-429's split (the mechanics on both arms, the policy the design's), and no
+    longer discloses them as a departure."""
     flat = " ".join(DRAFT.read_text(encoding="utf-8").split())
     for phrase in ("**The account conventions (Q-304", "m = 0.005", "rounded **up** to a whole tick",
                    "`seat_frees` `same_evening`", "`REQUEST_4_TO_5PM`", "the room cap on every phase",
-                   "13350348", "E-424", "**held off**", "`extended/combined_conventions.py`"):
+                   "13350348", "E-424", "**held off**", "`extended/combined_conventions.py`", "E-429",
+                   "**(A) the mechanics**", "**apply to the re-read baseline arms too**", "**(B) the design's policy**",
+                   "**the design's fixed values**", "**One world scale for every arm**",
+                   "**#11 is built and held off for both arms**", "the reason is pairing (E-430)",
+                   "parked for the next family"):
         assert phrase in flat, phrase
+    assert "The account conventions on the design arms only" not in flat
     assert re.search(r"\| A3 \| [^|]* \| [^|]* \| fixed \| `cap` -- one trade an account a session", flat), "A3's row"

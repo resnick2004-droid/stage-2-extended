@@ -17,8 +17,10 @@ the records and the logs are the baseline mode's own code.
 (innermost: its `can_take` is the router's question on the trade as the outer wrappers size it, so a bound account
 passes the signal on, item #6), then A17's state rule, then the election, then the race through its one door -- made
 `combined_conventions.PlaceableRace` in place where the job carries the combined family's conventions (`CONV_KEY`,
-duck-typed: the module is never imported here), whose crumbs' count is written beside the path after it. A job
-without `m3`, A17, the election or the conventions builds its draws exactly as before.
+duck-typed: the module is never imported here), whose crumbs' count is written beside the path after it -- a design's
+job or, under E-429, a re-read baseline's (the mechanics alone, `combined_conventions.mechanics_job`). Under #13 the
+job carries `REGIME_KEY` too (`regime_window`): the window's day scale is set on A17's wrapper (`scale_days`) and on
+the race. A job without `m3`, A17, the election or the conventions builds its draws exactly as before.
 
 **The causal out-of-room threshold** (Q-234's fix round, E-321 ruling 1; the red team's B-3). The vendored D-318 end
 (`TierSizedDraw.out_of_room`, `sizing.py` 483-488) ends a room-capped evaluation whose room buys no micro at the
@@ -184,15 +186,18 @@ class StateSizing:
             raise ReplayRefused(f"REFUSED: a micro's dollars a tick is positive, got {self.tick_value!r}")
         LS.require_declared(self.firm, ("A17",))
 
-    def risk(self, kind: str, r: float, *, balance: float, room: float, stop_ticks: int, rr: float) -> float:
+    def risk(self, kind: str, r: float, *, balance: float, room: float, stop_ticks: int, rr: float,
+             tick_value: float | None = None) -> float:
         """The trade's intended dollar risk under the rule (`lever_space.state_risk`) for an account of `kind` whose
         leg risk is `r`, at `balance` (above the start) and `room` (above the floor), on a stop of `stop_ticks` at R
-        `rr` (its target floor(rr x stop) ticks)."""
+        `rr` (its target floor(rr x stop) ticks). `tick_value` (Q-304 #13): the day's dollars a tick a micro under the
+        regime scale; None, this spec's own (every other job)."""
         t = self.terms[kind]
         target = int(math.floor(float(rr) * int(stop_ticks) + 1e-9))
+        tv = float(self.tick_value) if tick_value is None else float(tick_value)
         return LS.state_risk(self.rule, float(r), firm=self.firm, room=float(room), start_room=float(t.start_room),
                              to_goal=float(t.goal) - float(balance), stop_ticks=int(stop_ticks),
-                             target_ticks=target, tick_value=float(self.tick_value))
+                             target_ticks=target, tick_value=tv)
 
     def wrap(self, draw: Any) -> "StateSizedDraw":
         return StateSizedDraw(draw, self)
@@ -290,6 +295,7 @@ class StateSizedDraw:
         object.__setattr__(self, "_floor", None)
         object.__setattr__(self, "_acct", None)          # Q-282: the elected account (`bind_elected`)
         object.__setattr__(self, "_dll", None)
+        object.__setattr__(self, "_scale", None)         # Q-304 #13: the window's day scale (`scale_days`)
         router, key = getattr(inner, "router", None), getattr(inner, "key", None)
         register = getattr(router, "register", None)
         if register is not None and key is not None:
@@ -349,9 +355,21 @@ class StateSizedDraw:
             return None
         return int(h), int(j)
 
+    def scale_days(self, scale: Any) -> None:
+        """Q-304 #13: the regime scale of the window's block days (one a block day the draw reads, in its order): the
+        draw's risk a micro is then the stop's dollars at the scaled tick, so its stop in ticks reads the scaled
+        dollars a tick (`_tick`). Set once, by the replay, before any call."""
+        if object.__getattribute__(self, "_scale") is not None:
+            raise ReplayRefused("REFUSED (Q-304 #13): the day scale is set once")
+        object.__setattr__(self, "_scale", np.asarray(scale, dtype=float))
+
+    def _tick(self, h: int) -> float:
+        spec, sc = object.__getattribute__(self, "_spec"), object.__getattribute__(self, "_scale")
+        return float(spec.tick_value) if sc is None else float(spec.tick_value) * float(sc[int(h)])
+
     def _stop(self, h: int, j: int) -> int:
-        inner, spec = object.__getattribute__(self, "_inner"), object.__getattribute__(self, "_spec")
-        x = float(inner._rpc[h][j]) / float(spec.tick_value)
+        inner = object.__getattribute__(self, "_inner")
+        x = float(inner._rpc[h][j]) / self._tick(h)
         s = int(round(x))
         if s < 1 or abs(x - s) > TICK_TOL:
             raise ReplayRefused(f"REFUSED: trade ({h}, {j})'s risk a micro is {x!r} ticks, not whole ticks")
@@ -362,8 +380,9 @@ class StateSizedDraw:
         rr = getattr(inner, "_rr", None)
         if rr is None:
             raise ReplayRefused("REFUSED: A17 reads the target at the state's R; the draw asks for no R")
+        sc = object.__getattribute__(self, "_scale")
         return spec.risk(inner.kind, float(inner.target_risk), balance=balance, room=room,
-                         stop_ticks=self._stop(h, j), rr=float(rr))
+                         stop_ticks=self._stop(h, j), rr=float(rr), tick_value=None if sc is None else self._tick(h))
 
     def __call__(self, n: int, day: int, slot: int, cushion: Any, **kw: Any) -> Any:
         inner = object.__getattribute__(self, "_inner")
@@ -651,6 +670,32 @@ BUSY_ATTR = "router_skipped_busy"
 #: Q-304: the design job's key carrying the account conventions (`combined_conventions.KEY`, held equal by a test;
 #: duck-typed here, so no module of the baselines' imports that one)
 CONV_KEY = "q304_conventions"
+#: Q-304 #13: the job's key carrying the regime scale, one a block day of the job's blocks
+#: (`combined_conventions.REGIME_KEY`, held equal by a test); its blocks and facts are scaled with it
+REGIME_KEY = "regime_scale"
+
+
+def regime_window(args: Mapping[str, Any], unit: Any, n: int, conv: Any) -> np.ndarray | None:
+    """Q-304 #13: the regime scale of the unit's window (the job's scale from the unit's start, `n` block days), None
+    without one. Refused on a scale without the conventions' race (which reads it: the out-of-room threshold and the
+    crumb at the day's scale) or a scale that does not cover the window."""
+    scale = args.get(REGIME_KEY)
+    if scale is None:
+        if conv is not None and getattr(conv, "regime", False):
+            raise ReplayRefused(f"REFUSED (Q-304 #13): the job's conventions carry the regime scale on, its arguments "
+                                f"no {REGIME_KEY!r} (scale the prepared job first)")
+        return None
+    if conv is None or not getattr(conv, "regime", False) or not getattr(conv, "placeable", False):
+        raise ReplayRefused(f"REFUSED (Q-304 #13): a job carrying {REGIME_KEY!r} carries the conventions with the "
+                            "regime scale and the placeable race on")
+    if unit is None:
+        raise ReplayRefused("REFUSED (Q-304 #13): the regime scale is read on the race (a unit)")
+    s = np.asarray(scale, dtype=float)
+    a = int(unit.start)
+    if a < 0 or a + int(n) > len(s) or not np.all(np.isfinite(s) & (s > 0)):
+        raise ReplayRefused(f"REFUSED (Q-304 #13): the scale ({len(s)} days) does not cover the window "
+                            f"[{a}, {a + int(n)}) with positive values")
+    return s[a:a + int(n)]
 
 
 def publish_busy(path: Any, sd: Any) -> int | None:
@@ -725,6 +770,7 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
     election = check_election(args)
     if election is not None:
         from extended import dll_election as DE
+    win = regime_window(args, unit, n, conv)             # Q-304 #13: the window's day scale, or None
 
     def account_draw(factory):
         """One account's draw: the vendored draw; M3 on it (Q-297b item 7; Q-304 #6: innermost, so its `can_take` is
@@ -737,6 +783,8 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
                 m3_draws.append(draw)
             if state is not None:
                 draw = state.wrap(draw)
+                if win is not None:                      # Q-304 #13: A17 reads its stop at the day's scaled tick
+                    draw.scale_days(win)
             if election is not None:
                 draw = DE.ElectedDraw(draw, election)
             if cache is not None:                        # E-323 m2-1: every draw on the shared declared cache
@@ -744,7 +792,7 @@ def replay(blocks: Sequence[Any], args: Mapping[str, Any], horizon: int, *, leve
                 built.append(draw)
             race = TB.RaceOver(draw, unit, lane, outcome, log, counts, book)   # the race's one door
             if conv is not None:                         # Q-304 #8: the placeable race, made in place
-                race = conv.place(race)
+                race = conv.place(race, scale=win)
             races.append(race)
             return race
         return make
@@ -795,4 +843,5 @@ __all__ = ["TASK", "HOUSE", "EXPIRY", "REPLAY", "ReplayRefused", "STATE_FIRM", "
            "A5_MODE", "KINDS", "one_cell", "StateTerms", "StateSizing", "state_sizing", "check_state_sizing", "state_level",
            "StateSizedDraw", "base_draw", "check_election", "DLL_EPS", "levers_of", "policy_rrs", "causal_offered",
            "check_offered", "check_shared", "VENDORED_D318", "CACHE_SOURCES_SHA256", "cache_sources", "cache_source_problems", "replay", "simulate",
-           "TIMED_SWITCHES", "window_draws", "check_vacuous", "draws_for_window", "BUSY_ATTR", "publish_busy"]
+           "TIMED_SWITCHES", "window_draws", "check_vacuous", "draws_for_window", "BUSY_ATTR", "publish_busy",
+           "CONV_KEY", "REGIME_KEY", "regime_window"]

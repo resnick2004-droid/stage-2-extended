@@ -1174,7 +1174,7 @@ class AccountingDraw:
     NaN outcome, or one with no outcome at the state's R (`no_outcome`, D-315), refuses. A draw that is not a
     `TierSizedDraw` reads the pnl channel and refuses."""
 
-    def __init__(self, inner: Any, tally: dict[str, int], rt_trades: RouteTrades):
+    def __init__(self, inner: Any, tally: dict[str, int], rt_trades: RouteTrades, events: list | None = None):
         pw = getattr(rt_trades, "phase_w", None)
         allowed = None
         if pw is None:
@@ -1189,7 +1189,15 @@ class AccountingDraw:
         object.__setattr__(self, "_rt", rt_trades)
         object.__setattr__(self, "_w", float(ws[0]))
         object.__setattr__(self, "_allowed", allowed)
+        object.__setattr__(self, "_events", events)      # Q-305 (#23a): the stand-asides, one row each, when kept
         from extended import survey_replay as SRP
+
+        if events is not None:                       # E-430: M3's routing-time stand-asides into the same rows
+            m = inner
+            while m is not None and not getattr(type(m), "IS_M3_DRAW", False):
+                m = getattr(m, "wrapped_draw", None) if hasattr(type(m), "wrapped_draw") else None
+            if m is not None:
+                m.m3_events = events
 
         inner = SRP.base_draw(inner)                 # Q-203b: A17's wrapper over the vendored draw admitted (the
         if type(inner).__name__ != "TierSizedDraw":  # wrapper itself is the one held, set above)
@@ -1235,9 +1243,11 @@ class AccountingDraw:
         tally["offered"] = tally.get("offered", 0) + 1
         if lt is not None and lt.get("stood_aside"):
             tally["stood_aside"] = tally.get("stood_aside", 0) + 1
+            self._event(lt, str(lt.get("stand_aside_reason") or STAND_ASIDE_D272))
             return out
         if d["unsized"]:
             tally["unsized"] = tally.get("unsized", 0) + 1
+            self._event(lt, UNSIZED)
             return out
         if not math.isfinite(pnl):
             tally["nan_dropped"] = tally.get("nan_dropped", 0) + 1
@@ -1246,6 +1256,25 @@ class AccountingDraw:
                                "trading leaf is taken or stood aside by a named rule")
         tally["handed_to_race"] = tally.get("handed_to_race", 0) + 1
         return out
+
+    def _event(self, lt: Mapping[str, Any] | None, reason: str) -> None:
+        """Q-305 (#23a): one stand-aside kept (when the lane keeps them): the account, the trade (its historical day in
+        the replay window and its index in the day) and the reason. Reads nothing the draw decides on."""
+        ev = object.__getattribute__(self, "_events")
+        if ev is None or lt is None:
+            return
+        inner = object.__getattribute__(self, "_inner")
+        key = getattr(inner, "key", None)
+        ev.append({"acct": tuple(key) if isinstance(key, (tuple, list)) else key,
+                   "kind": str(getattr(inner, "kind", "")), "h": int(lt["historical_day"]),
+                   "j": int(lt["trade_index"]), "reason": reason})
+
+
+#: Q-305 (#23a): the stand-aside reasons the accounting keeps -- M3's own (`combined_news.M3Draw`: "m3"), the registered
+#: stand-aside's (D-272: the allowance carries too little of the state's risk, or the stop is under the cost floor) and
+#: an unsized trade (the room cap leaves less than one micro, D-313)
+STAND_ASIDE_D272 = "stand_aside_d272"
+UNSIZED = "unsized_room"
 
 
 #: the race's per-account draw door, captured at import: `route_simulate` swaps it under `_SWAP_LOCK` and refuses
@@ -1319,14 +1348,17 @@ def check_phase_rr(log: Sequence[Mapping[str, Any]], own: Mapping[tuple[int, int
 
 def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[str, Any],
                    facts_: Mapping[tuple[int, int], TB.TradeFacts], start: int, seed_indices: Sequence[int],
-                   horizon: int, *, dates: Sequence[str], levers: Any = None, **kw: Any) -> tuple[Any, dict[str, Any]]:
+                   horizon: int, *, dates: Sequence[str], levers: Any = None, events: list | None = None,
+                   **kw: Any) -> tuple[Any, dict[str, Any]]:
     """`three_way_baseline.simulate` on the route's table (its `log` always kept): `outcome="vendored"` refused (a pnl
     reader), the policy checked (`check_policy_reads`), every account's draw under `AccountingDraw` (the swap under
     `_SWAP_LOCK`, refused on entry unless `RACE_OVER` is in place, restored whatever happens), every lane's race log
     through `check_taken_rr` (Q-203c: `check_phase_rr` under a per-phase w) and reconciled with its accounting
     (`reconcile`). Returns the records and the accounting
     (per lane, its reconciliation, and the policy check's report). With `levers` (Q-234, E-315) the race runs through
-    `survey_replay.simulate` (RD-03's path with the design's A10 and A12), under the same accounting."""
+    `survey_replay.simulate` (RD-03's path with the design's A10 and A12), under the same accounting. With `events`
+    (Q-305, #23a; a list, one list a lane appended to it) every stand-aside the accounting sees is kept as a row
+    (`AccountingDraw._event`); nothing the race reads changes."""
     if kw.get("outcome", "race") == "vendored":
         refuse_pnl_reader("three_way_baseline outcome='vendored'", rt_trades)
     if levers is None and args.get("state_sizing") is not None:
@@ -1342,9 +1374,15 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
                                 funded_cls=args["path"].get("funded_account_cls"))
     own = own_rr(rt_trades, dates)
     tallies: list[dict[str, int]] = [dict() for _ in seed_indices]
+    lanes_ev: list[list] | None = None
+    if events is not None:
+        lanes_ev = [[] for _ in seed_indices]
+        events.extend(lanes_ev)
 
     def race_over(inner, unit, lane, outcome, log, counts, book=None):
-        return RACE_OVER(AccountingDraw(inner, tallies[int(lane)], rt_trades), unit, lane, outcome, log, counts, book)
+        ev = None if lanes_ev is None else lanes_ev[int(lane)]
+        return RACE_OVER(AccountingDraw(inner, tallies[int(lane)], rt_trades, ev), unit, lane, outcome, log, counts,
+                         book)
 
     with _SWAP_LOCK:
         if TB.RaceOver is not RACE_OVER:
@@ -1415,6 +1453,6 @@ __all__ = ["TASK", "FIRM", "LEVER_ROUTE", "ROUTE", "LIBRARY", "FIRM_PATH", "DROP
            "rr_grid", "build", "facts", "decisions", "TRADE_R_PREFIXES", "AUX_R_PREFIXES", "RR_TOL",
            "check_caps", "check_trail", "masked_problems", "own_rr", "check_taken_rr", "check_policy_reads",
            "TABLE_SOURCES", "FLIP_SOURCE", "COLLECT_SOURCE", "PNL_READERS", "own_ws", "pnl_channel_is_own",
-           "refuse_pnl_reader", "AccountingDraw", "route_simulate", "RACE_OVER", "UNBOOKED_LAWS", "reconcile",
+           "refuse_pnl_reader", "AccountingDraw", "STAND_ASIDE_D272", "UNSIZED", "route_simulate", "RACE_OVER", "UNBOOKED_LAWS", "reconcile",
            "CONVENTION_LAWS", "PHASE_NAMES", "ACCOUNT_KINDS", "PhaseW", "phase_w_of", "carried_ws", "funded_start_balance",
            "probe_states", "PROBE_OFFSETS", "check_phase_rr"]

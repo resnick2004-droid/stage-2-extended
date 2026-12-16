@@ -158,12 +158,14 @@ until every one holds (section 14 step 2):
     `as_traded` reading stays on every lane, as now, and section 6's real-path rows are recomputed at their full
     per-lane term, the staged fallback's rule applied to those totals.
 20. **The account conventions of section 3** (Q-304, E-422 (4); the operator's review of the second checkpoint's
-    exports, items #6 to #13 and #18), each on the design arms, each with a test against a planted control
-    (`tests/test_combined_conventions.py`): M3 passes the signal on at routing (#6, section 4); A3 `cap` with the
-    declared margin (#7); whole-tick placeable targets and the cost-floor minimum target (#8); a crumb funded account
-    ended at the close (#9); the seat freed the same evening behind its switch (#10); verified holiday half-days'
-    early sessions admitted (#11); payout requests at 4-5 PM CT (#12); the room cap on every phase (#18); the regime
-    scale (#13) built and **held off** for the lead's ruling on its pairing with the baselines.
+    exports, items #6 to #13 and #18; split by the lead's ruling E-429), each with a test against a planted control
+    (`tests/test_combined_conventions.py`). **The mechanics, on the designs and the re-read baselines alike, paired:**
+    M3 passes the signal on at routing (#6, section 4); whole-tick placement of a target or a floor-cut level (#8's
+    placement); a crumb funded account ended at the close (#9); the seat freed the same evening behind its switch
+    (#10); payout requests at 4-5 PM CT (#12); the regime scale (#13). **The design's policy, on the designs only:** A3
+    `cap` with the declared margin (#7); the cost-floor contract scaling (#8's); the room cap on every phase (#18).
+    Verified holiday half-days' early sessions (#11) are built and **held off** for both arms in this family, the
+    reason pairing (E-430): the baselines' own half-day rows are parked for the next family.
 
 **Its departures from CHARTER, each stated for the lead's ruling row.** **3.3 (b), (c) and (d):** no space-filling
 sample, no surrogate, no rounds -- a declared grid of 48 cells (E-410 (9) as E-411 (1) re-rules it), every cell read
@@ -184,11 +186,10 @@ the pin; R-10's house form is adopted unmeasured, its time-limited shares report
 calibration and the power gate moved out** (E-412 (1)): the template's section 9 and its run order's step 3 put them
 in this file, run before the go row; here they are a separate gate declaration of this family, pinned before the
 held-out test's declaration (section 9), and the go row cites the pre-gate baseline reading's record in the
-calibration record's place (section 14 steps 3 and 4). **The account conventions on the design arms only**
-(Q-304; section 3's "The account conventions"): the designs read under the margin, the placeable levels, the crumb's
-end, the seat switch, the half-days, the 4-5 PM request and the room cap on every phase, while each baseline keeps
-its registered conventions -- a departure from section 1's "each baseline runs under the design's convention" for
-the lead's ruling, stated where it applies.
+calibration record's place (section 14 steps 3 and 4). **The account conventions** (Q-304; section 3's "The account conventions") are no departure (E-429): their mechanics
+apply to the designs and the re-read baselines alike, as section 1's "each baseline runs under the design's
+convention" requires, and only the design's policy (#7's margin, #8's cost-floor contract scaling, #18's room cap on
+every phase) is the design's own, each baseline keeping its registered policy.
 
 ## 0. In plain words (for the operator)
 
@@ -546,11 +547,24 @@ data not yet read (a purchase or the operator's setup).
   the head's item 4) -- the verdict's placement is off (section 10), so no cell meets it; a per-phase w without A3
   `one` or A3 `cap` at one trade a session (Q-304 #7), `hold_to_own_exit` and `one_at_a_time` (E-402 (2) m-6) --
   every cell and every probe holds them.
-- **The account conventions (Q-304, E-422 (4); the operator's review of the second checkpoint's exports)**, every one
-  on the design arms only (`extended/combined_conventions.py`, the job's key `q304_conventions`, set by
-  `combined_engine.CombinedRunner.job`); no baseline job, the pre-gate reading or a B-I identity carries or reads them
-  (a grep test), so each baseline keeps its registered conventions -- **disclosed**: the comparison is the designs
-  under these conventions against the baselines under their registered ones (the head's departures).
+- **The account conventions (Q-304, E-422 (4); the operator's review of the second checkpoint's exports)**
+  (`extended/combined_conventions.py`, the job's key `q304_conventions`, set by `combined_engine.CombinedRunner.job`),
+  split by the lead's ruling E-429 -- the objective compares designs with baselines "same convention" (CHARTER
+  section 2), so a firm or market convention on the design arms alone would be a false-pass channel:
+  **(A) the mechanics** -- what the firm, the exchange or the platform does: #6 M3 decided at routing, #8's whole-tick
+  placement of any target or floor-cut level, #9 the crumb closed at the close, #10 the seat, #11 the half-days, #12
+  the 4-5 PM CT request, #13 the regime scale -- **apply to the re-read baseline arms too** (naive coin, P-14, P-15,
+  P-16 and the elected P-14e and P-16e, as the survey and the pre-gate re-read them, the flatten stress's included),
+  paired on the same coin keys: each re-read baseline's job is put under the designs' mechanics
+  (`combined_conventions.mechanics_job`, the switch `BASELINE_CONVENTIONS` = `mechanics` read by
+  `combined_engine.EngineReader`), and the reader refuses, before any arm is read, a baseline whose mechanics differ
+  from the designs' (`baseline_problems`: the conventions' mechanics, M3, the seat, the request window, the crumb and
+  the regime scale on every shared day) -- a baseline's race places whole ticks at its registered contract count, and
+  a cut target under one tick is no trade. **(B) the design's policy** -- how a design chooses to trade: #7 the A3 cap
+  with the margin m, #8's cost-floor contract scaling, #18 room-capped sizing -- are **the design's fixed values**, on
+  the design arms only; a baseline keeps its registered policy (E-422 (a): P-16 unchanged as a policy). **The B-I
+  identities stay at the registered convention**, every convention off: no registered baseline module, the pre-gate's
+  own code or a B-I identity names the conventions (a grep test), and the identities' door refuses both job keys.
   **#7, the consistency cap with a margin:** A3 `cap` (above); the day's allowance is (0.55 - m) x the effective
   target less the day's gain, m = 0.005 declared -- the ledger's boundary note (`combine_consistency_boundary_note`:
   8284208 "at or below" against 8284197 "below") leaves exactly 0.55 in doubt -- and D-306's need is the effective
@@ -578,19 +592,25 @@ data not yet read (a purchase or the operator's setup).
   close less 15 minutes are admitted, every position flat by then (no order goes live after it, every walk ends at it,
   under the hold rule too), a later session stays void, and the whole date stays void where any other void reason
   holds (a data defect, H2's flags). **Applying Topstep's current 15-minute rule (13350348) to CME's past calendar is
-  a declared assumption** (E-424). **#12, the payout request:** at the vendored `REQUEST_4_TO_5PM` (a request between
+  a declared assumption** (E-424). **#11 is built and held off for both arms** (`half_days` false, E-429): the re-read
+  baselines' registered tables hold no row on an early close (P-14 walks the A1 days, P-15 and P-16 coin the A1 days,
+  and the additions keep early closes out), so admitting the designs' half-day sessions alone would trade the designs
+  on days the baselines cannot -- the reason is pairing (E-430); the baselines' own half-day rows are parked for the
+  next family, and a re-read baseline under the half-days is refused until then. **#12, the payout request:** at the vendored `REQUEST_4_TO_5PM` (a request between
   4:00 and 5:00 PM CT on the eligible day, 8284233): the eligible day is the request day and the next session counts
   toward the next cycle. **#18, the loss limit is never a stop:** the registered sizing with the room cap on every
   phase -- `room_cap` `[combine, funded]`, whole micros of the room, so no trade's dollars at the stop exceed its
   account's room, a funded or paid trade included (`survey_runner.check_sizing` admits this one variant, on a job
   carrying the conventions only); the evaluation's low-room action is the state solve's (Q-306), here the room only as
-  the constraint. **#13, regime normalisation, built and held off** (`combined_conventions.regime_scale`): s_d = the
-  reference level / day d's level, the level the median of the route's trail measure over the 20 trading days ending
-  at d (causal), the reference that median over 2023-10-02 to 2023-12-29, with sizing, the caps and the per-micro
-  costs acting on the risk a contract x s_d and the walk and the coin in real ticks -- an evaluation convention, not a
-  feature. On the design arms only it would compare normalised designs with registered baselines, against section 1's
-  "each baseline runs under the design's convention ... the same fill and cost mechanics": **held off** until the
-  lead rules whether it applies to the baselines too or is disclosed as a departure.
+  the constraint. **#13, regime normalisation, on for the designs and the re-read baselines together** (E-429;
+  `combined_conventions.regime_scale`, `world_scale`): s_d = the reference level / day d's level, the level the median
+  of the route's trail measure over the 20 trading days ending at d (causal), the reference that median over
+  2023-10-02 to 2023-12-29, with sizing, the caps and the per-micro costs acting on the risk a contract x s_d and the
+  walk and the coin in real ticks -- an evaluation convention, not a feature. **One world scale for every arm** (this
+  file's reading, stated): the trail measure pooled over all four S1 sessions, so a design's day and a baseline's day
+  carry the same s_d whatever sessions each trades; no coin key moves (the dates, the blocks' days and the facts' keys
+  are each job's own). The dollar thresholds a micro is read against -- D-318's declared least risk a micro, #9's
+  crumb room, A17's stop in ticks -- are read at the session's s_d.
 - **Fixed for every design** (the table's section 5: floors, not levers): restated by reference, never searched.
 
 ## 4. The component schedule across sessions, and the contract fit
