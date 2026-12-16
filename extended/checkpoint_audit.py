@@ -105,15 +105,36 @@ FAILs and a clean case that passes (`tests/test_checkpoint_audit.py`):
   date) against A11's cap, and the evaluations failed and replaced within the window, beside the ledger's conduct rows
   (`combine_count_limit`: excessive purchases; `prohibited_trading_strategies`: account stacking), which publish no
   threshold.
+
+**Q-305b (E-430)** reads Q-304's account conventions as the design's job carries them (`Terms`, from
+`studio_mirror.design_job`, which applies them); each change has a planted defect (`tests/test_checkpoint_audit.py`):
+
+* **The regime scale (#13)**: a contract's dollars a tick are a micro's times its session's s_d (the log's
+  `h4_regime_scale`, the day set's `regime_scale`); the gross dollars, the risk a contract, the shrunk ask, the
+  router's can-take test and the out-of-room and median lines read it; FAIL on a scale the columns contradict.
+* **Placeable levels (#8)**: every target whole, and the race's notes (`h4_G_whole`, `h4_L_whole`, `h4_room_placed`)
+  the levels the log carries; a floor cut at a whole tick loses the placed room, leaving under one tick.
+* **Exits (#7)**: the need carries the margin (a pass's: the effective target plus m x the profit target less the
+  balance; the consistency allowance's: (0.55 - m) x the effective target less the day's gain, rounded down), and the
+  race's `h4_need_asked` is the one rebuilt; #8's declared corner (the least target, the need exceeded) is accepted.
+* **Shrunk trades** split by cause: a need cut (#8, `h4_need_scaled` from `h4_contracts_asked`), a room cut, or
+  unexplained; the `below_min` stand-asides beside.
+* **#9's crumb close**: a funded account whose room at a close is under the crumb room ends there ("out of room"),
+  an ending and not a zombie; a trade after it FAILs the rebuild.
+* **#18**: with the room cap on both phases, a trade risking more than its room FAILs `conduct_rtp`.
+* **News**: the sidecar's M3 rows beside the router replay's estimate; an M3 row on no signal of the table FAILs.
+* **The cell (item 4)**: a checkpoint reading of another cell than the export's (its `export_manifest.json`, else
+  its README) is refused, as is an export whose manifest and README name different cells.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -328,6 +349,14 @@ class Terms:
     keep_balance: float
     request_day_excluded: bool  # the payout timing's request day left out of the new cycle
     vendored_funded: bool       # the vendored accounts (A18 elig, no DLL election): the funded rebuild's rules
+    #: Q-305b: the design job's account conventions (Q-304), read from the job: whether it carries them, #7's margin,
+    #: the phases its sizing cuts to the room (#18: both), #9's crumb room (None: no crumb close), #8's placement
+    conventions: bool = False
+    margin: float = 0.0
+    room_capped: tuple[str, ...] = ()
+    crumb_room: float | None = None
+    placeable: bool = False
+    min_target_ticks: int | None = None
 
 
 def design_terms(cell_id: str, declaration: Path | str = DRAFT) -> Terms:
@@ -340,13 +369,30 @@ def design_terms(cell_id: str, declaration: Path | str = DRAFT) -> Terms:
     use_vendored_stage2()
     from propedge.contract.payout_timing import request_day_excluded
 
+    from propedge.campaign.lockstep import CombineAccount, FundedAccount
+
+    from extended import combined_conventions as CC
+
     pb = path.get("purchase_budget")
     seats = path.get("max_total_accounts") or proto.max_concurrent_accounts
+    conv = CC.check(args.get(CC.KEY))
+    fcls, ccls = path.get("funded_account_cls"), path.get("combine_account_cls")
+    crumb = getattr(fcls, "Q304_CRUMB_ROOM", None)
+    # Q-305b: Q-304's classes are the vendored ones with #9's close (funded) and #7's margin (evaluation) added: the
+    # funded rebuild reads the vendored rules and the crumb's close beside them
+    vendored = ((fcls is None or (crumb is not None and fcls.__mro__[1] is FundedAccount))
+                and (ccls is None or (getattr(ccls, "Q304_MARGIN", None) is not None
+                                      and ccls.__mro__[1] is CombineAccount)))
+    sizing = args["draws"]["sizing"]
     return Terms(seats=int(seats), purchase_k=None if pb is None else int(pb[0]),
                  purchase_window=None if pb is None else int(pb[1]), payout_path=str(proto.payout_path),
                  payout_frac=float(proto.payout_frac), keep_balance=float(proto.keep_balance),
-                 request_day_excluded=bool(request_day_excluded(timing)),
-                 vendored_funded="funded_account_cls" not in path and "combine_account_cls" not in path)
+                 request_day_excluded=bool(request_day_excluded(timing)), vendored_funded=bool(vendored),
+                 conventions=conv is not None, margin=float(getattr(ccls, "Q304_MARGIN", None) or 0.0),
+                 room_capped=tuple(str(k) for k in (getattr(sizing, "room_cap", None) or ())),
+                 crumb_room=None if crumb is None else float(crumb),
+                 placeable=bool(conv is not None and conv.placeable),
+                 min_target_ticks=None if conv is None else int(conv.min_target_ticks))
 
 
 @dataclass
@@ -355,6 +401,7 @@ class Journey:
     log: pd.DataFrame
     days: list[str]
     stand_asides: pd.DataFrame | None = None   # Q-305 #23a: the journey's `_stand_asides.csv`, if the export has one
+    scales: dict[str, float] | None = None     # Q-305b: each session's regime scale (the day set's column), if any
 
     @property
     def label(self) -> str:
@@ -369,15 +416,21 @@ class Export:
     cell_id: str | None
     journeys: list[Journey]
     signals: pd.DataFrame | None
+    manifest: dict | None = None               # Q-305b: the export's own manifest (`export_manifest.json`), if any
 
 
 _README_CELL = re.compile(r"^Design (\S+) \(", re.M)
 #: Q-305 #23a: a journey's stand-aside sidecar (`combined_checkpoint.STAND_ASIDES_SUFFIX`)
 STAND_ASIDES_SUFFIX = "_stand_asides.csv"
+#: Q-305b: the export's own manifest (`combined_checkpoint.EXPORT_MANIFEST`)
+EXPORT_MANIFEST = "export_manifest.json"
 
 
 def load_export(folder: Path | str) -> Export:
-    """The export folder's journeys (each `zero-edge_*.csv` with its `_days.csv`), the signal table and the README."""
+    """The export folder's journeys (each `zero-edge_*.csv` with its `_days.csv`), the signal table, the README and
+    (Q-305b) the export's manifest; a manifest naming another cell than the README is refused."""
+    from extended import studio_export as SE
+
     p = Path(folder)
     if not p.is_dir():
         raise AuditRefused(f"REFUSED: {p} is not a folder")
@@ -391,10 +444,10 @@ def load_export(folder: Path | str) -> Export:
         if not dpath.exists():
             raise AuditRefused(f"REFUSED: the journey {f.name} has no day set")
         log = pd.read_csv(f, float_precision="round_trip")
-        days = [str(x)[:10] for x in pd.read_csv(dpath)["date"]]
+        days, scales = SE.read_day_set(dpath)
         spath = f.with_name(f.stem + STAND_ASIDES_SUFFIX)
         side = pd.read_csv(spath, dtype=str, keep_default_na=False) if spath.exists() else None
-        journeys.append(Journey(f.stem, log, days, side))
+        journeys.append(Journey(f.stem, log, days, side, scales))
     if not journeys:
         raise AuditRefused(f"REFUSED: no journey in {p}")
     sig = None
@@ -403,7 +456,14 @@ def load_export(folder: Path | str) -> Export:
         # the times and the stop only (no price column is read): the exit at each R for the router's hold
         sig = pd.read_csv(p / "signals.csv", usecols=lambda c: c in want or c.startswith("exit_ct_w"), dtype=str,
                           keep_default_na=False)
-    return Export(p, readme, m.group(1) if m else None, journeys, sig)
+    man = None
+    if (p / EXPORT_MANIFEST).exists():
+        man = json.loads((p / EXPORT_MANIFEST).read_text(encoding="utf-8"))
+        if m and str(man.get("cell")) != m.group(1):
+            raise AuditRefused(f"REFUSED: the export's manifest names the cell {man.get('cell')!r}, its README "
+                               f"{m.group(1)!r}")
+    cell = m.group(1) if m else (str(man["cell"]) if man and man.get("cell") else None)
+    return Export(p, readme, cell, journeys, sig, man)
 
 
 NEEDED = ("timestamp_in", "timestamp_out", "side", "entry_price", "exit_price", "stop", "target", "contracts",
@@ -423,6 +483,11 @@ def prepare(log: pd.DataFrame) -> pd.DataFrame:
     t["kind"] = t["acct"].str.rsplit("-", n=1).str[0]
     t["date"] = t["h4_trade_date"].astype(str).str[:10]
     t["sd"] = np.where(t["side"].astype(str) == "long", 1, -1)
+    # Q-305b: the trade's regime scale (Q-304 #13; 1 on a log without it): its dollars a tick a contract are the micro's
+    # times it, so every risk a contract and gross dollar the audit rebuilds is read at it
+    sc = (pd.to_numeric(t["h4_regime_scale"], errors="coerce") if "h4_regime_scale" in t
+          else pd.Series(np.nan, index=t.index))
+    t["scale"] = sc.fillna(1.0).astype(float)
     t = t.reset_index(drop=True)
     t["row"] = np.arange(len(t))
     return t.sort_values(["timestamp_in", "row"], kind="stable").reset_index(drop=True)
@@ -459,10 +524,13 @@ def bar_calendar(ts: Any) -> np.ndarray:
 
 
 def mechanics(t: pd.DataFrame, days: Sequence[str], R: Rules, bar_times: np.ndarray | None = None,
-              void: Mapping[str, Mapping[str, str]] | None = None) -> list[Check]:
+              void: Mapping[str, Mapping[str, str]] | None = None, scales: Mapping[str, float] | None = None,
+              terms: "Terms | None" = None) -> list[Check]:
     """The ten mechanics checks. Q-305: the micro cap per row (`cap_micros`, the funded ladder at the account's
     balance, when `prepare`d with it); `void` (date -> reading class -> why, the day set's void dates) reported beside
-    the day set; the placeable levels."""
+    the day set; the placeable levels. Q-305b: the gross dollars at the trade's regime scale, the scale its session's
+    (`scales`, the day set's) and its dollars a tick a contract the micro's times it; the placeable levels under the
+    design's conventions (`terms`)."""
     n = len(t)
     out = []
     dup = t.duplicated(["acct", "date"], keep=False)
@@ -487,10 +555,25 @@ def mechanics(t: pd.DataFrame, days: Sequence[str], R: Rules, bar_times: np.ndar
                      "exit at a stop or target away from the row's own", {"stop": int(stop_x.sum()),
                                                                           "target": int(targ_x.sum())}))
     pts = (t["exit_price"] - t["entry_price"]) * t["sd"]
-    gross = pts * R.point_value * t["contracts"]
+    gross = pts * R.point_value * t["scale"] * t["contracts"]
     g_bad = (gross - t["pnl_gross"]).abs() >= CENT
-    out.append(_line("gross_dollars", int(g_bad.sum()), n, _ex(t, g_bad),
-                     f"book gross dollars other than points x {R.point_value:g} x micros"))
+    # Q-305b: the trade's scale is its session's (the day set's) and its dollars a tick a contract the micro's times it
+    s_bad = np.zeros(n, bool)
+    if scales is not None:
+        s_bad |= np.array([abs(float(scales.get(d, np.nan)) - float(x)) > EXACT or not math.isfinite(
+            float(scales.get(d, np.nan))) for d, x in zip(t["date"], t["scale"])], bool)
+    if "h4_contract_tick_value" in t:
+        ctv = pd.to_numeric(t["h4_contract_tick_value"], errors="coerce")
+        s_bad |= ((ctv - R.tick * R.point_value * t["scale"]).abs() > EXACT).to_numpy() | ctv.isna().to_numpy()
+        s_bad |= ((t["h4_d"].astype(float) - ctv * t["contracts"]).abs() > EXACT * np.maximum(
+            1.0, t["h4_d"].astype(float).abs())).to_numpy()
+    scaled = bool((t["scale"] != 1.0).any())
+    c = _line("gross_dollars", int((g_bad | s_bad).sum()), n, _ex(t, g_bad | s_bad),
+              f"book gross dollars other than points x {R.point_value:g} x micros"
+              + (" x the session's regime scale" if scaled else "")
+              + ", or carry a scale or dollars a tick a contract other than the session's",
+              {"gross": int(g_bad.sum()), "scale": int(s_bad.sum()), "scaled_trades": int((t["scale"] != 1.0).sum())})
+    out.append(c)
     lat = (t["timestamp_in"] - t["signal_time"]).dt.total_seconds() / 60.0
     exact = (lat - LATENCY_MINUTES).abs() <= EXACT
     if bar_times is None:
@@ -539,7 +622,7 @@ def mechanics(t: pd.DataFrame, days: Sequence[str], R: Rules, bar_times: np.ndar
     longs = t["sd"] > 0
     b_bad = (longs & ~((s < e) & (e < g))) | (~longs & ~((s > e) & (e > g)))
     out.append(_line("bracket_order", int(b_bad.sum()), n, _ex(t, b_bad), "carry a bracket out of order"))
-    out.append(placeable(t, R))
+    out.append(placeable(t, R, terms))
     return out
 
 
@@ -548,21 +631,58 @@ def _off_grid(x: pd.Series, tick: float) -> np.ndarray:
     return np.abs(v - np.round(v)) > 1e-6
 
 
-def placeable(t: pd.DataFrame, R: Rules) -> Check:
+def _scale(t: pd.DataFrame) -> pd.Series:
+    """Q-305b: each trade's regime scale (`prepare`'s `scale`; 1 on a log without it)."""
+    return t["scale"].astype(float) if "scale" in t else pd.Series(1.0, index=t.index)
+
+
+def _num_col(t: pd.DataFrame, c: str) -> pd.Series:
+    """A column of the log as numbers (NaN where blank or absent)."""
+    return pd.to_numeric(t[c], errors="coerce") if c in t else pd.Series(np.nan, index=t.index)
+
+
+def _whole(x: pd.Series) -> np.ndarray:
+    v = x.astype(float).to_numpy()
+    return np.isfinite(v) & (np.abs(v - np.round(v)) <= 1e-6)
+
+
+def placeable(t: pd.DataFrame, R: Rules, terms: "Terms | None" = None) -> Check:
     """Q-305: every entry, stop and target on the tick grid -- a level between ticks is an order no trader can place
     (a need-aware cut to the exact need lands between ticks). The exit of a liquidation at the floor is not a placed
-    order and is not read."""
+    order and is not read.
+
+    Q-305b, under the design's conventions (Q-304 #8, `terms.placeable`): every target whole in ticks; a target the
+    race placed whole (`h4_G_whole`) is the log's `h4_G_ticks`; a floor-cut level placed whole (`h4_L_whole`) is the
+    log's `h4_L_ticks`, the room the barrier was placed at (`h4_room_placed`) never above the room the account had."""
     off = {c: _off_grid(t[c], R.tick) for c in ("entry_price", "stop", "target")}
     bad = off["entry_price"] | off["stop"] | off["target"]
     full = np.array([target_ticks(r, s) for r, s in zip(t["h4_R"], t["h4_stop_ticks"])], float)
     cut = t["h4_G_ticks"].astype(float).to_numpy() < full - EXACT
-    c = _line("placeable_levels", int(bad.sum()), len(t), _ex(t, bad, "a level between ticks"),
-              f"carry an entry, stop or target between ticks (tick {R.tick:g})",
+    conv = bool(terms is not None and terms.placeable)
+    g, gw, lw = t["h4_G_ticks"].astype(float), _num_col(t, "h4_G_whole"), _num_col(t, "h4_L_whole")
+    rp = _num_col(t, "h4_room_placed")
+    not_whole = ~_whole(g) if conv else np.zeros(len(t), bool)
+    g_off = (gw.notna() & ((gw - g).abs() > 1e-6)).to_numpy()
+    l_off = (lw.notna() & (((lw - _num_col(t, "h4_L_ticks")).abs() > 1e-6) | ~pd.Series(_whole(lw), index=t.index))
+             ).to_numpy()
+    r_off = (rp.notna() & (rp > t["h4_room"].astype(float) + CENT)).to_numpy()
+    q = not_whole | g_off | l_off | r_off
+    c = _line("placeable_levels", int((bad | q).sum()), len(t), _ex(t, bad | q, "a level between ticks"),
+              f"carry an entry, stop or target between ticks (tick {R.tick:g})"
+              + ("; under the conventions (Q-304 #8) a target not whole, or a whole-tick target, floor-cut level or "
+                 "placed room the race's notes contradict" if conv else ""),
               {"entry": int(off["entry_price"].sum()), "stop": int(off["stop"].sum()),
-               "target": int(off["target"].sum()), "target_off_grid_cut": int((off["target"] & cut).sum())})
-    if bad.any():
+               "target": int(off["target"].sum()), "target_off_grid_cut": int((off["target"] & cut).sum()),
+               "target_not_whole": int(not_whole.sum()), "G_whole_differs": int(g_off.sum()),
+               "L_whole_differs": int(l_off.sum()), "room_placed_above_room": int(r_off.sum()),
+               "G_whole_notes": int(gw.notna().sum()), "L_whole_notes": int(lw.notna().sum()),
+               "conventions": conv})
+    if (bad | q).any():
         c.summary += (f" (entry {int(off['entry_price'].sum())}, stop {int(off['stop'].sum())}, target "
-                      f"{int(off['target'].sum())}, of which {int((off['target'] & cut).sum())} are need-aware cuts)")
+                      f"{int(off['target'].sum())}, of which {int((off['target'] & cut).sum())} are need-aware cuts"
+                      + (f"; target not whole {int(not_whole.sum())}, G_whole differs {int(g_off.sum())}, L_whole "
+                         f"differs {int(l_off.sum())}, placed room above the room {int(r_off.sum())}" if conv or
+                         q.any() else "") + ")")
     return c
 
 
@@ -596,7 +716,7 @@ def combine_state(t: pd.DataFrame, R: Rules) -> tuple[pd.DataFrame, dict[str, di
             booked = max(float(r.pnl_net), -float(r.h4_room))
             close_floor = min(R.lock_at, max(peak, cum + booked) - R.mll)   # the close's trailing floor (one a day)
             rows.append({"row": int(r.row), "cum_before": cum, "floor": floor, "room": cum - floor, "eff": eff,
-                         "cum_after": cum + booked, "room_close": cum + booked - close_floor})
+                         "cum_after": cum + booked, "room_close": cum + booked - close_floor, "day_before": day_net})
             cum += booked
             day_net += booked
         last = g.iloc[-1]
@@ -609,49 +729,80 @@ def combine_state(t: pd.DataFrame, R: Rules) -> tuple[pd.DataFrame, dict[str, di
             end = "ended otherwise"
         accts[a] = {"first": str(g["date"].iloc[0]), "last": str(g["date"].iloc[-1]), "end": end,
                     "trades": int(len(g)), "last_row": int(last["row"])}
-    st = pd.DataFrame(rows, columns=["row", "cum_before", "floor", "room", "eff", "cum_after", "room_close"]
-                      ).set_index("row")
+    st = pd.DataFrame(rows, columns=["row", "cum_before", "floor", "room", "eff", "cum_after", "room_close",
+                                     "day_before"]).set_index("row")
     return st, accts
 
 
-def exits(t: pd.DataFrame, R: Rules) -> Check:
+def exits(t: pd.DataFrame, R: Rules, terms: "Terms | None" = None) -> Check:
+    """The need-aware cuts, the floor cuts and the room. Q-305b, under the design's conventions (`terms`): the need is
+    D-306's plus #7's margin (the effective target plus m x the profit target less the balance) for a pass, and
+    (0.55 - m) x the effective target less the day's gain for the consistency allowance (`h4_need_kind`), rounded
+    down to a whole tick there; the race's own need (`h4_need_asked`) must be the one the audit rebuilds; a floor cut
+    placed at a whole tick (`h4_room_placed`) loses the placed room, leaving under one tick of the position above the
+    floor."""
     st, accts = combine_state(t, R)
     last_rows = {v["last_row"] for v in accts.values()}
     full = np.array([target_ticks(r, s) for r, s in zip(t["h4_R"], t["h4_stop_ticks"])], float)
     cut = t["h4_G_ticks"].astype(float) < full - EXACT
     probs: list[str] = []
     n_cut = {"combine": 0, "funded": 0}
-    need_ok = need_bad = cut_lost = funded_cut = 0
+    need_ok = need_bad = cut_lost = funded_cut = asked_bad = consistency = 0
+    m = float(terms.margin) if terms is not None else 0.0
+    kinds = t["h4_need_kind"].astype(str) if "h4_need_kind" in t else pd.Series("", index=t.index)
+    asked = _num_col(t, "h4_need_asked")
+    corner = (t["h4_min_target_corner"].astype(str).str.lower().isin(["true", "1", "1.0"])
+              if "h4_min_target_corner" in t else pd.Series(False, index=t.index))
     for r in t[cut].itertuples():
         if r.kind != "combine":
             funded_cut += 1
             continue
         n_cut["combine"] += 1
         s = st.loc[int(r.row)]
-        need = float(s["eff"]) - float(s["cum_before"])
-        if r.h4_exit == "target":
-            g = float(r.h4_G_ticks)
-            netted = abs(float(r.pnl_net) - need) < CENT                # the cut to the exact need
-            if not netted and abs(g - round(g)) <= EXACT:              # Q-305: the smallest whole tick covering it
-                netted = need - CENT <= float(r.pnl_net) < need + float(r.h4_d) - CENT
-            ok = netted and float(s["cum_after"]) >= float(s["eff"]) - CENT and int(r.row) in last_rows
+        kind = str(kinds.loc[r.Index])
+        g, dd = float(r.h4_G_ticks), float(r.h4_d)
+        if kind == "consistency":                                  # #7: the allowance, rounded down (Q-304 #8)
+            consistency += 1
+            need = (R.consistency_frac - m) * float(s["eff"]) - float(s["day_before"])
+            ok = float(r.pnl_net) <= need + CENT and (r.h4_exit != "target" or float(r.pnl_net) > need - dd - CENT)
         else:
-            cut_lost += 1
-            ok = float(r.h4_G_ticks) * float(r.h4_d) >= need - CENT       # the cut target still covers the need
+            need = float(s["eff"]) + m * R.profit_target - float(s["cum_before"])
+            if r.h4_exit == "target":
+                netted = abs(float(r.pnl_net) - need) < CENT            # the cut to the exact need
+                if not netted and abs(g - round(g)) <= EXACT:          # Q-305: the smallest whole tick covering it
+                    netted = need - CENT <= float(r.pnl_net) < need + dd - CENT
+                    if not netted and corner.loc[r.Index] and terms is not None and terms.min_target_ticks:
+                        # Q-304 #8's declared corner: the least target, the need exceeded
+                        netted = (abs(g - float(terms.min_target_ticks)) <= EXACT
+                                  and float(r.pnl_net) >= need - CENT)
+                ok = netted and float(s["cum_after"]) >= float(s["eff"]) - CENT and int(r.row) in last_rows
+            else:
+                cut_lost += 1
+                ok = g * dd >= need - CENT                             # the cut target still covers the need
+        a = asked.loc[r.Index]
+        if pd.notna(a) and abs(float(a) - need) >= CENT:                # the race's need is not the rebuilt one
+            asked_bad += 1
+            ok = False
         if ok:
             need_ok += 1
         else:
             need_bad += 1
             probs.append(f"{r.date} {r.acct} (log row {int(r.row) + 1}): a need-aware cut that does not net the "
-                         "need or does not pass the account")
+                         "need, does not pass the account, or whose need asked is not the rebuilt one")
     n_cut["funded"] = funded_cut
     fl = t[t["h4_exit"].isin(["floor", "fill_fail"])]
     floor_bad = 0
+    placed = _num_col(t, "h4_room_placed")
     for r in fl.itertuples():
-        bad = abs(float(r.h4_room) + float(r.pnl_net)) >= CENT
-        if r.kind == "combine" and int(r.row) in st.index:
-            s = st.loc[int(r.row)]
-            bad = bad or abs(float(s["cum_before"]) + float(r.pnl_net) - float(s["floor"])) >= CENT
+        rp = placed.loc[r.Index]
+        if pd.notna(rp) and r.h4_exit == "floor":                  # Q-304 #8: the barrier at a whole tick
+            gap = float(r.h4_room) - float(rp)
+            bad = abs(float(rp) + float(r.pnl_net)) >= CENT or not (-CENT < gap < float(r.h4_d) + CENT)
+        else:
+            bad = abs(float(r.h4_room) + float(r.pnl_net)) >= CENT
+            if r.kind == "combine" and int(r.row) in st.index:
+                s = st.loc[int(r.row)]
+                bad = bad or abs(float(s["cum_before"]) + float(r.pnl_net) - float(s["floor"])) >= CENT
         if bad:
             floor_bad += 1
             probs.append(f"{r.date} {r.acct} (log row {int(r.row) + 1}): a floor cut whose balance after is not the "
@@ -670,6 +821,7 @@ def exits(t: pd.DataFrame, R: Rules) -> Check:
     bad = need_bad + floor_bad + room_bad
     counts = {"need_cuts_evaluation": n_cut["combine"], "need_cuts_verified": need_ok, "need_cuts_wrong": need_bad,
               "need_cuts_that_lost": cut_lost, "need_cuts_funded_not_verifiable": funded_cut,
+              "consistency_cuts": consistency, "need_asked_differs": asked_bad, "margin": m,
               "floor_cuts": int(len(fl)), "floor_cuts_wrong": floor_bad,
               "evaluation_trades_room_checked": int((t["kind"] == "combine").sum()), "room_wrong": room_bad,
               "uncut_wins_past_the_need": over}
@@ -855,7 +1007,7 @@ def risk_rows(t: pd.DataFrame, R: Rules, want: Intended) -> pd.DataFrame:
                         np.where(phase == "funded_opening", want.funded_opening, want.funded_after))
     cap = (t["cap_micros"].to_numpy() if "cap_micros" in t
            else np.where(t["kind"] == "combine", R.combine_cap_micros, R.funded_cap_micros)).astype(float)
-    rpc = t["h4_stop_ticks"].astype(float) * R.tick * R.point_value
+    rpc = t["h4_stop_ticks"].astype(float) * R.tick * R.point_value * _scale(t)   # Q-305b: a contract's at s_d
     allowance = np.minimum(intended, cap * rpc)
     room_cut = t["kind"].isin(R.room_capped).to_numpy()
     capped = np.where(room_cut, np.minimum(allowance, np.maximum(t["h4_room"].astype(float).to_numpy(), 0.0)),
@@ -864,13 +1016,24 @@ def risk_rows(t: pd.DataFrame, R: Rules, want: Intended) -> pd.DataFrame:
     real = t["contracts"].astype(float) * rpc
     whole = np.floor(allowance / rpc + 1e-9)
     k = t["contracts"].astype(float)
+    # E-434: #8's declared need cut by count, apart from the gate (`survey_reading.need_scaled`, a false flag refusing)
+    from extended import survey_reading as RD2
+
+    asked = _num_col(t, "h4_contracts_asked")
+    flags = t["h4_need_scaled"] if "h4_need_scaled" in t else pd.Series(None, index=t.index)
+    try:
+        scaled = np.array([RD2.need_scaled({"need_scaled": f, "contracts_asked": None if pd.isna(a) else int(a),
+                                            "contracts": int(c)}) for f, a, c in zip(flags, asked, k)], bool)
+    except RD2.ReadingRefused as e:
+        raise AuditRefused(f"REFUSED (E-434): {e}") from e
     cls = np.where(np.abs(real / intended - 1) <= tol + 1e-12, "intended",
                    np.where((k == cap) & (cap * rpc < intended), "at_cap",
                             np.where(k == whole, "whole_micro", np.where(k < whole, "room_cut", "above_after"))))
     return pd.DataFrame({"phase": phase, "intended": intended, "capped": capped, "whole_intention": whole_int,
                          "realised": real, "cls": cls,
                          "within_capped": np.abs(real / capped - 1) <= tol + 1e-12,
-                         "within_whole": np.abs(real / whole_int - 1) <= tol + 1e-12, "contracts": k.astype(int)})
+                         "within_whole": np.abs(real / whole_int - 1) <= tol + 1e-12, "contracts": k.astype(int),
+                         "need_scaled": scaled, "contracts_asked": asked.to_numpy()})
 
 
 def _share(within: pd.Series, unknown: pd.Series) -> tuple[float, float]:
@@ -897,21 +1060,30 @@ def risk_fidelity(t: pd.DataFrame, R: Rules, want: Intended | None) -> Check:
     for p, c in zip(rr["phase"], rr["cls"]):
         by.setdefault(p, {k: 0 for k in RISK_CLASSES})[c] += 1
     known = rr[rr["cls"] != "above_after"]
-    gate = CR.risk_shares([{"intended_risk": a, "intended_capped_risk": b, "realised_risk": c, "contracts": n}
-                           for a, b, c, n in zip(known["intended"], known["capped"], known["realised"],
-                                                 known["contracts"])])
+    gate = CR.risk_shares([{"intended_risk": a, "intended_capped_risk": b, "realised_risk": c, "contracts": n,
+                            "need_scaled": bool(s_), "contracts_asked": None if pd.isna(q) else int(q)}
+                           for a, b, c, n, s_, q in zip(known["intended"], known["capped"], known["realised"],
+                                                        known["contracts"], known["need_scaled"],
+                                                        known["contracts_asked"])])
     n = len(rr)
-    unk = rr["cls"] == "above_after"
-    inside = rr["within_whole"] if form == "whole" else rr["within_capped"]
+    # E-434: #8's need-scaled trades are declared need cuts, set apart from the gate's count (counted beside)
+    sc_ = rr["need_scaled"].astype(bool)
+    n_gate = n - int(sc_.sum())
+    unk = (rr["cls"] == "above_after") & ~sc_
+    inside = (rr["within_whole"] if form == "whole" else rr["within_capped"]) & ~sc_
     w_lo, w_hi = int((inside & ~unk).sum()), int((inside | unk).sum())
-    c_lo, c_hi = int((rr["within_capped"] & ~unk).sum()), int((rr["within_capped"] | unk).sum())
+    c_lo, c_hi = int(((rr["within_capped"] & ~sc_) & ~unk).sum()), int(((rr["within_capped"] & ~sc_) | unk).sum())
     parts = "; ".join(f"{p} " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in c.items() if v)
                       for p, c in sorted(by.items()))
-    rng = (lambda a, b: "none booked" if not n else f"{a / n:.3f}" if a == b else f"{a / n:.3f} to {b / n:.3f}")
+    rng = (lambda a, b: "none booked" if not n_gate else f"{a / n_gate:.3f}" if a == b
+           else f"{a / n_gate:.3f} to {b / n_gate:.3f}")
     summ = (f"{n} trades -- {parts}. Within {SP.REALISED_TOL:g} of the {form}-contract intention (the gate's form, "
             f"E-420): {rng(w_lo, w_hi)}" + (f" ({int(unk.sum())} paid-table trades bound it)" if unk.any() else "")
-            + f"; of the capped intention (F-13's, beside): {rng(c_lo, c_hi)}")
-    counts = {"trades": n, "by_phase": by, "intention": form, "within_lower": w_lo, "within_upper": w_hi,
+            + f"; of the capped intention (F-13's, beside): {rng(c_lo, c_hi)}"
+            + (f"; {int(sc_.sum())} need-scaled trades (Q-304 #8's declared need cuts, E-434) set apart from the gate"
+               if sc_.any() else ""))
+    counts = {"trades": n, "gate_booked": n_gate, "need_scaled": int(sc_.sum()), "by_phase": by, "intention": form,
+              "within_lower": w_lo, "within_upper": w_hi,
               "capped_within_lower": c_lo, "capped_within_upper": c_hi,
               "risk_shares": {k: (v if not isinstance(v, float) or math.isfinite(v) else None)
                               for k, v in gate.items()}}
@@ -939,7 +1111,7 @@ def risk_gate(checks: Sequence[Check], reading: Mapping[str, Any] | None = None)
     rf = [c for c in checks if c.key == "risk_fidelity" and c.status != "SKIP"]
     if not rf:
         return {"status": "SKIP"}
-    b = np.array([c.counts["trades"] for c in rf], float)
+    b = np.array([c.counts.get("gate_booked", c.counts["trades"]) for c in rf], float)   # E-434: need cuts apart
     ends = {}
     for end in ("lower", "upper"):
         w = np.array([c.counts[f"within_{end}"] for c in rf], float)
@@ -1063,7 +1235,7 @@ def first_seen(t: pd.DataFrame, R: Rules, days: Sequence[str] | None) -> dict[st
 
 
 def rotation(t: pd.DataFrame, R: Rules, signals: pd.DataFrame | None = None, want: Intended | None = None,
-             days: Sequence[str] | None = None) -> Check:
+             days: Sequence[str] | None = None, scales: Mapping[str, float] | None = None) -> Check:
     """Q-298c: the engine's router replayed from the log and the signal table (`shared_days.TradeRouter.begin_day`,
     D-216, D-318, D-429). Each day the live accounts (from the date of their first trade to that of their last) not yet
     stamped are stamped as of the day (an account first seen waits since today); the day's signals are walked in entry
@@ -1081,8 +1253,12 @@ def rotation(t: pd.DataFrame, R: Rules, signals: pd.DataFrame | None = None, wan
     reaching the phase's cap in micros (the evaluation's, or the funded entry tier's); an account below its full size
     is passed (it would have booked). Any other untaken signal is taken as one no account could take. An evaluation's
     first trade is not judged: the log carries no purchase date, so the day it was first seen (its stamp) is unknown --
-    a funded account's is the session after the pass it came from (`first_seen`)."""
+    a funded account's is the session after the pass it came from (`first_seen`). Q-305b: a signal's risk a contract
+    is at its session's regime scale (`scales`, the day set's; else the day's trades', else 1), as the engine's scaled
+    blocks carry it into `can_take`."""
     by = {a: x for a, x in t.groupby("acct", sort=False)}
+    sc_day = dict(zip(t["date"].astype(str), _scale(t))) if "scale" in t else {}
+    sc_day.update({str(k): float(v) for k, v in (scales or {}).items()})
     first_d = first_seen(t, R, days)
     last_d = {a: str(x["date"].iloc[-1]) for a, x in by.items()}
     last_in = {a: int(_ns(x["timestamp_in"])[-1]) for a, x in by.items()}
@@ -1149,7 +1325,7 @@ def rotation(t: pd.DataFrame, R: Rules, signals: pd.DataFrame | None = None, wan
                     busy_booked += 1
                 else:
                     continue
-            rpc = float(e.stop) * R.tick * R.point_value
+            rpc = float(e.stop) * R.tick * R.point_value * float(sc_day.get(str(d), 1.0))
             line = sorted((a for a in live if a not in used and at <= last_in[a] and _able(a, rpc, at)),
                           key=lambda a: (stamps[a], pos[a]))
             if acct is not None:
@@ -1219,7 +1395,8 @@ class Rebuild:
     checked: int = 0
 
 
-def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms | None) -> Rebuild:
+def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms | None,
+                   scales: Mapping[str, float] | None = None) -> Rebuild:
     """Every funded account replayed from its first trade to its death or the journey's end, one session at a time,
     through the vendored close-of-day rules (`lockstep.py` `FundedAccount.trade_day` near :784-843, the Standard path):
     the trade booked (liquidated at the floor), a death at the floor; at the close the trailing floor locked at
@@ -1227,7 +1404,10 @@ def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms 
     last payout), the request (the design's payout fraction of min(the balance's share, the cap), above the minimum),
     the floor hardened at the payout and the next session the request day. Every value from the ledger
     (`Rules.funded_rules`) and the design's protocol (`Terms`); the log's room checked at every funded trade. Only for
-    the vendored accounts on the Standard path (otherwise SKIP)."""
+    the vendored accounts on the Standard path (otherwise SKIP). Q-305b: under Q-304's #9 (`Terms.crumb_room`) the
+    account ends at a close, after the payout, whose room is under the crumb room at the next session's regime scale
+    (`scales`; `combined_conventions.crumb_class`) -- an ending ("out of room"), not a zombie; a trade after it is a
+    mismatch."""
     if terms is None:
         return Rebuild("SKIP", "the design's terms are unknown (no cell id in the README)")
     if not terms.vendored_funded or terms.payout_path != "standard":
@@ -1247,7 +1427,8 @@ def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms 
         B, F = 0.0, float(f["xfa_mll_start"])
         wd, since, paid, rq_next = 0, 0.0, False, False
         pays: list[dict[str, Any]] = []
-        died, rq_death = None, False
+        died, rq_death, crumb = None, False, None
+        sc = scales or {}
         for d in range(d0, n):
             rq_today = rq_next
             day_pnl = 0.0
@@ -1286,8 +1467,16 @@ def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms 
                 since, paid, wd = 0.0, True, 0
                 F = float(f["xfa_lock_at"])
                 rq_next = terms.request_day_excluded
+            if terms.crumb_room is not None:                   # Q-304 #9: closed at the close, out of room
+                s_next = float(sc.get(days[min(d + 1, n - 1)], 1.0))
+                if B - F < float(terms.crumb_room) * s_next - 1e-9:
+                    crumb = d
+                    break
+        if crumb is not None and max(by) > crumb:
+            out.mismatches.append(f"{days[max(by)]} {a}: a trade after the account's out-of-room close (Q-304 #9) "
+                                  f"on {days[crumb]}")
         out.accounts[a] = {"first": d0, "last": max(by), "died": died, "request_day_death": rq_death,
-                           "payouts": pays, "balance_end": B, "floor_end": F}
+                           "payouts": pays, "balance_end": B, "floor_end": F, "out_of_room": crumb}
     return out
 
 
@@ -1304,13 +1493,15 @@ def funded_payouts(fr: Rebuild, days: Sequence[str]) -> Check:
     never_died = [a for a in never if acc[a]["died"] is not None]
     early = [(a, p) for a, v in acc.items() for p in v["payouts"] if not p["locked_before"]]
     rq = [a for a, v in acc.items() if v["request_day_death"]]
+    crumbs = [a for a, v in acc.items() if v.get("out_of_room") is not None]
     n_pay = sum(len(v["payouts"]) for v in acc.values())
     status = "FAIL" if fr.mismatches else ("FLAG" if early or rq else "PASS")
     summ = (f"{len(acc)} funded accounts rebuilt session by session ({fr.checked} trades, {len(fr.mismatches)} rooms "
             f"differ from the log's); {n_pay} payouts, sessions from the first trade to the first payout median "
             f"{_pct(first, 50):.1f}, 90th percentile {_pct(first, 90):.1f}; {len(never)} accounts never paid "
             f"({len(never_died)} died first, {len(never) - len(never_died)} alive at the end); {len(early)} payouts "
-            f"requested before the floor locked; {len(rq)} deaths on a payout request day")
+            f"requested before the floor locked; {len(rq)} deaths on a payout request day; {len(crumbs)} accounts "
+            "ended out of room at a close (Q-304 #9)")
     ex = fr.mismatches[:MAX_EXAMPLES] + [f"{p['date']} {a}: a payout requested before the floor locked"
                                          for a, p in early[:MAX_EXAMPLES]] + [
         f"{a}: died on a payout request day" for a in rq[:MAX_EXAMPLES]]
@@ -1318,7 +1509,7 @@ def funded_payouts(fr: Rebuild, days: Sequence[str]) -> Check:
                  {"accounts": len(acc), "trades_checked": fr.checked, "room_mismatches": len(fr.mismatches),
                   "payouts": n_pay, "first_payout_median": _pct(first, 50), "first_payout_p90": _pct(first, 90),
                   "never_paid": len(never), "never_paid_died": len(never_died), "early_payouts": len(early),
-                  "request_day_deaths": len(rq)}, ex,
+                  "request_day_deaths": len(rq), "ended_out_of_room": len(crumbs)}, ex,
                  {"sessions_to_first_payout": sorted(first)})
 
 
@@ -1338,11 +1529,12 @@ class Life:
 
 
 def lives(t: pd.DataFrame, days: Sequence[str], R: Rules, fr: Rebuild | None = None,
-          offered: float = 0.0) -> list[Life]:
+          offered: float = 0.0, scale_at: Callable[[int], float] | None = None) -> list[Life]:
     """Every account's life: an evaluation whose room at its last close buys no micro at the smallest stop offered
     (`offered`, the vendored `TierSizedDraw.out_of_room`, D-318) ends out of room at that close; an open account (an
     evaluation neither passed nor failed nor out of room, a funded account that did not die) lives to the journey's
-    end -- one that never trades again and never ends keeps its seat."""
+    end -- one that never trades again and never ends keeps its seat. Q-305b: the out-of-room line at the next session's
+    regime scale (`scale_at`); a funded account the rebuild closed out of room (#9) ends then."""
     pos = {d: i for i, d in enumerate(days)}
     n = len(days)
     st, accts = combine_state(t, R)
@@ -1356,20 +1548,33 @@ def lives(t: pd.DataFrame, days: Sequence[str], R: Rules, fr: Rebuild | None = N
         first, last = min(ps), max(ps)
         start = min(first, pos.get(seen.get(a, ""), first))
         rooms: tuple[tuple[int, float], ...] = ()
+        ended_at = None
         if kind == "combine":
             status = {"passed": "passed", "failed": "failed"}.get(accts[a]["end"], "open")
             rooms = tuple((pos[r.date], float(st.loc[int(r.row), "room_close"])) for r in g.itertuples()
                           if r.date in pos)
-            if status == "open" and rooms and kind in R.room_capped and rooms[-1][1] + 1e-9 < offered:
+            nxt = min(rooms[-1][0] + 1, n - 1) if rooms else 0
+            if (status == "open" and rooms and kind in R.room_capped
+                    and rooms[-1][1] + 1e-9 < offered * _sc(scale_at, nxt)):
                 status = "out_of_room"
         elif fr is not None and fr.status == "ok" and a in fr.accounts:
-            status = "died" if fr.accounts[a]["died"] is not None else "open"
+            v = fr.accounts[a]
+            status = ("died" if v["died"] is not None else
+                      "out_of_room" if v.get("out_of_room") is not None else "open")
+            if status == "out_of_room":
+                ended_at = max(last, int(v["out_of_room"]))
         else:
             lr = g.iloc[-1]
             status = "died" if float(lr["pnl_net"]) <= -float(lr["h4_room"]) + CENT else "open"
-        end = last if status in ("passed", "failed", "out_of_room", "died") else n - 1
+        end = (ended_at if ended_at is not None else
+               last if status in ("passed", "failed", "out_of_room", "died") else n - 1)
         out.append(Life(a, kind, start, first, last, end, status, frozenset(ps), rooms))
     return out
+
+
+def _sc(scale_at: Callable[[int], float] | None, s: int) -> float:
+    """Q-305b: session `s`'s regime scale (1 without one)."""
+    return 1.0 if scale_at is None else float(scale_at(int(s)))
 
 
 def _room_at(L: Life, s: int) -> float | None:
@@ -1404,25 +1609,27 @@ def median_rpc(t: pd.DataFrame, R: Rules, signals: pd.DataFrame | None) -> float
     return float(np.median(stops)) * R.tick * R.point_value if len(stops) else float("nan")
 
 
-def _room_class(L: Life, s: int, floor_rpc: float, med: float, offered: float = 0.0) -> str | None:
+def _room_class(L: Life, s: int, floor_rpc: float, med: float, offered: float = 0.0, sc: float = 1.0) -> str | None:
     """An evaluation's room in session `s`: below the smallest stop offered ("out_of_room": the engine ends it at the
     close, so a live session there is a defect), below the stand-aside floor ("dead": no signal can be taken, and it
-    never ends), below the median stop's risk a micro ("zombie"), or None."""
+    never ends), below the median stop's risk a micro ("zombie"), or None. Q-305b: the offered and the median lines at
+    the session's regime scale `sc` (a contract's dollars at s); the stand-aside floor is the engine's unscaled one."""
     if L.kind != "combine":
         return None
     room = _room_at(L, s)
     if room is None:
         return None
-    if room + 1e-9 < offered:
+    if room + 1e-9 < offered * sc:
         return "out_of_room"
     if room < floor_rpc - EXACT:
         return "dead"
-    if room < med - EXACT:
+    if room < med * sc - EXACT:
         return "zombie"
     return None
 
 
-def zombies(lv: Sequence[Life], days: Sequence[str], R: Rules, med: float, seats: int, offered: float = 0.0) -> Check:
+def zombies(lv: Sequence[Life], days: Sequence[str], R: Rules, med: float, seats: int, offered: float = 0.0,
+            scale_at: Callable[[int], float] | None = None) -> Check:
     """Dead and zombie evaluations: the slot-sessions an evaluation neither passed nor failed holds while its room
     cannot fund the median stop's risk a micro (`median_rpc`) -- below the registered stand-aside floor ("out of
     room", dead: no signal can be taken) or above it ("zombie") -- between its trades, and after its last when it never
@@ -1439,13 +1646,15 @@ def zombies(lv: Sequence[Life], days: Sequence[str], R: Rules, med: float, seats
         for s in range(L.first + 1, L.end + 1):
             if s in L.traded:
                 continue
-            c = _room_class(L, s, floor_rpc, med, offered)
+            c = _room_class(L, s, floor_rpc, med, offered, _sc(scale_at, s))
             if c:
                 cnt[c] += 1
                 tail[c] += int(s > L.last)
-        if L.status == "open" and _room_class(L, L.last + 1, floor_rpc, med, offered):
+        if L.status == "open" and _room_class(L, L.last + 1, floor_rpc, med, offered,
+                                              _sc(scale_at, min(L.last + 1, n - 1))):
             stuck.append(L)
-    ended = sum(1 for L in lv if L.status == "out_of_room")
+    ended = sum(1 for L in lv if L.status == "out_of_room" and L.kind == "combine")
+    ended_funded = sum(1 for L in lv if L.status == "out_of_room" and L.kind == "funded")   # #9: endings
     live = np.zeros(n, int)
     for L in lv:
         live[L.start:L.end + 1] += 1
@@ -1456,7 +1665,9 @@ def zombies(lv: Sequence[Life], days: Sequence[str], R: Rules, med: float, seats
             f"(${med:,.2f}): {cnt['dead']} below the stand-aside floor (${floor_rpc:,.2f}: dead, never trading, "
             f"never ended), {cnt['zombie']} above it (zombie), {cnt['out_of_room']} below the smallest stop offered "
             f"(${offered:,.2f}: the engine ends these at the close); {sum(tail.values())} of them after the account's "
-            f"last trade; {len(stuck)} evaluations never trade again and never end; {ended} ended out of room; the "
+            f"last trade; {len(stuck)} evaluations never trade again and never end; {ended} ended out of room"
+            + (f" ({ended_funded} funded accounts ended out of room at a close, Q-304 #9: endings)" if ended_funded
+               else "") + "; the "
             f"live accounts at most {int(live.max()) if n else 0} against the cap of {seats}"
             + (f", above it in {len(over)} sessions" if len(over) else ""))
     ex = [f"{L.acct}: last trade {days[L.last]}, room ${_room_at(L, L.last + 1):,.2f}, holds its seat "
@@ -1465,7 +1676,7 @@ def zombies(lv: Sequence[Life], days: Sequence[str], R: Rules, med: float, seats
     return Check("zombies", status, summ,
                  {"slot_sessions": zs, "out_of_room": cnt["out_of_room"], "dead": cnt["dead"],
                   "zombie": cnt["zombie"], "after_last_trade": sum(tail.values()), "never_end": len(stuck),
-                  "ended_out_of_room": ended, "offered_rpc": offered,
+                  "ended_out_of_room": ended, "funded_ended_out_of_room": ended_funded, "offered_rpc": offered,
                   "live_max": int(live.max()) if n else 0, "cap": int(seats), "sessions_over_cap": int(len(over)),
                   "median_rpc": med, "floor_rpc": floor_rpc}, ex)
 
@@ -1481,7 +1692,7 @@ class Seats:
 
 def seat_table(t: pd.DataFrame, lv: Sequence[Life], days: Sequence[str], R: Rules, seats: int, med: float,
                signals: pd.DataFrame | None, stand_asides: pd.DataFrame | None, offered: float = 0.0,
-               replayed_m3: Sequence[str] = ()) -> Seats:
+               replayed_m3: Sequence[str] = (), scale_at: Callable[[int], float] | None = None) -> Seats:
     """Each account takes, at its start, the seat freed most recently (a pass's funded account the seat its evaluation
     left), else the first seat never used, else a seat past the cap. A slot-session is then: traded; an occupant that
     did not trade -- out of room or zombie (an evaluation, `zombies`), seat wait (a funded account before its opening),
@@ -1527,8 +1738,8 @@ def seat_table(t: pd.DataFrame, lv: Sequence[Life], days: Sequence[str], R: Rule
                 row[s] = "not_yet_used" if s < first_use else "purchase_wait"
             elif s in L.traded:
                 row[s] = "traded"
-            elif _room_class(L, s, floor_rpc, med, offered):
-                row[s] = str(_room_class(L, s, floor_rpc, med, offered))
+            elif _room_class(L, s, floor_rpc, med, offered, _sc(scale_at, s)):
+                row[s] = str(_room_class(L, s, floor_rpc, med, offered, _sc(scale_at, s)))
             elif L.kind == "funded" and s < L.first:
                 row[s] = "seat_wait"
             elif sig_dates is not None and days[s] not in sig_dates:
@@ -1579,22 +1790,54 @@ def idle_seats(sx: Seats, days: Sequence[str]) -> Check:
                  long_[:MAX_EXAMPLES], {"per_seat": per, "occupants": sx.occupants})
 
 
-def shrunk(t: pd.DataFrame, R: Rules, want: Intended | None) -> Check:
+def _truthy(t: pd.DataFrame, c: str) -> pd.Series:
+    if c not in t:
+        return pd.Series(False, index=t.index)
+    return t[c].astype(str).str.strip().str.lower().isin(["true", "1", "1.0"])
+
+
+def shrunk(t: pd.DataFrame, R: Rules, want: Intended | None, stand_asides: pd.DataFrame | None = None) -> Check:
     """Evaluation trades whose risk at the stop is below `SHRUNK_LINES` of the ask (the design's evaluation risk capped
-    at the phase's micros at the trade's stop): FLAG below the first."""
+    at the phase's micros at the trade's stop, a contract at its session's regime scale): FLAG below the first. Q-305b:
+    each shrunk trade by cause -- a **need cut** (Q-304 #8's least target: the race scaled the count down,
+    `h4_need_scaled`, from `h4_contracts_asked`), a **room cut** (D-313 / #18: the count is the room's whole contracts,
+    below the ask's), or unexplained; FAIL on a need cut the log contradicts (no fewer contracts than asked, or an ask
+    above the cap). The `below_min` stand-asides (#8: no whole target or count at the cost floor) counted beside."""
     if want is None:
         return Check("shrunk_trades", "SKIP", "the design's intended risk is unknown (no cell id in the README)")
     ev = t[t["kind"] == "combine"]
-    rpc = ev["h4_stop_ticks"].astype(float) * R.tick * R.point_value
+    rpc = ev["h4_stop_ticks"].astype(float) * R.tick * R.point_value * _scale(ev)
     ask = np.minimum(want.combine, R.combine_cap_micros * rpc)
-    share = ev["contracts"].astype(float) * rpc / ask
+    k = ev["contracts"].astype(float)
+    share = k * rpc / ask
     lines = {f"below_{int(x * 100)}pct": int((share < x - EXACT).sum()) for x in SHRUNK_LINES}
     first = share < SHRUNK_LINES[0] - EXACT
-    summ = (f"{len(ev)} evaluation trades; " + ", ".join(f"{v} below {k[6:-3]} % of the ask" for k, v in lines.items())
-            + f" (the ask ${want.combine:,.0f}, capped at {R.combine_cap_micros} micros at the trade's stop)")
-    ex = [f"{r.date} {r.acct} (log row {int(r.row) + 1}): {float(sh):.0%} of the ask"
-          for r, sh in zip(ev[first].head(MAX_EXAMPLES).itertuples(), share[first].head(MAX_EXAMPLES))]
-    return Check("shrunk_trades", "FLAG" if first.any() else "PASS", summ, {"evaluation_trades": len(ev), **lines}, ex)
+    scaled = _truthy(ev, "h4_need_scaled")
+    asked = _num_col(ev, "h4_contracts_asked")
+    whole_ask = np.floor(ask / rpc + 1e-9)
+    whole_room = np.floor(np.maximum(ev["h4_room"].astype(float), 0.0) / rpc + 1e-9)
+    need_cut = first & scaled
+    room_cut = first & ~scaled & (k == whole_room) & (whole_room < whole_ask)
+    other = first & ~need_cut & ~room_cut
+    bad = scaled & (asked.isna() | (asked <= k) | (asked > R.combine_cap_micros))
+    below_min = 0
+    if stand_asides is not None and len(stand_asides):
+        below_min = int((stand_asides["reason"].astype(str) == "below_min").sum())
+    summ = (f"{len(ev)} evaluation trades; " + ", ".join(f"{v} below {k_[6:-3]} % of the ask" for k_, v in lines.items())
+            + f" (the ask ${want.combine:,.0f}, capped at {R.combine_cap_micros} micros at the trade's stop); below "
+            f"{int(SHRUNK_LINES[0] * 100)} % by cause: need cut {int(need_cut.sum())}, room cut {int(room_cut.sum())}, "
+            f"unexplained {int(other.sum())}; {below_min} below-minimum stand-asides (no whole target at the floor)"
+            + (f"; {int(bad.sum())} need cuts the log contradicts" if bad.any() else ""))
+    why = np.where(need_cut, "need cut", np.where(room_cut, "room cut", "unexplained"))
+    ex = [f"{r.date} {r.acct} (log row {int(r.row) + 1}): {float(sh):.0%} of the ask ({w})"
+          for r, sh, w in zip(ev[first].head(MAX_EXAMPLES).itertuples(), share[first].head(MAX_EXAMPLES),
+                              why[first.to_numpy()][:MAX_EXAMPLES])]
+    ex += _ex(ev, bad, "a need cut the log contradicts (no fewer contracts than asked, or an ask above the cap)")
+    status = "FAIL" if bad.any() else ("FLAG" if first.any() else "PASS")
+    return Check("shrunk_trades", status, summ,
+                 {"evaluation_trades": len(ev), **lines, "need_cut": int(need_cut.sum()),
+                  "room_cut": int(room_cut.sum()), "unexplained": int(other.sum()), "need_cut_contradicted":
+                  int(bad.sum()), "below_min_stand_asides": below_min}, ex)
 
 
 def news_losses(t: pd.DataFrame, stand_asides: pd.DataFrame | None, signals: pd.DataFrame | None,
@@ -1623,14 +1866,25 @@ def news_losses(t: pd.DataFrame, stand_asides: pd.DataFrame | None, signals: pd.
                      if r in NEWS_REASONS and (str(d), w) in free]
         news = int(sum(v for k, v in by.items() if k in NEWS_REASONS))
         src = "the export's stand-aside sidecar"
-        bad = clash + wrong
+        unknown = []
+        if signals is not None and len(sa):                   # Q-305b: an M3 row is a signal of the table
+            known = {(str(d), pd.Timestamp(x).isoformat()) for d, x in zip(signals["date"], signals["alert_ct"])}
+            unknown = [f"{d} {a}: an M3 stand-aside on no signal of the table"
+                       for d, w, a, r in zip(sa["date"], when, sa["account"], sa["reason"])
+                       if r in NEWS_REASONS and (str(d), w) not in known]
+        bad = clash + wrong + unknown
+        replay = None if rot is None else len(rot.detail.get("m3_stand_asides") or [])
         status = "FAIL" if bad else ("FLAG" if news else "PASS")
         summ = (f"{news} signals lost to news (M3) by {src}" + (f", a share {news / n_sig:.4f} of the signals on "
                                                                  "the journey's dates" if n_sig else "")
                 + "; every stand-aside by reason: " + (", ".join(f"{k} {v}" for k, v in sorted(by.items())) or "none")
-                + (f"; {len(bad)} sidecar rows contradict the log or the table" if bad else ""))
+                + (f"; {len(bad)} sidecar rows contradict the log or the table" if bad else "")
+                + ("" if replay is None else f"; the router replay estimates {replay} beside (M3 rows, the sidecar's "
+                   f"{'matched' if replay == news else 'differing'})"))
         return Check("news_losses", status, summ, {"news": news, "by_reason": by, "contradictions": len(bad),
-                                                   "source": "sidecar"}, bad[:MAX_EXAMPLES])
+                                                   "source": "sidecar", "replay_estimate": replay,
+                                                   "replay_matches": None if replay is None else replay == news},
+                     bad[:MAX_EXAMPLES])
     if signals is None or "m3_release_after_entry" not in signals or not len(t) or rot is None:
         return Check("news_losses", "PASS" if signals is not None else "SKIP",
                      "no stand-aside sidecar and no M3 column in the signal table: no signal is known lost to news",
@@ -1648,11 +1902,13 @@ def conduct_rtp(t: pd.DataFrame, R: Rules, lv: Sequence[Life], days: Sequence[st
     """The Responsible Trading Program's triggers and its "don't" list (`rules.yaml` `responsible_trading_program`):
     FLAG on two or more accounts at the loss limit on one day, on losers larger than winners after fees in a phase
     (the mean net loser against the mean net winner), and on a trade whose risk at its stop exceeds its room ("Use MLL
-    as a stop loss"); the share of trades at the maximum position reported beside."""
+    as a stop loss"); the share of trades at the maximum position reported beside. Q-305b: under #18's room cap on both
+    phases (`R.room_capped`) no trade risks more than its room -- one that does FAILs; #9's crumb close (an account
+    ended out of room) counts at the loss limit's day beside the failed and the dead."""
     from extended import firm_terms as FT
 
     art = str(FT._stage2()["responsible_trading_program"].get("article_id", ""))
-    ends = [(days[L.end], L.acct) for L in lv if L.status in ("failed", "died")]
+    ends = [(days[L.end], L.acct) for L in lv if L.status in ("failed", "died", "out_of_room")]
     per_day: dict[str, list[str]] = {}
     for d, a in ends:
         per_day.setdefault(d, []).append(a)
@@ -1669,13 +1925,14 @@ def conduct_rtp(t: pd.DataFrame, R: Rules, lv: Sequence[Life], days: Sequence[st
     cap = (t["cap_micros"] if "cap_micros" in t else
            pd.Series(np.where(t["kind"] == "combine", R.combine_cap_micros, R.funded_cap_micros), index=t.index))
     at_cap = float((t["contracts"].astype(float) >= cap.astype(float)).mean()) if len(t) else 0.0
-    status = "FLAG" if multi or big_l or over.any() else "PASS"
+    capped_all = {"combine", "funded"} <= set(R.room_capped)
+    status = "FAIL" if capped_all and over.any() else ("FLAG" if multi or big_l or over.any() else "PASS")
     summ = (f"{len(multi)} days with two or more accounts at the loss limit; mean winner / mean loser after fees "
             + ", ".join(f"{p} ${w:,.2f} / ${l_:,.2f}" for p, (w, l_) in wl.items())
             + (f" (losers larger in {', '.join(big_l)})" if big_l else "")
             + f"; {int(over.sum())} trades risk more at their stop than their room (the loss limit as a stop: "
             f"{int((over & (t['kind'] == 'combine')).sum())} evaluation, {int((over & (t['kind'] == 'funded')).sum())} "
-            "funded); "
+            "funded" + ("; the room cap is on both phases (#18), so none is expected" if capped_all else "") + "); "
             f"{at_cap:.3f} of the trades at the maximum position; source rules.yaml responsible_trading_program "
             f"(article {art})")
     ex = [f"{d}: {', '.join(a)} at the loss limit" for d, a in sorted(multi.items())[:MAX_EXAMPLES]]
@@ -1808,6 +2065,26 @@ def studio_parity(t: pd.DataFrame, studio: Mapping[str, Any]) -> Check:
                   "net_dollars": int(d_pnl.sum())}, ex, {"studio_spec": known})
 
 
+def export_cell(ex: "Export") -> str | None:
+    """Q-305b: the export's cell -- its manifest's (`export_manifest.json`), else its README's."""
+    if ex.manifest is not None and ex.manifest.get("cell"):
+        return str(ex.manifest["cell"])
+    return ex.cell_id
+
+
+def refuse_other_cell(reading: Mapping[str, Any] | None, ex: "Export") -> None:
+    """Q-305b (item 4): a checkpoint reading audited beside an export is of the export's own cell -- its
+    `parameters.cell` the export manifest's (else the README's); a reading without a cell, or of another cell, is
+    refused (`AuditRefused`), nothing written. No reading given: nothing to refuse."""
+    if reading is None:
+        return
+    mine = export_cell(ex)
+    theirs = (reading.get("parameters") or {}).get("cell")
+    if theirs is None or mine is None or str(theirs) != str(mine):
+        raise AuditRefused(f"REFUSED: the checkpoint reading's cell ({theirs}) is not the export's ({mine}); a "
+                           "reading is audited only beside the export of its own cell")
+
+
 def engine_reading(manifest: Mapping[str, Any] | None, folder: Path, why: str = "") -> Check:
     if manifest is None:
         return Check("engine_reading", "SKIP", why or "no checkpoint reading given")
@@ -1826,23 +2103,29 @@ def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataF
                   studio: Mapping[str, Any] | None, bar_times: np.ndarray | None = None, terms: Terms | None = None,
                   void: Mapping[str, Mapping[str, str]] | None = None) -> list[Check]:
     t = prepare(j.log)
-    fr = funded_rebuild(t, j.days, R, terms)
+    if terms is not None and terms.conventions:          # Q-305b: #18's room cap as the design's job carries it
+        R = dataclasses.replace(R, room_capped=tuple(terms.room_capped))
+    scales = j.scales
+    sc_by_pos = None if not scales else [float(scales.get(d, 1.0)) for d in j.days]
+    scale_at = None if sc_by_pos is None else (lambda s_: sc_by_pos[min(max(int(s_), 0), len(sc_by_pos) - 1)])
+    fr = funded_rebuild(t, j.days, R, terms, scales)
     # Q-305: the funded micro cap at the account's balance (the rebuild's), the entry tier where it is not had
     if fr.status == "ok":
         bal = t["row"].map(fr.balance)
         t["cap_micros"] = np.where(t["kind"] == "combine", R.combine_cap_micros,
                                    [funded_cap(R, b) if pd.notna(b) else R.funded_cap_micros for b in bal])
     offered = offered_rpc(t, R, signals)
-    lv = lives(t, j.days, R, fr, offered)
+    lv = lives(t, j.days, R, fr, offered, scale_at)
     seats = terms.seats if terms is not None else _shared_cap()
     med = median_rpc(t, R, signals)
-    rot = rotation(t, R, signals, want, j.days)
+    rot = rotation(t, R, signals, want, j.days, scales)
     sx = seat_table(t, lv, j.days, R, seats, med, signals, j.stand_asides, offered,
-                    rot.detail.get("m3_stand_asides") or ())
-    out = mechanics(t, j.days, R, bar_times, void)
+                    rot.detail.get("m3_stand_asides") or (), scale_at)
+    out = mechanics(t, j.days, R, bar_times, void, scales, terms)
     out += [supply(t, j.days, signals, sx), eval_timing(t, j.days, R), funded_timing(t, j.days, studio, fr),
-            risk_fidelity(t, R, want), conduct(t, R), exits(t, R), rot,
-            zombies(lv, j.days, R, med, seats, offered), idle_seats(sx, j.days), shrunk(t, R, want),
+            risk_fidelity(t, R, want), conduct(t, R), exits(t, R, terms), rot,
+            zombies(lv, j.days, R, med, seats, offered, scale_at), idle_seats(sx, j.days),
+            shrunk(t, R, want, j.stand_asides),
             news_losses(t, j.stand_asides, signals, rot), funded_payouts(fr, j.days), conduct_rtp(t, R, lv, j.days),
             purchases(lv, j.days, terms)]
     return out
@@ -1863,6 +2146,7 @@ def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None,
     given, an entry is checked against the first bar at or after alert + latency; None, the latency is checked exact.
     `void`: the day sets' void dates (`void_days`; True reads them from the search calendar, None reads none)."""
     ex = load_export(folder)
+    refuse_other_cell(reading, ex)
     R = rules()
     want = intended_of(ex.cell_id, declaration) if ex.cell_id else None
     terms = design_terms(ex.cell_id, declaration) if ex.cell_id else None
@@ -2026,4 +2310,4 @@ __all__ = ["TASK", "MAX_DRY_SESSIONS", "MAX_EVAL_SESSIONS", "MAX_PAYOUT_SESSIONS
            "purchases", "void_days",
            "eval_timing", "funded_timing", "risk_rows", "risk_fidelity", "conduct", "rotation", "fetch_studio",
            "journey_of", "studio_parity", "engine_reading", "audit_journey", "audit_export", "headline", "render_md",
-           "price_findings", "write_audit"]
+           "price_findings", "write_audit", "EXPORT_MANIFEST", "export_cell", "refuse_other_cell"]

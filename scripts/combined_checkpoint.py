@@ -22,6 +22,16 @@ signal, no price column; it sits there, not under `results/`, because it puts cl
 which the licence guard's timestamp rule refuses in a results file); (2) `results/combined_checkpoint_reading` (the
 reading's composite per seed, each limit's point estimate, the floors, or its refusal), exploratory, with the
 checkpoint's coin seed in its manifest.
+
+**Q-306c (E-437): the stop-width dial and the signals-only mode.** `--dial {1,2}` (default 1) builds the base at the
+dial setting's S1 coordinate (`combined_base.DIAL_COORDS`, E-419 (2): 1 the draft's 3/6, 2 the wide end 6/6); at
+setting 1 every output is unchanged. `--signals-only` writes only the signals file (`combined_checkpoint.SIGNAL_COLUMNS`,
+`signals.csv`) to `--out` with `signals_manifest.json` beside it (the commit, the cell, the dial setting, the span, the
+file's sha256) -- the state solve's input build reads it (`state_solve_inputs.read_signals`) -- and nothing else: no
+reading, no journey, no export, no result file (so an existing `results/combined_checkpoint_reading.csv` does not refuse
+it). Still heavy (the search years' world), the lead's, under `run.lock`:
+
+    python scripts/combined_checkpoint.py --signals-only --dial 2 --out %LOCALAPPDATA%/stage2-extended-signals/dial2
 """
 from __future__ import annotations
 
@@ -53,19 +63,23 @@ def refused(msg: str) -> str:
 
 
 def preflight(a: argparse.Namespace) -> dict:
-    """The light refusals: the dates, the folder, the results' names, the seed block, the spec, the base, the cell."""
+    """The light refusals: the dates, the folder, the results' names (not in the signals-only mode, which writes no
+    result), the seed block, the spec, the base at the dial setting, the cell."""
     from extended import checkpoint_seeds as CKS
+    from extended import combined_base as CBS
     from extended import combined_checkpoint as CK
     from extended import results as XR
     from extended import studio_export as SE
 
+    dial = CBS.check_dial(getattr(a, "dial", CBS.DIAL_DEFAULT))
+    signals_only = bool(getattr(a, "signals_only", False))
     CK.check_dates([a.last], "--last")
     if str(a.last) > CK.SEARCH_LAST:
         raise CK.CheckpointRefused(f"REFUSED: --last {a.last} is after the search years' last day {CK.SEARCH_LAST}")
     SE.guard_out_dir(a.out)
     target = Path(a.results_dir) if a.results_dir else XR.RESULTS_DIR
     there = [n for n in NAMES if (target / f"{n}.csv").exists()]
-    if there:
+    if there and not signals_only:
         raise CK.CheckpointRefused(f"REFUSED: {there} exist in {target}; a result is never overwritten")
     CKS.check_disjoint()
     from extended import combined_base as CBS
@@ -79,13 +93,15 @@ def preflight(a: argparse.Namespace) -> dict:
     # Q-298 fix round 1: every export name the run can write, checked before the world loads (seconds, not minutes)
     b0, b1 = (str(x) for x in spec.blocks[0])
     days = [d for d in _calendar_days() if b0 <= d <= b1] or [b0, b1]
-    CK.check_export_names(CK.export_names(CK.export_name(CV.cell_id(cell)), days, spec.sizes[a.size][0]))
+    names = ([SIGNALS, CK.SIGNALS_MANIFEST] if signals_only else
+             CK.export_names(CK.export_name(CV.cell_id(cell)), days, spec.sizes[a.size][0]))
+    CK.check_export_names(names)
     sha = json.loads(Path(str(a.map) + ".manifest.json").read_text(encoding="utf-8"))["sha256"]
-    base, bad = CBS.declared_base(spec.raw["grid"]["fixed"], a.map, sha)
+    base, bad = CBS.declared_base(spec.raw["grid"]["fixed"], a.map, sha, dial=dial)
     if bad or base is None:
         raise CK.CheckpointRefused(f"REFUSED: the base design: {bad}")
     return {"spec": spec, "base": base, "map_sha256": sha, "base_sha256": CBS.base_sha256(base),
-            "cell": cell, "target": target}
+            "cell": cell, "target": target, "dial": dial, "signals_only": signals_only}
 
 
 def _calendar_days() -> list[str]:
@@ -100,7 +116,61 @@ def _calendar_days() -> list[str]:
         return []
 
 
+def make_runner():
+    """The checkpoint's runner (the deciding news rule, M3, the checkpoint's coin role) -- the full run's and the
+    signals-only mode's one construction."""
+    from extended import checkpoint_seeds as CKS
+    from extended import combined_checkpoint as CK
+    from extended import combined_floor as CFL
+    from extended import combined_news as CN
+    from extended import survey_runner as RN
+    from extended import walker as W
+
+    rule, m3 = CN.NewsRule.load(CN.HOLD), CFL.m3_spec()
+    return CK.CheckpointRunner(coin_role=CKS.COIN_ROLE, side_rules=RN.SIDE_RULES,
+                               source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
+                               news_rule=rule, m3=m3)
+
+
+def signals_only_run(a: argparse.Namespace, pf: dict) -> int:
+    """Q-306c: the signals file alone (the module docstring): the world, the cell's schedule (the reader's own
+    builder, `survey_parts.make_schedule`), `combined_checkpoint.signals_only`, written with its JSON into `--out`."""
+    from extended import clean_stamp as CST
+    from extended import combined_base as CBS
+    from extended import combined_checkpoint as CK
+    from extended import combined_space as CSP
+    from extended import combined_survey as CV
+    from extended import results as XR
+    from extended import state_solve_inputs as SI
+    from extended import studio_export as SE
+    from extended import survey_parts as SP
+    from extended.procmem import working_set_mb
+
+    t0 = time.time()
+    rn = make_runner()
+    CK.check_dates(rn.world.dates, "the world")
+    print(f"  world {len(rn.world.dates)} days, {time.time() - t0:.0f} s, peak {working_set_mb(peak=True):.0f} MB",
+          flush=True)
+    sched = SP.make_schedule()(CSP.design_of(pf["cell"], pf["base"]))
+    table = CK.signals_only(rn, sched)
+    text = CK.signals_text(table)
+    man = CK.signals_manifest(text, commit=CST.head(ROOT), clean_problem=XR.clean_run_problem(),
+                              cell_id=CV.cell_id(pf["cell"]), dial=pf["dial"], coord=CBS.DIAL_COORDS[pf["dial"]],
+                              base_sha256=pf["base_sha256"], map_sha256=pf["map_sha256"], last=a.last, file=SIGNALS)
+    folder = SE.write_export(a.out, {SIGNALS: text, CK.SIGNALS_MANIFEST: man})
+    want, got = json.loads(man)["sha256"], SI.sha256_file(folder / SIGNALS)
+    if got != want:
+        print(refused(f"{SIGNALS} hashes {got} on disk, its manifest names {want}"), flush=True)
+        return 2
+    print(json.dumps({"written": [SIGNALS, CK.SIGNALS_MANIFEST], "folder": str(folder), "signals": len(table),
+                      "dial": pf["dial"], "sha256": got, "seconds": round(time.time() - t0),
+                      "peak_mb": round(working_set_mb(peak=True))}), flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    from extended import combined_base as CBS
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--declaration", default=str(DRAFT))
     ap.add_argument("--map", default=str(MAP))
@@ -110,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True, help="the Studio folder (outside every git tree and OneDrive)")
     ap.add_argument("--results-dir", default=None)
     ap.add_argument("--preflight", action="store_true")
+    ap.add_argument("--dial", type=int, choices=sorted(CBS.DIAL_COORDS), default=CBS.DIAL_DEFAULT,
+                    help="the stop-width dial's setting (E-419 (2); default 1, the draft's 3/6)")
+    ap.add_argument("--signals-only", action="store_true",
+                    help="write only the signals file and its JSON to --out (Q-306c): no reading, journey or result")
     a = ap.parse_args(argv)
     try:
         pf = preflight(a)
@@ -121,10 +195,14 @@ def main(argv: list[str] | None = None) -> int:
     from extended import combined_survey as CV
 
     cell, spec = pf["cell"], pf["spec"]
-    print(json.dumps({"preflight": "holds", "cell": CV.cell_id(cell), "size": a.size,
-                      "base_sha256": pf["base_sha256"]}), flush=True)
+    shown = {"preflight": "holds", "cell": CV.cell_id(cell), "size": a.size, "base_sha256": pf["base_sha256"]}
+    if a.dial != CBS.DIAL_DEFAULT or a.signals_only:          # Q-306c: setting 1's full run prints as before
+        shown.update({"dial": a.dial, "signals_only": bool(a.signals_only)})
+    print(json.dumps(shown), flush=True)
     if a.preflight:
         return 0
+    if a.signals_only:
+        return signals_only_run(a, pf)
     from extended import results as XR
 
     if XR.protected(pf["target"]):
@@ -137,21 +215,14 @@ def main(argv: list[str] | None = None) -> int:
 
     from extended import checkpoint_seeds as CKS
     from extended import combined_engine as CE
-    from extended import combined_floor as CFL
-    from extended import combined_news as CN
     from extended import studio_export as SE
     from extended import survey as SV
     from extended import survey_parts as SP
     from extended import survey_reading as RD
-    from extended import survey_runner as RN
-    from extended import walker as W
     from extended.procmem import working_set_mb
 
     t0 = time.time()
-    rule, m3 = CN.NewsRule.load(CN.HOLD), CFL.m3_spec()
-    rn = CK.CheckpointRunner(coin_role=CKS.COIN_ROLE, side_rules=RN.SIDE_RULES,
-                             source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
-                             news_rule=rule, m3=m3)
+    rn = make_runner()
     CK.check_dates(rn.world.dates, "the world")
     print(f"  world {len(rn.world.dates)} days, {time.time() - t0:.0f} s, peak {working_set_mb(peak=True):.0f} MB",
           flush=True)
@@ -181,7 +252,20 @@ def main(argv: list[str] | None = None) -> int:
                            f"*{CK.STAND_ASIDES_SUFFIX} lists the signals its accounts stood aside from, with the "
                            f"reason (never a trade). "
                            f"{SIGNALS}: one row a signal of the design, walked at w {list(CK.W_GRID)}.\n")
+    if a.dial != CBS.DIAL_DEFAULT:                            # Q-306c: setting 1's README as before
+        files["README.txt"] += (f"Stop-width dial setting {a.dial} (E-419 (2)): each session's S1 at the unit "
+                                f"coordinate {CBS.DIAL_COORDS[a.dial]:g} of its feasible span.\n")
+    prep = RD.prepared(rn, sched)
+    regime = prep.args.get(CK.REGIME_KEY) is not None
+    conventions = prep.args.get(CK.Q304_KEY) is not None
+    if regime:                                                # Q-305b (E-430): the export under the regime scale
+        files["README.txt"] += ("Under Q-304's regime scale (#13) each trade's dollars a tick a contract are a micro's "
+                                "times its session's scale (h4_regime_scale, h4_contract_tick_value; each day set's "
+                                "regime_scale column): 'contracts' are the engine's reference contracts and every "
+                                "dollar is the engine's as booked; the Studio sizes from dollars_risked / contracts.\n")
     files[SIGNALS] = full.to_csv(index=False, lineterminator="\n")
+    files[CK.EXPORT_MANIFEST] = CK.export_manifest(rid, name, a.size, files, journeys, regime=regime,
+                                                   conventions=conventions)
     folder = SE.write_export(a.out, files)
     rows = [{"section": "reading", "measure": "refused", "key": "", "value": float(bool(reading.refused))}]
     comp = np.asarray(getattr(reading, "composite", np.zeros(0)), float).ravel()
@@ -199,9 +283,14 @@ def main(argv: list[str] | None = None) -> int:
               "coin_role": CKS.COIN_ROLE, "draw_role": CKS.DRAW_ROLE, "w_grid": list(CK.W_GRID),
               "full_year_sessions": CK.FULL_YEAR_SESSIONS, "per_r_grid": list(CK.W_GRID),
               "stand_asides": [int(len(j["stand_asides"])) for j in journeys],
+              "regime_scale": {"on": regime, "column": "h4_regime_scale" if conventions else None,
+                               "journeys_trade_scale_min_max": [j.get("regime_scale") for j in journeys]},
+              "q304_conventions": conventions, "export_manifest": CK.EXPORT_MANIFEST,
               "refused": reading.refused, "starts": len(starts), "seeds": list(prot.seeds),
               "journeys": [{k: j[k] for k in ("start", "start_date", "seed_index")} for j in journeys],
               "studio_folder": str(folder)}
+    if a.dial != CBS.DIAL_DEFAULT:                            # Q-306c: setting 1's manifest as before
+        params["dial_setting"] = {"setting": a.dial, "coordinate": CBS.DIAL_COORDS[a.dial]}
     params["signals"] = {"file": SIGNALS, "rows": len(full), "sha256": __import__("hashlib").sha256(
         (folder / SIGNALS).read_bytes()).hexdigest()}
     XR.write_result(pd.DataFrame(rows, columns=["section", "measure", "key", "value"]), NAMES[0], script=SCRIPT,

@@ -76,6 +76,9 @@ def test_the_checkpoint_on_the_toy_world(tmp_path):
     assert len([f for f in got["files"] if not f.endswith(("_days.csv", "_stand_asides.csv"))]) == 2
     # Q-305: the per-R identity held on the uncut trades (the child's problems list is empty), with cut trades beside
     assert got["uncut"] > 0 and got["cut"] > 0
+    # Q-305b (item 1): the export is built under the regime scale (no longer refused), its trades at scales other
+    # than 1, each column consistent with the session's scale (the child's problems list is empty)
+    assert got["scale_min"] is not None and (got["scale_min"] != 1.0 or got["scale_max"] != 1.0)
     # Q-305 (#16): the full-year rule passed over ineligible units ranked ahead in the salt's order
     assert got["eligible_starts"] >= 1 and got["ranked_ineligible_before"] > 0
     # Q-305 (#23a): one sidecar a journey, M3's stand-asides in them

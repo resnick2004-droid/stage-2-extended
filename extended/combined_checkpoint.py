@@ -51,6 +51,26 @@ limit on a time exit, as `studio_export.build_log` times the trade's own) and `e
 (#23a) **Stand-asides**: every stand-aside the engine records on the journey -- M3's, the registered stand-aside's
 (D-272), an unsized trade (the room for less than one micro, D-313), the race's day end -- is a row of the journey's
 sidecar `<log>_stand_asides.csv` (`STAND_ASIDE_COLUMNS`), never a trade row.
+
+**Q-305b (E-430): the export under Q-304's conventions.** (1) **The regime scale (#13)**: a trade's dollars a tick a
+contract are a micro's times its session's s_d, so k engine contracts are k reference contracts, not k real micros.
+The Campaign Studio replays that exactly: its importer keeps the log's `dollars_risked` (`studio/logs.py`
+`add_dollar_risk`, computed only when absent) and Stage 2's `day_blocks` reads each trade's risk a contract as
+`dollars_risked / contracts` (`propedge/outcomes/distribution.py`), which its tier sizing sizes from and caps in the
+log's own units (`propedge/campaign/sizing.py` `size_trade`, `TierSizedDraw.trade_dollars`) -- so the log carries the
+engine's reference contracts (whole, at or under its cap), its dollars as booked, and the scale beside
+(`studio_export.Q304_COLUMNS`: `h4_regime_scale`, `h4_contract_tick_value`; the day set's `regime_scale` column; the
+export's manifest `EXPORT_MANIFEST`). (2) **#8's notes** as the race logged them (`G_whole`, `L_whole`, `room_placed`,
+`need_asked`, `need_kind`, `contracts_asked`, `need_scaled`, `min_target_corner`; `with_q304`), and #8's `below_min`
+(no trade) a stand-aside of its own.
+
+**Q-306c (E-437): the signal list alone, per stop-width dial setting.** `signals_only` is `signal_table` at an empty
+grid -- `SIGNAL_COLUMNS` only, each slot's trades walked at its own w alone -- written by the script's `--signals-only`
+mode with `signals_manifest`'s JSON beside it (the commit, the cell, the dial setting, the span, the file's sha256). The
+rows never read the cell's S2, S3, A14 or rotation setting: the route the table is cut from is the base's slots (their
+windows, S1's stops at the dial setting, `combined_base.DIAL_COORDS`), the side rules, the news rule and M3; a cell
+changes only the w a trade is walked at (S2), which no row reads. The file is the state solve's input
+(`state_solve_inputs.read_signals`: its allowlist never parses `side`).
 """
 from __future__ import annotations
 
@@ -86,8 +106,15 @@ def _year() -> int:
 FULL_YEAR_SESSIONS = _year()
 #: Q-305 (#23a): the stand-aside sidecar's columns (one row a stand-aside; no price)
 STAND_ASIDE_COLUMNS = ("date", "session", "signal_time", "account", "reason", "h4_day_idx", "h4_trade_idx")
-#: Q-305 (#23a): the race's unbooked laws kept as stand-asides (`survey_route.UNBOOKED_LAWS`)
-RACE_STAND_ASIDES = {"day_end": "day_end_race", "missed": "missed"}
+#: Q-305 (#23a): the race's unbooked laws kept as stand-asides (`survey_route.UNBOOKED_LAWS`); Q-305b: #8's `below_min`
+#: (`combined_conventions.PlaceableRace`: a cut target no whole tick or count at the cost floor carries -- no trade)
+RACE_STAND_ASIDES = {"day_end": "day_end_race", "missed": "missed", "below_min": "below_min"}
+#: Q-305b: the race log's #8 notes (`combined_conventions.PlaceableRace._law`) and the export's columns for them
+#: (`studio_export.Q304_COLUMNS`, after the scale's two)
+Q304_NOTES = (("G_whole", "h4_G_whole"), ("L_whole", "h4_L_whole"), ("room_placed", "h4_room_placed"),
+              ("need_asked", "h4_need_asked"), ("need_kind", "h4_need_kind"),
+              ("contracts_asked", "h4_contracts_asked"), ("need_scaled", "h4_need_scaled"),
+              ("min_target_corner", "h4_min_target_corner"))
 #: Q-305 (#14): an exit code of the redraw (`three_way_baseline`: race and walk 1 / -1 / 0, the move's 3) as the Studio's
 #: exit kind
 EXIT_KIND = {1: "target", -1: "stop", 0: "flatten", 3: "breakeven"}
@@ -96,6 +123,8 @@ EXIT_KIND = {1: "target", -1: "stop", 0: "flatten", 3: "breakeven"}
 #: Q-304 #13: the prepared job's key carrying the regime scale (`combined_conventions.REGIME_KEY`, held equal by the
 #: checkpoint's test)
 REGIME_KEY = "regime_scale"
+#: Q-304: the job's key carrying the conventions (`combined_conventions.KEY`, held equal by the checkpoint's test)
+Q304_KEY = "q304_conventions"
 
 
 class CheckpointRefused(RuntimeError):
@@ -252,6 +281,51 @@ def signal_table(runner: Any, schedule: Mapping[str, Any], grid: Sequence[float]
     return pd.DataFrame(rows, columns=cols)
 
 
+# ------------------------------------------------------------------------------------------------ Q-306c: signals only
+
+#: Q-306c: the signals-only mode's JSON beside the signals file
+SIGNALS_MANIFEST = "signals_manifest.json"
+
+
+def signals_only(runner: Any, schedule: Mapping[str, Any]) -> pd.DataFrame:
+    """Q-306c: the per-signal table's `SIGNAL_COLUMNS` alone -- `signal_table` at an empty grid, so each slot's trades
+    are walked at its own w only (the route's table needs one walk; no other w, no journey, no export). A trade's
+    existence, its alert, fill, side and stop never read the w (`design_trades.build_trades`: the offers, the admission,
+    the fill, the OCO and the volatility drop come before the walk), so the rows are the full table's row for row.
+    Every date refused from 2024-01-02 on."""
+    out = signal_table(runner, schedule, grid=())
+    if list(out.columns) != list(SIGNAL_COLUMNS):
+        raise CheckpointRefused(f"REFUSED (Q-306c): the signals-only columns are {list(out.columns)}")
+    check_dates(out["date"].astype(str), "the signal list")
+    return out
+
+
+def signals_text(table: pd.DataFrame) -> str:
+    """The signals file's text, as the full run writes `signals.csv` (`to_csv`, no index, LF), its `SIGNAL_COLUMNS`."""
+    return table[list(SIGNAL_COLUMNS)].to_csv(index=False, lineterminator="\n")
+
+
+def signals_manifest(text: str, *, commit: str | None, clean_problem: str | None, cell_id: str, dial: int,
+                     coord: float, base_sha256: str, map_sha256: str, last: str, file: str = "signals.csv") -> str:
+    """Q-306c: the JSON beside the signals-only file: the commit (and why the checkout is not a clean run, or None),
+    the cell, the dial setting and its coordinate, the base's and the map's sha256, the rows' span (first and last
+    date; `--last` beside) and the file's sha256 (of its LF text: equal to `state_solve_inputs.sha256_file`'s
+    line-ending-free hash)."""
+    import hashlib
+    import io
+    import json
+
+    df = pd.read_csv(io.StringIO(text), usecols=["date"], dtype={"date": str})
+    days = sorted(str(d)[:10] for d in df["date"])
+    check_dates(days, "the signal list")
+    man = {"task": "Q-306c", "commit": commit, "clean_run_problem": clean_problem, "cell": str(cell_id),
+           "dial_setting": int(dial), "dial_coordinate": float(coord), "base_sha256": str(base_sha256),
+           "map_sha256": str(map_sha256), "rows": len(days), "span_first": days[0] if days else None,
+           "span_last": days[-1] if days else None, "last": str(last), "columns": list(SIGNAL_COLUMNS),
+           "file": str(file), "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    return json.dumps(man, indent=1) + "\n"
+
+
 # ------------------------------------------------------------------------------------------------ the journeys
 
 
@@ -271,7 +345,7 @@ def export_names(name: str, dates: Sequence[str], seeds: Sequence[int]) -> list[
     `dates` and seed index of `seeds` (`studio_export.log_name`), the README and the signal table."""
     from extended import studio_export as SE
 
-    out = ["README.txt", "signals.csv"]
+    out = ["README.txt", "signals.csv", EXPORT_MANIFEST]
     for d in dates:
         for c in seeds:
             base = SE.log_name(name, str(d), int(c))
@@ -342,9 +416,19 @@ def unit_rows(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: 
         subs[(int(i), int(j))] = at.get(m, 0)
         at[m] = at.get(m, 0) + 1
     h4 = RD.h4_runner()
-    return h4._format_sampled_trade_rows(name, "off", W42.READING, int(start.index), str(start.date), int(seed_index),
-                                         list(prep.dates), prep.blocks, prep.facts, subs, RN.ARMS[RN.POINT],
-                                         run.records.logs[0])
+    # Q-305b: #8's `below_min` books no trade (a stand-aside above); the formatter skips only H4's unbooked laws
+    logs = [r for r in run.records.logs[0] if str(r.get("law", "")) != "below_min"]
+    rows = h4._format_sampled_trade_rows(name, "off", W42.READING, int(start.index), str(start.date), int(seed_index),
+                                         list(prep.dates), prep.blocks, prep.facts, subs, RN.ARMS[RN.POINT], logs)
+    booked = [r for r in logs if str(r.get("law", "")) not in RACE_STAND_ASIDES]
+    if len(booked) != len(rows):
+        raise CheckpointRefused(f"REFUSED: {len(rows)} formatted trades for {len(booked)} booked race rows")
+    for h, r in zip(rows, booked):                     # Q-305b: #8's notes beside each trade, as the race logged them
+        if (int(h["day_idx"]), int(h["trade_idx"])) != (int(r["i"]), int(r["j"])):
+            raise CheckpointRefused("REFUSED: a formatted trade is not its race row")
+        for key, _col in Q304_NOTES:
+            h[f"q304_{key}"] = r.get(key)
+    return rows
 
 
 def full_year(starts: Sequence[Any], need: int | None = None) -> set[int]:
@@ -367,12 +451,11 @@ def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tup
 
     w = runner.world
     prep = RD.prepared(runner, schedule)
-    if prep.args.get(REGIME_KEY) is not None:
-        # Q-304 #13 (E-429): under the regime scale a journey's dollars are normalised (a micro's dollars a tick
-        # x s_d), so its trades are no whole count of real micros at the platform's tick value: the Studio's log
-        # cannot carry them -- refused until the lead rules how the checkpoint exports under #13
-        raise CheckpointRefused("REFUSED (Q-304 #13): the Studio export prices real micros; this journey is read "
-                                "under the regime scale (normalised dollars)")
+    # Q-305b (E-430): under the regime scale (Q-304 #13) a trade's dollars a tick a contract are a micro's x s_d; the
+    # export carries the engine's reference contracts, its dollars as booked, and s_d beside (`scale_map`)
+    sc = scale_map(prep)
+    day_scale = {} if sc is None else {str(prep.dates[i])[:10]: s for i, s in sc.items()}
+    conventions = prep.args.get(Q304_KEY) is not None      # the design's job carries Q-304's conventions
     by_index = {int(s.index): s for s in starts}
     srcs = SE.sources_from_bundle(prep.table.trades, prep.facts, list(prep.dates))
     pos = {d: i for i, d in enumerate(w.dates)}
@@ -397,18 +480,24 @@ def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tup
         df = pd.DataFrame(rows)
         check_dates(df["trade_date"].astype(str), "a journey")
         tv = float(w.tick_value)
-        log = SE.build_log(df, srcs, open_at, tick_size=0.25, micro_tick_value=tv)
-        SE.reconcile(log, df, srcs, open_at, tick_size=0.25, micro_tick_value=tv)
+        log = SE.build_log(df, srcs, open_at, tick_size=0.25, micro_tick_value=tv, scale=sc)
+        SE.reconcile(log, df, srcs, open_at, tick_size=0.25, micro_tick_value=tv, scale=sc)
+        if conventions:
+            log = with_q304(log, rows, sc, tv)
         per = per_r_outcomes(runner, schedule, st, ci, rows, wide, grid)
         log = with_per_r(log, per, grid)
         side = stand_aside_rows(raw, wide, prep.dates)
         check_dates(side["date"].astype(str), "a journey's stand-asides")
         base = SE.log_name(name, str(st.date), int(ci))
         files[f"{base}.csv"] = SE.to_csv_text(log)
-        files[f"{base}_days.csv"] = SE.day_set_text(SE.journey_days(w.dates, int(st.index), int(st.horizon)))
+        jdays = SE.journey_days(w.dates, int(st.index), int(st.horizon))
+        files[f"{base}_days.csv"] = (SE.day_set_text(jdays) if sc is None else
+                                     SE.day_set_text_scaled(jdays, [day_scale[str(d)] for d in jdays]))
         files[f"{base}{STAND_ASIDES_SUFFIX}"] = side.to_csv(index=False, lineterminator="\n")
         taken.append({"start": int(st.index), "start_date": str(st.date), "seed_index": int(ci), "rows": rows,
-                      "per_r": per, "stand_asides": side})
+                      "per_r": per, "stand_asides": side,
+                      "regime_scale": None if sc is None else [float(min(sc[int(r["day_idx"])] for r in rows)),
+                                                               float(max(sc[int(r["day_idx"])] for r in rows))]})
     if len(taken) < n:
         raise CheckpointRefused(f"REFUSED: {len(taken)} units with a booked trade and a full year left, fewer "
                                 f"than {n}")
@@ -540,6 +629,55 @@ def with_per_r(log: pd.DataFrame, per: Mapping[tuple[int, int], Mapping[str, Any
     return pd.concat([log, extra], axis=1)
 
 
+def scale_map(prep: Any) -> dict[int, float] | None:
+    """Q-305b: the prepared job's regime scale (Q-304 #13, `combined_conventions.scale_prepared`) as {block day: s},
+    one a block day, each positive; None with the scale off."""
+    s = prep.args.get(REGIME_KEY)
+    if s is None:
+        return None
+    arr = np.asarray(s, dtype=float)
+    if arr.ndim != 1 or len(arr) != len(prep.dates) or not bool(np.all(np.isfinite(arr) & (arr > 0))):
+        raise CheckpointRefused("REFUSED (Q-304 #13): the prepared job's regime scale is not one positive value a "
+                                "block day")
+    return {i: float(v) for i, v in enumerate(arr)}
+
+
+def _note_value(v: Any) -> Any:
+    if v is None:
+        return ""
+    if isinstance(v, (bool, np.bool_)):
+        return int(bool(v))
+    return v
+
+
+def with_q304(log: pd.DataFrame, rows: Sequence[Mapping[str, Any]], scale: Mapping[int, float] | None,
+              micro_tick_value: float) -> pd.DataFrame:
+    """Q-305b: the trade log with `studio_export.Q304_COLUMNS` after its own: each trade's regime scale (1 with it off),
+    its dollars a tick a contract (`micro_tick_value` x s, the engine's: `h4_d / contracts`, checked), and #8's notes
+    from its race row (`unit_rows`' `q304_*`; blank where none), matched on (`h4_day_idx`, `h4_trade_idx`)."""
+    from extended import studio_export as SE
+
+    by = {(int(h["day_idx"]), int(h["trade_idx"])): h for h in rows}
+    keys = list(zip(log["h4_day_idx"].astype(int), log["h4_trade_idx"].astype(int)))
+    miss = [k for k in keys if k not in by]
+    if miss:
+        raise CheckpointRefused(f"REFUSED: {len(miss)} trades have no race row, e.g. {miss[:3]}")
+    out = []
+    for k, d, n in zip(keys, log["h4_d"].astype(float), log["contracts"].astype(int)):
+        s = 1.0 if scale is None else float(scale[k[0]])
+        ctv = float(micro_tick_value) * s
+        if abs(n * ctv - d) > 1e-9 * max(1.0, abs(d)):
+            raise CheckpointRefused(f"REFUSED (Q-304 #13): trade {k}: {n} contracts at {ctv!r} a tick is not its "
+                                    f"position's dollars a tick {d!r}")
+        h = by[k]
+        out.append([s, ctv] + [_note_value(h.get(f"q304_{key}")) for key, _ in Q304_NOTES])
+    cols = list(SE.Q304_COLUMNS)
+    if cols != ["h4_regime_scale", "h4_contract_tick_value"] + [c for _, c in Q304_NOTES]:
+        raise CheckpointRefused("REFUSED: the export's Q-304 columns are not the race's notes in order")
+    extra = pd.DataFrame(out, columns=cols, index=log.index)
+    return pd.concat([log, extra], axis=1)
+
+
 def stand_aside_rows(raw: Sequence[Mapping[str, Any]], wide: Widened, dates: Sequence[str]) -> pd.DataFrame:
     """The journey's stand-aside sidecar (`STAND_ASIDE_COLUMNS`), in time order: each raw record's date, session,
     alert (Chicago), account (`kind-index`) and reason."""
@@ -556,6 +694,34 @@ def stand_aside_rows(raw: Sequence[Mapping[str, Any]], wide: Widened, dates: Seq
                      "account": acct, "reason": str(e["reason"]), "h4_day_idx": i, "h4_trade_idx": j})
     out = pd.DataFrame(rows, columns=list(STAND_ASIDE_COLUMNS))
     return out.sort_values(["h4_day_idx", "signal_time", "h4_trade_idx", "account"], kind="stable").reset_index(drop=True)
+
+
+#: Q-305b: the export folder's own manifest (beside the README): its design's cell id, the regime scale's state and
+#: every file's sha256 -- the audit refuses a reading of another cell against it (`checkpoint_audit.reading_cell_problem`)
+EXPORT_MANIFEST = "export_manifest.json"
+
+
+def export_manifest(cell_id: str, name: str, size: str, files: Mapping[str, str],
+                    journeys: Sequence[Mapping[str, Any]], *, regime: bool, conventions: bool) -> str:
+    """The export's manifest text (JSON): the cell, the file stem, the size, the regime scale -- on or off, its per-trade
+    columns and the day set's column, each journey's least and greatest trade scale -- and each file's sha256."""
+    import hashlib
+    import json
+
+    from extended import studio_export as SE
+
+    man = {"task": "Q-305b", "cell": str(cell_id), "export_name": str(name), "size": str(size),
+           "conventions": bool(conventions),
+           "regime_scale": {"on": bool(regime),
+                            "per_trade_columns": ["h4_regime_scale", "h4_contract_tick_value"] if conventions else [],
+                            "day_set_column": SE.DAY_SCALE_COLUMN if regime else None,
+                            "contracts": ("reference contracts: a micro's dollars a tick times the session's scale "
+                                          "each (Q-304 #13); the Studio's risk a contract is dollars_risked / "
+                                          "contracts") if regime else "real micros",
+                            "journeys": [{"start_date": j["start_date"], "seed_index": j["seed_index"],
+                                          "trade_scale_min_max": j.get("regime_scale")} for j in journeys]},
+           "files": {k: hashlib.sha256(v.encode("utf-8")).hexdigest() for k, v in sorted(files.items())}}
+    return json.dumps(man, indent=1) + "\n"
 
 
 def taken_columns(table: pd.DataFrame, journeys: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
@@ -580,4 +746,5 @@ __all__ = ["TASK", "W_GRID", "SEARCH_LAST", "HELD_OUT_FIRST", "N_JOURNEYS", "SIZ
            "draw", "unit_rows", "journey_files", "taken_columns", "export_name", "export_names",
            "check_export_names", "FULL_YEAR_SESSIONS", "STAND_ASIDE_COLUMNS", "STAND_ASIDES_SUFFIX",
            "RACE_STAND_ASIDES", "EXIT_KIND", "full_year", "Widened", "widened", "per_r_outcomes", "with_per_r",
-           "stand_aside_rows"]
+           "stand_aside_rows", "Q304_NOTES", "Q304_KEY", "scale_map", "with_q304", "EXPORT_MANIFEST",
+           "export_manifest", "SIGNALS_MANIFEST", "signals_only", "signals_text", "signals_manifest"]

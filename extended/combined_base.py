@@ -30,6 +30,12 @@ planted T4 = 3, a dropped session, another S1). The run (`scripts/combined_surve
 (`scripts/combined_pregate.py`) build it and refuse on any problem; the run holds its base's sha256 (`base_sha256`)
 equal to the pre-gate's record, and the go row names the map's sha256. Light: the map's result, the lever table and
 `results/s1_range.csv`; no bar, no outcome.
+
+**Q-306c, the stop-width dial (E-419 (2)).** `DIAL_COORDS` maps each dial setting to its unit coordinate: setting 1 is
+3/6 (`S1_COORD`, the draft's, the default everywhere: the base, its sha256 and every stop unchanged), setting 2 the wide
+end 6/6. `s1_stop`, `build_base`, `check_base` and `declared_base` take the setting (`dial`); any other value refused
+(`check_dial`). The arithmetic is `q300_fill.k_at`'s, the probe's at each coordinate, so setting 2's k is the probe's
+6/6 k exactly. The B-I identities' door refuses the dial's key (`DIAL_KEY` in `survey_reading.IDENTITY_OFF_KEYS`).
 """
 from __future__ import annotations
 
@@ -52,6 +58,15 @@ DESIGN_WIDE_FIXED = ("A3", "A4", "A5", "A6", "A7", "A8", "A10", "A11", "A12", "A
 CELL_DIMS = ("S2", "S3", "S4")
 #: section 3's S1 row: the unit coordinate 3/6 of the session's feasible span (F-13's central level)
 S1_COORD = 3 / 6
+#: Q-306c, E-419 (2): the stop-width dial -- each setting's unit coordinate of the session's feasible span, k_s's place
+#: on it: setting 1 the draft's central level (`S1_COORD`), setting 2 the wide end (read from Q-300's probe at each
+#: coordinate j/6, `q300_fill.COORDS`, whose `k_at` is this arithmetic). Any other setting is refused (`check_dial`).
+DIAL_COORDS = {1: 3 / 6, 2: 6 / 6}
+#: the dial's default setting: every existing output (the base, its sha256, every stop) is setting 1's
+DIAL_DEFAULT = 1
+#: the dial's key, refused by the B-I identities' door (`survey_reading.IDENTITY_OFF_KEYS`): the identities stay at the
+#: registered convention (the dial reaches a design only through the base's S1 values; no job carries the key today)
+DIAL_KEY = "stop_dial"
 #: section 3's S1 row: w_ref,s = min(3, w_max,s), 3 the largest w any archetype asks
 W_REF_TOP = 3.0
 
@@ -137,9 +152,21 @@ def load_region(path: Path | str, sha256: str) -> Any:
         raise BaseRefused(f"REFUSED (B-2): the re-run map's result: {e}") from None
 
 
-def s1_stop(region: Any, session: str) -> float | None:
-    """Section 3's S1 row: k_s at `S1_COORD` of [lo, min(hi, k*_s(w_ref,s))], w_ref,s = min(`W_REF_TOP`, w_max,s);
-    None for a session with no feasible k at any w (held off)."""
+def check_dial(dial: Any) -> int:
+    """Q-306c: the dial setting, one of `DIAL_COORDS` (a whole number, never a bool), or refused (`BaseRefused`)."""
+    import numbers
+
+    if isinstance(dial, bool) or not isinstance(dial, numbers.Integral) or int(dial) not in DIAL_COORDS:
+        raise BaseRefused(f"REFUSED (Q-306c, E-419 (2)): the stop-width dial's setting is one of {sorted(DIAL_COORDS)}, "
+                          f"got {dial!r}")
+    return int(dial)
+
+
+def s1_stop(region: Any, session: str, dial: int = DIAL_DEFAULT) -> float | None:
+    """Section 3's S1 row: k_s at the dial setting's coordinate (`DIAL_COORDS`; setting 1 `S1_COORD`) of
+    [lo, min(hi, k*_s(w_ref,s))], w_ref,s = min(`W_REF_TOP`, w_max,s); None for a session with no feasible k at any w
+    (held off). Any setting but the dial's two refused."""
+    coord = DIAL_COORDS[check_dial(dial)]
     wmax = region.w_max(session)
     if wmax is None:
         return None
@@ -149,7 +176,7 @@ def s1_stop(region: Any, session: str) -> float | None:
     if c is None:
         raise BaseRefused(f"REFUSED (B-2): {session}'s k*(w) is not defined at w_ref {w_ref:g}")
     top = min(float(hi), float(c))
-    return float(lo) + S1_COORD * (top - float(lo))
+    return float(lo) + coord * (top - float(lo))
 
 
 def _probe_base(d: Mapping[str, Any], space: Any) -> dict[str, Any]:
@@ -160,11 +187,13 @@ def _probe_base(d: Mapping[str, Any], space: Any) -> dict[str, Any]:
     return {**dict(d), **{k: keys[k] for k in CELL_DIMS if k in space.names()}}
 
 
-def build_base(fixed: Mapping[str, Any], region: Any, space: Any) -> dict[str, Any]:
-    """The base design (the module docstring)."""
+def build_base(fixed: Mapping[str, Any], region: Any, space: Any, dial: int = DIAL_DEFAULT) -> dict[str, Any]:
+    """The base design (the module docstring); Q-306c: S1's stops at the dial setting's coordinate (`s1_stop`; the
+    default setting 1, the draft's), each session's window the map's reference cell's at that stop."""
     from extended import resolution_range as RES
     from extended import search_space as SS
 
+    dial = check_dial(dial)
     bad = check_fixed(fixed)
     if bad:
         raise BaseRefused(f"REFUSED (B-2, m-8): {bad}")
@@ -187,7 +216,7 @@ def build_base(fixed: Mapping[str, Any], region: Any, space: Any) -> dict[str, A
     if missing:
         raise BaseRefused(f"REFUSED (B-2): the space has no dimension for the fixed levers {missing}")
     for s in fixed["T2"]:
-        k = s1_stop(region, s)
+        k = s1_stop(region, s, dial)
         if k is None:
             continue                                     # no feasible k at any w: held off (section 3's S1 row)
         ref = RES.reference_design(space, _probe_base(d, space), s, k, min(W_REF_TOP, float(region.w_max(s))))
@@ -221,29 +250,32 @@ def base_problems(base: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]
     return out
 
 
-def check_base(base: Mapping[str, Any], fixed: Mapping[str, Any], region: Any, space: Any) -> list[str]:
-    """`base` against the one built from `fixed` and the region (`build_base`): every fixed key slot by slot and S1's
-    stops; [] when it holds."""
+def check_base(base: Mapping[str, Any], fixed: Mapping[str, Any], region: Any, space: Any,
+               dial: int = DIAL_DEFAULT) -> list[str]:
+    """`base` against the one built from `fixed` and the region (`build_base`, at the dial setting): every fixed key
+    slot by slot and S1's stops; [] when it holds."""
     try:
-        want = build_base(fixed, region, space)
+        want = build_base(fixed, region, space, dial)
     except BaseRefused as e:
         return [str(e)]
     return base_problems(base, want)
 
 
-def declared_base(fixed: Mapping[str, Any], map_path: Path | str, map_sha256: str, *, space: Any = None
-                  ) -> tuple[dict[str, Any] | None, list[str]]:
+def declared_base(fixed: Mapping[str, Any], map_path: Path | str, map_sha256: str, *, space: Any = None,
+                  dial: int = DIAL_DEFAULT) -> tuple[dict[str, Any] | None, list[str]]:
     """The scripts' one call: the region from the cited map, the survey's space (or `space`), the base built and
-    checked -- (base, []) when it holds, (None or the base, the problems) otherwise; never raises a refusal."""
+    checked at the dial setting (Q-306c; default setting 1) -- (base, []) when it holds, (None or the base, the
+    problems) otherwise; never raises a refusal."""
     from extended import survey_parts as SP
 
     try:
+        check_dial(dial)
         region = load_region(map_path, map_sha256)
         sp = survey_space(fixed) if space is None else space
-        base = build_base(fixed, region, sp)
+        base = build_base(fixed, region, sp, dial)
     except (BaseRefused, SP.PartsRefused) as e:
         return None, [str(e)]
-    return base, check_base(base, fixed, region, sp)
+    return base, check_base(base, fixed, region, sp, dial)
 
 
 def base_sha256(base: Mapping[str, Any]) -> str:
@@ -252,6 +284,6 @@ def base_sha256(base: Mapping[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-__all__ = ["TASK", "DECLARED_FIXED", "SLOT_FIXED", "DESIGN_WIDE_FIXED", "CELL_DIMS", "S1_COORD", "W_REF_TOP",
-           "BaseRefused", "code_problems", "check_fixed", "slots", "survey_space", "load_region", "s1_stop",
+__all__ = ["TASK", "DECLARED_FIXED", "SLOT_FIXED", "DESIGN_WIDE_FIXED", "CELL_DIMS", "S1_COORD", "DIAL_COORDS",
+           "DIAL_DEFAULT", "DIAL_KEY", "W_REF_TOP", "BaseRefused", "check_dial", "code_problems", "check_fixed", "slots", "survey_space", "load_region", "s1_stop",
            "build_base", "base_problems", "check_base", "declared_base", "base_sha256"]

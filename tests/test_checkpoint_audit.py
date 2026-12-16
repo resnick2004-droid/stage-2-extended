@@ -42,15 +42,32 @@ Q-305 (E-422, #17 and #20) adds, each new check with a planted defect that FLAGs
   read as a journey, and **a whole-tick need cut** accepted (the smallest whole tick covering the need, Q-304).
 The toy is the engine's in these respects: an evaluation sized within its room, a funded floor trailing to its lock, a
 funded account never ended and sized at the ladder's cap, no more open accounts than the joint cap.
+
+Q-305b (E-430) adds, the toy now traded under the design job's Q-304 conventions (the margin in the need, whole-tick
+cut targets at the least target with the count scaled down, whole-tick floor cuts leaving a sliver, the room cap on
+both phases, #8's notes in the log), each change with a planted defect:
+* **placeable levels** read the notes: a whole target, floor-cut level or placed room the notes contradict, and a cut
+  target between ticks, FAIL; **the regime scale**: a scaled toy passes, a scale the columns or the day set contradict
+  FAILs gross_dollars; the room lines read the session's scale;
+* **exits**: the need without the margin, a need asked other than the rebuilt one, a cut past the smallest whole tick
+  without #8's corner, a consistency cut above the allowance or more than a tick under it, a floor cut losing other
+  than the placed room or leaving a tick or more -- each FAILs;
+* **shrunk trades by cause** (need cut, room cut, unexplained; a contradicted need cut FAILs), **#18** (risk above the
+  room FAILs with the room cap on both phases), **#9's crumb close** (an ending, not a zombie; a trade after it FAILs),
+  **news** (the sidecar beside the router replay; an M3 row on no signal FAILs);
+* **item 4**: a reading of another cell, or of none, is refused; an export manifest naming another cell than the
+  README is refused.
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Sequence
 
 import numpy as np
 import pandas as pd
@@ -66,7 +83,19 @@ from extended import studio_export as SE  # noqa: E402
 CELL = "S3=1000|S2=flat|A14=off|set=1"
 STOP = 50                                   # ticks: $25 a micro at MNQ's $0.50 a tick
 SESSIONS = (("london", 540), ("ny_am", 930))  # (session, the alert's minute after 17:00 CT the evening before)
-E_COST, X_COST = 0.50, 0.25                 # the toy's entry and exit costs, dollars a micro
+E_COST, X_COST = 0.55, 0.25                 # the toy's entry and exit costs, dollars a micro (a floor cut's sliver)
+TOL = 1e-9
+
+
+@functools.lru_cache(maxsize=None)
+def _terms() -> "CA.Terms":
+    """The toy design's terms as the engine's job carries them (Q-304's conventions applied: Q-305b)."""
+    return CA.design_terms(CELL)
+
+
+def _whole_target(x: float, kind: str | None) -> int:
+    """Q-304 #8: up for a pass need, down for the consistency allowance (`combined_conventions.whole_target`)."""
+    return int(math.floor(x + TOL)) if kind == "consistency" else int(math.ceil(x - TOL))
 
 
 def _days(n: int, first: str = "2021-03-01") -> list[str]:
@@ -74,7 +103,7 @@ def _days(n: int, first: str = "2021-03-01") -> list[str]:
 
 
 def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, seed_index: int = 81,
-        newest: bool = False) -> dict:
+        newest: bool = False, scale: Sequence[float] | None = None) -> dict:
     """A clean export: one journey traded by a toy engine of the audit's rules (the module docstring). Its router is
     the engine's (`shared_days.TradeRouter`): a stamp set at routing, an account first seen waiting since that day
     (opened at a pass or a failure, it is first seen the next session), ties in (start, funded first, index).
@@ -82,8 +111,18 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
 
     Q-305: the evaluation sized within its room (the registered room cap); a funded account sized at the ladder's cap
     at its balance, its floor trailing at each close to the lock (`Rules.funded_rules`), never ended (one win in three:
-    no payout in the toy's month); a new evaluation bought only while fewer than the joint cap's accounts are open."""
+    no payout in the toy's month); a new evaluation bought only while fewer than the joint cap's accounts are open.
+
+    Q-305b: under the design job's conventions (Q-304, `_terms`): the need carries #7's margin (a pass's, else the
+    consistency allowance's), the cut target is whole (#8: up for a pass, down for the allowance) and at least the
+    declared least target, the count scaled down to reach it or the declared corner taken (`PlaceableRace._law`); a
+    floor cut at a whole tick (the placed room under the room, a sliver left; the account then ends out of room at the
+    close); the room cap on both phases (#18); #8's notes in `SE.Q304_COLUMNS`. `scale`: each session's regime scale
+    (#13), the day set then carrying it; a contract's dollars a tick are a micro's times it."""
     R, want = CA.rules(), CA.intended_of(CELL)
+    T = _terms()
+    m_, mt = float(T.margin), int(T.min_target_ticks)
+    sc = [1.0] * n_days if scale is None else [float(x) for x in scale]
     fr = dict(R.funded_rules)
     cap_all = CA._shared_cap()
     tv = R.tick * R.point_value
@@ -124,7 +163,9 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
             t_in, t_out = SE.clock(d, m + LAT), SE.clock(d, m + LAT + 15)
             sd = 1 if k_all % 2 == 0 else -1
             k_all += 1
-            rpc = STOP * tv
+            s_d = sc[di]
+            ctv = tv * s_d                                      # a contract's dollars a tick at the session's scale
+            rpc = STOP * ctv
             if a["kind"] == "combine":
                 floor = min(R.lock_at, a["peak"] - R.mll)
                 room = a["cum"] - floor
@@ -132,22 +173,50 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
             else:
                 room = a["cum"] - a["F"]
                 intended = want.funded_opening if a["n"] == 0 else want.funded_after
+                intended = min(intended, room)                                     # #18: the funded room cap too
                 cap = CA.funded_cap(R, a["cum"])
             n = int(math.floor(min(intended, cap * rpc) / rpc + 1e-9))
-            dpt = n * tv                                       # dollars a tick for the position
-            e, xc = E_COST * n, X_COST * n
             G, L = float(STOP), float(STOP)
             # funded accounts win one trade in three; even evaluations win, odd ones lose to their floor
             win = a["n"] % 3 == 0 if a["kind"] == "funded" else a["idx"] % 2 == 0
             kind_x = "target" if win else "stop"
+            notes: dict = {}
             if a["kind"] == "combine":
-                eff = max(R.profit_target, a["best"] / R.consistency_frac)
-                need = eff - a["cum"]
-                if win and (need + e + xc) / dpt < G:
-                    G = (need + e + xc) / dpt
-                Lc = min(STOP * dpt, room - e - xc)
-                if not win and Lc < STOP * dpt:
-                    L, kind_x = Lc / dpt, "floor"
+                frac = R.consistency_frac
+                eff = max(R.profit_target, a["best"] / frac)
+                x_need = eff - a["cum"] + m_ * R.profit_target           # #7: the pass planned above the target
+                kind = "consistency" if x_need > (frac - m_) * (a["cum"] + x_need) else "pass"
+                need = (frac - m_) * eff if kind == "consistency" else x_need
+                x = (need + (E_COST + X_COST) * n) / (n * ctv)
+                if x < STOP - TOL:                                         # the need cuts the target (#8)
+                    reach = {}
+                    for mm in range(n, 0, -1):
+                        xm = (need + (E_COST + X_COST) * mm) / (mm * ctv)
+                        if xm < STOP - TOL:
+                            reach[mm] = _whole_target(xm, kind)
+                    ok = [mm for mm, g in reach.items() if g >= mt]
+                    assert ok or kind != "consistency", "the toy has no below-minimum stand-aside"
+                    if ok:
+                        pick = max(ok)
+                        G = float(reach[pick])
+                    else:                                                  # the declared corner
+                        pick = min(reach)
+                        G = float(min(STOP, max(mt, reach[pick])))
+                        notes["h4_min_target_corner"] = True
+                    if pick != n:
+                        notes.update(h4_contracts_asked=n, h4_need_scaled=True)
+                        n = pick
+                    notes.update(h4_need_asked=need, h4_need_kind=kind, h4_G_whole=int(G))
+            dpt = n * ctv                                       # dollars a tick for the position
+            e, xc = E_COST * n, X_COST * n
+            placed = room
+            if a["kind"] == "combine":
+                L_room = room - e - xc
+                if not win and TOL < L_room < STOP * dpt - TOL:          # the floor cut at a whole tick (#8)
+                    k = int(math.floor(L_room / dpt + TOL))
+                    assert k >= 1
+                    L, kind_x, placed = float(k), "floor", k * dpt + e + xc
+                    notes.update(h4_L_whole=k, h4_room_placed=placed)
             gross = G * dpt if win else -L * dpt
             net = gross - e - xc
             entry = 13000.0 + 1.25 * di + 0.25 * si
@@ -160,7 +229,8 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
                    "h4_start": 0, "h4_start_date": days[0], "h4_seed_index": seed_index, "h4_day_idx": di,
                    "h4_trade_date": d, "h4_trade_idx": si, "h4_acct": a["name"], "h4_law": "race",
                    "h4_exit_code": 1 if win else -1, "h4_exit": kind_x, "h4_R": 1.0, "h4_G_ticks": G,
-                   "h4_L_ticks": L, "h4_stop_ticks": STOP, "h4_room": room, "h4_d": dpt}
+                   "h4_L_ticks": L, "h4_stop_ticks": STOP, "h4_room": room, "h4_d": dpt,
+                   "h4_regime_scale": s_d, "h4_contract_tick_value": ctv, **notes}
             rows.append(row)
             a["cum"] += max(net, -room)
             a["n"] += 1
@@ -173,8 +243,9 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
                     open_acct("funded", di + 1)
                     if sum(x["alive"] for x in accts) < cap_all:
                         open_acct("combine", di + 1)
-                elif kind_x == "floor":
-                    a["alive"] = False
+                elif kind_x == "floor" or (a["cum"] - min(R.lock_at, max(a["peak"], a["cum"]) - R.mll)
+                                           < STOP * tv * sc[min(di + 1, n_days - 1)]):
+                    a["alive"] = False                     # failed, or out of room at the close (D-318, #13's scale)
                     if sum(x["alive"] for x in accts) < cap_all:
                         open_acct("combine", di + 1)
         for a in accts:                                       # the end of the day: the peak and the best day
@@ -183,11 +254,12 @@ def toy(folder: Path, *, n_days: int = 30, dry: tuple[int, int] | None = None, s
                 a["best"] = max(a["best"], a["day_net"][d])
             if a["kind"] == "funded":                         # the funded floor trails to its lock at the close
                 a["F"] = min(float(fr["xfa_lock_at"]), max(a["F"], a["cum"] - float(fr["mll"])))
-    log = pd.DataFrame(rows, columns=list(SE.COLUMNS))
+    log = pd.DataFrame(rows, columns=list(SE.COLUMNS + SE.Q304_COLUMNS))
     name = f"zero-edge_checkpoint_toy_start-{days[0]}_seed-{seed_index}"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.csv").write_text(log.to_csv(index=False, lineterminator="\n"), encoding="utf-8")
-    (folder / f"{name}_days.csv").write_text(SE.day_set_text(days), encoding="utf-8")
+    (folder / f"{name}_days.csv").write_text(SE.day_set_text(days) if scale is None else
+                                             SE.day_set_text_scaled(days, sc), encoding="utf-8")
     pd.DataFrame(sigs).to_csv(folder / "signals.csv", index=False, lineterminator="\n")
     (folder / "README.txt").write_text(f"EXPLORATORY (toy)\nDesign {CELL} (the grid's first cell; its files are named "
                                        "checkpoint_toy), size screen.\n", encoding="utf-8")
@@ -219,9 +291,17 @@ def test_a_clean_toy_export_passes_everything(clean):
     f, info, a = clean
     c = _checks(a)
     for key, _ in CA.CHECKS:
-        if key in ("studio_parity", "engine_reading", "funded_timing", "conduct_rtp"):
+        if key in ("studio_parity", "engine_reading", "funded_timing", "conduct_rtp", "shrunk_trades"):
             continue
         assert c[key]["status"] == "PASS", (key, c[key]["summary"], c[key]["examples"])
+    # Q-305b: each evaluation's passing trade is cut to the declared least target with its count scaled down (Q-304
+    # #8's corner: the need below the least target's at one micro); the shrunk check FLAGs them, every one a need cut
+    sh = c["shrunk_trades"]["counts"]
+    assert c["shrunk_trades"]["status"] == "FLAG" and sh["below_50pct"] >= 1
+    assert sh["need_cut"] == sh["below_50pct"] and sh["room_cut"] == sh["unexplained"] == 0
+    assert sh["need_cut_contradicted"] == 0 and sh["below_min_stand_asides"] == 0
+    pl = c["placeable_levels"]["counts"]
+    assert pl["conventions"] and pl["G_whole_notes"] >= 1 and pl["L_whole_notes"] >= 1
     assert c["studio_parity"]["status"] == "SKIP" and c["engine_reading"]["status"] == "SKIP"
     assert c["funded_timing"]["status"] == "REPORT"
     # the toy's evaluations trade at 1R: after fees a loser outweighs a winner -- the only conduct warning it raises
@@ -235,7 +315,13 @@ def test_a_clean_toy_export_passes_everything(clean):
     ex = c["exits"]["counts"]
     assert ex["need_cuts_verified"] >= 1 and ex["floor_cuts"] >= 1 and ex["room_wrong"] == 0
     rf = c["risk_fidelity"]["counts"]
-    assert rf["intention"] == "whole" and rf["within_lower"] == rf["trades"] == len(info["log"])
+    # every trade within the whole-contract intention but the need-scaled ones (#8: fewer contracts than the ask, as
+    # the engine's gate reads them too)
+    assert rf["intention"] == "whole" and rf["trades"] == len(info["log"])
+    assert rf["within_lower"] == rf["trades"] - sh["need_cut"]
+    # E-434: the need-scaled trades are set apart from the gate's count, counted beside -- every other one within
+    assert rf["need_scaled"] == sh["need_cut"] and rf["gate_booked"] == rf["trades"] - sh["need_cut"]
+    assert rf["within_lower"] == rf["gate_booked"] and rf["risk_shares"]["need_scaled"] == sh["need_cut"]
     assert rf["gate_line_holds"] and not rf["gate_predicts_refusal"]
     assert c["risk_fidelity"]["counts"]["by_phase"]["funded_opening"]["at_cap"] >= 1
     assert len(info["log"]) > 40 and c["eval_timing"]["counts"]["evaluations"] >= 3
@@ -315,11 +401,43 @@ def _p_funded_room(log, info):
     log.at[i, "h4_room"] = log.at[i, "h4_room"] + 10.0
 
 
+def _cut_row(log):
+    return _first(log, log["h4_G_whole"].notna())
+
+
+def _p_g_whole(log, info):
+    i = _cut_row(log)
+    log.at[i, "h4_G_whole"] = float(log.at[i, "h4_G_whole"]) + 1            # the race's whole target is not the log's
+
+
+def _p_fractional_target(log, info):
+    i = _cut_row(log)
+    log.at[i, "h4_G_ticks"] = float(log.at[i, "h4_G_ticks"]) - 0.5          # a cut target between ticks (#8: none)
+    log.at[i, "h4_G_whole"] = np.nan
+
+
+def _p_l_whole(log, info):
+    i = _first(log, log["h4_L_whole"].notna())
+    log.at[i, "h4_L_whole"] = float(log.at[i, "h4_L_whole"]) - 1
+
+
+def _p_room_placed(log, info):
+    i = _first(log, log["h4_room_placed"].notna())
+    log.at[i, "h4_room_placed"] = float(log.at[i, "h4_room"]) + 1.0         # placed above the account's room
+
+
+def _p_scale(log, info):
+    log.at[3, "h4_regime_scale"] = 1.1                                     # a scale its dollars a tick contradict
+
+
 PLANTS = [("one_per_day", _p_one_per_day), ("one_position", _p_one_position),
           ("exit_at_bracket", _p_exit_at_bracket), ("gross_dollars", _p_gross), ("latency", _p_latency),
           ("micro_cap", _p_cap), ("in_day_set", _p_day_set), ("exit_after_entry", _p_exit_after),
           ("bracket_order", _p_bracket), ("placeable_levels", _p_placeable), ("exits", _p_need), ("exits", _p_floor),
-          ("exits", _p_room), ("funded_payouts", _p_funded_room)]
+          ("exits", _p_room), ("funded_payouts", _p_funded_room),
+          # Q-305b: Q-304's notes (#8) and the regime scale (#13)
+          ("placeable_levels", _p_g_whole), ("placeable_levels", _p_fractional_target),
+          ("placeable_levels", _p_l_whole), ("placeable_levels", _p_room_placed), ("gross_dollars", _p_scale)]
 
 
 def test_every_mechanics_check_has_a_plant():
@@ -685,7 +803,7 @@ def test_the_live_accounts_above_the_cap_fail(clean):
     _, info, a = clean
     R = CA.rules()
     t = CA.prepare(info["log"])
-    lv = CA.lives(t, info["days"], R)
+    lv = CA.lives(t, info["days"], R, None, CA.offered_rpc(t, R, None))   # the audit's own call: the offered line
     live = max(sum(L.start <= s <= L.end for L in lv) for s in range(len(info["days"])))
     assert CA.zombies(lv, info["days"], R, 25.0, live).status == "PASS"
     c = CA.zombies(lv, info["days"], R, 25.0, live - 1)
@@ -702,14 +820,31 @@ def test_an_empty_seat_past_the_line_flags():
 
 
 def test_a_shrunk_evaluation_trade_flags(clean):
+    """Q-305b: the shrunk trades split by cause -- the toy's need cuts (#8) explained, a planted shrink unexplained, a
+    planted room cut a room cut, a need cut the log contradicts a FAIL; the below-minimum stand-asides counted."""
     _, info, _ = clean
     R, want = CA.rules(), CA.intended_of(CELL)
     t = CA.prepare(info["log"])
-    assert CA.shrunk(t, R, want).status == "PASS"
-    i = t.index[t["kind"] == "combine"][0]
+    c0 = CA.shrunk(t, R, want)
+    assert c0.status == "FLAG" and c0.counts["need_cut"] == c0.counts["below_50pct"] >= 1
+    assert c0.counts["unexplained"] == c0.counts["room_cut"] == 0
+    plain = t.index[(t["kind"] == "combine") & ~t["h4_need_scaled"].astype(str).eq("True")]
+    i, j = plain[0], plain[1]
     t.loc[i, "contracts"] = 15                                       # 15 of the ask's 40 micros: below a half
     c = CA.shrunk(t, R, want)
-    assert c.status == "FLAG" and c.counts["below_50pct"] == 1 and c.counts["below_25pct"] == 0 and c.examples
+    assert c.status == "FLAG" and c.counts["below_50pct"] == c0.counts["below_50pct"] + 1
+    assert c.counts["below_25pct"] == c0.counts["below_25pct"] and c.counts["unexplained"] == 1 and c.examples
+    rpc = STOP * R.tick * R.point_value
+    t.loc[j, "contracts"], t.loc[j, "h4_room"] = 15, 15.5 * rpc      # the room's whole contracts: a room cut
+    c = CA.shrunk(t, R, want)
+    assert c.counts["room_cut"] == 1 and c.counts["unexplained"] == 1 and c.status == "FLAG"
+    k = t.index[t["h4_need_scaled"].astype(str).eq("True")][0]
+    t.loc[k, "h4_contracts_asked"] = t.loc[k, "contracts"]          # "scaled down" to as many as asked: contradicted
+    c = CA.shrunk(t, R, want)
+    assert c.status == "FAIL" and c.counts["need_cut_contradicted"] == 1
+    side = pd.DataFrame([{"date": info["days"][2], "session": "london", "signal_time": "x", "account": "combine-0",
+                          "reason": "below_min", "h4_day_idx": 2, "h4_trade_idx": 0}])
+    assert CA.shrunk(CA.prepare(info["log"]), R, want, side).counts["below_min_stand_asides"] == 1
 
 
 def _funded_log(pnls: list[float], rooms: list[float]) -> tuple[pd.DataFrame, list[str]]:
@@ -727,8 +862,14 @@ def _funded_log(pnls: list[float], rooms: list[float]) -> tuple[pd.DataFrame, li
 
 
 def test_the_funded_rebuild_finds_an_early_payout_and_a_request_day_death():
+    import dataclasses
+
     R = CA.rules()
-    terms = CA.design_terms(CELL)
+    design = CA.design_terms(CELL)
+    # Q-304: the design requests its payout at 4 to 5 PM CT, which leaves no request day out of the cycle; the rebuild's
+    # request-day path is exercised on terms that do exclude it
+    assert design.request_day_excluded is False
+    terms = dataclasses.replace(design, request_day_excluded=True)
     f = dict(R.funded_rules)
     mll, win, n = float(f["mll"]), float(f["std_winning_day_min"]), int(f["std_winning_days"])
     # n winning days from a small balance: the payout before the floor locked; the next session, the request day, a loss
@@ -774,7 +915,7 @@ def test_conduct_warnings(clean):
     _, info, _ = clean
     R = CA.rules()
     t = CA.prepare(info["log"])
-    lv = CA.lives(t, info["days"], R)
+    lv = CA.lives(t, info["days"], R, None, CA.offered_rpc(t, R, None))
     calm = t.copy()
     calm.loc[calm["pnl_net"] < 0, "pnl_net"] = -50.0                 # losers smaller than winners
     assert CA.conduct_rtp(calm, R, lv, info["days"]).status == "PASS"
@@ -783,7 +924,15 @@ def test_conduct_warnings(clean):
     over.loc[i, "dollars_risked"] = float(over.loc[i, "h4_room"]) + 1.0
     c = CA.conduct_rtp(over, R, lv, info["days"])
     assert c.status == "FLAG" and c.counts["risk_above_room"] == 1
-    two = [L for L in lv if L.status == "failed"][:2]
+    # Q-305b: under #18's room cap on both phases the same trade FAILs (none expected); the clean toy passes there
+    import dataclasses
+
+    R18 = dataclasses.replace(R, room_capped=("combine", "funded"))
+    assert CA.conduct_rtp(calm, R18, lv, info["days"]).status == "PASS"
+    c = CA.conduct_rtp(over, R18, lv, info["days"])
+    assert c.status == "FAIL" and c.counts["risk_above_room"] == 1
+    # the toy's losing evaluations end out of room after a whole-tick floor cut (#8 leaves a sliver): at the limit
+    two = [L for L in lv if L.status in ("failed", "out_of_room")][:2]
     assert len(two) == 2
     same = [CA.Life(L.acct, L.kind, L.start, L.first, L.last, two[0].end, L.status, L.traded, L.rooms) for L in two]
     c = CA.conduct_rtp(calm, R, [L for L in lv if L not in two] + same, info["days"])
@@ -809,6 +958,13 @@ def test_the_design_terms_are_the_engines():
     assert terms.seats == args["path"]["max_total_accounts"] == CA._shared_cap()
     assert (terms.purchase_k, terms.purchase_window) == tuple(args["path"]["purchase_budget"])
     assert terms.vendored_funded and terms.payout_path == args["draws"]["protocol"].payout_path
+    # Q-305b: the job's conventions (Q-304), read from the job the mirror builds through `CombinedRunner.job`'s path
+    from extended import combined_conventions as CC
+
+    conv = CC.check(args[CC.KEY])
+    assert terms.conventions and terms.placeable and terms.margin == conv.margin > 0
+    assert set(terms.room_capped) == {"combine", "funded"} and terms.crumb_room == conv.crumb_room
+    assert terms.min_target_ticks == conv.min_target_ticks and terms.request_day_excluded is False
 
 
 def test_void_dates_are_reported_beside_the_day_set(clean):
@@ -824,12 +980,196 @@ def test_void_dates_are_reported_beside_the_day_set(clean):
 
 
 def test_a_whole_tick_need_cut_is_accepted(clean):
+    """Q-305b: the need carries #7's margin and the race's `h4_need_asked` must be the rebuilt one; a whole-tick cut
+    within one tick of the need is accepted, one past it is not; #8's corner (the least target, the need exceeded) is
+    accepted only where the log marks it."""
+    import dataclasses
+
     _, info, _ = clean
-    R = CA.rules()
+    R, T = CA.rules(), _terms()
     t = CA.prepare(info["log"])
     full = np.floor(t["h4_R"] * t["h4_stop_ticks"] + 1e-9)
     i = t.index[(t["h4_G_ticks"] < full) & (t["h4_exit"] == "target")][0]
-    t.loc[i, "pnl_net"] += float(t.loc[i, "h4_d"]) / 2             # the whole tick past the need, within one tick
-    assert CA.exits(t, R).status == "PASS"
-    t.loc[i, "pnl_net"] += float(t.loc[i, "h4_d"])                 # past a whole tick: not the smallest
-    assert CA.exits(t, R).status == "FAIL"
+    need, d = float(t.loc[i, "h4_need_asked"]), float(t.loc[i, "h4_d"])
+    assert CA.exits(t, R, T).status == "PASS"
+    assert CA.exits(t, R, dataclasses.replace(T, margin=0.0)).status == "FAIL"   # the need without the margin
+    bad = t.copy()
+    bad.loc[i, "h4_need_asked"] = need + 1.0
+    c = CA.exits(bad, R, T)
+    assert c.status == "FAIL" and c.counts["need_asked_differs"] == 1
+    t.loc[i, "pnl_net"] = need + d / 2                                # the whole tick past the need, within one tick
+    assert CA.exits(t, R, T).status == "PASS"
+    t.loc[i, "pnl_net"] += d                                          # past a whole tick: not the smallest
+    assert CA.exits(t, R, T).status == "FAIL"
+    t.loc[i, "h4_G_ticks"], t.loc[i, "pnl_net"] = float(T.min_target_ticks), need + 3 * d
+    assert CA.exits(t, R, T).status == "FAIL"                         # the least target's excess, unmarked
+    t["h4_min_target_corner"] = t["h4_min_target_corner"].astype(object)
+    t.loc[i, "h4_min_target_corner"] = "True"                         # marked: #8's declared corner
+    assert CA.exits(t, R, T).status == "PASS"
+
+
+def test_a_consistency_cut_nets_at_most_the_allowance(clean):
+    """Q-305b (#7, #8): a cut to the consistency allowance -- (0.55 - m) x the effective target less the day's gain,
+    rounded down to a whole tick -- nets at most the allowance and within one tick of it; above it FAILs."""
+    _, info, _ = clean
+    R, T = CA.rules(), _terms()
+    t = CA.prepare(info["log"])
+    full = np.floor(t["h4_R"] * t["h4_stop_ticks"] + 1e-9)
+    i = t.index[(t["h4_G_ticks"] < full) & (t["h4_exit"] == "target")][0]
+    st, _ = CA.combine_state(t, R)
+    allow = (R.consistency_frac - T.margin) * float(st.loc[int(t.loc[i, "row"]), "eff"])
+    d = float(t.loc[i, "h4_d"])
+    t.loc[i, "h4_need_kind"], t.loc[i, "h4_need_asked"] = "consistency", allow
+    t.loc[i, "pnl_net"] = allow - d / 2
+    c = CA.exits(t, R, T)
+    assert c.status == "PASS" and c.counts["consistency_cuts"] == 1, c.summary
+    t.loc[i, "pnl_net"] = allow + 1.0                                 # above the allowance: the cap crossed
+    assert CA.exits(t, R, T).status == "FAIL"
+    t.loc[i, "pnl_net"] = allow - 1.5 * d                             # more than a tick under: not rounded down
+    assert CA.exits(t, R, T).status == "FAIL"
+
+
+def test_a_floor_cut_at_a_whole_tick_loses_the_placed_room(clean):
+    """Q-305b (#8): a floor cut placed at a whole tick loses the placed room, under one tick above the floor; a placed
+    room a tick or more under the room, or a loss other than the placed room, FAILs."""
+    _, info, _ = clean
+    R, T = CA.rules(), _terms()
+    t = CA.prepare(info["log"])
+    fl = t[(t["h4_exit"] == "floor") & t["h4_room_placed"].notna()]
+    i = (fl["h4_room"] - fl["h4_room_placed"]).idxmax()              # the toy's costs leave a sliver (E_COST)
+    c = CA.exits(t, R, T)
+    assert c.status == "PASS" and c.counts["floor_cuts"] >= 1
+    gap = float(t.loc[i, "h4_room"]) - float(t.loc[i, "h4_room_placed"])
+    assert 0.01 < gap < float(t.loc[i, "h4_d"])
+    assert float(t.loc[i, "pnl_net"]) == pytest.approx(-float(t.loc[i, "h4_room_placed"]))
+    bad = t.copy()
+    bad.loc[i, "pnl_net"] = -float(bad.loc[i, "h4_room"])            # the whole room lost: not the placed one
+    assert CA.exits(bad, R, T).status == "FAIL"
+    bad = t.copy()
+    placed = float(bad.loc[i, "h4_room_placed"]) - float(bad.loc[i, "h4_d"])   # a whole tick lower: a tick's sliver
+    bad.loc[i, "h4_room_placed"], bad.loc[i, "pnl_net"] = placed, -placed
+    assert CA.exits(bad, R, T).status == "FAIL"
+
+
+# ------------------------------------------------------------------------------------------------- Q-305b
+
+
+def test_a_scaled_toy_passes_and_a_contradicted_scale_fails(tmp_path):
+    """#13: a contract's dollars a tick are a micro's times the session's scale; a toy traded so (its day set carrying
+    the scale) passes every mechanics check and the exits; a day set whose scale is not the log's FAILs gross_dollars."""
+    f = tmp_path / "export"
+    sc = [1.0 + 0.05 * (k % 4) for k in range(30)]
+    info = toy(f, scale=sc)
+    c = _checks(CA.audit_export(f))
+    for key, _ in CA.MECHANICS:
+        assert c[key]["status"] == "PASS", (key, c[key]["summary"], c[key]["examples"])
+    assert c["exits"]["status"] == "PASS" and c["funded_payouts"]["status"] == "PASS"
+    assert c["gross_dollars"]["counts"]["scaled_trades"] > 0 and "regime scale" in c["gross_dollars"]["summary"]
+    days = info["days"]
+    other = [1.0] * len(days)
+    (f / f"{info['name']}_days.csv").write_text(SE.day_set_text_scaled(days, other), encoding="utf-8")
+    c = _checks(CA.audit_export(f))["gross_dollars"]
+    assert c["status"] == "FAIL" and c["counts"]["scale"] > 0
+
+
+def test_the_room_lines_read_the_sessions_scale():
+    """#13: the out-of-room and median lines are a contract's at the session's scale; the stand-aside floor is not."""
+    L = CA.Life("combine-0", "combine", 0, 0, 0, 3, "open", frozenset({0}), ((0, 30.0),))
+    assert CA._room_class(L, 1, 10.0, 25.0, 20.0) is None
+    assert CA._room_class(L, 1, 10.0, 25.0, 20.0, 1.6) == "out_of_room"       # 30 < 20 x 1.6
+    assert CA._room_class(L, 1, 10.0, 25.0, 12.0, 1.5) == "zombie"            # 30 < 25 x 1.5, above 12 x 1.5
+    assert CA._room_class(L, 1, 40.0, 25.0, 0.0, 0.5) == "dead"               # the floor unscaled
+
+
+def _crumb_log(left: float) -> tuple[pd.DataFrame, list[str], float]:
+    """A funded account whose first trade leaves it `left` above its floor."""
+    R = CA.rules()
+    F0 = float(dict(R.funded_rules)["xfa_mll_start"])
+    room = -F0
+    return (*_funded_log([-(room - left)], [room]), room)
+
+
+def test_a_funded_account_ends_out_of_room_at_the_crumb(tmp_path):
+    """#9: a funded account left under the crumb room at a close ends there -- an ending, not a zombie -- and a trade
+    after it FAILs the rebuild; the line is at the next session's scale."""
+    R, T = CA.rules(), _terms()
+    assert T.crumb_room is not None
+    log, days, room = _crumb_log(T.crumb_room - 2.5)
+    t = CA.prepare(log)
+    fr = CA.funded_rebuild(t, days, R, T)
+    c = CA.funded_payouts(fr, days)
+    assert c.status == "PASS" and c.counts["ended_out_of_room"] == 1 and fr.accounts["funded-0"]["out_of_room"] == 0
+    lv = CA.lives(t, days, R, fr)
+    (L,) = lv
+    assert L.status == "out_of_room" and L.end == 0
+    z = CA.zombies(lv, days, R, 25.0, 5)
+    assert z.counts["funded_ended_out_of_room"] == 1 and z.counts["slot_sessions"] == 0
+    # at a next-session scale of 0.8 the line is under what is left: no close
+    sc = {d: 0.8 for d in days}
+    assert CA.funded_rebuild(t, days, R, T, sc).accounts["funded-0"]["out_of_room"] is None
+    # a trade after the close: the log contradicts the rebuild
+    two, days2 = _funded_log([-(room - (T.crumb_room - 2.5)), 5.0], [room, T.crumb_room - 2.5])
+    c = CA.funded_payouts(CA.funded_rebuild(CA.prepare(two), days2, R, T), days2)
+    assert c.status == "FAIL" and any("out-of-room close" in x for x in c.examples)
+
+
+def test_news_counts_the_sidecar_beside_the_replay_and_fails_an_unknown_signal(tmp_path):
+    f = tmp_path / "export"
+    info = toy(f)
+    log = info["log"]
+    r = log.iloc[4]
+    other = next(a for a in log["h4_acct"].unique() if a != r["h4_acct"])
+    row = {"date": r["h4_trade_date"], "session": "ny_am", "signal_time": r["signal_time"], "account": other,
+           "reason": "m3", "h4_day_idx": int(r["h4_day_idx"]), "h4_trade_idx": int(r["h4_trade_idx"])}
+    side = f / f"{info['name']}{CA.STAND_ASIDES_SUFFIX}"
+    pd.DataFrame([row]).to_csv(side, index=False, lineterminator="\n")
+    c = _checks(CA.audit_export(f))["news_losses"]
+    assert c["status"] == "FLAG" and c["counts"]["replay_estimate"] == 0 and c["counts"]["replay_matches"] is False
+    assert "router replay estimates 0" in c["summary"]
+    off = SE.clock(r["h4_trade_date"], 333).isoformat()                    # no signal of the table at this alert
+    pd.DataFrame([{**row, "signal_time": off}]).to_csv(side, index=False, lineterminator="\n")
+    c = _checks(CA.audit_export(f))["news_losses"]
+    assert c["status"] == "FAIL" and c["counts"]["contradictions"] == 1
+    assert any("no signal of the table" in x for x in c["examples"])
+
+
+def test_a_reading_of_another_cell_is_refused(clean):
+    """Item 4: the audit refuses a checkpoint reading whose cell is not the export's (its manifest's, else its
+    README's), and one that names no cell."""
+    f, _, _ = clean
+    ok = {"parameters": {"refused": None, "cell": CELL, "studio_folder": str(f)}}
+    assert _checks(CA.audit_export(f, reading=ok))["engine_reading"]["status"] == "REPORT"
+    for cell in ("S3=1500|S2=flat|A14=off|set=1", None):
+        bad = {"parameters": {"refused": None, "cell": cell, "studio_folder": str(f)}}
+        with pytest.raises(CA.AuditRefused, match="not the export's"):
+            CA.audit_export(f, reading=bad)
+
+
+def test_the_export_manifest_names_the_cell(tmp_path):
+    """Item 4: the export's manifest is its cell's; one naming another cell than the README is refused, and a reading
+    is checked against the manifest's cell."""
+    f = tmp_path / "export"
+    toy(f)
+    (f / CA.EXPORT_MANIFEST).write_text(json.dumps({"cell": CELL}), encoding="utf-8")
+    ex = CA.load_export(f)
+    assert ex.manifest == {"cell": CELL} and CA.export_cell(ex) == CELL
+    other = "S3=1500|S2=flat|A14=off|set=1"
+    with pytest.raises(CA.AuditRefused, match="not the export's"):
+        CA.refuse_other_cell({"parameters": {"cell": other}}, ex)
+    CA.refuse_other_cell({"parameters": {"cell": CELL}}, ex)
+    (f / CA.EXPORT_MANIFEST).write_text(json.dumps({"cell": other}), encoding="utf-8")
+    with pytest.raises(CA.AuditRefused, match="manifest names the cell"):
+        CA.load_export(f)
+
+
+def test_a_false_need_scaled_flag_is_refused(tmp_path):
+    """E-434: a trade flagged need-scaled with as many contracts as asked was not scaled -- the audit refuses it (as
+    the gate's reading does); `shrunk` FAILs the same contradiction (`test_a_shrunk_evaluation_trade_flags`)."""
+    f = tmp_path / "export"
+    info = toy(f)
+    log = info["log"].copy()
+    i = _first(log, log["h4_need_scaled"].astype(str) == "True")
+    log.at[i, "h4_contracts_asked"] = log.at[i, "contracts"]
+    _rewrite(f, info, log)
+    with pytest.raises(CA.AuditRefused, match="E-434"):
+        CA.audit_export(f)
