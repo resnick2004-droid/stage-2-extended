@@ -93,6 +93,11 @@ RACE_STAND_ASIDES = {"day_end": "day_end_race", "missed": "missed"}
 EXIT_KIND = {1: "target", -1: "stop", 0: "flatten", 3: "breakeven"}
 
 
+#: Q-304 #13: the prepared job's key carrying the regime scale (`combined_conventions.REGIME_KEY`, held equal by the
+#: checkpoint's test)
+REGIME_KEY = "regime_scale"
+
+
 class CheckpointRefused(RuntimeError):
     """The checkpoint cannot stand behind an input (a held-out day, a mismatch with the route's table)."""
 
@@ -362,6 +367,12 @@ def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tup
 
     w = runner.world
     prep = RD.prepared(runner, schedule)
+    if prep.args.get(REGIME_KEY) is not None:
+        # Q-304 #13 (E-429): under the regime scale a journey's dollars are normalised (a micro's dollars a tick
+        # x s_d), so its trades are no whole count of real micros at the platform's tick value: the Studio's log
+        # cannot carry them -- refused until the lead rules how the checkpoint exports under #13
+        raise CheckpointRefused("REFUSED (Q-304 #13): the Studio export prices real micros; this journey is read "
+                                "under the regime scale (normalised dollars)")
     by_index = {int(s.index): s for s in starts}
     srcs = SE.sources_from_bundle(prep.table.trades, prep.facts, list(prep.dates))
     pos = {d: i for i, d in enumerate(w.dates)}

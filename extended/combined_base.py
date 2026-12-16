@@ -41,7 +41,7 @@ from typing import Any, Mapping
 TASK = "Q-297b"
 #: section 3's lever table (and section 6's `grid.fixed`), row by row: the value each fixed lever holds in every cell
 DECLARED_FIXED: dict[str, Any] = {
-    "T1": "p14", "T2": ("evening", "asia", "london", "ny_am", "ny_pm"), "T4": 5, "T5": "market", "A3": "one",
+    "T1": "p14", "T2": ("evening", "asia", "london", "ny_am", "ny_pm"), "T4": 5, "T5": "market", "A3": "cap",
     "A4": "standard", "A5": "standard", "A6": 5, "A7": 5, "A8": "off", "A9": "exp_none", "A10": "replace", "A11": 20,
     "A12": 0, "A18": "elig", "S5": "mixed", "band": "one"}
 #: the fixed levers each slot carries

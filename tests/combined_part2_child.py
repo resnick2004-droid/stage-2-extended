@@ -252,7 +252,8 @@ def playbook() -> dict:
     sp, rsp = RCH.toy_space()
     b = RCH.base()
     base = RCH.toy_design(sp, A3="one")
-    kw = dict(base=b, side_rules=RCH.RW.SIDE_RULES, source_params={"rl3": RCH.RW.RL3_PARAMS}, band=SR.ONE_BAND)
+    kw = dict(base=b, side_rules=RCH.RW.SIDE_RULES, source_params={"rl3": RCH.RW.RL3_PARAMS}, band=SR.ONE_BAND,
+              a3_cap_one=CSP.A3_CAP_ONE)                 # Q-304 #7: the family's A3, as the engine's job passes it
     cell = CSP.Cell(2000.0, "table", "elected", 1)
     d = CSP.design_of(cell, base, rule)
     j = RN.design_job(d, rsp, **kw)
@@ -382,8 +383,17 @@ def wiring() -> dict:
     sp = RDC._W["sp"]
     rn = _runner(w, rule, m3)
     nw = rn.world.news_windows
-    if not (isinstance(nw, CN.DayWindows) and nw.news_rule is rule):
-        problems.append(f"the runner's world reads {type(nw).__name__}, not the rule's windows")
+    from extended import combined_conventions as CC   # Q-304 #11: the rule's windows under the verified half-days
+
+    # E-429: #11 held off for both arms (`half_days` false), so the world reads the rule's windows bare; with it on,
+    # wrapped by the verified half-days
+    if rn.conventions.half_days:
+        inner = nw.inner if isinstance(nw, CC.HalfDayWindows) else None
+    else:
+        inner = None if isinstance(nw, CC.HalfDayWindows) else nw
+    if not (isinstance(inner, CN.DayWindows) and inner.news_rule is rule and nw.news_rule is rule):
+        problems.append(f"the runner's world reads {type(nw).__name__}, not the rule's windows (half-days "
+                        f"{rn.conventions.half_days})")
     other = CN.M3Spec(tuple(m3.minutes[1:]), m3.calendars)          # planted: M3 off the floor's calendar
     if _refused(lambda: _runner(w, rule, other)) is None:
         problems.append("M3 on another calendar than the floor's is not refused")
@@ -397,10 +407,19 @@ def wiring() -> dict:
     sc = sched(d)
     j = rn.job(sc, rn.world.base)
     plain = RN.design_job(sc["design"], SP.route_space(sc["slots"]), base=rn.world.base, side_rules=rn.side_rules,
-                          source_params=rn.source_params, band=CSP.BAND)
-    diff = CN.job_diff(plain.args, j.args)
+                          source_params=rn.source_params, band=CSP.BAND,
+                          a3_cap_one=sc["design"].get("A3") == CSP.A3_FIXED)   # Q-304 #7: as the engine's job
+    # Q-304: the design's job is the plain job under the family's account conventions and the named keys, nothing else
+    from extended import combined_conventions as CC
+
+    diff = CN.job_diff(CC.apply(plain.args, rn.conventions), j.args)
     if set(diff) != set(CN.NAMED_KEYS) or j.args["path"]["max_total_accounts"] != CN.SHARED_CAP:
         problems.append(f"the design's job differs in {diff}")
+    conv_keys = set(CN.job_diff(plain.args, j.args)) - set(CN.NAMED_KEYS)
+    want_conv = {(CC.KEY,), ("draws", "protocol"), ("draws", "sizing"), ("path", "payout_timing"),
+                 ("path", "combine_account_cls"), ("path", "funded_account_cls")}
+    if conv_keys != want_conv or j.provenance.get(CC.KEY) != CC.TEXT:
+        problems.append(f"the conventions' keys on the design's job {sorted(conv_keys)}")
     if j.provenance.get("joint_cap") != CE.SHARED_CAP_TEXT:
         problems.append("the design's provenance does not state the shared cap")
     out["design_keys"] = sorted(".".join(k) for k in diff)

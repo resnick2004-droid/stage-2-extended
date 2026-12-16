@@ -81,7 +81,8 @@ def test_the_declared_values_are_section_3s_prose():
     text = DRAFT.read_text(encoding="utf-8")
     rows = {m.group(1): m.group(0) for m in re.finditer(r"^  \| (\w+(?:, \w+)?) \|.*$", text, re.M)}
     want = {"T1": "**fixed at `p14` in the grid", "T2": "all five: `evening`, `asia`, `london`, `ny_am`, `ny_pm`",
-            "T4": "**fixed at 5**", "T5": "`market` for `p14`", "A3": "| fixed | `one`", "A4": "| fixed | `standard`",
+            "T4": "**fixed at 5**", "T5": "`market` for `p14`",
+            "A3": "| fixed | `cap` -- one trade an account a session", "A4": "| fixed | `standard`",   # Q-304 #7
             "A5": "| fixed | `standard`", "A6, A7": "five each inside the shared cap", "A8": "| fixed | `off`",
             "A9": "`exp_none` deciding", "A10": "| fixed | `replace`", "A11": "| fixed | 20", "A12": "| fixed | zero",
             "A18": "| fixed | `elig`", "S5": "held at `mixed` | `mixed`"}
@@ -90,7 +91,7 @@ def test_the_declared_values_are_section_3s_prose():
     d = CBS.DECLARED_FIXED
     assert (d["T1"], list(d["T2"]), d["T4"], d["T5"], d["A3"], d["A4"], d["A5"], d["A6"], d["A7"], d["A8"], d["A9"],
             d["A10"], d["A11"], d["A12"], d["A18"], d["S5"]) == \
-        ("p14", ["evening", "asia", "london", "ny_am", "ny_pm"], 5, "market", "one", "standard", "standard", 5, 5,
+        ("p14", ["evening", "asia", "london", "ny_am", "ny_pm"], 5, "market", "cap", "standard", "standard", 5, 5,
          "off", "exp_none", "replace", 20, 0, "elig", "mixed")
     s1 = rows["S1"]
     assert "k_s at the unit coordinate 3/6" in s1 and "w_ref,s = min(3, w_max,s): 3 the largest w any archetype" in s1

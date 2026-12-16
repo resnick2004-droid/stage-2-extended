@@ -49,7 +49,10 @@ A14_LEVELS = ("off", "elected")
 A14_CODE = {"off": DE.BASE, "elected": DE.ELECTED}
 #: section 3's A15/A17 row: the two settings (E-410 (5), E-413)
 SETTINGS = {1: ("longest_waiting", "none"), 2: ("longest_waiting", "floor_target")}
-A3_FIXED = "one"
+#: section 3's A3 row (Q-304 #7, E-422 (4)): `cap` -- the evaluation's D-313 consistency cap on, under the declared
+#: margin (`combined_conventions.MARGIN`) -- at one trade an account a session (`survey_runner.policy_for`'s `cap_one`)
+A3_FIXED = "cap"
+A3_CAP_ONE = True
 #: item 9: the family's band rule, one band for every cell
 BAND = SR.ONE_BAND
 N_CELLS = len(S3_LEVELS) * len(ARCHETYPE_ORDER) * len(A14_LEVELS) * len(SETTINGS)
@@ -137,9 +140,11 @@ def job(cell: Cell, base: Mapping[str, Any], rspace: Any, *, rule: CF.S4Rule | N
 
     if "band" in kw:
         raise SpaceRefused("REFUSED (Q-297b item 9): the family's band rule is fixed (BAND), never passed")
-    return RN.design_job(design_of(cell, base, rule), rspace, band=BAND, **kw)
+    if "a3_cap_one" in kw:
+        raise SpaceRefused("REFUSED (Q-304 #7): A3's one trade a session is the family's (A3_CAP_ONE), never passed")
+    return RN.design_job(design_of(cell, base, rule), rspace, band=BAND, a3_cap_one=A3_CAP_ONE, **kw)
 
 
 __all__ = ["TASK", "S3_LEVELS", "ARCHETYPE_ORDER", "DECLARED_ARCHETYPES", "A14_LEVELS", "A14_CODE", "SETTINGS",
-           "A3_FIXED", "BAND", "N_CELLS", "SpaceRefused", "Cell", "archetypes", "cells", "check_cell", "design_keys",
+           "A3_FIXED", "A3_CAP_ONE", "BAND", "N_CELLS", "SpaceRefused", "Cell", "archetypes", "cells", "check_cell", "design_keys",
            "design_of", "job"]

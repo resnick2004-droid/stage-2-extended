@@ -121,7 +121,7 @@ YEAR = 252
 IDENTITY_COIN_ROLE = "h4b_coins"
 #: the job keys B-I3 runs without (the draft's section 1: "the registered keys, M3 and the election off"; A17's state
 #: rule, which no registered job carries, refused alike)
-IDENTITY_OFF_KEYS = ("dll_election", "news_rule", "m3", "state_sizing")
+IDENTITY_OFF_KEYS = ("dll_election", "news_rule", "m3", "state_sizing", "q304_conventions", "regime_scale")
 #: Q-297b item 7: M3's stand-asides on a path and in a major-news report (`combined_news.M3_COUNT`, held equal)
 M3_COUNT = "m3_stood_aside"
 #: the prepared designs kept between `table_keys`, `design_run` and the real path's thunk (most recent first)
@@ -678,7 +678,7 @@ def real_arms(prep: Any, starts: Sequence[Start], seeds: Sequence[int], *, world
 
     seed, part = world.coin()
     cal = calendar_set(prep.dates)
-    RN.check_sizing(prep.args["draws"]["sizing"], world.tick_value)
+    RN.check_sizing(prep.args["draws"]["sizing"], world.tick_value, prep.args)
     lag = int(prep.args["path"]["payout_lag_days"])
     lat = design_latency(prep)
     keys = required_keys()
@@ -839,9 +839,11 @@ def prepared(runner: Any, schedule: Mapping[str, Any]) -> Any:
 
     def make():
         job = runner.job(schedule, w.base)
-        return RN.prepare(job, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
+        prep = RN.prepare(job, w.hist, cal=w.cal, day_kinds=w.day_kinds, news_windows=w.news_windows,
                           fee_for_stop=w.fee_for_stop, tick_value=w.tick_value,
                           market_entry_ticks=w.market_entry_ticks)
+        hook = getattr(runner, "prepared_hook", None)   # Q-304 #13: the combined runner's regime scale
+        return prep if hook is None else hook(prep)
 
     return runner._prepared.get(design_id(schedule), make)
 
