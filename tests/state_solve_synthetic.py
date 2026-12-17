@@ -875,7 +875,9 @@ class ToyDP:
     chain's every visit a no trade, so the vendored projection exports all four bands as no-trade. State 0's no trade
     lands on itself (absorbing); state 1's on state 0 (a request day clearing: not absorbing); state 2 holds a payout
     option (a payout falls due: not absorbing); state 3 is absorbing with no legal trade. Day-0 values per action
-    (no trade, $250 1R, $500 2R) are planted; the tie-break the vendored D-325 one."""
+    (no trade, $250 1R, $500 2R, and m-23's alias $100 1R) are planted; the tie-break the vendored D-325 one. The alias
+    is offered everywhere, worth as much as no trade and the smallest risk, but trades at no rung anywhere (the
+    bracket's `traded`): a no trade under another name, which the rule must never choose."""
 
     def __init__(self, tol: float | None = 5.0):
         self.nS = 4
@@ -883,14 +885,16 @@ class ToyDP:
         self.B = np.array([0.0, 300.0, 600.0, 900.0])
         self.cushion = np.full(4, 2000.0)
         self.rules = RULES
-        self.actions = [sp.SKIP, (250.0, 1.0), (500.0, 2.0)]
+        self.actions = [sp.SKIP, (250.0, 1.0), (500.0, 2.0), (100.0, 1.0)]
+        self.nR = 1
         self.trans = [(np.array([[0, 0, 2, 3]], np.int32), np.array([[0, 0, 2, 3]], np.int32), np.ones((1, 4))),
                       None, None]
         self.paid = np.zeros(4, bool)
         self._pp = [("max", np.array([2], np.intp))]
         self.stay = None
-        self.allowed = np.array([[1, 1, 1, 1], [1, 1, 1, 0], [1, 1, 1, 0]], bool)
-        self._vals = np.array([[10.0, 10.0, 10.0, 10.0], [8.0, 9.0, 9.0, 0.0], [9.5, 7.0, 7.0, 0.0]])
+        self.allowed = np.array([[1, 1, 1, 1], [1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 1]], bool)
+        self._vals = np.array([[10.0, 10.0, 10.0, 10.0], [8.0, 9.0, 9.0, 0.0], [9.5, 7.0, 7.0, 0.0],
+                               [10.0, 10.0, 10.0, 10.0]])
         self._ext0, self._daily0 = np.zeros(7), 0.0
         self.tie_break_tol = tol
         self.tie_prefer = "small_risk"
@@ -906,6 +910,11 @@ class ToyDP:
     def is_room_sized(self, r):
         return False
 
+    def bracket(self, r, R, k):
+        a = self.actions.index((r, R))
+        traded = self.allowed[a] & self.alive & ((r, R) != (100.0, 1.0))      # the alias trades at no rung
+        return {"traded": traded}
+
 
 def section_absorbing() -> dict:
     """Q-306f: the export rule (`state_solve.absorbing_project`). On `ToyDP`: the absorbing no-trade band becomes the
@@ -917,7 +926,7 @@ def section_absorbing() -> dict:
     abandons, every band left no-trade is not wholly absorbing or has no legal action, and every other cell is the
     vendored export's."""
     probs, out = [], {}
-    vis = np.array([[5.0, 0.0, 0.0], [3.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    vis = np.array([[5.0, 0.0, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]])
     keys = [(0.0, 2000.0), (250.0, 2000.0), (500.0, 2000.0), (750.0, 2000.0)]
     for tol, want in ((5.0, (250.0, 1.0)), (None, (500.0, 2.0))):
         tally: dict = {}
@@ -934,13 +943,24 @@ def section_absorbing() -> dict:
         got = {x: t[x] for x in ("replaced", "kept_no_legal", "not_absorbing", "mixed")}
         if got != {"replaced": 1, "kept_no_legal": 1, "not_absorbing": 2, "mixed": 0}:
             probs.append(f"tol {tol}: counts {got}")
-        give = 10.0 - (8.0 if tol else 9.5)
-        if abs(t["give_up_max"] - give) > 1e-12 or abs(t["give_up_mean_visited"] - give) > 1e-12:
-            probs.append(f"tol {tol}: give-up {t['give_up_max']}, {t['give_up_mean_visited']}, want {give}")
-        out[f"tol_{tol}"] = {"leaf": list(o[keys[0]][:2]), **got}
+        # m-20: against no trade (10 less the chosen's) and against the state's own best trade (9.5 less it); no gain
+        want_parts = {"vs_skip_loss": 10.0 - (8.0 if tol else 9.5), "vs_skip_gain": 0.0,
+                      "vs_best_loss": 9.5 - (8.0 if tol else 9.5), "vs_best_gain": 0.0}
+        for x, v in want_parts.items():
+            if abs(t[f"{x}_max"] - v) > 1e-12 or abs(t[f"{x}_mean_visited"] - v) > 1e-12:
+                probs.append(f"tol {tol}: {x} {t[f'{x}_max']}, {t[f'{x}_mean_visited']}, want {v}")
+        if t["no_rung_states"] or t["illegal_states"] or t["worse_than_abandon_states"]:
+            probs.append(f"tol {tol}: the replacement's states {t}")
+        # m-23's control: were the alias counted as trading, it would be chosen (the smallest risk, no trade's value)
+        arg_all, _ = SS.best_non_skip(ToyDP(tol), np.array([0]), np.ones((4, 1), bool))
+        arg_ex, _ = SS.best_non_skip(ToyDP(tol), np.array([0]))
+        if ToyDP().actions[int(arg_all[0])] != (100.0, 1.0) or ToyDP().actions[int(arg_ex[0])] != want:
+            probs.append(f"tol {tol}: the alias control {arg_all}, {arg_ex}")
+        out[f"tol_{tol}"] = {"leaf": list(o[keys[0]][:2]), **got, "parts": {x: t[f"{x}_max"] for x in want_parts},
+                             "alias_if_counted": list(ToyDP().actions[int(arg_all[0])])}
     # a band of two states whose no trade settles one onto the other (the close moving a floor inside the band): the
     # walk never leaves the band, so it is absorbing and replaced
-    vis2 = np.array([[5.0, 0.0, 0.0], [3.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    vis2 = np.array([[5.0, 0.0, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]])
     d = ToyDP()
     d.B = np.array([0.0, 100.0, 600.0, 900.0])            # states 0 and 1 share the band at 0; 1's no trade lands on 0
     tally = {}
@@ -959,6 +979,24 @@ def section_absorbing() -> dict:
             or abs(t["absorbing_mass_kept"] - (5.0 + 1.0)) > 1e-12:   # state 0's and state 3's (kept, no legal)
         probs.append(f"a half-absorbing band: idle {sorted(idle)}, counts {t}")
     out["mixed"] = {k: t[k] for k in ("replaced", "mixed", "kept_no_legal", "not_absorbing", "absorbing_mass_kept")}
+    # m-20, the Combine's abandon: states 0 and 1 share an absorbing band (1 settles onto 0); abandon is offered, worth
+    # 9.0 at state 0 (the $500 2R's 9.5 beats it) and 9.8 at state 1 (beating the $500 2R's 7.0, its own best); the
+    # band's mode by visitation is the $500 2R (state 0's 5 against state 1's 3), worth less than abandon at state 1
+    d = ToyDP(tol=None)
+    d.B = np.array([0.0, 100.0, 600.0, 900.0])
+    d.actions = d.actions + [sp.ABANDON]
+    d.abandon_action = 4
+    d.allowed = np.vstack([d.allowed, np.ones((1, 4), bool)])
+    d._vals = np.vstack([d._vals, [[9.0, 9.8, 0.0, 0.0]]])
+    vis3 = np.hstack([vis2, np.zeros((4, 1))])
+    tally = {}
+    o, _, idle = SS.absorbing_project(tally)(d, vis3, 250.0, 250.0)
+    t = tally["combine"]
+    if tuple(o[(0.0, 2000.0)][:2]) != (500.0, 2.0) or t["worse_than_abandon_states"] != 1 \
+            or abs(t["worse_than_abandon_mass"] - 3.0) > 1e-12 or abs(t["vs_best_loss_max"] - 2.8) > 1e-12:
+        probs.append(f"the abandon case: leaf {o.get((0.0, 2000.0))}, counts {t}")
+    out["abandon_case"] = {k: t[k] for k in ("worse_than_abandon_states", "worse_than_abandon_mass",
+                                             "vs_best_loss_max", "vs_skip_loss_max", "vs_skip_gain_max")}
     # the tiny solve: the key absent is the vendored export to the byte; present, the rule's invariants
     prob = tiny_problem(T=8, cap=1000.0)
     objs = SS.run_cell(prob, 5.0, tie_break=True)
@@ -1035,8 +1073,12 @@ def section_absorbing() -> dict:
             probs.append(f"{ph}: the classes do not add up to the counts")
     out["replaced"] = n_rep
     out["columns"] = SS.absorbing_columns(info_b)
-    if not np.isfinite(out["columns"]["absorbing_give_up_max"]) and n_rep:
+    if not np.isfinite(out["columns"]["absorbing_vs_skip_loss_max"]) and n_rep:
         probs.append("a replacement without a give-up")
+    for ph in tally:                                           # m-23: every replaced band's action trades somewhere
+        for key in tally[ph]["replaced_keys"]:
+            if key[-1] == "skip":
+                probs.append(f"{ph} {key}: replaced by no trade")
     return {"problems": probs, **out}
 
 

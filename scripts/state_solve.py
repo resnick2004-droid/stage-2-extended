@@ -10,9 +10,11 @@ lambda*. HEAVY: Stage 2's full state space. **Run by the lead only, under `run.l
 
 Q-306f: `config/state_solve_v1b.yaml` (v1 with `export.absorbing_no_trade: best_action` and `a14: ["off"]`) exports
 each absorbing no-trade band as the DP's best non-skip action (`state_solve.absorbing_project`); its dp rows carry the
-rule's counts (`absorbing_*`: the bands replaced, kept for want of a legal action, only partly absorbing, the value
-given up against the day-0 no-trade value -- its largest and its visited-mass-weighted mean) and the manifest names
-the config it ran, the rule and the counts per table. Without the key every output is as before.
+rule's counts (`absorbing_*`: the bands replaced, kept for want of a legal action, only partly absorbing; the value
+given up against the day-0 no-trade value and against each state's own best action, each as losses and gains -- its
+largest and its visited-mass-weighted mean; the Combine's states worth less than abandon) and the manifest names the
+config it ran (repository-relative, else its name), the rule, the ruling (E-444) and the counts per table. Without the
+key every output is as before.
 
 **Refusals, before anything is solved:** an input file whose sha256 differs from the config's `inputs.sha256` (a
 blank one included); a manifest that fails verification or whose span reaches 2024-01-02; any input not meeting
@@ -148,13 +150,14 @@ def cap_visitation(f, ff) -> float:
 
 
 def config_rel(path: str | Path) -> str:
-    """The config's path as the manifest names it: relative to the repository where it lies inside it (the default
-    `config/state_solve_v1.yaml` exactly as before), else as given."""
+    """A path as the manifest names it: relative to the repository where it lies inside it (the default
+    `config/state_solve_v1.yaml` exactly as before), else by its name only -- no absolute local path enters a manifest
+    (m-22)."""
     p = Path(path).resolve()
     try:
         return p.relative_to(ROOT.resolve()).as_posix()
     except ValueError:
-        return str(path)
+        return p.name
 
 
 def solve_table(cfg: dict, prob, *, comparisons: bool, config_name: str = SS.CONFIG_REL
@@ -317,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
               "tables": [p for p in pols]}
     rule = (cfg.get("export") or {}).get("absorbing_no_trade")
     if rule is not None:                                        # Q-306f: the export rule and its counts per table
+        params["decision"] = f"E-422; {SS.ABSORBING_DECISION}"   # m-22: the lead's ruling the rule runs under
         params["absorbing_no_trade"] = str(rule)
         params["absorbing"] = {str(r["policy_id"]): {k[len("absorbing_"):]: r[k] for k in r
                                                      if k.startswith("absorbing_") and k != "absorbing_by_phase"}

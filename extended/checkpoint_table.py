@@ -262,10 +262,36 @@ def check_walker(policy: Any, tid: str) -> dict[str, Any]:
     return v
 
 
-def _config() -> dict:
+#: the solve's config a table whose manifest names none was solved under (the four C tables: Q-306's v1)
+CONFIG_DEFAULT = "config/state_solve_v1.yaml"
+
+
+def config_of(t: "Tables | None") -> str:
+    """m-22: the repository-relative config the table's solve ran (its manifest's `config`), `CONFIG_DEFAULT` where
+    it names none (or no table is given)."""
+    if t is None:
+        return CONFIG_DEFAULT
+    return str((t.manifest.get("parameters") or {}).get("config") or CONFIG_DEFAULT)
+
+
+def _config(t: "Tables | None" = None) -> dict:
+    """The solve's settings: with `t`, the config its manifest names (m-22: a v1b table read with v1b's), refused when
+    that file is not in the repository or its line-ending-free sha256 is not the manifest's `config_sha256`; without,
+    `CONFIG_DEFAULT`."""
     import yaml
 
-    return yaml.safe_load((ROOT / "config" / "state_solve_v1.yaml").read_text(encoding="utf-8"))
+    rel = config_of(t)
+    path = ROOT / rel
+    if not path.is_file():
+        raise TableRefused(f"REFUSED ({TASK}, m-22): the table's solve config {rel} is not a file of this repository")
+    if t is not None:
+        from extended import state_solve_inputs as SI
+
+        want = str((t.manifest.get("parameters") or {}).get("config_sha256") or "")
+        if want and SI.sha256_file(path) != want:
+            raise TableRefused(f"REFUSED ({TASK}, m-22): {rel} hashes {SI.sha256_file(path)}, the table's manifest "
+                               f"names {want}")
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 def table_costs(t: "Tables", dial: int) -> Any:
@@ -280,7 +306,7 @@ def table_costs(t: "Tables", dial: int) -> Any:
     from extended import state_solve as SS
     from extended import state_solve_inputs as SI
 
-    cfg = _config()
+    cfg = _config(t)                                    # m-22: the config the table's solve ran
     want = str((t.manifest.get("parameters") or {}).get("inputs_sha256") or "")
     path = t.csv.parent / Path(str(cfg["inputs"]["file"])).name
     if not path.is_file():                              # Q-306f: a table solved into its own folder reads the
@@ -317,14 +343,14 @@ def costs_from_spec(spec: Any, cfg: Mapping[str, Any], source: str) -> Any:
                          stop_side=tuple(tuple(float(c.stop_side) for c in row) for row in by_tier), source=source)
 
 
-def table_mode(policy: Any, tid: str, costs: Any) -> Any:
+def table_mode(policy: Any, tid: str, costs: Any, t: "Tables | None" = None) -> Any:
     """The race's table mode (`three_way_baseline.TableMode`): the room-sized sentinel and the solve's widest R, read
     from the solve's config (`room_sized_sentinel`, `funded_menu.rrs`), never typed; the table's carried R
     (`table_rs`, m-10); the solve's cost a micro (`table_costs`, B-1). Refused: a table with a collect leaf whose
     carried R lack the widest (m-10), and one with a funded or paid room-sized leaf (m-4: not tested)."""
     from extended import three_way_baseline as TB
 
-    cfg = _config()
+    cfg = _config(t)                                    # m-22: the config the table's solve ran, where given
     sentinel = float(cfg["room_sized_sentinel"])
     r_max = max(float(r) for r in cfg["funded_menu"]["rrs"])
     rs = tuple(table_rs(policy)) or (1.0,)
@@ -400,6 +426,17 @@ def payout_finding(t: Tables, tid: str) -> dict[str, Any]:
                          "is empty for these rows): where the table waits by mass is not in the result file"}
 
 
+def absorbing_of(t: Tables, policy: Any) -> dict[str, Any]:
+    """m-22: the export rule the table was exported under and its counts for this policy (the solve manifest's
+    `absorbing_no_trade` and `absorbing`), or nothing where the solve ran without it."""
+    p = t.manifest.get("parameters") or {}
+    rule = p.get("absorbing_no_trade")
+    if rule is None:
+        return {}
+    return {"absorbing_no_trade": str(rule), "absorbing_decision": str(p.get("decision", "")),
+            "absorbing": dict((p.get("absorbing") or {}).get(str(policy.id)) or {})}
+
+
 def manifest_block(t: Tables, tid: str, policy: Any, *, a14: str, dial: int, verdict: Mapping[str, Any] | None = None,
                    mode: Any = None) -> dict[str, Any]:
     """The export manifest's and the checkpoint result's `state_table` block (with the race mode's costs' source and
@@ -414,6 +451,7 @@ def manifest_block(t: Tables, tid: str, policy: Any, *, a14: str, dial: int, ver
             "csv_git_commit": str(t.manifest.get("git_commit", "")),
             "inventory": inventory(policy), "walker": dict(verdict or {}),
             "conduct_flags": conduct_flags(t, tid), "payout": payout_finding(t, tid),
+            "config": config_of(t), **absorbing_of(t, policy),
             "note": "EXPLORATORY: the design's risk policy is the solved table; the checkpoint decides nothing",
             **({} if mode is None else {"costs": mode.costs.source, "rs": list(mode.rs), "r_max": mode.r_max,
                                         "conventions": CONVENTIONS_NOTE})}
@@ -515,5 +553,5 @@ def table_runner_class():
 __all__ = ["TASK", "DEFAULT_CSV_REL", "BLOCK_KEY", "TableRefused", "Tables", "table_id", "load", "select",
            "leaf_kind", "inventory", "walker_verdict", "check_walker", "conduct_flags", "payout_finding", "table_rs",
            "table_mode", "table_costs", "check_tested", "ELECTED_REFUSAL",
-           "check_installed", "CONVENTIONS_NOTE", "costs_from_spec",
+           "check_installed", "CONVENTIONS_NOTE", "costs_from_spec", "CONFIG_DEFAULT", "config_of", "absorbing_of",
            "manifest_block", "from_block", "export_block", "install", "table_runner_class", "ENGINE_PAYOUT_RULE", "STRETCH_REFUSAL"]

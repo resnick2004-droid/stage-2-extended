@@ -137,7 +137,7 @@ def table_preflight(a: argparse.Namespace, cell, dial: int, signals_only: bool) 
     tid, policy = CT.select(t, cell.a14, dial)
     verdict = CT.check_walker(policy, tid)
     costs = CT.table_costs(t, dial)                             # fix round, B-1: the solve's cost a micro
-    mode = CT.table_mode(policy, tid, costs)
+    mode = CT.table_mode(policy, tid, costs, t)                 # m-22: read with the table's own config
     return {"tables": t, "table_id": tid, "policy": policy, "verdict": verdict, "mode": mode,
             "block": CT.manifest_block(t, tid, policy, a14=cell.a14, dial=dial, verdict=verdict, mode=mode)}
 
@@ -309,10 +309,22 @@ def main(argv: list[str] | None = None) -> int:
         files["README.txt"] += (f"Stop-width dial setting {a.dial} (E-419 (2)): each session's S1 at the unit "
                                 f"coordinate {CBS.DIAL_COORDS[a.dial]:g} of its feasible span.\n")
     if tb is not None:                                        # Q-306d: the default README as before
+        from extended import checkpoint_table as CT
+
         files["README.txt"] += (f"Risk policy: the state solve's table {tb['table_id']} (Q-306d, --table; policy "
                                 f"{tb['policy'].id}): each account's risk, R, trade limit and abandon are its leaf at "
                                 f"the account's state; the design's payout rule kept (the table carries no payout "
                                 f"node; the gap is in {CK.EXPORT_MANIFEST}). Exploratory: decides nothing.\n")
+        ab = CT.absorbing_of(tb["tables"], tb["policy"])         # m-22: the export rule, where the table carries it
+        if ab:
+            c = ab["absorbing"]
+            files["README.txt"] += (f"The table was exported under the absorbing no-trade rule "
+                                    f"(export.absorbing_no_trade: {ab['absorbing_no_trade']}, {ab['absorbing_decision']}): "
+                                    f"each no-trade band no session could leave became the solve's best non-skip "
+                                    f"action there, so those bands are the export's, not the solve's day-0 decision "
+                                    f"({c.get('replaced')} bands replaced, {c.get('kept_no_legal')} kept for want of a "
+                                    f"legal action, {c.get('mixed')} only partly absorbing kept; the counts are the "
+                                    f"solve manifest's, in {CK.EXPORT_MANIFEST}).\n")
     prep = RD.prepared(rn, sched)
     if tb is not None:                                        # fix round, m-14: the table installed, at the source
         from extended import checkpoint_table as CT

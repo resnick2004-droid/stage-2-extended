@@ -125,9 +125,13 @@ def test_the_absorbing_no_trade_rule_replaces_only_absorbing_bands():
     no-trade value less its; a band whose no trade leaves it and a band where a payout falls due stay no-trade
     untouched; an absorbing band with no legal action stays no-trade, counted; a band whose no trade settles one state
     onto another inside it is absorbing (the walk never leaves it) and replaced; a band one of whose states leaves it
-    is kept, counted (mixed), its absorbing states' visited mass counted. On a tiny solve: without the key the export is the vendored one to the byte, the vendored `project`
-    restored after; with it only no-trade bands change, every one replaced held only absorbing states, and the
-    no-trade leaves are the bands left (`tests/state_solve_synthetic.py absorbing`)."""
+    is kept, counted (mixed), its absorbing states' visited mass counted. m-23: an action offered but trading at no
+    rung (the toy's alias, worth no trade's value at the smallest risk) is never chosen -- counted as trading it would
+    be (the control). m-20: the give-up against no trade and against the state's own best, losses and gains apart, and
+    a Combine band whose mode is worth less than abandon at a state counted with its mass. On a tiny solve: without
+    the key the export is the vendored one to the byte, the vendored `project` restored after; with it only no-trade
+    bands change, every one replaced held only absorbing states, and the no-trade leaves are the bands left
+    (`tests/state_solve_synthetic.py absorbing`)."""
     r = section("absorbing")
     assert r["problems"] == []
     assert r["tol_5.0"]["leaf"] == [250.0, 1.0] and r["tol_None"]["leaf"] == [500.0, 2.0]
@@ -136,6 +140,15 @@ def test_the_absorbing_no_trade_rule_replaces_only_absorbing_bands():
             "replaced": 1, "kept_no_legal": 1, "not_absorbing": 2}
     assert r["mixed"] == {"replaced": 0, "mixed": 1, "kept_no_legal": 1, "not_absorbing": 1, "absorbing_mass_kept": 6.0}
     assert r["replaced"] > 0 and r["fresh_funded"]["rule"][1] != 0
+    for k in ("tol_5.0", "tol_None"):
+        assert r[k]["alias_if_counted"] == [100.0, 1.0]           # the control: counted as trading, the alias wins
+    assert r["tol_5.0"]["parts"] == {"vs_skip_loss": 2.0, "vs_skip_gain": 0.0, "vs_best_loss": 1.5, "vs_best_gain": 0.0}
+    assert r["tol_None"]["parts"] == {"vs_skip_loss": 0.5, "vs_skip_gain": 0.0, "vs_best_loss": 0.0, "vs_best_gain": 0.0}
+    ac = r["abandon_case"]
+    assert ac["worse_than_abandon_states"] == 1 and ac["worse_than_abandon_mass"] == 3.0
+    # state 1: abandon 9.8 against the $500 2R's 7.0; state 3 (its own band; abandon its one legal action there, worth
+    # 0.0) is replaced by abandon, giving up no trade's 10.0 -- the largest against no trade
+    assert abs(ac["vs_best_loss_max"] - 2.8) < 1e-12 and ac["vs_skip_loss_max"] == 10.0
 
 
 def test_the_v1b_config_is_v1_with_the_rule_and_the_off_tables_only():
@@ -609,8 +622,10 @@ def test_run_script_under_the_v1b_rule_writes_the_off_tables_into_their_own_fold
     """Q-306f: `--config <v1b-like> --results-dir <dir>` on the tiny configuration with v1b's two changes (the export
     rule, A14 off only): it refuses nothing it should not, writes the result and the policies file into that folder
     only (the default results folder untouched), the two A14=off tables only, each dp row carrying the rule's counts
-    (`absorbing_*`), the manifest naming the config, the rule and the counts per table; a second run into the folder
-    is refused."""
+    (`absorbing_*`: m-20's give-up against no trade and against each state's own best, as losses and gains, and the
+    Combine's states worse than abandon; m-23's no-rung states), the manifest naming the config by its name only (it
+    lies outside the repository: no absolute local path, m-22) and the policies file likewise, the ruling (E-444), the
+    rule and the counts per table; a second run into the folder is refused."""
     f = synthetic_input(tmp_path)
     write_manifest(f)
     cfgp = tiny_run_config(tmp_path, f, SI.sha256_file(f))
@@ -631,12 +646,19 @@ def test_run_script_under_the_v1b_rule_writes_the_off_tables_into_their_own_fold
     main = {"a14_off_set1", "a14_off_set2"}                     # the tiny cap may add its fallback re-solve (the note's 3)
     assert main <= set(dp["table"]) <= main | {f"{x}_cap_fallback" for x in main}
     for c in ("absorbing_no_trade_bands", "absorbing_replaced", "absorbing_kept_no_legal", "absorbing_mixed",
-              "absorbing_give_up_max", "absorbing_give_up_mean_visited", "absorbing_mass_kept"):
-        assert c in dp.columns and dp[c].notna().all() or c.startswith("absorbing_give_up"), c
+              "absorbing_no_rung_states", "absorbing_worse_than_abandon_states", "absorbing_worse_than_abandon_mass",
+              "absorbing_mass_kept"):
+        assert c in dp.columns and dp[c].notna().all(), c
+    for part in ("vs_skip_loss", "vs_skip_gain", "vs_best_loss", "vs_best_gain"):   # state_solve.GIVE_UP_PARTS
+        for c in (f"absorbing_{part}_max", f"absorbing_{part}_mean_visited"):
+            assert c in dp.columns and ((dp[c] >= 0) | dp[c].isna()).all(), c
+    assert (dp["absorbing_vs_best_gain_max"].fillna(0.0) == 0.0).all()    # the state's own best is never beaten
     assert (dp["absorbing_replaced"] >= 0).all() and (dp["no_trade_bands"] == dp["absorbing_no_trade_bands"]
                                                      - dp["absorbing_replaced"]).all()
     man = json.loads((out / "state_solve.csv.manifest.json").read_text(encoding="utf-8"))["parameters"]
-    assert man["absorbing_no_trade"] == "best_action" and man["config"] == str(cfgp)
+    assert man["absorbing_no_trade"] == "best_action" and man["config"] == cfgp.name and man["decision"] == "E-422; E-444"
+    assert man["policies_json"] == f"{out.name}/state_solve_policies.json"
+    assert str(tmp_path) not in json.dumps(man) and str(tmp_path).replace("\\", "/") not in json.dumps(man)
     assert sorted(man["absorbing"]) == sorted(dp["policy_id"]) and {f"state_solve_{x}" for x in main} <= set(
         man["absorbing"])
     assert man["policies_sha256"] == SI.sha256_file(out / "state_solve_policies.json")

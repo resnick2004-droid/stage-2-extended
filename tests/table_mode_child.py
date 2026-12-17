@@ -571,10 +571,11 @@ def section_checkpoint(table: Any = None) -> dict:
             if ci is None or ci["status"] == "FAIL":
                 probs.append(f"{jn}: table_idle {None if ci is None else ci['status']}: "
                              f"{None if ci is None else (ci['summary'], ci['examples'][:3])}")
-            else:
+            if ci is not None:                                 # B-2: recorded whatever its status
                 tm[jn]["idle"] = {"status": ci["status"], **{k: ci["counts"][k] for k in (
-                    "abandon_not_executed", "held_to_end_at_no_trade", "abandoned_by_table", "untraded_funded")},
-                    "held": ci["detail"].get("held", [])}
+                    "held_at_abandon_leaf", "dry_at_trading_leaf", "dry_untraded", "held_to_end_at_no_trade",
+                    "abandons_inferred", "untraded_funded", "untraded_by_leaf", "by_reason")},
+                    "held": ci["detail"].get("held", []), "dry": ci["detail"].get("dry", [])}
             cz = next(x for x in jj["checks"] if x["key"] == "zombies")             # the live accounts within the cap
             if cz["counts"]["sessions_over_cap"]:
                 probs.append(f"{jn}: zombies {cz['summary']}")

@@ -189,9 +189,10 @@ def test_a_table_on_the_checkpoints_own_path_exports_and_audits_exact():
                       and x["rescaled_by_8"] == 0 for x in tm.values()), tm
     for kind in ("dollar", "room_sized", "collect"):
         assert sum(int(x["by_leaf_kind"].get(kind, 0)) for x in tm.values()) > 0, (kind, tm)
-    # Q-306e: the non-trades against the leaf (no abandon left unexecuted, some executed: not vacuous) and the cap
-    assert all(x["idle"]["status"] != "FAIL" and x["idle"]["abandon_not_executed"] == 0 for x in tm.values()), tm
-    assert sum(x["idle"]["abandoned_by_table"] for x in tm.values()) > 0, tm
+    # Q-306e: the non-trades against the leaf (none held at an abandon leaf, no account dry at a trading leaf, B-2);
+    # the abandons are inferred from the table, never observed, so their count proves nothing and is not asserted
+    assert all(x["idle"]["status"] != "FAIL" and x["idle"]["held_at_abandon_leaf"] == 0
+               and x["idle"]["dry_at_trading_leaf"] == 0 for x in tm.values()), tm
 
 
 def test_under_the_v1b_rule_no_account_is_held_at_an_absorbing_no_trade_band_and_the_cap_holds():
@@ -206,7 +207,8 @@ def test_under_the_v1b_rule_no_account_is_held_at_an_absorbing_no_trade_band_and
     # every trade matched, or rescaled by #8 (m-9: reported apart, the audit's FLAG); none differs or is unrebuilt
     assert tm and all(x["status"] != "FAIL" and x["matched"] + x["rescaled_by_8"] == x["trades"] > 0
                       and x["differ"] == 0 and x["unknown_state"] == 0 for x in tm.values()), tm
-    assert all(x["idle"]["status"] != "FAIL" and x["idle"]["abandon_not_executed"] == 0 for x in tm.values()), tm
+    assert all(x["idle"]["status"] != "FAIL" and x["idle"]["held_at_abandon_leaf"] == 0
+               and x["idle"]["dry_at_trading_leaf"] == 0 for x in tm.values()), tm
     assert all(h["class"] == "kept_no_legal" for x in tm.values() for h in x["idle"]["held"]), tm
     assert all(0 < x["live_max"] <= x["cap"] == 5 for x in tm.values()), tm
     assert any(h["class"] == "replaced" for h in got["control_held"]), got["control_held"]
@@ -483,11 +485,12 @@ def _idle_policy():
     return RiskPolicy(id="q306e_idle_toy", root=Phase(combine=combine, funded=funded))
 
 
-def _idle_case(plant: bool):
-    """Ten sessions: combine-0 loses $600 on the first (its close at the abandon leaf: the engine ends it there);
+def _idle_case(plant: bool, funded_trades: bool = False, signal_days: int = 8):
+    """Ten sessions: combine-0 loses $600 on the first (its close at the abandon leaf: an abandon inferred there);
     combine-1 passes on the second (its funded account never trades: no row); combine-3 gains $100 on the fourth and
-    sits at a trading leaf (signals on the first eight sessions only). `plant`: combine-2 loses $600 on the third and
-    trades again on the sixth -- an abandon the walker did not execute."""
+    sits at a trading leaf (signals on the first `signal_days` sessions). `plant`: combine-2 loses $600 on the third
+    and trades again on the sixth -- the log contradicts the abandon inferred at its close. `funded_trades` (the red
+    team's B-2 case): the funded leaf trades at every balance, as v1b's export makes the fresh funded band."""
     from extended import checkpoint_audit as CA
     from extended import checkpoint_table as CT
 
@@ -503,9 +506,14 @@ def _idle_case(plant: bool):
     t = pd.DataFrame({"row": range(len(rows)), "date": [days[d] for d, _, _ in rows], "acct": [a for _, a, _ in rows],
                       "kind": "combine", "pnl_net": [x for _, _, x in rows], "h4_room": 2000.0})
     pol = _idle_policy()
+    if funded_trades:
+        from propedge.campaign.risk_policy import Leaf, Phase, RiskPolicy, Tiers
+
+        pol = RiskPolicy(id="q306e_idle_trading_toy", root=Phase(
+            combine=pol.root.combine, funded=Tiers(on="balance", tiers=((-1e9, Leaf("funded $250 2R", 250.0, 2.0, 1)),))))
     cfg = CT._config()
     tb = CA.Table(pol.id, pol.id, pol, (), float(cfg["room_sized_sentinel"]), "synthetic")
-    sig = pd.DataFrame({"date": days[:8]})
+    sig = pd.DataFrame({"date": days[:signal_days]})
     return CA, CA.rules(), days, t, lv, tb, sig
 
 
@@ -518,29 +526,69 @@ def test_under_a_table_the_audit_ends_the_abandoned_and_counts_the_untraded_fund
     assert (got["combine-0"].status, got["combine-0"].end) == (CA.ABANDONED, 0)
     assert got["combine-3"].status == "open" and got["combine-3"].end == 9          # a trading leaf: it stays
     (f,) = [L for L in got.values() if L.status == CA.UNTRADED]
-    assert (f.kind, f.start, f.end, f.traded) == ("funded", 2, 9, frozenset())
+    assert (f.kind, f.start, f.end, f.traded, f.leaf) == ("funded", 2, 9, frozenset(), "no_trade")
     z = CA.zombies(list(got.values()), days, R, 50.0, 5)
     assert z.counts["never_end"] == 0 and z.counts["live_max"] == 2               # combine-3 and the funded seat
     assert CA.lives is not CA.table_lives and CA.table_lives(lv, t, days, R, tb) == list(got.values())
 
 
-def test_the_table_reads_every_session_an_account_did_not_trade_and_a_planted_unexecuted_abandon_fails():
+def test_the_table_reads_every_session_an_account_did_not_trade_and_a_planted_contradicted_abandon_fails():
     """Q-306e: `checkpoint_audit.table_idle` -- each untraded slot-session against the leaf at the account's state:
     the funded seat at its no-trade leaf to the end (a FLAG: held, absorbing), combine-3's sessions at its trading
-    leaf by stated reason (rotation while signals come, no signal after); the planted control, an evaluation trading
-    on after a close at the abandon leaf, FAILs on the two sessions it held its seat there."""
+    leaf by stated reason (rotation while signals come, no signal after; four in a row, under the line); the abandon
+    at combine-0's close counted as inferred, never as executed. The planted control, an evaluation trading on after
+    a close at the abandon leaf, FAILs on the two sessions it held its seat there."""
     CA, R, days, t, lv, tb, sig = _idle_case(plant=False)
     fr = CA.Rebuild("ok")
     c = CA.table_idle(CA.table_lives(lv, t, days, R, tb), t, days, R, tb, fr, sig)
-    assert c.status == "FLAG" and c.counts["abandon_not_executed"] == 0, c.summary
+    assert c.status == "FLAG" and c.counts["held_at_abandon_leaf"] == 0 and c.counts["dry_at_trading_leaf"] == 0
     assert c.counts["held_to_end_at_no_trade"] == 1 and c.counts["held_sessions"] == 8
     assert c.counts["by_reason"] == {"no_trade_leaf": 8, "rotation": 4, "no_signal": 2}, c.counts
-    assert c.counts["abandoned_by_table"] == 1 and c.counts["untraded_funded"] == 1
+    assert c.counts["abandons_inferred"] == 1 and c.counts["untraded_funded"] == 1
+    assert "inferred from the table" in c.summary and "executed" not in c.summary
     CA2, R2, days2, t2, lv2, tb2, sig2 = _idle_case(plant=True)
     bad = CA2.table_idle(CA2.table_lives(lv2, t2, days2, R2, tb2), t2, days2, R2, tb2, fr, sig2)
-    assert bad.status == "FAIL" and bad.counts["abandon_not_executed"] == 2, bad.summary
+    assert bad.status == "FAIL" and bad.counts["held_at_abandon_leaf"] == 2, bad.summary
     assert all("combine-2" in e for e in bad.examples[:2]) and "abandon" in bad.examples[0]
     assert CA.table_idle(lv, t, days, R, None, fr).status == "SKIP"
+
+
+def test_an_account_idle_at_a_trading_leaf_on_signal_days_fails_logged_or_not():
+    """B-2's planted controls (`checkpoint_audit.table_idle`, `seat_table`, `idle_seats`). (1) The red team's case:
+    the funded leaf trades at every balance (v1b's fresh band), and the pass's funded account, absent from the log,
+    never trades -- its seat is labelled by its leaf's actual kind (`idle_at_trading_leaf`, never `no_trade_leaf`),
+    its sessions are not called rotation (the router replay never saw it), and its six signal sessions in a row FAIL
+    (`dry_at_trading_leaf`), the seat table FLAGs. (2) A logged account: combine-3 at its trading leaf with signals on
+    every date -- six signal sessions in a row without a trade FAIL as well. (3) The clean case (signals on eight
+    dates: four in a row) does not."""
+    from extended import checkpoint_audit as CA
+
+    fr = CA.Rebuild("ok")
+    CA_, R, days, t, lv, tb, sig = _idle_case(plant=False, funded_trades=True)
+    L2 = CA.table_lives(lv, t, days, R, tb)
+    (f,) = [L for L in L2 if L.status == CA.UNTRADED]
+    assert f.leaf == "dollar"
+    c = CA.table_idle(L2, t, days, R, tb, fr, sig)
+    assert c.status == "FAIL" and c.counts["dry_at_trading_leaf"] == 1 and c.counts["dry_untraded"] == 1, c.summary
+    # the untraded account's six signal sessions are its own reason, never rotation (combine-3's four are)
+    assert c.counts["by_reason"] == {"untraded_at_trading_leaf": 6, "rotation": 4, "no_signal": 4}, c.counts
+    assert c.detail["dry"] == [{"account": f.acct, "from": days[2], "sessions": 6, "leaf": "dollar"}], c.detail
+    sx = CA.seat_table(t, L2, days, R, 5, 50.0, sig, None)
+    labels = {x for occ, row in zip(sx.occupants, sx.causes) if f.acct in occ for x in row}
+    assert "idle_at_trading_leaf" in labels and "no_trade_leaf" not in labels, labels
+    assert CA.idle_seats(sx, days).status == "FLAG"
+    # (2) a logged account: signals on all ten dates, combine-3 idle at its trading leaf from the fifth to the tenth
+    CA_, R, days, t, lv, tb, sig = _idle_case(plant=False, signal_days=10)
+    c = CA.table_idle(CA.table_lives(lv, t, days, R, tb), t, days, R, tb, fr, sig)
+    assert c.status == "FAIL" and c.counts["dry_at_trading_leaf"] == 1 and c.counts["dry_untraded"] == 0, c.summary
+    assert c.detail["dry"][0]["account"] == "combine-3" and c.detail["dry"][0]["sessions"] == 6, c.detail
+    # (3) the untraded funded account at its no-trade leaf keeps its true label
+    CA_, R, days, t, lv, tb, sig = _idle_case(plant=False)
+    L3 = CA.table_lives(lv, t, days, R, tb)
+    sx = CA.seat_table(t, L3, days, R, 5, 50.0, sig, None)
+    (g,) = [L for L in L3 if L.status == CA.UNTRADED]
+    labels = {x for occ, row in zip(sx.occupants, sx.causes) if g.acct in occ for x in row}
+    assert "no_trade_leaf" in labels and "idle_at_trading_leaf" not in labels, labels
 
 
 def test_the_audit_and_the_walker_read_the_same_solve_costs_from_the_real_inputs():

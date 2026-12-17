@@ -1022,6 +1022,8 @@ def export(prob: Problem, objs, pid: str, description: str = ""):
 
 #: the values `export.absorbing_no_trade` may take: absent (the vendored export) or `best_action`
 ABSORBING_RULES = (None, "best_action")
+#: m-22: the lead's ruling the rule runs under (cited in a v1b result's manifest beside the solve's E-422)
+ABSORBING_DECISION = "E-444"
 #: the order the vendored `export_policy` projects its phases in (`state_policy.py` near :1356-1360)
 _PHASES = ("combine", "funded", "paid")
 
@@ -1101,13 +1103,38 @@ def _skip_index(dpo) -> int:
     return hit[0]
 
 
-def best_non_skip(dpo, states: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def trades_somewhere(dpo, states: np.ndarray) -> np.ndarray:
+    """m-23: [actions, states] -- whether each action trades at some rung at each state by the DP's own bracket (its
+    `traded`: alive, a positive count and legal, at any rung); abandon acts (True), no trade never does. An action
+    that trades at no rung at a state is a no trade under another name there: it ties no trade exactly."""
+    states = np.asarray(states, np.intp)
+    n_r = int(getattr(dpo, "nR", 0) or len(dpo._spec.shares))
+    out = np.zeros((len(dpo.actions), states.size), bool)
+    for a, (r, R) in enumerate(dpo.actions):
+        if (float(r), float(R)) == sp.SKIP:
+            continue
+        if (float(r), float(R)) == sp.ABANDON:
+            out[a] = True
+            continue
+        for k in range(n_r):
+            out[a] |= np.asarray(dpo.bracket(float(r), float(R), k)["traded"], bool)[states]
+    return out
+
+
+def best_non_skip(dpo, states: np.ndarray, traded: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Q-306f: at each of `states`, the DP's best action other than no trade by its own day-0 values
     (`action_values`), chosen as the vendored day step chooses (`_day_values_ruled`): within `tie_break_tol` of the
-    best the tie key's first (`_tie_key`), abandon exactly where nothing beats it. Returns (the action index, -1 where
-    no non-skip action is legal; the value matrix [actions, states])."""
-    vals = action_values(dpo, np.asarray(states, np.intp))
+    best the tie key's first (`_tie_key`), abandon exactly where nothing beats it. m-23: an action that trades at no
+    rung at a state (`trades_somewhere`, or `traded` given for these states) is excluded there, as no trade is.
+    Returns (the action index, -1 where no non-skip action is legal and trades; the value matrix [actions, states],
+    -inf where excluded)."""
+    states = np.asarray(states, np.intp)
+    vals = action_values(dpo, states)
     vals[_skip_index(dpo)] = -np.inf
+    tr = trades_somewhere(dpo, states) if traded is None else np.asarray(traded, bool)
+    if tr.shape != vals.shape:
+        raise StateSolveRefused("one traded flag per action and state")
+    vals = np.where(tr, vals, -np.inf)
     best = vals.max(axis=0)
     legal = np.isfinite(best)
     if dpo.tie_break_tol is None:
@@ -1142,38 +1169,54 @@ def _band_ids(mask: np.ndarray, bb: np.ndarray, cb: np.ndarray, ex: Sequence[np.
     return out
 
 
+#: m-20: the give-up's two references and their parts (each a max and a visited-mass-weighted sum, per phase)
+GIVE_UP_PARTS = ("vs_skip_loss", "vs_skip_gain", "vs_best_loss", "vs_best_gain")
+
+
 def absorbing_project(tally: dict[str, dict]) -> Callable:
     """Q-306f: the vendored `project` (run first, unchanged), then each no-trade band it returns (`idle`) read against
     the rule (the section's comment): every state of the band absorbing (`absorbing_states`) -- replaced by the
-    visitation-weighted mode of its states' best non-skip actions (`best_non_skip`; by state count where the chain
-    never visited the band, as the vendored projection's own day-0 fill), its share that mode's; a band with no legal
-    non-skip action anywhere kept (`kept_no_legal`); a band only partly absorbing kept and counted (`mixed`); a band
-    with no absorbing state untouched (`not_absorbing`); the visited mass at the absorbing states of the bands kept
-    (`absorbing_mass_kept`); each no-trade band's class (`classes`, keyed as the projection keys it). Beside each replacement, the value it gives up against the
-    DP's day-0 no-trade value at each of its states where it is legal (skip's less its): the largest, and the mean
-    weighted by the visited mass (NaN where none was visited); and its states where it is not legal. `tally` collects
-    each phase's counts (in the vendored export's order)."""
+    visitation-weighted mode of its states' best non-skip actions (`best_non_skip`, an action trading at no rung
+    excluded, m-23; by state count where the chain never visited the band, as the vendored projection's own day-0
+    fill), its share that mode's; a band with no legal, trading non-skip action anywhere kept (`kept_no_legal`); a band
+    only partly absorbing kept and counted (`mixed`); a band with no absorbing state untouched (`not_absorbing`); the
+    visited mass at the absorbing states of the bands kept (`absorbing_mass_kept`); each no-trade band's class
+    (`classes`, keyed as the projection keys it).
+
+    Beside each replacement (m-20), at each of its states where the exported action is legal and trades: the value it
+    gives up against the DP's day-0 no-trade value (`vs_skip`: no trade's less its) and against the state's own best
+    non-skip action (`vs_best`: that action's less its), each split into its losses (the positive part) and its gains
+    (the negative part, as a positive number) -- each part's largest and its visited-mass-weighted sum, the mean that
+    sum over the replaced states' visited mass (NaN where none was visited); the states where it is not legal
+    (`illegal_states`) or legal but trading at no rung (`no_rung_states`) -- where the walk rescales or stands aside;
+    and, in the Combine, the states where it is worth less than abandon (`worse_than_abandon_states`, their mass). The
+    reference is the DP's day-0 value, which assumes the account acts as the DP would on later days -- a value the
+    stationary table cannot realise; no gate reads these figures. `tally` collects each phase's counts (in the
+    vendored export's order)."""
     orig = sp.project
 
     def fn(dpo, vis, balance_band, cushion_band, *, phases_mask=None, extra=(), split_start=False, pol0=None):
         out, skip_mass, idle = orig(dpo, vis, balance_band, cushion_band, phases_mask=phases_mask, extra=extra,
                                     split_start=split_start, pol0=pol0)
         phase = _PHASES[len(tally)]
-        t = {"no_trade_bands": len(idle), "replaced": 0, "kept_no_legal": 0, "mixed": 0, "not_absorbing": 0,
-             "give_up_max": float("nan"), "give_up_mean_visited": float("nan"), "give_up_weighted_sum": 0.0,
-             "visited_mass": 0.0, "illegal_states": 0, "absorbing_mass_kept": 0.0, "replaced_keys": [],
-             "classes": {}}
+        t: dict[str, Any] = {"no_trade_bands": len(idle), "replaced": 0, "kept_no_legal": 0, "mixed": 0,
+                             "not_absorbing": 0, "visited_mass": 0.0, "illegal_states": 0, "no_rung_states": 0,
+                             "worse_than_abandon_states": 0, "worse_than_abandon_mass": 0.0,
+                             "absorbing_mass_kept": 0.0, "replaced_keys": [], "classes": {}}
+        for x in GIVE_UP_PARTS:
+            t[f"{x}_max"], t[f"{x}_wsum"], t[f"{x}_mean_visited"] = float("nan"), 0.0, float("nan")
         tally[phase] = t
         if not idle:
             return out, skip_mass, idle
         a_skip = _skip_index(dpo)
+        a_ab = dpo.abandon_action
         mask, bb, cb, ex = _cell_keys(dpo, balance_band, cushion_band, phases_mask, extra, split_start)
         ab_state = absorbing_states(dpo, _band_ids(mask, bb, cb, ex))
         seen = mask & (vis.sum(axis=1) > 0)
         flips = set(getattr(dpo, "flip_actions", ()) or ())
-        gives, weights = [], []
         idle = set(idle)
-        for key in sorted(idle):
+        cands: list[tuple[tuple, np.ndarray]] = []
+        for key in sorted(idle):                              # pass 1: each band's class by absorption
             cell = mask & (bb == key[0]) & (cb == key[1])
             for e, v in zip(ex, key[2:]):
                 cell &= e == v
@@ -1184,13 +1227,23 @@ def absorbing_project(tally: dict[str, dict]) -> Callable:
             if not ab.any():
                 t["not_absorbing"] += 1
                 t["classes"][key] = "not_absorbing"
-                continue
-            if not ab.all():
+            elif not ab.all():
                 t["mixed"] += 1
                 t["classes"][key] = "mixed"
                 t["absorbing_mass_kept"] += float(vis[states[ab]].sum())
-                continue
-            arg, vals = best_non_skip(dpo, states)
+            else:
+                cands.append((key, states))
+        if not cands:
+            return out, skip_mass, idle
+        union = np.concatenate([st for _, st in cands])       # m-23: the bracket read once over the candidates
+        trd_u = trades_somewhere(dpo, union)
+        parts: dict[str, list] = {x: [] for x in GIVE_UP_PARTS}
+        weights = []
+        off = 0
+        for key, states in cands:                             # pass 2: the replacement and its figures
+            trd = trd_u[:, off:off + states.size]
+            off += states.size
+            arg, vals = best_non_skip(dpo, states, trd)
             ok = arg >= 0
             if not ok.any():
                 t["kept_no_legal"] += 1
@@ -1212,18 +1265,31 @@ def absorbing_project(tally: dict[str, dict]) -> Callable:
             t["replaced"] += 1
             t["classes"][key] = "replaced"
             t["replaced_keys"].append([float(x) for x in key] + [action_label(dpo, a)])
-            va, vs = vals[a], action_values(dpo, states)[a_skip]
+            raw = action_values(dpo, states)                  # the DP's own values, no trade and abandon included
+            va = vals[a]
             leg = np.isfinite(va)
-            t["illegal_states"] += int((~leg).sum())
-            g = (vs - va)[leg]
-            gives.append(g)
-            weights.append((vis[states].sum(axis=1))[leg])
-        if gives:
-            g, w = np.concatenate(gives), np.concatenate(weights)
-            t["give_up_max"] = float(g.max()) if g.size else float("nan")
-            t["give_up_weighted_sum"], t["visited_mass"] = float((g * w).sum()), float(w.sum())
-            t["give_up_mean_visited"] = (t["give_up_weighted_sum"] / t["visited_mass"] if t["visited_mass"] > 0
-                                         else float("nan"))
+            t["illegal_states"] += int((~np.isfinite(raw[a])).sum())
+            t["no_rung_states"] += int((np.isfinite(raw[a]) & ~trd[a]).sum())
+            g_skip = (raw[a_skip] - va)[leg]
+            g_best = (vals.max(axis=0) - va)[leg]
+            for x, g in (("vs_skip_loss", g_skip), ("vs_skip_gain", -g_skip), ("vs_best_loss", g_best),
+                         ("vs_best_gain", -g_best)):
+                parts[x].append(np.maximum(g, 0.0))
+            wv = (vis[states].sum(axis=1))[leg]
+            weights.append(wv)
+            if a_ab is not None and a != a_ab:                # m-20: the Combine's states worth less than abandon
+                worse = (np.isfinite(raw[a_ab]) & (raw[a_ab] > va + EPS))[leg]
+                t["worse_than_abandon_states"] += int(worse.sum())
+                t["worse_than_abandon_mass"] += float(wv[worse].sum())
+        if weights:
+            w = np.concatenate(weights)
+            t["visited_mass"] = float(w.sum())
+            for x in GIVE_UP_PARTS:
+                g = np.concatenate(parts[x])
+                if g.size:
+                    t[f"{x}_max"], t[f"{x}_wsum"] = float(g.max()), float((g * w).sum())
+                    t[f"{x}_mean_visited"] = (t[f"{x}_wsum"] / t["visited_mass"] if t["visited_mass"] > 0
+                                              else float("nan"))
         return out, skip_mass, idle
 
     return fn
@@ -1231,19 +1297,22 @@ def absorbing_project(tally: dict[str, dict]) -> Callable:
 
 def absorbing_columns(info: Mapping[str, Any]) -> dict[str, Any]:
     """Q-306f: the dp row's columns for the absorbing rule's counts (none without the rule: the row as before) --
-    summed over the phases, the largest give-up, the visited-mass-weighted mean over the phases' replacements."""
+    summed over the phases; m-20's give-up parts (`absorbing_project`): each one's largest over the phases and its
+    mean over the phases' replaced states' visited mass; the Combine's states worse than abandon and their mass."""
     t = info.get("absorbing")
     if t is None:
         return {}
     ph = list(t.values())
-    mx = [x["give_up_max"] for x in ph if x["give_up_max"] == x["give_up_max"]]
     out = {f"absorbing_{k}": int(sum(x[k] for x in ph))
-           for k in ("no_trade_bands", "replaced", "kept_no_legal", "mixed", "not_absorbing", "illegal_states")}
-    out["absorbing_give_up_max"] = max(mx) if mx else float("nan")
-    out["absorbing_mass_kept"] = float(sum(x["absorbing_mass_kept"] for x in ph))
+           for k in ("no_trade_bands", "replaced", "kept_no_legal", "mixed", "not_absorbing", "illegal_states",
+                     "no_rung_states", "worse_than_abandon_states")}
     w = sum(x["visited_mass"] for x in ph)
-    out["absorbing_give_up_mean_visited"] = (sum(x["give_up_weighted_sum"] for x in ph) / w if w > 0
-                                             else float("nan"))
+    for part in GIVE_UP_PARTS:
+        mx = [x[f"{part}_max"] for x in ph if x[f"{part}_max"] == x[f"{part}_max"]]
+        out[f"absorbing_{part}_max"] = max(mx) if mx else float("nan")
+        out[f"absorbing_{part}_mean_visited"] = (sum(x[f"{part}_wsum"] for x in ph) / w if w > 0 else float("nan"))
+    out["absorbing_worse_than_abandon_mass"] = float(sum(x["worse_than_abandon_mass"] for x in ph))
+    out["absorbing_mass_kept"] = float(sum(x["absorbing_mass_kept"] for x in ph))
     out["absorbing_by_phase"] = json.dumps({k: {kk: vv for kk, vv in v.items() if kk not in ("replaced_keys", "classes")}
                                             for k, v in t.items()}, sort_keys=True)
     return out
@@ -1523,5 +1592,5 @@ __all__ = ["Overrides", "NEUTRAL", "Cost", "RungSpec", "vendored_rungs", "lotter
            "combine_menu", "funded_menu", "Problem", "problem", "neutral_problem", "run_cell", "bound_cell", "solve_rent",
            "oracles", "export", "action_values", "readout", "policy_view", "map_states", "policy_agreement",
            "purchases_per", "fixed_problem", "comparisons", "spec_from_inputs", "RoomCapViolation", "StateSolveRefused",
-           "config", "ABSORBING_RULES", "bound_project", "absorbing_states", "best_non_skip", "absorbing_project",
-           "absorbing_columns"]
+           "config", "ABSORBING_RULES", "ABSORBING_DECISION", "bound_project", "absorbing_states", "trades_somewhere",
+           "GIVE_UP_PARTS", "best_non_skip", "absorbing_project", "absorbing_columns"]
