@@ -197,3 +197,7 @@ results/ts15_screen_run2.csv,pair,walk_net_n/se_t3,"a pair of two statistics of 
 results/combined_resolution_map.csv,level,trades,"the number of trades a grid cell of the resolution map saw (Q-297b item 8; the writer is scripts/combined_resolution_map.py, the column beside flat and share): a count, not a price level (E-417)"
 results/state_solve_inputs.csv,pair,100*stop_ticks/dial_setting,a stop in ticks (a distance) over the dial setting (1 or 2): never a level (E-440)
 results/state_solve_inputs_k12.csv,pair,100*stop_ticks/dial_setting,a stop in ticks (a distance) over the dial setting (1 or 2): never a level (E-440)
+results/state_solve.csv,level,funded_balance_cap,the funded account's balance cap in account dollars (the state solve's grid bound): an account balance, never a price level (E-441)
+results/state_solve.csv,pair,balance_band/share:half,an account-balance band label in dollars over a payout share: an account balance, never a price level (E-441)
+results/state_solve.csv,pair,states/share:half,a count of table states over a payout share: a count, never a price level (E-441)
+results/state_solve_check_grid25.csv,level,states_combine_check,a count of the check table's Combine states: a count, never a price level (E-442)

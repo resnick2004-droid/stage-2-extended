@@ -495,6 +495,11 @@ class PlaceableRace(TB.RaceOver):
     def _law(self, h: int, j: int, risk: float, lt: Any, room: float, st: list, vend: float) -> tuple[float, dict]:
         if object.__getattribute__(self, "_mode") != "race":
             return super()._law(h, j, risk, lt, room, st, vend)
+        if object.__getattribute__(self, "_table") is not None and lt.get("stretch"):
+            # Q-306d: a solved table's collect trade -- its target the solve's whole tick and its stop the E-237 race's
+            # fractional L (`three_way_baseline.table_collect`): #8's need cut and whole-tick floor level not applied.
+            # m-3 (the lead's ruling): strategy trades under the table keep #8 (below); collect keeps the E-237 stop
+            return super()._law(h, j, risk, lt, room, st, vend)
         conv: Conventions = object.__getattribute__(self, "_conv")
         u = object.__getattribute__(self, "_unit")
         arm = u.arm

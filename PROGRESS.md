@@ -362,3 +362,4 @@ Append-only, newest last; one entry per tick or event. Routine progress is logge
 - 2026-12-16: E-438: the B-I identities hold on the merged engine (q304-bi at 4791a65); the state solve's identity holds on master (q306b-ssid at 0740ed0).
 - 2026-12-16: E-439: Q-306c merged (the stop-width dial as a run option; a signal list per setting); next under run.lock the two signal passes, then B.
 - 2026-12-16: E-440: the state solve's inputs built at both dial settings under the regime scale (B and the K = 12 check's rungs), collected, their sha256s in the config; C0 next.
+- 2026-12-17: E-441: the four state tables solved and collected. E-442: the $25-grid check failed (kept; the family re-solves at that grid with the cost fix). E-443: Q-306d merged (the export runs under a solved table); next under run.lock the K = 12 check, the two exports, the B-I identities.

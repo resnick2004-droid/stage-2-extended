@@ -7,7 +7,12 @@ export's dates are all before the judged block (the checkpoint refuses any from 
 any that is not. `--bars none` reads no bar (the latency is then checked exact).
 
     python scripts/checkpoint_audit.py <export folder> [--studio-run <id>] [--studio-url http://127.0.0.1:8765]
-        [--reading <combined_checkpoint_reading.csv>] [--bars reader | none] [--replace]
+        [--reading <combined_checkpoint_reading.csv>] [--bars reader | none] [--replace] [--table [<state_solve.csv>]]
+
+Q-306d: an export run under the solved table (`combined_checkpoint.py --table`) is audited against it: each trade's
+risk and R against the table's leaf at the account's state (the share that match, exactly) and the table's conduct
+flags beside the trades that hit them. The table is the one the export's manifest names, loaded and verified
+(`checkpoint_table.load`) from `--table`'s file or the manifest's path; `--table` on an export with no table refuses.
 
 Writes `audit.md` and `audit.json` into the export folder (never under `results/`, OneDrive or a git tree; never over
 an earlier audit unless `--replace`) and prints the headline. The exit code is 0 with no FAIL, 1 with a FAIL and 2 on a
@@ -43,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="the bar calendar for the latency: 'reader' reads the bars' ts through extended.reader; "
                          "'none' reads no bar (the latency checked exact)")
     ap.add_argument("--replace", action="store_true", help="write over an earlier audit.md / audit.json")
+    ap.add_argument("--table", nargs="?", const=str(ROOT / "results" / "state_solve.csv"), default=None,
+                    help="Q-306d: the state solve's result the export ran under (default: the path its manifest names)")
     a = ap.parse_args(argv)
     try:
         studio, why = (None, "")
@@ -66,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
                 bar_times = CA.bar_calendar(bars["ts"])
                 del bars
         audit = CA.audit_export(a.folder, studio=studio, studio_why=why, studio_run=a.studio_run, reading=man,
-                                reading_why=rwhy, declaration=a.declaration, bar_times=bar_times)
+                                reading_why=rwhy, declaration=a.declaration, bar_times=bar_times, table=a.table)
         md, js = CA.write_audit(a.folder, audit, replace=a.replace)
     except Exception as e:                                   # noqa: BLE001 -- a refusal: nothing written
         msg = str(e)

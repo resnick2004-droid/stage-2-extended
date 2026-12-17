@@ -108,13 +108,24 @@ FULL_YEAR_SESSIONS = _year()
 STAND_ASIDE_COLUMNS = ("date", "session", "signal_time", "account", "reason", "h4_day_idx", "h4_trade_idx")
 #: Q-305 (#23a): the race's unbooked laws kept as stand-asides (`survey_route.UNBOOKED_LAWS`); Q-305b: #8's `below_min`
 #: (`combined_conventions.PlaceableRace`: a cut target no whole tick or count at the cost floor carries -- no trade)
-RACE_STAND_ASIDES = {"day_end": "day_end_race", "missed": "missed", "below_min": "below_min"}
+RACE_STAND_ASIDES = {"day_end": "day_end_race", "missed": "missed", "below_min": "below_min",
+                     # Q-306d: a solved table's collect beyond the menu and room-sized trade with no micro (TB.TABLE_LAWS)
+                     "collect_out_of_menu": "collect_out_of_menu", "room_sized_unsized": "room_sized_unsized"}
+#: the race's laws that book no trade and are not H4's own unbooked two (the formatter skips only those)
+UNBOOKED_CONVENTION_LAWS = ("below_min", "collect_out_of_menu", "room_sized_unsized")
 #: Q-305b: the race log's #8 notes (`combined_conventions.PlaceableRace._law`) and the export's columns for them
 #: (`studio_export.Q304_COLUMNS`, after the scale's two)
 Q304_NOTES = (("G_whole", "h4_G_whole"), ("L_whole", "h4_L_whole"), ("room_placed", "h4_room_placed"),
               ("need_asked", "h4_need_asked"), ("need_kind", "h4_need_kind"),
               ("contracts_asked", "h4_contracts_asked"), ("need_scaled", "h4_need_scaled"),
               ("min_target_corner", "h4_min_target_corner"))
+#: Q-306d: a solved table's race notes (`three_way_baseline.TableMode`) and the export's columns for them
+#: (`studio_export.TABLE_COLUMNS`), under `--table` only
+TABLE_NOTES = (("table_unit_cost", "h4_table_unit_cost"), ("table_unit_cost_engine", "h4_table_unit_cost_engine"),
+               ("contracts_engine", "h4_table_contracts_engine"), ("collect", "h4_table_collect"),
+               ("need", "h4_table_need"), ("collect_ct", "h4_table_collect_ct"),
+               ("collect_ct_engine", "h4_table_collect_ct_engine"), ("table_rung", "h4_table_rung"),
+               ("table_tier", "h4_table_tier"))
 #: Q-305 (#14): an exit code of the redraw (`three_way_baseline`: race and walk 1 / -1 / 0, the move's 3) as the Studio's
 #: exit kind
 EXIT_KIND = {1: "target", -1: "stop", 0: "flatten", 3: "breakeven"}
@@ -417,7 +428,7 @@ def unit_rows(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: 
         at[m] = at.get(m, 0) + 1
     h4 = RD.h4_runner()
     # Q-305b: #8's `below_min` books no trade (a stand-aside above); the formatter skips only H4's unbooked laws
-    logs = [r for r in run.records.logs[0] if str(r.get("law", "")) != "below_min"]
+    logs = [r for r in run.records.logs[0] if str(r.get("law", "")) not in UNBOOKED_CONVENTION_LAWS]   # Q-306d too
     rows = h4._format_sampled_trade_rows(name, "off", W42.READING, int(start.index), str(start.date), int(seed_index),
                                          list(prep.dates), prep.blocks, prep.facts, subs, RN.ARMS[RN.POINT], logs)
     booked = [r for r in logs if str(r.get("law", "")) not in RACE_STAND_ASIDES]
@@ -428,6 +439,8 @@ def unit_rows(runner: Any, schedule: Mapping[str, Any], start: Any, seed_index: 
             raise CheckpointRefused("REFUSED: a formatted trade is not its race row")
         for key, _col in Q304_NOTES:
             h[f"q304_{key}"] = r.get(key)
+        for key, _col in TABLE_NOTES:                  # Q-306d: a collect trade's need only (the need-aware exits' apart)
+            h[f"table_{key}"] = r.get(key) if (key != "need" or r.get("collect")) else None
     return rows
 
 
@@ -456,6 +469,9 @@ def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tup
     sc = scale_map(prep)
     day_scale = {} if sc is None else {str(prep.dates[i])[:10]: s for i, s in sc.items()}
     conventions = prep.args.get(Q304_KEY) is not None      # the design's job carries Q-304's conventions
+    from extended import three_way_baseline as TB
+
+    table = prep.args.get(TB.TABLE_KEY) is not None         # Q-306d: the design's job carries a solved table
     by_index = {int(s.index): s for s in starts}
     srcs = SE.sources_from_bundle(prep.table.trades, prep.facts, list(prep.dates))
     pos = {d: i for i, d in enumerate(w.dates)}
@@ -484,6 +500,8 @@ def journey_files(runner: Any, schedule: Mapping[str, Any], ranked: Sequence[tup
         SE.reconcile(log, df, srcs, open_at, tick_size=0.25, micro_tick_value=tv, scale=sc)
         if conventions:
             log = with_q304(log, rows, sc, tv)
+        if table:                                        # Q-306d: the solved table's notes
+            log = with_table_notes(log, rows)
         per = per_r_outcomes(runner, schedule, st, ci, rows, wide, grid)
         log = with_per_r(log, per, grid)
         side = stand_aside_rows(raw, wide, prep.dates)
@@ -678,6 +696,23 @@ def with_q304(log: pd.DataFrame, rows: Sequence[Mapping[str, Any]], scale: Mappi
     return pd.concat([log, extra], axis=1)
 
 
+def with_table_notes(log: pd.DataFrame, rows: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
+    """Q-306d: the trade log with `studio_export.TABLE_COLUMNS` after its own: each trade's table notes from its race
+    row (`unit_rows`' `table_*`; blank where none), matched on (`h4_day_idx`, `h4_trade_idx`)."""
+    from extended import studio_export as SE
+
+    by = {(int(h["day_idx"]), int(h["trade_idx"])): h for h in rows}
+    keys = list(zip(log["h4_day_idx"].astype(int), log["h4_trade_idx"].astype(int)))
+    miss = [k for k in keys if k not in by]
+    if miss:
+        raise CheckpointRefused(f"REFUSED: {len(miss)} trades have no race row, e.g. {miss[:3]}")
+    cols = list(SE.TABLE_COLUMNS)
+    if cols != [c for _, c in TABLE_NOTES]:
+        raise CheckpointRefused("REFUSED: the export's table columns are not the race's notes in order")
+    out = [[_note_value(by[k].get(f"table_{key}")) for key, _ in TABLE_NOTES] for k in keys]
+    return pd.concat([log, pd.DataFrame(out, columns=cols, index=log.index)], axis=1)
+
+
 def stand_aside_rows(raw: Sequence[Mapping[str, Any]], wide: Widened, dates: Sequence[str]) -> pd.DataFrame:
     """The journey's stand-aside sidecar (`STAND_ASIDE_COLUMNS`), in time order: each raw record's date, session,
     alert (Chicago), account (`kind-index`) and reason."""
@@ -746,5 +781,5 @@ __all__ = ["TASK", "W_GRID", "SEARCH_LAST", "HELD_OUT_FIRST", "N_JOURNEYS", "SIZ
            "draw", "unit_rows", "journey_files", "taken_columns", "export_name", "export_names",
            "check_export_names", "FULL_YEAR_SESSIONS", "STAND_ASIDE_COLUMNS", "STAND_ASIDES_SUFFIX",
            "RACE_STAND_ASIDES", "EXIT_KIND", "full_year", "Widened", "widened", "per_r_outcomes", "with_per_r",
-           "stand_aside_rows", "Q304_NOTES", "Q304_KEY", "scale_map", "with_q304", "EXPORT_MANIFEST",
+           "stand_aside_rows", "Q304_NOTES", "TABLE_NOTES", "with_table_notes", "UNBOOKED_CONVENTION_LAWS", "Q304_KEY", "scale_map", "with_q304", "EXPORT_MANIFEST",
            "export_manifest", "SIGNALS_MANIFEST", "signals_only", "signals_text", "signals_manifest"]

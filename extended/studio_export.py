@@ -101,6 +101,14 @@ COLUMNS: tuple[str, ...] = CANONICAL + OPTIONAL + EXTRA
 Q304_COLUMNS: tuple[str, ...] = ("h4_regime_scale", "h4_contract_tick_value", "h4_G_whole", "h4_L_whole",
                                  "h4_room_placed", "h4_need_asked", "h4_need_kind", "h4_contracts_asked",
                                  "h4_need_scaled", "h4_min_target_corner")
+#: Q-306d: a solved state table's notes as the race logged them (`three_way_baseline.TableMode`; under `--table` only,
+#: all of them or none, after `Q304_COLUMNS`): a room-sized trade's stop-side cost a micro -- the solve's (sized on,
+#: B-1) and the engine's beside -- and the engine's own count before the solve's room sizing; a collect trade's flag,
+#: its shortfall and its target side's cost -- the solve's (the target placed on) and the engine's (the P&L's); the
+#: solve's rung and tier the costs were read at. Blank where none.
+TABLE_COLUMNS: tuple[str, ...] = ("h4_table_unit_cost", "h4_table_unit_cost_engine", "h4_table_contracts_engine",
+                                  "h4_table_collect", "h4_table_need", "h4_table_collect_ct",
+                                  "h4_table_collect_ct_engine", "h4_table_rung", "h4_table_tier")
 #: the Studio's per-R column patterns (`studio/logs.py` RR_COL, EXIT_COL): an export column must match none
 STUDIO_RESERVED = (re.compile(r"^(r_net|mae_r)_(\d+(?:\.\d+)?)$"), re.compile(r"^(t_out|exit_kind)_(\d+(?:\.\d+)?)$"))
 
@@ -432,11 +440,14 @@ def check_columns(cols: Sequence[str]) -> None:
     """The export's columns are exactly `COLUMNS` -- Stage 2's canonical ones first, in order; none the Studio reads as
     a per-R outcome -- or (Q-305, #14) `COLUMNS` followed by exactly `per_r_columns` of the grid its `r_net_<R>`
     columns name: every R with all four of its columns, nothing else the Studio reads as a per-R column. Q-305b:
-    `Q304_COLUMNS` may stand, whole and in order, between `COLUMNS` and the per-R columns."""
+    `Q304_COLUMNS` may stand, whole and in order, between `COLUMNS` and the per-R columns; Q-306d: `TABLE_COLUMNS`,
+    whole and in order, after them."""
     cols = [str(c) for c in cols]
     head, tail = cols[: len(COLUMNS)], cols[len(COLUMNS):]
     if tail[: len(Q304_COLUMNS)] == list(Q304_COLUMNS):
         tail = tail[len(Q304_COLUMNS):]
+    if tail[: len(TABLE_COLUMNS)] == list(TABLE_COLUMNS):
+        tail = tail[len(TABLE_COLUMNS):]
     bad = [c for c in head if any(p.match(c) for p in STUDIO_RESERVED)]
     ok = not bad and head == list(COLUMNS)
     if ok and tail:

@@ -32,6 +32,19 @@ reading, no journey, no export, no result file (so an existing `results/combined
 it). Still heavy (the search years' world), the lead's, under `run.lock`:
 
     python scripts/combined_checkpoint.py --signals-only --dial 2 --out %LOCALAPPDATA%/stage2-extended-signals/dial2
+
+**Q-306d: the solved table (`--table [CSV]`, default `results/state_solve.csv`).** The cell's design runs under the
+state solve's table for the cell's A14 and the run's `--dial` (`extended/checkpoint_table.py`): the file is refused
+unless it passes its manifest check and the policies file beside it hashes to the manifest's `policies_sha256`; an A14
+or dial with no table is refused; the table is refused in the preflight, before the world is read, when the survey's
+walker cannot execute it in its table mode (`checkpoint_table.walker_verdict`; round 2: the route walked at every R of
+the table's grid, a room-sized leaf sized as the solve sizes it, a collect leaf's stretch at the solve's whole-tick
+target), and a cell at set 2 is refused (A17's sizing is the table's, E-422 (5)). The README, the export's manifest and the result's
+parameters carry its block (`checkpoint_table.BLOCK_KEY`: the table and policy id, the hashes, the walker's verdict,
+the dp rows' conduct flags and the payout finding). Not with `--signals-only`. Without `--table` every output is
+unchanged. Still the checkpoint's own seed block; it decides nothing.
+
+    python scripts/combined_checkpoint.py --table --cell "S3=1500|S2=flat|A14=off|set=1" --preflight --out <folder>
 """
 from __future__ import annotations
 
@@ -100,8 +113,33 @@ def preflight(a: argparse.Namespace) -> dict:
     base, bad = CBS.declared_base(spec.raw["grid"]["fixed"], a.map, sha, dial=dial)
     if bad or base is None:
         raise CK.CheckpointRefused(f"REFUSED: the base design: {bad}")
-    return {"spec": spec, "base": base, "map_sha256": sha, "base_sha256": CBS.base_sha256(base),
-            "cell": cell, "target": target, "dial": dial, "signals_only": signals_only}
+    out = {"spec": spec, "base": base, "map_sha256": sha, "base_sha256": CBS.base_sha256(base),
+           "cell": cell, "target": target, "dial": dial, "signals_only": signals_only}
+    if getattr(a, "table", None) is not None:                 # Q-306d: the run's table, checked before the world
+        out["table"] = table_preflight(a, cell, dial, signals_only)
+    return out
+
+
+def table_preflight(a: argparse.Namespace, cell, dial: int, signals_only: bool) -> dict:
+    """Q-306d: the solved table for the cell's A14 and the dial, loaded, verified, selected and put to the walker's
+    own check (`checkpoint_table`); refused otherwise."""
+    from extended import checkpoint_table as CT
+
+    if signals_only:
+        raise CT.TableRefused("REFUSED (Q-306d): --table runs the design; --signals-only writes no reading")
+    if int(cell.setting) != 1:                                  # round 2, item 4: E-422 (5)
+        raise CT.TableRefused(f"REFUSED (Q-306d): --table runs set 1 only; the cell {cell.name} is set "
+                              f"{cell.setting}: A17's state sizing is absorbed by the table (E-422 (5))")
+    if str(cell.a14) != "off":                                  # fix round, m-1: the elected tables deferred
+        raise CT.TableRefused(f"REFUSED (Q-306d, m-1): the cell {cell.name}: {CT.ELECTED_REFUSAL}")
+    p = Path(a.table)
+    t = CT.load(p if p.is_absolute() else ROOT / p)
+    tid, policy = CT.select(t, cell.a14, dial)
+    verdict = CT.check_walker(policy, tid)
+    costs = CT.table_costs(t, dial)                             # fix round, B-1: the solve's cost a micro
+    mode = CT.table_mode(policy, tid, costs)
+    return {"tables": t, "table_id": tid, "policy": policy, "verdict": verdict, "mode": mode,
+            "block": CT.manifest_block(t, tid, policy, a14=cell.a14, dial=dial, verdict=verdict, mode=mode)}
 
 
 def _calendar_days() -> list[str]:
@@ -116,9 +154,9 @@ def _calendar_days() -> list[str]:
         return []
 
 
-def make_runner():
+def make_runner(table: dict | None = None, design=None):
     """The checkpoint's runner (the deciding news rule, M3, the checkpoint's coin role) -- the full run's and the
-    signals-only mode's one construction."""
+    signals-only mode's one construction; Q-306d: under `--table` the table's runner, the cell's `design` carrying it."""
     from extended import checkpoint_seeds as CKS
     from extended import combined_checkpoint as CK
     from extended import combined_floor as CFL
@@ -127,6 +165,13 @@ def make_runner():
     from extended import walker as W
 
     rule, m3 = CN.NewsRule.load(CN.HOLD), CFL.m3_spec()
+    if table is not None:
+        from extended import checkpoint_table as CT
+
+        return CT.table_runner_class()(coin_role=CKS.COIN_ROLE, side_rules=RN.SIDE_RULES,
+                                       source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
+                                       news_rule=rule, m3=m3, table_id=table["table_id"],
+                                       table_policy=table["policy"], design=design, table_mode=table["mode"])
     return CK.CheckpointRunner(coin_role=CKS.COIN_ROLE, side_rules=RN.SIDE_RULES,
                                source_params={"rl3": {"kind": RN.RL3_KIND, "cutoff": W.slot(14, 30)}},
                                news_rule=rule, m3=m3)
@@ -184,6 +229,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="the stop-width dial's setting (E-419 (2); default 1, the draft's 3/6)")
     ap.add_argument("--signals-only", action="store_true",
                     help="write only the signals file and its JSON to --out (Q-306c): no reading, journey or result")
+    ap.add_argument("--table", nargs="?", const="results/state_solve.csv", default=None,
+                    help="run the design under the state solve's table for its A14 and --dial (Q-306d; default file "
+                         "results/state_solve.csv)")
     a = ap.parse_args(argv)
     try:
         pf = preflight(a)
@@ -198,6 +246,11 @@ def main(argv: list[str] | None = None) -> int:
     shown = {"preflight": "holds", "cell": CV.cell_id(cell), "size": a.size, "base_sha256": pf["base_sha256"]}
     if a.dial != CBS.DIAL_DEFAULT or a.signals_only:          # Q-306c: setting 1's full run prints as before
         shown.update({"dial": a.dial, "signals_only": bool(a.signals_only)})
+    tb = pf.get("table")
+    if tb is not None:                                         # Q-306d: the default run prints as before
+        shown.update({"table": tb["table_id"], "policy_id": str(tb["policy"].id),
+                      "policies_sha256": tb["tables"].policies_sha256, "walker": tb["verdict"].get("mode"),
+                      "table_rs": tb["verdict"].get("rr"), "costs": tb["mode"].costs.source})
     print(json.dumps(shown), flush=True)
     if a.preflight:
         return 0
@@ -222,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     from extended.procmem import working_set_mb
 
     t0 = time.time()
-    rn = make_runner()
+    rn = make_runner(tb, CSP.design_of(cell, pf["base"]) if tb is not None else None)
     CK.check_dates(rn.world.dates, "the world")
     print(f"  world {len(rn.world.dates)} days, {time.time() - t0:.0f} s, peak {working_set_mb(peak=True):.0f} MB",
           flush=True)
@@ -255,7 +308,20 @@ def main(argv: list[str] | None = None) -> int:
     if a.dial != CBS.DIAL_DEFAULT:                            # Q-306c: setting 1's README as before
         files["README.txt"] += (f"Stop-width dial setting {a.dial} (E-419 (2)): each session's S1 at the unit "
                                 f"coordinate {CBS.DIAL_COORDS[a.dial]:g} of its feasible span.\n")
+    if tb is not None:                                        # Q-306d: the default README as before
+        files["README.txt"] += (f"Risk policy: the state solve's table {tb['table_id']} (Q-306d, --table; policy "
+                                f"{tb['policy'].id}): each account's risk, R, trade limit and abandon are its leaf at "
+                                f"the account's state; the design's payout rule kept (the table carries no payout "
+                                f"node; the gap is in {CK.EXPORT_MANIFEST}). Exploratory: decides nothing.\n")
     prep = RD.prepared(rn, sched)
+    if tb is not None:                                        # fix round, m-14: the table installed, at the source
+        from extended import checkpoint_table as CT
+
+        try:
+            CT.check_installed(prep, tb["mode"], tb["table_id"])
+        except CT.TableRefused as e:
+            print(refused(str(e)), flush=True)
+            return 2
     regime = prep.args.get(CK.REGIME_KEY) is not None
     conventions = prep.args.get(CK.Q304_KEY) is not None
     if regime:                                                # Q-305b (E-430): the export under the regime scale
@@ -266,6 +332,12 @@ def main(argv: list[str] | None = None) -> int:
     files[SIGNALS] = full.to_csv(index=False, lineterminator="\n")
     files[CK.EXPORT_MANIFEST] = CK.export_manifest(rid, name, a.size, files, journeys, regime=regime,
                                                    conventions=conventions)
+    if tb is not None:                                        # Q-306d: the table's block, the default manifest as before
+        from extended import checkpoint_table as CT
+
+        em = json.loads(files[CK.EXPORT_MANIFEST])
+        em[CT.BLOCK_KEY] = tb["block"]
+        files[CK.EXPORT_MANIFEST] = json.dumps(em, indent=1) + "\n"
     folder = SE.write_export(a.out, files)
     rows = [{"section": "reading", "measure": "refused", "key": "", "value": float(bool(reading.refused))}]
     comp = np.asarray(getattr(reading, "composite", np.zeros(0)), float).ravel()
@@ -291,6 +363,10 @@ def main(argv: list[str] | None = None) -> int:
               "studio_folder": str(folder)}
     if a.dial != CBS.DIAL_DEFAULT:                            # Q-306c: setting 1's manifest as before
         params["dial_setting"] = {"setting": a.dial, "coordinate": CBS.DIAL_COORDS[a.dial]}
+    if tb is not None:                                        # Q-306d: the default manifest as before
+        from extended import checkpoint_table as CT
+
+        params[CT.BLOCK_KEY] = tb["block"]
     params["signals"] = {"file": SIGNALS, "rows": len(full), "sha256": __import__("hashlib").sha256(
         (folder / SIGNALS).read_bytes()).hexdigest()}
     XR.write_result(pd.DataFrame(rows, columns=["section", "measure", "key", "value"]), NAMES[0], script=SCRIPT,
