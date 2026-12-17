@@ -373,6 +373,8 @@ class Route:
     at_caps: bool = False                          # Q-264 round 2: the band set to the caps alone (`at_caps`)
     phase_w: PhaseW | None = None                  # Q-203c: a w for each phase; None, the one-w rule (master's)
     one_band: bool = False                         # Q-297b item 9: one stop band for every design (`ONE_BAND`)
+    #: Q-306d: a solved state table's R grid (`with_table`): every row walked at every R; None, master's route
+    table_rs: tuple[float, ...] | None = field(default=None, repr=False)
 
     def windows_on(self, day: date) -> dict[str, tuple[int, int]]:
         """The active slots' windows on trading day `day`, live slots after the reopen (`Space.windows_on`)."""
@@ -501,6 +503,38 @@ def route(space: Any, design: Mapping[str, Any], *, side_rules: Mapping[str, Any
     pid = SS.design_id(design) if a14 != DE.ELECTED else SS.design_id({**design, "route.A14": a14})
     return Route(did, tuple(slots), dict(firm), dict(prov), pid, space, dict(design), phase_w=pw,
                  one_band=band == ONE_BAND)
+
+
+#: Q-306d: the provenance key naming a solved state table's grid on a route (`with_table`)
+TABLE_PROV_KEY = "route.state_table"
+
+
+def with_table(rt: Route, rs: Sequence[float], table_id: str) -> Route:
+    """Q-306d: the route under a solved state table (`checkpoint_table.install`): every row walked at every R the
+    table's trading leaves ask (`rs`) beside its own component's w (walked first: its `exit_t` and `flat`), so each
+    trade races at the R its account's state asks (`check_policy_reads`, `AccountingDraw`, `check_table_rr`). The grid
+    (the union, ascending) is written into the provenance and the design id, which changes. Refused with a per-phase w
+    (the table sets R by state) and on a route under a table already."""
+    if getattr(rt, "phase_w", None) is not None:
+        raise RouteRefused("REFUSED (Q-306d): a solved table sets R by the account's state; a per-phase w is another "
+                           "design")
+    if getattr(rt, "table_rs", None) is not None:
+        raise RouteRefused("REFUSED (Q-306d): the route reads a table already")
+    vals = []
+    for r in rs:
+        if isinstance(r, bool) or not isinstance(r, (int, float)) or not (math.isfinite(float(r)) and float(r) > 0):
+            raise RouteRefused(f"REFUSED (Q-306d): a table's R is positive and finite, got {r!r}")
+        vals.append(float(r))
+    if not vals:
+        raise RouteRefused("REFUSED (Q-306d): the table asks for no R")
+    grid = tuple(sorted({*vals, *(float(sl.w) for sl in rt.slots)}))
+    labels = [f"{w:g}" for w in grid]
+    if len(set(labels)) != len(labels):
+        raise RouteRefused(f"REFUSED (Q-306d): two R of the table's grid {grid} share a column label {labels}")
+    rec = {"table_id": str(table_id), "rs": list(grid)}
+    prov = {**dict(rt.provenance), TABLE_PROV_KEY: json.dumps(rec, sort_keys=True)}
+    did = SS.design_id({"route.design_id": rt.design_id, TABLE_PROV_KEY: rec})
+    return dataclasses.replace(rt, design_id=did, provenance=prov, table_rs=grid)
 
 
 def _slot(space: Any, design: Mapping[str, Any], sl: Any, order: int, side_rules: Mapping[str, Any],
@@ -720,6 +754,8 @@ class RouteTrades:
     band: tuple[float, float] | None = None        # Q-264: the band the route stood aside outside (the gate's)
     at_caps: bool = False                           # the Q-264 red team's m-3: built at the caps alone (never gated)
     phase_w: PhaseW | None = None                   # Q-203c: every row carries every phase's w (None: its own only)
+    #: Q-306d: a solved state table's R grid: every row carries every R of it (None: its own w only)
+    table_rs: tuple[float, ...] | None = field(default=None, repr=False)
 
 
 def rr_grid(rt: Route) -> tuple[float, ...]:
@@ -727,6 +763,9 @@ def rr_grid(rt: Route) -> tuple[float, ...]:
     distinct w share one column label (`:g`)."""
     pw = getattr(rt, "phase_w", None)
     ws = sorted({float(sl.w) for sl in rt.slots}) if pw is None else list(pw.ws)
+    tr = getattr(rt, "table_rs", None)
+    if tr is not None:                                   # Q-306d: the table's R grid (the design's w among them)
+        ws = list(tr)
     labels = [f"{w:g}" for w in ws]
     if len(set(labels)) != len(labels):
         raise RouteRefused(f"REFUSED: two components' w {ws} share a column label {labels}")
@@ -790,6 +829,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
     st = stops(rt, trail, lim, tick)
     grid = rr_grid(rt)
     pw = getattr(rt, "phase_w", None)
+    tr = getattr(rt, "table_rs", None)                   # Q-306d
     frames, auxes = [], []
     counts: dict[str, Any] = {}
     cache: dict[tuple[tuple[bool, bool], int], T.DayContext] = {}
@@ -801,7 +841,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
             if s is None:
                 c["stand_aside"][why] += 1
         own = (float(sl.w),)                                 # Q-203c: and at every phase's w, its own first
-        if pw is not None:
+        if pw is not None or tr is not None:                 # Q-306d: and at every R of the table's grid
             own = own + tuple(R for R in grid if R != float(sl.w))
         admits = getattr(news_windows, "half_day_admits", None)   # Q-304 #11 (combined_conventions.HalfDayWindows)
         for (s, a, b), days in sorted(groups.items()):
@@ -842,7 +882,7 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
         counts[name] = c
     if not frames:
         return RouteTrades(pd.DataFrame(), pd.DataFrame(), counts, grid, band,
-                           at_caps=bool(getattr(rt, "at_caps", False)), phase_w=pw)
+                           at_caps=bool(getattr(rt, "at_caps", False)), phase_w=pw, table_rs=tr)
     tcols = _columns(frames, grid, TRADE_R_PREFIXES, ("exit_t", "flat"))
     acols = _columns(auxes, grid, AUX_R_PREFIXES, AUX_ADDED + ("_slot",))
     trades = pd.concat(frames, ignore_index=True).reindex(columns=tcols)
@@ -852,7 +892,8 @@ def build(rt: Route, hist: T.History, *, cal: DC.Sources, day_kinds: Mapping[str
                         trades["date"].astype(str).str.replace("-", "").astype(np.int64).to_numpy()))
     trades = trades.iloc[order].reset_index(drop=True)
     aux = aux.iloc[order].drop(columns="_slot").reset_index(drop=True)
-    return RouteTrades(trades, aux, counts, grid, band, at_caps=bool(getattr(rt, "at_caps", False)), phase_w=pw)
+    return RouteTrades(trades, aux, counts, grid, band, at_caps=bool(getattr(rt, "at_caps", False)), phase_w=pw,
+                       table_rs=tr)
 
 
 def _phase_masked_problems(rt_trades: RouteTrades) -> list[str]:
@@ -880,11 +921,40 @@ def _phase_masked_problems(rt_trades: RouteTrades) -> list[str]:
     return out
 
 
+def _table_masked_problems(rt_trades: RouteTrades) -> list[str]:
+    """Q-306d: under a solved table, every row live at every R of the table's grid, its `exit_t` and `flat` its own
+    component's w's (the design's S2, walked first)."""
+    t, a, tr = rt_trades.trades, rt_trades.aux, tuple(rt_trades.table_rs)
+    out: list[str] = []
+    if tuple(rt_trades.rr_grid) != tr:
+        out.append(f"the grid {tuple(rt_trades.rr_grid)} is not the table's {tr}")
+    for R in tr:
+        for p in TRADE_R_PREFIXES:
+            col = f"{p}{R:g}"
+            if col not in t.columns:
+                out.append(f"no column {col}")
+            elif t[col].isna().any():
+                out.append(f"{int(t[col].isna().sum())} rows lack {col}: every row carries every R of the table")
+    for w in sorted({float(x) for x in a["rr"]}):
+        m = (a["rr"].astype(float) == w).to_numpy()
+        if f"exit_t_{w:g}" not in t.columns or f"o_{w:g}" not in t.columns:
+            out.append(f"no own-w columns at {w:g}")
+            continue
+        if not np.array_equal(t.loc[m, "exit_t"].to_numpy(float), t.loc[m, f"exit_t_{w:g}"].to_numpy(float)):
+            out.append(f"exit_t is not the own w's on rows of w {w:g}")
+        if not np.array_equal(t.loc[m, "flat"].to_numpy(bool), (t.loc[m, f"o_{w:g}"].astype(str) == "f").to_numpy()):
+            out.append(f"flat is not the own w's on rows of w {w:g}")
+    return out
+
+
 def carried_ws(rt_trades: RouteTrades) -> list[tuple[float, ...]]:
     """Q-203c: the w each row of the table carries, row for row -- its own w (the one-w rule), or every phase's w."""
     pw = getattr(rt_trades, "phase_w", None)
     if pw is not None:
         return [tuple(pw.ws)] * len(rt_trades.trades)
+    tr = getattr(rt_trades, "table_rs", None)
+    if tr is not None:                                   # Q-306d: every R of the table's grid
+        return [tuple(tr)] * len(rt_trades.trades)
     return [(float(w),) for w in rt_trades.aux["rr"]] if len(rt_trades.trades) else []
 
 
@@ -897,6 +967,8 @@ def masked_problems(rt_trades: RouteTrades) -> list[str]:
         return out
     if getattr(rt_trades, "phase_w", None) is not None:
         return _phase_masked_problems(rt_trades)
+    if getattr(rt_trades, "table_rs", None) is not None:  # Q-306d
+        return _table_masked_problems(rt_trades)
     own = a["rr"].to_numpy(float)
     for R in rt_trades.rr_grid:
         mine = own == float(R)
@@ -933,13 +1005,17 @@ def facts(rt_trades: RouteTrades, dates: Sequence[str], *, tick_value: float) ->
         raise RouteRefused(f"REFUSED: the table is not masked to each row's own w: {bad[:3]}")
     per: dict[str, list[TB.TradeFacts]] = {}
     pw = getattr(rt_trades, "phase_w", None)
+    tr = getattr(rt_trades, "table_rs", None)            # Q-306d: a kind at every R of the table's grid
     for comp in dict.fromkeys(a["component"]):
         m = (a["component"] == comp).to_numpy()
         w = float(a.loc[m, "rr"].iloc[0])
         e = set(a.loc[m, "entry_ticks"].astype(float))
         if len(e) != 1 or set(a.loc[m, "rr"].astype(float)) != {w}:
             raise RouteRefused(f"REFUSED: component {comp} carries more than one w or entry cost")
-        if pw is None:
+        if tr is not None:                                 # Q-306d: a kind at every R of the table's grid
+            got = DT.facts_for(t[m].reset_index(drop=True), a[m].reset_index(drop=True), dates, tick_value=tick_value,
+                               rr_cols=tuple(tr), entry_ticks=float(e.pop()))
+        elif pw is None:
             got = DT.facts_for(t[m].reset_index(drop=True), a[m].reset_index(drop=True), dates, tick_value=tick_value,
                                rr_cols=(w,), entry_ticks=float(e.pop()))
         else:                                              # Q-203c: a kind at every phase's w
@@ -989,6 +1065,28 @@ def check_taken_rr(taken: Sequence[Mapping[str, Any]], own: Mapping[tuple[int, i
     return n
 
 
+def check_table_rr(taken: Sequence[Mapping[str, Any]], own: Mapping[tuple[int, int], float], grid: Sequence[float]
+                   ) -> int:
+    """Q-306d, where the table meets the engine: every record of a lane's race log a route trade, read at an R of the
+    solved table's grid (a collect trade's that of the bracket holding its target; one booked nothing beyond the menu,
+    `three_way_baseline.TABLE_COLLECT_OUT`, or unsized by the solve's room sizing, at none). Returns the count."""
+    n = 0
+    for rec in taken:
+        key = (int(rec["i"]), int(rec["j"]))
+        if key not in own:
+            raise RouteRefused(f"REFUSED: the engine took trade {key}, which is not one of the route's")
+        R = rec.get("R")
+        law = rec.get("law")
+        if R is None and law in TB.TABLE_LAWS:
+            n += 1
+            continue
+        if R is None or not any(abs(float(R) - x) <= RR_TOL for x in grid):
+            raise RouteRefused(f"REFUSED (Q-306d): the engine read trade {key} at R {R!r}, not one of the table's grid "
+                               f"{tuple(grid)}")
+        n += 1
+    return n
+
+
 #: a leaf's sources (`risk_policy.SOURCES`): those reading the trade table, and the flip stream's (D-339), apart
 TABLE_SOURCES = ("strategy",)
 FLIP_SOURCE = "flip"
@@ -1004,6 +1102,9 @@ def own_ws(rt_trades: RouteTrades) -> list[float]:
     pw = getattr(rt_trades, "phase_w", None)
     if pw is not None:
         return list(pw.ws)
+    tr = getattr(rt_trades, "table_rs", None)
+    if tr is not None:                                   # Q-306d: every R of the table's grid, which every trade carries
+        return list(tr)
     return sorted({float(w) for w in rt_trades.aux["rr"]}) if len(rt_trades.aux) else list(rt_trades.rr_grid)
 
 
@@ -1122,6 +1223,39 @@ def _check_phase_policy(policy: Any, rt_trades: RouteTrades, pw: PhaseW, funded_
     return {"reads": reads, "flip_exempt": [], "w": pw.evaluation, "phase_w": pw.as_dict(), "probes": n}
 
 
+def _check_table_policy(policy: Any, rt_trades: RouteTrades) -> dict[str, Any]:
+    """Q-306d: a solved state table against the table's grid (`RouteTrades.table_rs`, every row carrying every R of
+    it): each trading strategy leaf asks for an R of the grid (rr=None refused: C2-6), each trading collect leaf
+    (D-379) admitted -- its trade the race's stretch at the solve's whole-tick target (`three_way_baseline.TableMode`),
+    on a funded account only -- and a flip leaf refused (the table carries none; the baseline race refuses a flip
+    stream). A table with no trading leaf reads nothing and is refused."""
+    grid = tuple(rt_trades.table_rs)
+    reads, collect = [], []
+    for leaf, phases in _policy_leaves(policy):
+        trading = not bool(getattr(leaf, "abandon", False)) and float(leaf.risk) > 0 and leaf.max_trades != 0
+        if not trading:
+            continue
+        src = str(getattr(leaf, "source", "strategy"))
+        where = f"leaf {leaf.name!r} ({src}, {sorted(phases)})"
+        if src == COLLECT_SOURCE:
+            if not set(phases) <= {"funded", "paid"}:
+                raise RouteRefused(f"REFUSED (Q-306d): {where}: a collect leaf trades a funded account only (D-379)")
+            collect.append(leaf.name)
+            continue
+        if src not in TABLE_SOURCES:
+            raise RouteRefused(f"REFUSED (Q-306d): {where}: a solved table's leaf is a strategy or a collect leaf")
+        if leaf.rr is None or not any(abs(float(leaf.rr) - R) <= RR_TOL for R in grid):
+            raise RouteRefused(f"REFUSED (Q-306d): {where} asks for R {leaf.rr!r}, not one of the table's grid {grid} "
+                               "(every row carries each of them)")
+        reads.append(leaf.name)
+    if not reads and not collect:
+        raise RouteRefused("REFUSED: no trading leaf of the policy reads the route's table: the design's trades would "
+                           "never be taken")
+    ws = sorted({float(w) for w in rt_trades.aux["rr"]}) if len(rt_trades.aux) else []
+    return {"reads": reads, "flip_exempt": [], "collect": collect, "w": ws[0] if len(ws) == 1 else ws,
+            "table_rs": list(grid)}
+
+
 def check_policy_reads(policy: Any, rt_trades: RouteTrades, funded_cls: Any = None) -> dict[str, Any]:
     """B-1 (b) and (c2): the policy's own leaves against each trade's own w (the module docstring). Returns the
     leaves read and the flip leaves exempted; refuses otherwise. Q-203c: under a per-phase w, `_check_phase_policy`,
@@ -1129,6 +1263,8 @@ def check_policy_reads(policy: Any, rt_trades: RouteTrades, funded_cls: Any = No
     pw = getattr(rt_trades, "phase_w", None)
     if pw is not None:
         return _check_phase_policy(policy, rt_trades, pw, funded_cls)
+    if getattr(rt_trades, "table_rs", None) is not None:   # Q-306d: a solved state table
+        return _check_table_policy(policy, rt_trades)
     ws = own_ws(rt_trades)
     if len(ws) != 1:
         raise RouteRefused(f"REFUSED: the design's trades are read at the w {ws}: the own-w rule refuses a design whose "
@@ -1177,7 +1313,11 @@ class AccountingDraw:
     def __init__(self, inner: Any, tally: dict[str, int], rt_trades: RouteTrades, events: list | None = None):
         pw = getattr(rt_trades, "phase_w", None)
         allowed = None
-        if pw is None:
+        tr = getattr(rt_trades, "table_rs", None)
+        if tr is not None:                           # Q-306d: any R of the solved table's grid
+            allowed = tuple(tr)
+            ws = [allowed[0]]
+        elif pw is None:
             ws = own_ws(rt_trades)
             if len(ws) != 1:
                 raise RouteRefused(f"REFUSED: the accounting reads one w a design, got {ws}")
@@ -1189,6 +1329,7 @@ class AccountingDraw:
         object.__setattr__(self, "_rt", rt_trades)
         object.__setattr__(self, "_w", float(ws[0]))
         object.__setattr__(self, "_allowed", allowed)
+        object.__setattr__(self, "_table", tr is not None)
         object.__setattr__(self, "_events", events)      # Q-305 (#23a): the stand-asides, one row each, when kept
         from extended import survey_replay as SRP
 
@@ -1213,11 +1354,20 @@ class AccountingDraw:
         inner, tally = object.__getattribute__(self, "_inner"), object.__getattribute__(self, "_tally")
         w = object.__getattribute__(self, "_w")
         rr = getattr(inner, "_rr", None)
-        if rr is None:
+        table = object.__getattribute__(self, "_table")
+        # Q-306d: under a solved table, a funded account's collect leaf reads at no R -- the engine's stretch call
+        collect = rr is None and table and bool(kw.get("stretch")) and str(getattr(inner, "kind", "")) == "funded"
+        allowed = object.__getattribute__(self, "_allowed")
+        if collect:
+            pass
+        elif rr is None:
             raise RouteRefused(f"REFUSED: the account's state asks for no R at day {day} slot {slot}: the race refuses "
                                "a trade read at no R (C2-6), and the draw would read the vendored pnl channel")
-        allowed = object.__getattribute__(self, "_allowed")
-        if allowed is not None:                          # Q-203c: one of the account's phases' w
+        elif table:                                      # Q-306d: one of the solved table's grid
+            if not any(abs(float(rr) - x) <= RR_TOL for x in allowed):
+                raise RouteRefused(f"REFUSED (Q-306d): the account's state asks for R {float(rr)} at day {day} slot "
+                                   f"{slot}, not one of the table's grid {allowed}")
+        elif allowed is not None:                        # Q-203c: one of the account's phases' w
             if not any(abs(float(rr) - x) <= RR_TOL for x in allowed):
                 raise RouteRefused(f"REFUSED (Q-203c): the {getattr(inner, 'kind', None)} account's state asks for R "
                                    f"{float(rr)} at day {day} slot {slot}, not one of its phases' w {allowed}")
@@ -1284,7 +1434,7 @@ _SWAP_LOCK = threading.Lock()
 UNBOOKED_LAWS = ("missed", "day_end")
 #: Q-304 #8: an allowance no contract can carry at the floor (`combined_conventions`) -- booked nothing, so not `taken`;
 #: its count is written only where the log holds one, so no other job's accounting (or records digest) changes
-CONVENTION_LAWS = ("below_min",)
+CONVENTION_LAWS = ("below_min",) + TB.TABLE_LAWS        # Q-306d: a solved table's two (present only under one)
 
 
 def reconcile(tally: Mapping[str, int], log: Sequence[Mapping[str, Any]]) -> dict[str, int]:
@@ -1370,6 +1520,19 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
     if levers is None and args.get("m3") is not None:
         raise RouteRefused("REFUSED (Q-297b, the red team's m-4): M3 is installed by the survey's replay (levers "
                            "given); the baseline mode's replay would drop it")
+    tr = getattr(rt_trades, "table_rs", None)
+    mode = args.get(TB.TABLE_KEY)
+    if (tr is None) != (mode is None):
+        raise RouteRefused("REFUSED (Q-306d): the route's table and the job's table race mode come together "
+                           f"(route grid {tr}, job {type(mode).__name__})")
+    if mode is not None:
+        if not isinstance(mode, TB.TableMode):
+            raise RouteRefused(f"REFUSED (Q-306d): the job's {TB.TABLE_KEY!r} is a TableMode, got {type(mode).__name__}")
+        if args.get("state_sizing") is not None:
+            raise RouteRefused("REFUSED (Q-306d): A17's state rule under a solved table (E-422 (5): the table "
+                               "absorbs the sizing; set 1 only)")
+        if kw.get("outcome", "race") != "race":
+            raise RouteRefused("REFUSED (Q-306d): a solved table is read on the race outcome only")
     report = check_policy_reads(args["path"]["risk_policy"], rt_trades,
                                 funded_cls=args["path"].get("funded_account_cls"))
     own = own_rr(rt_trades, dates)
@@ -1381,8 +1544,11 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
 
     def race_over(inner, unit, lane, outcome, log, counts, book=None):
         ev = None if lanes_ev is None else lanes_ev[int(lane)]
-        return RACE_OVER(AccountingDraw(inner, tallies[int(lane)], rt_trades, ev), unit, lane, outcome, log, counts,
+        race = RACE_OVER(AccountingDraw(inner, tallies[int(lane)], rt_trades, ev), unit, lane, outcome, log, counts,
                          book)
+        if mode is not None:                             # Q-306d: the race under the solved table
+            race.set_table(mode)
+        return race
 
     with _SWAP_LOCK:
         if TB.RaceOver is not RACE_OVER:
@@ -1399,7 +1565,9 @@ def route_simulate(rt_trades: RouteTrades, blocks: Sequence[Any], args: Mapping[
         finally:
             TB.RaceOver = RACE_OVER
     pw = getattr(rt_trades, "phase_w", None)
-    if pw is None:
+    if tr is not None:                                   # Q-306d: each record at an R of the table's grid
+        checked = [check_table_rr(lg, own, tr) for lg in rec.logs]
+    elif pw is None:
         checked = [check_taken_rr(lg, own) for lg in rec.logs]
     else:                                                # Q-203c: each record at its own phase's w
         checked = [check_phase_rr(lg, own, pw) for lg in rec.logs]
@@ -1455,4 +1623,4 @@ __all__ = ["TASK", "FIRM", "LEVER_ROUTE", "ROUTE", "LIBRARY", "FIRM_PATH", "DROP
            "TABLE_SOURCES", "FLIP_SOURCE", "COLLECT_SOURCE", "PNL_READERS", "own_ws", "pnl_channel_is_own",
            "refuse_pnl_reader", "AccountingDraw", "STAND_ASIDE_D272", "UNSIZED", "route_simulate", "RACE_OVER", "UNBOOKED_LAWS", "reconcile",
            "CONVENTION_LAWS", "PHASE_NAMES", "ACCOUNT_KINDS", "PhaseW", "phase_w_of", "carried_ws", "funded_start_balance",
-           "probe_states", "PROBE_OFFSETS", "check_phase_rr"]
+           "probe_states", "PROBE_OFFSETS", "check_phase_rr", "TABLE_PROV_KEY", "with_table", "check_table_rr"]

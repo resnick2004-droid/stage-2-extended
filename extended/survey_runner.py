@@ -958,7 +958,8 @@ def check_block_times(table: Any, blocks: Sequence[Any], dates: Sequence[str]) -
             elif got != (ent, ex, ex):
                 out.append(f"{d} trade {j}: the block's entry, exit and exit at w {w:g} are {got}, the walk's "
                            f"{(ent, ex, ex)}")
-            for w2 in (pw.ws if pw is not None else ()):         # Q-203c: the exit at every phase's w
+            tr = getattr(table, "table_rs", None)                # Q-306d: and at every R of a solved table's grid
+            for w2 in (pw.ws if pw is not None else tuple(tr) if tr is not None else ()):   # Q-203c: every phase's w
                 ex2 = float(t[f"exit_t_{w2:g}"].iloc[p])
                 got2 = float(np.asarray(b.exit_by_rr[w2])[j]) if w2 in b.exit_by_rr else float("nan")
                 if not (np.isfinite(ex2) and ex2 >= ent and got2 == ex2):

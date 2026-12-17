@@ -183,6 +183,150 @@ def target_ticks(R: float, stop: int) -> int:
     return int(math.floor(float(R) * int(stop) + 1e-9))
 
 
+# ------------------------------------------------------------------------------------------------ Q-306d: the table mode
+
+#: Q-306d: the job key a solved state table's race mode rides on (`checkpoint_table.install`; absent: the race unchanged)
+TABLE_KEY = "state_table_race"
+#: the race log's law for a collect trade whose whole-tick target lies beyond the menu's widest (the solve's
+#: `traded = g <= floor(max(rrs) x stop)`), and for a room-sized trade the solve's room sizing leaves no micro: booked
+#: nothing (a stand-aside), so not `taken`
+TABLE_COLLECT_OUT = "collect_out_of_menu"
+TABLE_ROOM_UNSIZED = "room_sized_unsized"
+TABLE_LAWS = (TABLE_COLLECT_OUT, TABLE_ROOM_UNSIZED)
+_TABLE_TOL = 1e-9
+
+
+@dataclass(frozen=True)
+class TableCosts:
+    """Q-306d fix round (B-1): the solve's cost a micro, as the solve priced it -- `state_solve.spec_from_inputs` on the
+    verified input file (`results/state_solve_inputs.csv`, its sha256 the solve's manifest's `inputs_sha256` and the
+    config's; `checkpoint_table.table_costs`): per tier (the Combine's, then the funded ladder's, `tiers` (name, phase,
+    cap)) and per rung (K, its stop in real ticks and its tick scale), the target side (round turn and entry slippage:
+    `Cost.target_side`) and the stop side (plus the stop's slippage: `Cost.stop_side`), dollars a micro.
+
+    A trade reads the rung whose dollars at the stop a micro (stop_ticks x tick value x tick scale) lie nearest its own
+    risk a contract (the lower rung on a tie: the rungs are quantiles of exactly that product, `quantile_rungs`), and the
+    tier of its phase: the Combine's on an evaluation, on a funded account the funded tier whose cap is the draw's
+    `cap_micros` (one, or refused). The engine's own costs still price the trade's P&L; these two numbers only size a
+    room-sized trade (`table_room_n`) and place a collect target (`table_collect`), as the solve did."""
+
+    stop_ticks: tuple[int, ...]
+    tick_scales: tuple[float, ...]
+    tick_value: float
+    tiers: tuple[tuple[str, str, int], ...]
+    target_side: tuple[tuple[float, ...], ...]       # [tier][rung]
+    stop_side: tuple[tuple[float, ...], ...]
+    source: str = ""
+
+    def __post_init__(self) -> None:
+        K = len(self.stop_ticks)
+        if not K or len(self.tick_scales) != K:
+            raise ValueError("REFUSED (Q-306d): one tick scale a rung, at least one rung")
+        if len(self.target_side) != len(self.tiers) or len(self.stop_side) != len(self.tiers) or any(
+                len(x) != K for x in (*self.target_side, *self.stop_side)):
+            raise ValueError("REFUSED (Q-306d): one cost a rung at each tier")
+        for v in (*self.tick_scales, self.tick_value, *(c for x in self.target_side for c in x),
+                  *(c for x in self.stop_side for c in x)):
+            if isinstance(v, bool) or not (math.isfinite(float(v)) and float(v) >= 0):
+                raise ValueError(f"REFUSED (Q-306d): a cost or scale is finite and non-negative, got {v!r}")
+        if sum(1 for _, ph, _c in self.tiers if ph == "combine") != 1:
+            raise ValueError("REFUSED (Q-306d): one Combine tier")
+
+    def rung(self, rpc: float) -> int:
+        key = float(rpc) / float(self.tick_value)
+        gaps = [abs(key - float(s) * float(c)) for s, c in zip(self.stop_ticks, self.tick_scales)]
+        return int(gaps.index(min(gaps)))
+
+    def tier(self, kind: str, cap: Any) -> int:
+        if str(kind) == "combine":
+            return next(i for i, (_n, ph, _c) in enumerate(self.tiers) if ph == "combine")
+        if str(kind) != "funded":
+            raise ValueError(f"REFUSED (Q-306d): no cost tier for an account of kind {kind!r}")
+        hit = [i for i, (_n, ph, c) in enumerate(self.tiers) if ph == "funded" and cap is not None and int(c) == int(cap)]
+        if len(hit) != 1:
+            raise ValueError(f"REFUSED (Q-306d): the funded cap {cap!r} names {len(hit)} of the solve's tiers "
+                             f"{[t for t in self.tiers if t[1] == 'funded']}")
+        return hit[0]
+
+    def cost(self, kind: str, cap: Any, rpc: float) -> dict[str, Any]:
+        """The solve's {target_side, stop_side} a micro for a trade of `kind` at `cap` and risk a contract `rpc`, with
+        the rung and tier read."""
+        k, t = self.rung(rpc), self.tier(kind, cap)
+        return {"target_side": float(self.target_side[t][k]), "stop_side": float(self.stop_side[t][k]),
+                "rung": k + 1, "tier": self.tiers[t][0]}
+
+
+@dataclass(frozen=True)
+class TableMode:
+    """Q-306d: the race under a solved state table (`extended/state_solve.py`'s, installed by
+    `checkpoint_table.install`). Absent (every job but a `--table` checkpoint's), `RaceOver` is unchanged to the bit.
+
+    - `sentinel`: a room-sized leaf's risk (the config's `room_sized_sentinel`): a trade whose intended risk is it is
+      sized as the solve sizes it (`table_room_n`), never the engine's floor(room / rpc);
+    - `r_max`: the widest R of the solve's menu (the config's `funded_menu.rrs`): a collect trade is taken only where
+      its whole-tick target lies at or inside floor(r_max x stop) (`StateFundedDP.bracket`'s `gmax`);
+    - `rs`: the table's carried R (`checkpoint_table.table_rs`): a collect trade races by the kind of the least of them
+      whose full target holds its whole-tick target (the audit reads the same grid; m-10); a collect trade refuses
+      unless r_max is among them (`checkpoint_table.table_mode` refuses such a table first);
+    - `costs` (fix round, B-1): the solve's cost a micro (`TableCosts`), the room-sized count's and the collect target's
+      cost -- never the engine's fee."""
+
+    sentinel: float
+    r_max: float
+    table_id: str = ""
+    rs: tuple[float, ...] = ()
+    costs: TableCosts | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("sentinel", "r_max"):
+            v = getattr(self, name)
+            if isinstance(v, bool) or not (math.isfinite(float(v)) and float(v) > 0):
+                raise ValueError(f"REFUSED (Q-306d): the table mode's {name} is positive and finite, got {v!r}")
+        if not isinstance(self.costs, TableCosts):
+            raise ValueError("REFUSED (Q-306d, B-1): the table mode carries the solve's cost a micro (TableCosts)")
+        if not self.rs or any(isinstance(r, bool) or not (math.isfinite(float(r)) and float(r) > 0) for r in self.rs):
+            raise ValueError(f"REFUSED (Q-306d): the table's carried R are positive and finite, got {self.rs!r}")
+
+    def room_sized(self, intended: Any) -> bool:
+        return intended is not None and abs(float(intended) - float(self.sentinel)) <= _TABLE_TOL * float(self.sentinel)
+
+
+def table_room_n(room: Any, rpc: Any, stop_side: Any, cap: Any = None) -> int:
+    """Q-306d: a room-sized leaf's whole micros -- the solve's `n_room` (`state_solve.py`: the most whole micros n with
+    n x (rpc + the stop side's cost a micro) strictly inside the room, ceil(room / unit - 1e-12) - 1, at least 0), under
+    the cap. Exact on `fractions.Fraction` inputs (the tolerance then exact too)."""
+    unit = rpc + stop_side
+    if not unit > 0:
+        raise ValueError("REFUSED (Q-306d): a micro's stop and stop-side cost are positive")
+    tol = _TABLE_TOL * 1e-3 if isinstance(room, float) or isinstance(unit, float) else 0
+    n = max(math.ceil(room / unit - tol) - 1, 0)
+    return int(n if cap is None else min(n, int(cap)))
+
+
+def table_collect(need: Any, d: Any, e: Any, xt: Any, xs: Any, xf: Any, room: Any, stop: int, r_max: float,
+                  target_cost: Any = None) -> dict[str, Any]:
+    """Q-306d: a collect trade's bracket as the solve prices it (`StateFundedDP.bracket` at `COLLECT_R`) and the race
+    plays it (E-237): the target the shortfall's whole tick, g = max(ceil((need + ct) / d - 1e-9), 1) -- ct the
+    solve's target-side cost of the position (`target_cost`: n x `Cost.target_side`, B-1; e + x_t, the race's own,
+    where none is given) -- taken only where g <= floor(r_max x stop + 1e-9) (`traded`); the stop at L = min(stop x d,
+    room - e - x_s) at the race's own costs, fractional, never rounded (`L_fill` the fill's, as the race's); p =
+    L / (L + g d): the gross is zero, the net minus the race's costs, and a loss never past the floor; the win nets
+    g d - e - x_t (the engine's costs: under the solve's ct it reaches the need less any excess of e + x_t over ct).
+    Exact on `fractions.Fraction` inputs (the tolerance then exact)."""
+    ct = e + xt if target_cost is None else target_cost
+    exact = not any(isinstance(x, float) for x in (need, d, e, xt, xs, xf, room, ct))
+    tol = 0 if exact else _TABLE_TOL
+    g = max(math.ceil((need + ct) / d - tol), 1)
+    g_max = int(math.floor(float(r_max) * int(stop) + 1e-9))
+    L_fill = min(int(stop) * d, room - e - max(xs, xf))
+    L = min(int(stop) * d, room - e - xs)
+    out: dict[str, Any] = {"g": int(g), "g_max": g_max, "traded": bool(g <= g_max), "L_fill": L_fill, "L": L}
+    if L > 0:
+        p = L / (L + g * d)
+        out.update(p=p, win=-e + g * d - xt, loss=-e - L - xs)
+    return out
+
+
 def alert_sigma(bar_end: Sequence[int], closes: Sequence[float], decision: int, lookback: int, tick: float) -> float:
     """N-6: the volatility at the alert, ticks per sqrt minute -- the root mean square of the one-minute close changes
     over the bars whose END index lies in (decision - lookback, decision]: bars closed at or before the alert, nothing
@@ -313,6 +457,15 @@ def _walk_one(us: np.ndarray, first: int, n: int, G: float, L: float, s: float) 
     return i * s_f, 0
 
 
+def _base_draw(draw: Any) -> Any:
+    """Q-306d: the vendored draw under its wrappers (each exposing `wrapped_draw`; at most eight deep)."""
+    for _ in range(9):
+        if not hasattr(type(draw), "wrapped_draw"):
+            return draw
+        draw = draw.wrapped_draw
+    raise ValueError("REFUSED (Q-306d): a draw wrapped more than eight deep")
+
+
 class RaceOver:
     """A vendored per-account draw, every attribute and call its own, its returned P&L replaced (ruling 1)."""
 
@@ -327,6 +480,18 @@ class RaceOver:
         object.__setattr__(self, "_state", [0.0, 0.0, False])     # the floor's room at the start, today's net, ended
         # the lane's book, shared by its accounts' draws: the alerts handed out, the positions held by (day, market)
         object.__setattr__(self, "_book", book if book is not None else {"alerts": set(), "held": {}})
+        object.__setattr__(self, "_table", None)                 # Q-306d: no table, the race unchanged
+
+    def set_table(self, mode: TableMode) -> None:
+        """Q-306d: this account's race under a solved state table (`TableMode`): a room-sized leaf sized as the solve
+        sizes it, and the collect leaf's stretch admitted at the solve's whole-tick target. Set once, before any trade."""
+        if not isinstance(mode, TableMode):
+            raise ValueError(f"REFUSED (Q-306d): the table mode is a TableMode, got {type(mode).__name__}")
+        if object.__getattribute__(self, "_table") is not None:
+            raise ValueError("REFUSED (Q-306d): the race carries a table mode already")
+        if object.__getattribute__(self, "_mode") != "race":
+            raise ValueError("REFUSED (Q-306d): a solved table is read on the race outcome only")
+        object.__setattr__(self, "_table", mode)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(object.__getattribute__(self, "_inner"), name)
@@ -350,7 +515,8 @@ class RaceOver:
                     self._hand_out(lt)
                     self._held(lt)
             return out
-        if kw.get("stretch"):
+        table = object.__getattribute__(self, "_table")
+        if kw.get("stretch") and table is None:
             raise ValueError("REFUSED: the baseline race takes no stretch exit (D-368; no registered baseline uses it)")
         pnl = float(np.asarray(out)[0])
         if math.isnan(pnl):
@@ -358,11 +524,16 @@ class RaceOver:
         lt = getattr(self._inner, "last_trade", None)
         if not lt or lt.get("stood_aside") or not lt.get("realised_risk", lt.get("risk")):
             return out
+        if table is not None and bool(kw.get("stretch")) != bool(lt.get("stretch")):
+            raise ValueError("REFUSED (Q-306d): the draw's report and the engine's call disagree on the stretch exit")
         self._hand_out(lt)                                    # refused before anything is booked
         st = object.__getattribute__(self, "_state")
         room = float(np.asarray(cushion)[0])
         if st[2]:
             self._uncount(lt)
+            return np.array([math.nan])
+        if table is not None and not self._table_size(lt, room, table):
+            self._uncount(lt)                                 # Q-306d: the solve's room sizing leaves no micro
             return np.array([math.nan])
         risk = float(lt.get("realised_risk", lt.get("risk")))
         new, info = self._law(int(lt["historical_day"]), int(lt["trade_index"]), risk, lt, room, st, pnl)
@@ -429,6 +600,83 @@ class RaceOver:
         stats.room_capped -= int(bool(lt.get("room_capped")))
         stats.at_cap -= int(bool(lt.get("at_cap")))
 
+    # -- Q-306d: the table mode (`TableMode`; never reached without one)
+
+    def _solve_cost(self, lt: Mapping[str, Any], table: TableMode) -> dict[str, Any]:
+        """Q-306d (B-1): the solve's cost a micro for this trade (`TableCosts.cost`: its rung by its risk a contract,
+        its tier by the account's kind and the draw's cap)."""
+        kind = str(getattr(_base_draw(object.__getattribute__(self, "_inner")), "kind", ""))
+        if lt.get("risk_per_contract") is None:
+            raise ValueError("REFUSED (Q-306d): a table trade needs its risk a contract (the tier sizing)")
+        return table.costs.cost(kind, lt.get("cap_micros"), float(lt["risk_per_contract"]))
+
+    def _micro_stop_side(self, lt: Mapping[str, Any], f: "TradeFacts") -> float:
+        """Q-306d: the engine's own stop-side cost one micro pays (the entry's ticks and the round turn, the stop's
+        ticks, a worse fill's on each), at the trade's own dollars a tick a micro (rpc / stop) and one micro's fee --
+        the draw's fee schedule's (`SizingRule.fee_dollars(1)`) where it reports a fee, else the facts'. Logged beside
+        the solve's (`TableCosts`), never sized on (B-1)."""
+        rpc = float(lt["risk_per_contract"])
+        d1 = rpc / float(f.stop_ticks)
+        rule = getattr(_base_draw(object.__getattribute__(self, "_inner")), "rule", None)
+        if lt.get("fee") is not None and rule is not None and getattr(rule, "fee_schedule", None) is not None:
+            fee1 = float(rule.fee_dollars(1))
+        elif f.fee_per_contract is not None:
+            fee1 = float(f.fee_per_contract)
+        else:
+            raise ValueError("REFUSED (Q-306d): a micro's fee is unknown (no fee schedule, no fee a contract)")
+        worse = float(self._unit.arm.worse_ticks) * d1
+        return f.e_ticks * d1 + fee1 + worse + f.xs_ticks * d1 + worse
+
+    def _table_size(self, lt: dict, room: float, table: TableMode) -> bool:
+        """Q-306d: a room-sized leaf's trade (its intended risk the sentinel) cut to the solve's room sizing
+        (`table_room_n`: n x (rpc + the solve's stop-side cost a micro, `TableCosts`, B-1) strictly inside the room),
+        never more than the engine sized it (the vendored floor(room / rpc) and the cap); its record and the draw's
+        statistics at that count. A dollar leaf's trade unchanged. False where no micro fits (logged
+        `TABLE_ROOM_UNSIZED`, booked nothing: a stand-aside, counted beside the trades, m-5). An evaluation's only:
+        a funded or paid room-sized leaf is refused until tested (m-4)."""
+        if not table.room_sized(lt.get("intended_risk")):
+            return True
+        kind = str(getattr(_base_draw(object.__getattribute__(self, "_inner")), "kind", ""))
+        if kind != "combine":
+            raise ValueError(f"REFUSED (Q-306d, m-4): a room-sized leaf on a {kind} account is not tested")
+        u = self._unit
+        h, j = int(lt["historical_day"]), int(lt["trade_index"])
+        _key, f = u.key(h, j, lt)
+        n0 = lt.get("contracts")
+        if n0 is None or lt.get("risk_per_contract") is None:
+            raise ValueError("REFUSED (Q-306d): a room-sized trade needs whole contracts (the tier sizing)")
+        n0 = int(n0)
+        rpc = float(lt["risk_per_contract"])
+        sc = self._solve_cost(lt, table)
+        unit = sc["stop_side"]
+        n = min(n0, table_room_n(room, rpc, unit))
+        lt["table_room_sized"] = True
+        lt["table_unit_cost"], lt["contracts_engine"] = unit, n0
+        lt["table_unit_cost_engine"] = self._micro_stop_side(lt, f)
+        lt["table_rung"], lt["table_tier"] = sc["rung"], sc["tier"]
+        if n < 1:
+            info = {"law": TABLE_ROOM_UNSIZED, "kind": None, "R": None, "G": float("nan"), "table_unit_cost": unit,
+                    "table_unit_cost_engine": lt["table_unit_cost_engine"], "table_rung": sc["rung"],
+                    "table_tier": sc["tier"], "contracts_engine": n0,
+                    "rr_asked": None if lt.get("rr") is None else float(lt["rr"])}
+            self._note(h, j, room, info, math.nan)
+            return False
+        if n != n0:
+            old = float(lt.get("realised_risk") or n0 * rpc)
+            lt["contracts"] = n
+            lt["realised_risk"] = n * rpc
+            if lt.get("fee") is not None:
+                rule = _base_draw(object.__getattribute__(self, "_inner")).rule
+                lt["fee"] = float(rule.fee_dollars(n))
+            stats = getattr(_base_draw(object.__getattribute__(self, "_inner")), "stats", None)
+            if stats is not None and hasattr(stats, "realised_risk"):
+                stats.realised_risk += n * rpc - old
+            if lt.get("at_cap") and lt.get("cap_micros") is not None and n < int(lt["cap_micros"]):
+                lt["at_cap"] = False
+                if stats is not None and hasattr(stats, "at_cap"):
+                    stats.at_cap -= 1
+        return True
+
     def _law(self, h: int, j: int, risk: float, lt: Mapping[str, Any], room: float, st: list, vend: float
              ) -> tuple[float, dict]:
         u, arm = self._unit, self._unit.arm
@@ -454,13 +702,50 @@ class RaceOver:
         e = f.e_ticks * d + fee + extra
         xt, xs, xf = f.xt_ticks * d + extra, f.xs_ticks * d + extra, f.xf_ticks * d + extra
         need = lt.get("need")
-        G = float(target_ticks(R, f.stop_ticks))
-        capped = (need is not None and np.isfinite(float(need)) and float(need) > EPS
-                  and (float(need) + e + xt) / d < G)
+        table = object.__getattribute__(self, "_table")
+        collect = None
+        if table is not None and lt.get("stretch"):           # Q-306d: the collect leaf's stretch (D-379)
+            if need is None or not (math.isfinite(float(need)) and float(need) > EPS):
+                raise ValueError("REFUSED (Q-306d): a collect trade carries the engine's shortfall (need)")
+            if lt.get("contracts") is None:
+                raise ValueError("REFUSED (Q-306d): a collect trade needs whole contracts (the tier sizing)")
+            if not any(abs(float(x) - float(table.r_max)) <= _TABLE_TOL for x in table.rs):
+                raise ValueError(f"REFUSED (Q-306d, m-10): the table's carried R {table.rs} lack the menu's widest "
+                                 f"{table.r_max}")
+            sc = self._solve_cost(lt, table)                  # B-1: the solve's target side, never the engine's fee
+            ct = int(lt["contracts"]) * sc["target_side"]
+            collect = table_collect(float(need), d, e, xt, xs, xf, room, int(f.stop_ticks), table.r_max, ct)
+            # m-10: the table's carried R, the audit's grid too (each carried by the route: `with_table`)
+            Rs = sorted(float(x) for x in table.rs if target_ticks(x, f.stop_ticks) >= collect["g"])
+            if any(x not in f.kinds for x in Rs):
+                raise ValueError(f"REFUSED (Q-306d): the trade carries no kind at the table's R {Rs}")
+            if not collect["traded"] or not Rs:              # the solve's `traded`: beyond the menu's widest
+                info = {"law": TABLE_COLLECT_OUT, "R": None, "kind": None, "G": float(collect["g"]), "fee": fee,
+                        "d": d, "need": need, "collect": True, "g_max": collect["g_max"], "stretch_rr": R,
+                        "collect_ct": ct, "collect_ct_engine": e + xt, "table_rung": sc["rung"],
+                        "table_tier": sc["tier"],
+                        "hist_pnl": vend, "hist_rr_used": lt.get("rr_used"), "hist_at_need": bool(lt.get("at_need"))}
+                self._note(h, j, room, info, math.nan)
+                return math.nan, info
+            stretch_rr, R = R, Rs[0]                          # the law by the kind of the bracket holding the target
+            kind = f.kinds[R]
+            G = float(collect["g"])                           # the shortfall's whole tick, the solve's (never rounded
+            capped = False                                    # again, never the need cut's fraction)
+        else:
+            G = float(target_ticks(R, f.stop_ticks))
+            capped = (need is not None and np.isfinite(float(need)) and float(need) > EPS
+                      and (float(need) + e + xt) / d < G)
         if capped:
             G = (float(need) + e + xt) / d                    # the profit_level race: a win nets exactly the need
         info: dict[str, Any] = {"R": R, "kind": kind, "G": G, "fee": fee, "d": d, "need": need, "hist_pnl": vend,
                                 "hist_rr_used": lt.get("rr_used"), "hist_at_need": bool(lt.get("at_need"))}
+        if table is not None:                                 # Q-306d: the table's sizing notes, beside
+            info.update({k: lt[k] for k in ("table_unit_cost", "table_unit_cost_engine", "contracts_engine",
+                                            "table_rung", "table_tier") if k in lt})
+        if collect is not None:
+            info.update(collect=True, g_max=collect["g_max"], stretch_rr=stretch_rr, collect_ct=ct,
+                        collect_ct_engine=e + xt, table_rung=sc["rung"], table_tier=sc["tier"])
+            capped = True                                     # a win closes at the shortfall's whole tick (the solve's)
         if self._mode == "rebooked":
             out = self._rebooked(f, R, kind, d, fee, lt)
             info["law"] = "rebooked"
@@ -698,4 +983,5 @@ def simulate(blocks: Sequence[Any], args: Mapping[str, Any], facts: Mapping[tupl
 
 
 __all__ = ["TASK", "EPS", "OUTCOMES", "KINDS", "FV3_OPENS", "move_bar", "TradeFacts", "target_ticks", "alert_sigma", "RaceOver", "replay",
-           "BaselineRecords", "simulate"]
+           "BaselineRecords", "simulate", "TABLE_KEY", "TABLE_COLLECT_OUT", "TABLE_ROOM_UNSIZED", "TABLE_LAWS",
+           "TableMode", "TableCosts", "table_room_n", "table_collect"]

@@ -490,19 +490,25 @@ def levers_of(design: Mapping[str, Any], *, a9: str = "exp_none") -> LP.Levers:
 
 
 def policy_rrs(args: Mapping[str, Any]) -> tuple[float, ...]:
-    """The R values the job's policy asks for (its trading leaves'); refused when a trading leaf asks for none."""
+    """The R values the job's policy asks for (its trading leaves'); refused when a trading leaf asks for none -- but
+    under a solved state table (Q-306d) a collect leaf, whose draw reads at no R: None last."""
     from extended import survey_route as SR
 
     out = set()
+    collect = False
+    table = args.get(TB.TABLE_KEY) is not None              # Q-306d: a solved state table's collect leaf
     for leaf, _ in SR._policy_leaves(args["path"]["risk_policy"]):
         if bool(getattr(leaf, "abandon", False)) or float(leaf.risk) <= 0 or leaf.max_trades == 0:
+            continue
+        if leaf.rr is None and table and str(getattr(leaf, "source", "strategy")) == SR.COLLECT_SOURCE:
+            collect = True
             continue
         if leaf.rr is None:
             raise ReplayRefused("REFUSED: a trading leaf asks for no R: the causal threshold is declared per R")
         out.add(float(leaf.rr))
-    if not out:
+    if not out and not collect:
         raise ReplayRefused("REFUSED: the policy has no trading leaf")
-    return tuple(sorted(out))
+    return tuple(sorted(out)) + ((None,) if collect else ())
 
 
 #: the vendored source the causal threshold relies on (E-321's ruling on the open point): the cache's construction and
@@ -601,13 +607,13 @@ def causal_offered(sd: Any, rrs: Sequence[float], min_rpc: float) -> dict:
     caches = getattr(sd, "_offered", None)
     if not isinstance(caches, dict) or set(caches) != {0} or not isinstance(caches[0], dict) or caches[0]:
         raise ReplayRefused("REFUSED: the draws' offered cache is not one empty per-group dict (SharedDayDraws D-319)")
-    caches[0].update({float(r): v for r in rrs})
+    caches[0].update({(None if r is None else float(r)): v for r in rrs})   # Q-306d: None, a collect leaf's (rr None)
     return caches[0]
 
 
 def check_offered(cache: Mapping[float, float], rrs: Sequence[float], min_rpc: float) -> None:
     """After the path: the cache holds the declared threshold at the declared R values only (else the log was read)."""
-    want = {float(r): float(min_rpc) for r in rrs}
+    want = {(None if r is None else float(r)): float(min_rpc) for r in rrs}
     if dict(cache) != want:
         raise ReplayRefused(f"REFUSED: the out-of-room threshold left its declared value {want}: {dict(cache)} -- the "
                             "log's smallest stop was read")

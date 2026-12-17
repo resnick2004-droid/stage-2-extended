@@ -3,7 +3,11 @@ read from the engine's own settings (`extended/studio_mirror.py`), and check it 
 **Light**: no bar is read; the export's README and the trade logs' header rows only.
 
     python scripts/studio_mirror_spec.py <export folder> --log <the Studio's name for an uploaded journey log> ...
-        [--studio-url http://127.0.0.1:8765] [--no-studio] [--replace]
+        [--studio-url http://127.0.0.1:8765] [--no-studio] [--replace] [--table <state_solve.csv>]
+
+Q-306d: an export run under the solved table (its manifest's table block) is mirrored with that table as the risk
+policy, its rows naming the table, not `survey_runner.paid_node`; `--table` names the state solve's result file when
+it is not at the path the export's manifest names.
 
 Writes `studio_mirror_spec.json` (the spec, the log left blank for the Studio's import) and `studio_mirror_check.md` /
 `studio_mirror_check.json` (every field with its value and its engine source, what the Studio cannot mirror, the
@@ -44,6 +48,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-studio", action="store_true", help="write the spec without asking the Studio")
     ap.add_argument("--declaration", default=str(SM.DRAFT))
     ap.add_argument("--replace", action="store_true", help="write over an earlier mirror spec and check")
+    ap.add_argument("--table", default=None, help="Q-306d: the state solve's result the export ran under (default: the "
+                                                  "path its manifest names)")
     a = ap.parse_args(argv)
     folder = Path(a.folder)
     try:
@@ -58,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
             raise SM.MirrorRefused(f"REFUSED: {folder} already holds a mirror spec (--replace to write over it)")
         if not a.log and not a.no_studio:
             raise SM.MirrorRefused("REFUSED: name the uploaded log(s) to validate against (--log), or --no-studio")
-        m = SM.build(folder, log="", declaration=a.declaration)
+        m = SM.build(folder, log="", declaration=a.declaration, table=a.table)
     except SM.MirrorRefused as e:
         print(str(e), file=sys.stderr)
         return 2

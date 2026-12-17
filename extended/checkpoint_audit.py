@@ -208,6 +208,12 @@ CHECKS: tuple[tuple[str, str], ...] = (
     ("engine_reading", "the engine reading"),
 )
 MECHANICS = CHECKS[:10]
+#: Q-306d: the solved table's checks, in an export run under `--table` only (`checkpoint_table`; absent otherwise, so
+#: an export without a table audits as before)
+TABLE_CHECKS: tuple[tuple[str, str], ...] = (
+    ("table_match", "the solved table: each trade's risk and R its leaf's at the account's state"),
+    ("table_conduct", "the solved table's conduct flags beside the trades that hit them"),
+)
 
 
 class AuditRefused(RuntimeError):
@@ -348,7 +354,7 @@ class Terms:
     payout_frac: float
     keep_balance: float
     request_day_excluded: bool  # the payout timing's request day left out of the new cycle
-    vendored_funded: bool       # the vendored accounts (A18 elig, no DLL election): the funded rebuild's rules
+    vendored_funded: bool       # the vendored accounts (no A18 elig; A14's election admitted, Q-306d): the rebuild's
     #: Q-305b: the design job's account conventions (Q-304), read from the job: whether it carries them, #7's margin,
     #: the phases its sizing cuts to the room (#18: both), #9's crumb room (None: no crumb close), #8's placement
     conventions: bool = False
@@ -357,6 +363,27 @@ class Terms:
     crumb_room: float | None = None
     placeable: bool = False
     min_target_ticks: int | None = None
+    #: Q-306d: A14's DLL election (Q-282), read from the job's elected classes: the limit (None: not elected) and the
+    #: job's own Standard-path cap (the election's doubled one; None: the ledger's) -- the funded rebuild's terms
+    dll: float | None = None
+    std_cap: float | None = None
+
+
+def _stripped(cls: Any, base: type, convention: str) -> tuple[bool, float | None]:
+    """Whether `cls` is the vendored `base` under at most Q-304's class (`convention`: the attribute its factory sets
+    in the class's own dict) and Q-282's elected class, in that order (`combined_conventions.crumb_class` /
+    `margin_class` over `dll_election.elected_class`), and the election's limit (None: not elected). None (the path's
+    default) is the vendored class; `base` itself, as before Q-306d, is not (a path names a class only to change
+    it)."""
+    if cls is None:
+        return True, None
+    c, layers = cls, 0
+    if convention in vars(c):
+        c, layers = c.__mro__[1], layers + 1
+    dll = vars(c).get("Q282_ELECTED_DLL")
+    if dll is not None:
+        c, layers = c.__mro__[1], layers + 1
+    return (c is base and layers > 0), (None if dll is None else float(dll))
 
 
 def design_terms(cell_id: str, declaration: Path | str = DRAFT) -> Terms:
@@ -379,10 +406,12 @@ def design_terms(cell_id: str, declaration: Path | str = DRAFT) -> Terms:
     fcls, ccls = path.get("funded_account_cls"), path.get("combine_account_cls")
     crumb = getattr(fcls, "Q304_CRUMB_ROOM", None)
     # Q-305b: Q-304's classes are the vendored ones with #9's close (funded) and #7's margin (evaluation) added: the
-    # funded rebuild reads the vendored rules and the crumb's close beside them
-    vendored = ((fcls is None or (crumb is not None and fcls.__mro__[1] is FundedAccount))
-                and (ccls is None or (getattr(ccls, "Q304_MARGIN", None) is not None
-                                      and ccls.__mro__[1] is CombineAccount)))
+    # funded rebuild reads the vendored rules and the crumb's close beside them. Q-306d: and A14's election under them
+    # (`dll_election.elected_class`, the limit on both classes): the rebuild reads its limit and the doubled cap
+    f_ok, dll = _stripped(fcls, FundedAccount, "Q304_CRUMB_ROOM")
+    c_ok, c_dll = _stripped(ccls, CombineAccount, "Q304_MARGIN")
+    vendored = f_ok and c_ok and c_dll == dll
+    std_cap = None if dll is None else float(path["rules"].std_cap)
     sizing = args["draws"]["sizing"]
     return Terms(seats=int(seats), purchase_k=None if pb is None else int(pb[0]),
                  purchase_window=None if pb is None else int(pb[1]), payout_path=str(proto.payout_path),
@@ -392,7 +421,8 @@ def design_terms(cell_id: str, declaration: Path | str = DRAFT) -> Terms:
                  room_capped=tuple(str(k) for k in (getattr(sizing, "room_cap", None) or ())),
                  crumb_room=None if crumb is None else float(crumb),
                  placeable=bool(conv is not None and conv.placeable),
-                 min_target_ticks=None if conv is None else int(conv.min_target_ticks))
+                 min_target_ticks=None if conv is None else int(conv.min_target_ticks),
+                 dll=dll if vendored else None, std_cap=std_cap if vendored else None)
 
 
 @dataclass
@@ -1391,6 +1421,11 @@ class Rebuild:
     why: str = ""
     accounts: dict[str, dict[str, Any]] = field(default_factory=dict)
     balance: dict[int, float] = field(default_factory=dict)      # log row -> the balance before the trade
+    #: Q-306d: log row -> the account at its session's start (B, F, winning days, profit since the last payout, paid,
+    #: the request day, the session, the session it entered its phase), what a risk policy reads (`table_states`)
+    state: dict[int, tuple] = field(default_factory=dict)
+    #: Q-306d: log row -> the session's P&L before the trade (a collect trade's need: the winning day's minimum less it)
+    day_before: dict[int, float] = field(default_factory=dict)
     mismatches: list[str] = field(default_factory=list)
     checked: int = 0
 
@@ -1407,12 +1442,20 @@ def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms 
     the vendored accounts on the Standard path (otherwise SKIP). Q-305b: under Q-304's #9 (`Terms.crumb_room`) the
     account ends at a close, after the payout, whose room is under the crumb room at the next session's regime scale
     (`scales`; `combined_conventions.crumb_class`) -- an ending ("out of room"), not a zombie; a trade after it is a
-    mismatch."""
+    mismatch. Q-306d: under A14's election (`Terms.dll`) the vendored limit (`lockstep.py` :708, :731-732, :756): the
+    room the nearer of the floor's and the day's (the limit plus the day's P&L), a trade liquidated at the limit, the
+    session ended once the day has lost it (a later trade that session a mismatch), the cap the election's
+    (`Terms.std_cap`, the job's doubled one)."""
     if terms is None:
         return Rebuild("SKIP", "the design's terms are unknown (no cell id in the README)")
     if not terms.vendored_funded or terms.payout_path != "standard":
         return Rebuild("SKIP", "the design's funded account is not the vendored Standard-path one")
     f = dict(R.funded_rules)
+    dll = None if terms.dll is None else float(terms.dll)
+    if dll is not None:
+        if terms.std_cap is None or abs(float(terms.std_cap) - 2.0 * float(f["std_cap"])) > EXACT:
+            return Rebuild("SKIP", "the elected design's cap is not double the ledger's (Q-282)")
+        f["std_cap"] = float(terms.std_cap)
     pos = {d: i for i, d in enumerate(days)}
     n = len(days)
     out = Rebuild("ok")
@@ -1432,21 +1475,34 @@ def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms 
         for d in range(d0, n):
             rq_today = rq_next
             day_pnl = 0.0
+            open_ = (B, F, wd, since, paid, bool(rq_today), d, (pays[0]["session"] + 1) if pays else d0)
+            stopped = False
             for r in by.get(d, ()):
-                room = B - F
+                if stopped:
+                    out.mismatches.append(f"{r.date} {a} (log row {int(r.row) + 1}): a trade after the day lost the "
+                                          "daily loss limit (Q-282: the session ends)")
+                cushion = B - F
+                room = cushion if dll is None else min(cushion, dll + day_pnl)
                 out.balance[int(r.row)] = B
+                out.state[int(r.row)] = open_
+                out.day_before[int(r.row)] = day_pnl
                 out.checked += 1
                 if abs(float(r.h4_room) - room) >= CENT:
                     out.mismatches.append(f"{r.date} {a} (log row {int(r.row) + 1}): the log's room differs from the "
-                                          "rebuilt balance less its floor")
+                                          "rebuilt balance less its floor" + ("" if dll is None else
+                                                                               " and the day's limit"))
                 pnl = float(r.pnl_net)
                 if f["liquidate_at_floor"]:
-                    pnl = max(pnl, -room)
+                    pnl = max(pnl, -cushion)
+                if dll is not None:
+                    pnl = max(pnl, -(dll + day_pnl))           # liquidated at the daily loss limit
                 B += pnl
                 day_pnl += pnl
                 if B <= F + EXACT:
                     died = d
                     break
+                if dll is not None and day_pnl <= -dll + EXACT:
+                    stopped = True                             # the limit ends the session, not the account
             if died is not None:
                 rq_death = bool(rq_today)
                 break
@@ -2099,9 +2155,360 @@ def engine_reading(manifest: Mapping[str, Any] | None, folder: Path, why: str = 
 # ------------------------------------------------------------------------------------------------- the audit
 
 
+# ------------------------------------------------------------------------------------------------- Q-306d: the table
+
+
+@dataclass(frozen=True)
+class Table:
+    """The solved table an export ran under (`load_table`)."""
+
+    table_id: str
+    policy_id: str
+    policy: Any
+    flags: tuple[tuple[str, str], ...]       # (regime, text): the dp row's conduct flags
+    sentinel: float                          # the room-sized ask
+    source: str
+    r_max: float = math.inf                  # Q-306d: the solve's widest R (a collect target's reach; `table_mode`)
+    rs: tuple[float, ...] = ()               # m-10: the table's carried R (`checkpoint_table.table_rs`), the walker's
+    costs: "SolveCosts | None" = None        # B-1: the solve's cost a micro, read here from the input file (`solve_costs`)
+
+
+def load_table(ex: "Export", csv: Path | str | None = None) -> Table | None:
+    """The table the export's manifest names (`checkpoint_table.BLOCK_KEY`), loaded through `checkpoint_table.load`
+    (the result's manifest check and the policies' hash) from `csv` or the manifest's own path; refused when its hash
+    or ids differ from the export's, or when a table is given for an export that ran under none. None: no table."""
+    from extended import checkpoint_table as CT
+
+    blk = (ex.manifest or {}).get(CT.BLOCK_KEY)
+    if blk is None:
+        if csv is not None:
+            raise AuditRefused("REFUSED (Q-306d): a table is given, but the export's manifest names none")
+        return None
+    try:
+        t, tid, pol = CT.from_block(blk, csv)
+    except CT.TableRefused as e:
+        raise AuditRefused(str(e)) from e
+    flags = tuple((f["regime"], f["text"]) for f in CT.conduct_flags(t, tid))
+    cfg = CT._config()
+    return Table(tid, str(pol.id), pol, flags, float(cfg["room_sized_sentinel"]), t.csv.name,
+                 max(float(r) for r in cfg["funded_menu"]["rrs"]), tuple(CT.table_rs(pol)),
+                 solve_costs(t.csv, t.manifest, int(blk["dial"]), cfg))
+
+
+@dataclass(frozen=True)
+class SolveCosts:
+    """B-1: the solve's cost a micro, read by the audit itself from the input file the solve read (never from the
+    log): per rung its stop (real ticks) and tick scale, per tier (name -> cap, phase) the target side (the file's
+    cents) and the stop side (plus the fills profile's stop slippage at the rung's scaled tick)."""
+
+    stop_ticks: tuple[int, ...]
+    tick_scales: tuple[float, ...]
+    tick_value: float
+    tiers: tuple[tuple[str, str, int], ...]
+    target: dict
+    stop: dict
+    source: str
+
+    def at(self, kind: str, cap: Any, rpc: float) -> dict[str, Any] | None:
+        """The trade's rung (the dollars at the stop a micro nearest its risk a contract, the lower on a tie) and tier
+        (the Combine's; on a funded account the tier whose cap is `cap`), and the two costs; None: no tier."""
+        key = float(rpc) / self.tick_value
+        gaps = [abs(key - s * c) for s, c in zip(self.stop_ticks, self.tick_scales)]
+        k = gaps.index(min(gaps))
+        if kind == "combine":
+            names = [n for n, ph, _ in self.tiers if ph == "combine"]
+        else:
+            names = [n for n, ph, c in self.tiers if ph == "funded" and cap is not None and pd.notna(cap)
+                     and int(c) == int(cap)]
+        if len(names) != 1:
+            return None
+        return {"rung": k + 1, "tier": names[0], "target_side": self.target[names[0]][k],
+                "stop_side": self.stop[names[0]][k]}
+
+
+def solve_costs(csv: Path, manifest: Mapping[str, Any], dial: int, cfg: Mapping[str, Any]) -> SolveCosts:
+    """The solve's cost a micro at the dial setting, from the input file beside the table's CSV (the config's
+    `inputs.file` name): its line-ending-free sha256 the solve's manifest's `inputs_sha256`, read with pandas and the
+    vendored fills profile here -- the audit's own reading, apart from the walker's (`checkpoint_table.table_costs`).
+    Refused (`AuditRefused`) when the file is missing or its hash differs."""
+    import hashlib
+
+    import yaml
+
+    want = str((manifest.get("parameters") or {}).get("inputs_sha256") or "")
+    path = Path(csv).parent / Path(str(cfg["inputs"]["file"])).name
+    if not want or not path.is_file():
+        raise AuditRefused(f"REFUSED (Q-306d, B-1): the solve's input file {path.name} or its hash is missing")
+    got = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    if got != want:
+        raise AuditRefused(f"REFUSED (Q-306d, B-1): {path.name} hashes {got}, the solve's manifest names {want}")
+    df = pd.read_csv(path)
+    df = df[df["dial_setting"].astype(int) == int(dial)]
+    if df.empty:
+        raise AuditRefused(f"REFUSED (Q-306d, B-1): {path.name} has no rows for dial setting {dial}")
+    fills = yaml.safe_load((ROOT / "vendor" / "stage2" / "config" / "fills.yaml").read_text(encoding="utf-8"))
+    slip = float(fills["profiles"][str(cfg["costs"]["fills_profile"])][str(cfg["costs"]["stop_extra_key"])])
+    tv = float(cfg["rungs"]["tick_value"])
+    rungs = sorted(int(x) for x in df["rung"].unique())
+    first = df.drop_duplicates("rung").set_index("rung")
+    stops = tuple(int(first.loc[k, "stop_ticks"]) for k in rungs)
+    scales = tuple(float(first.loc[k, "tick_scale"]) for k in rungs)
+    caps = {"combine": int(cfg["rungs"]["combine_cap_micros"])}
+    caps.update({f"funded_{int(float(lo))}": int(c) for lo, c in cfg["rungs"]["funded_caps"].items()})
+    target: dict = {}
+    stop: dict = {}
+    for name in caps:
+        cents = []
+        for k in rungs:
+            c = df[(df["rung"].astype(int) == k) & (df["contracts_cap_tier"].astype(str) == name)]
+            vals = c["cost_per_contract_cents"].astype(float).unique()
+            if len(vals) != 1:
+                raise AuditRefused(f"REFUSED (Q-306d, B-1): rung {k} has no single cost at tier {name}")
+            cents.append(float(vals[0]))
+        target[name] = tuple(x / 100.0 for x in cents)
+        stop[name] = tuple(x / 100.0 + slip * tv * scales[i] for i, x in enumerate(cents))
+    tiers = tuple((n, "combine" if n == "combine" else "funded", c) for n, c in caps.items())
+    return SolveCosts(stops, scales, tv, tiers, target, stop, f"{path.name} sha256 {got} (dial {int(dial)})")
+
+
+def table_states(t: pd.DataFrame, R: Rules, fr: Rebuild) -> dict[int, dict[str, Any]]:
+    """Each trade's account at its session's start as a risk policy reads it (the vendored `account_state`, the dollar
+    inputs to the cent): an evaluation's from `combine_state` (the balance before the day's trades, less the session
+    start's floor), a funded account's from the funded rebuild (`Rebuild.state`; none where the rebuild SKIPs)."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.risk_policy import MLL, NO_LINE
+
+    cs, _ = combine_state(t, R)
+    out: dict[int, dict[str, Any]] = {}
+    first: dict[str, int] = {}
+    pos = {d: i for i, d in enumerate(sorted(set(t["date"])))}
+    for r in t[t["kind"] == "combine"].itertuples():
+        row = int(r.row)
+        if row not in cs.index:
+            continue
+        x = cs.loc[row]
+        bal = round(float(x["cum_before"]) - float(x["day_before"]) + 0.0, 2)
+        cush = round(bal - float(x["floor"]) + 0.0, 2)
+        first.setdefault(r.acct, pos[r.date])
+        out[row] = {"phase": "combine", "balance": bal, "cushion": cush, "cushion_frac": cush / MLL,
+                    "days_in_state": pos[r.date] - first[r.acct], "win_days": 0, "line_gap": NO_LINE,
+                    "request_day": 0}
+    for row, (B, F, wd, since, paid, rq, d, since_d) in fr.state.items():
+        bal, cush = round(float(B) + 0.0, 2), round(float(B) - float(F) + 0.0, 2)
+        out[int(row)] = {"phase": "paid" if paid else "funded", "balance": bal, "cushion": cush,
+                         "cushion_frac": cush / MLL, "days_in_state": max(0, int(d) - int(since_d)),
+                         "win_days": int(wd), "line_gap": round(float(since) + 0.0, 2) if paid else NO_LINE,
+                         "request_day": int(bool(rq))}
+    return out
+
+
+def _leaf_name(dec: Any) -> str:
+    return str(dec.regime).split(" / ")[-1]
+
+
+def _engine_n(risk: float, rpc: float, cap: int, room: float, room_cut: bool) -> int:
+    """The contracts the engine sizes an ask to (`sizing.TierSizedDraw._plain_size`): the ask's whole micros under the
+    cap, then, on a phase cut to the room, the room's whole micros."""
+    n = min(int(math.floor(float(risk) / rpc)), int(cap))
+    if room_cut:
+        n = min(n, int(math.floor(max(float(room), 0.0) / rpc + 1e-9)))
+    return n
+
+
+def _same(a: Any, b: float) -> bool:
+    return a is not None and pd.notna(a) and abs(float(a) - float(b)) <= EXACT * max(1.0, abs(float(b)))
+
+
+def table_rows(t: pd.DataFrame, R: Rules, tb: Table, states: Mapping[int, Mapping[str, Any]],
+               day_before: Mapping[int, float] | None = None, room_capped: Sequence[str] | None = None
+               ) -> pd.DataFrame:
+    """Per trade: the table's leaf at its account's state, the leaf's kind, its R and the contracts the table's walker
+    sizes its ask to, beside the log's R and the count traded (m-9: `contracts`; a trade #8 rescaled from the leaf's
+    count, its asked count the leaf's, is marked `rescaled`, reported apart). The solve's cost a micro is the audit's
+    own (`Table.costs`, read from the solve's input file, B-1): never the log's. The contracts: a dollar ask the
+    engine's (`_engine_n`); a room-sized ask (the sentinel) min(the engine's, the most whole micros n with n x (rpc +
+    the solve's stop side a micro) strictly inside the room), the log's engine count, its stop-side cost, rung and tier
+    each checked. A collect leaf (the walker's table mode): the log marks it (`h4_table_collect`); its need the
+    winning day's minimum less the session's P&L before it (the funded rebuild's `day_before`, never the log's); its
+    target g = max(ceil((need + n x the solve's target side) / d - 1e-9), 1) (`h4_G_ticks`), within the solve's widest
+    R (`Table.r_max`); its R the least of the table's carried R (`Table.rs`, the walker's grid: m-10) whose full
+    target holds g; the log's need, target-side cost (`h4_table_collect_ct`), rung and tier the audit's; a target exit
+    nets g d less the engine's own e + x_t (`h4_table_collect_ct_engine`). A strategy leaf's trade is not marked
+    collect. Any difference in cost, count or target is a difference. The phases cut to the room: the design's
+    (`Terms.room_capped`, Q-304 #18) where given, else the ledger's (`Rules.room_capped`)."""
+    from extended import checkpoint_table as CT
+    from extended import three_way_baseline as TB
+
+    asked = _num_col(t, "h4_contracts_asked")
+    unit_c, eng_c = _num_col(t, "h4_table_unit_cost"), _num_col(t, "h4_table_contracts_engine")
+    need_c, ct_c, cte_c = (_num_col(t, "h4_table_need"), _num_col(t, "h4_table_collect_ct"),
+                           _num_col(t, "h4_table_collect_ct_engine"))
+    rung_c = _num_col(t, "h4_table_rung")
+    tier_c = t["h4_table_tier"].astype(str) if "h4_table_tier" in t else pd.Series("", index=t.index)
+    coll = _truthy(t, "h4_table_collect")
+    rs = sorted(tb.rs) if tb.rs else sorted(CT.table_rs(tb.policy))
+    win_min = float(dict(R.funded_rules)["std_winning_day_min"])
+    capped = tuple(room_capped) if room_capped else tuple(R.room_capped)
+    rows = []
+    for i, r in enumerate(t.itertuples()):
+        st = states.get(int(r.row))
+        base = {"row": int(r.row), "date": r.date, "acct": r.acct, "kind": r.kind}
+        if st is None:
+            rows.append({**base, "leaf": None, "leaf_kind": "unknown", "rr_ok": False, "risk_ok": False,
+                         "rescaled": False, "want_n": np.nan, "got_n": np.nan, "why": "no rebuilt state"})
+            continue
+        dec = tb.policy.decide(dict(st))
+        leaf = tb.policy._leaf_at(dict(st))
+        kind = CT.leaf_kind(leaf, tb.sentinel)
+        is_coll = bool(coll.iloc[i])
+        why: list[str] = []
+        got = float(r.contracts)                                       # m-9: the count traded
+        rpc = float(r.h4_stop_ticks) * R.tick * R.point_value * float(r.scale)
+        cap = (int(r.cap_micros) if "cap_micros" in t and pd.notna(r.cap_micros) else
+               R.combine_cap_micros if r.kind == "combine" else funded_cap(R, float(st["balance"])))
+        sc = None
+        if kind in ("room_sized", "collect"):
+            if tb.costs is None:
+                why.append("the solve's costs are not read")
+            else:
+                sc = tb.costs.at(str(r.kind), cap, rpc)
+                if sc is None:
+                    why.append(f"no solve tier for a {r.kind} account at cap {cap}")
+                else:
+                    if not _same(rung_c.iloc[i], sc["rung"]) or tier_c.iloc[i] != sc["tier"]:
+                        why.append(f"rung/tier {rung_c.iloc[i]}/{tier_c.iloc[i]}, the solve's {sc['rung']}/{sc['tier']}")
+        if kind == "collect":
+            stop = float(r.h4_stop_ticks)
+            need, d = need_c.iloc[i], float(r.h4_d)
+            want_need = None if day_before is None or int(r.row) not in day_before else (
+                win_min - float(day_before[int(r.row)]))
+            if not is_coll:
+                why.append("a collect leaf's trade not marked collect")
+            elif want_need is None:
+                why.append("the session's P&L before the trade is not rebuilt")
+            elif sc is not None:
+                ct = got * sc["target_side"]
+                g = max(int(math.ceil((want_need + ct) / d - 1e-9)), 1)
+                held = [x for x in rs if target_ticks(x, stop) >= g]
+                if not _same(need, want_need) or abs(float(need) - want_need) >= CENT:
+                    why.append("the need is not the winning day's minimum less the session's P&L")
+                if not _same(ct_c.iloc[i], ct):
+                    why.append(f"target-side cost {ct_c.iloc[i]}, the solve's {ct:.6f}")
+                if abs(float(r.h4_G_ticks) - g) > EXACT:
+                    why.append(f"target {float(r.h4_G_ticks):g} ticks, the solve's {g}")
+                if g > target_ticks(tb.r_max, stop):
+                    why.append("the target is past the widest R")
+                if not held or abs(float(r.h4_R) - held[0]) > EXACT:
+                    why.append("R is not the table's least carried R holding the target")
+                if str(r.h4_exit) == "target":
+                    cte = cte_c.iloc[i]
+                    if pd.isna(cte) or abs(float(r.pnl_net) - (g * d - float(cte))) >= CENT:
+                        why.append("the target exit does not net the target less the engine's cost")
+            rr_ok = not why
+        else:
+            rr_ok = dec.rr is not None and abs(float(r.h4_R) - float(dec.rr)) <= EXACT
+            if is_coll:
+                rr_ok = False
+                why.append("a strategy leaf's trade marked collect")
+            elif not rr_ok:
+                why.append("R differs")
+            if why and kind == "room_sized":
+                rr_ok = False
+        want_n = np.nan
+        sized = None if kind in ("abandon", "no_trade") else (
+            "room" if abs(float(leaf.risk) - float(tb.sentinel)) < 1e-9 else "dollar")
+        eng_ok = True
+        if sized is not None:
+            n = _engine_n(float(dec.risk), rpc, cap, float(r.h4_room), r.kind in capped)
+            if sized == "room":
+                e_n = eng_c.iloc[i]
+                eng_ok = pd.notna(e_n) and float(e_n) == n
+                if not eng_ok:
+                    why.append("the engine's count differs from the log's")
+                if sc is None:
+                    n = np.nan
+                else:
+                    if not _same(unit_c.iloc[i], sc["stop_side"]):
+                        eng_ok = False
+                        why.append(f"stop-side cost {unit_c.iloc[i]}, the solve's {sc['stop_side']:.6f}")
+                    n = min(n, TB.table_room_n(float(r.h4_room), rpc, float(sc["stop_side"])))
+            want_n = float(n)
+        risk_ok = bool(np.isfinite(want_n) and got == want_n and eng_ok)
+        a = asked.iloc[i]
+        rescaled = bool(not risk_ok and eng_ok and np.isfinite(want_n) and pd.notna(a) and float(a) == want_n
+                        and got < want_n and kind != "collect")
+        if np.isfinite(want_n) and got != want_n and not rescaled:
+            why.append(f"contracts {got:g}, the leaf's {want_n:g}")
+        if kind in ("abandon", "no_trade"):
+            why.append(f"a trade at a {kind} leaf")
+        rows.append({**base, "leaf": _leaf_name(dec), "leaf_kind": kind, "rr_ok": bool(rr_ok), "risk_ok": risk_ok,
+                     "rescaled": rescaled, "want_n": want_n, "got_n": got, "why": "; ".join(why)})
+    return pd.DataFrame(rows, columns=["row", "date", "acct", "kind", "leaf", "leaf_kind", "rr_ok", "risk_ok",
+                                       "rescaled", "want_n", "got_n", "why"])
+
+
+def table_match(t: pd.DataFrame, R: Rules, tb: Table | None, states: Mapping[int, Mapping[str, Any]],
+                day_before: Mapping[int, float] | None = None, room_capped: Sequence[str] | None = None) -> Check:
+    """Q-306d: each trade's risk, R, target and costs against the table's leaf at its account's state (`table_rows`):
+    FAIL on any trade whose R, target, cost or count traded differs, or taken at a leaf that takes none (abandon, no
+    trade); a collect leaf's trade read as the walker's table mode takes it; FLAG on a trade whose state is not rebuilt
+    and on a trade #8 rescaled from the leaf's count (m-9: reported apart, not matched); the share that match,
+    exactly (matched / trades)."""
+    if tb is None:
+        return Check("table_match", "SKIP", "the export ran under no solved table")
+    tr = table_rows(t, R, tb, states, day_before, room_capped)
+    n = len(tr)
+    ok = tr["rr_ok"] & tr["risk_ok"]
+    unknown = tr["leaf_kind"] == "unknown"
+    resc = tr["rescaled"] & tr["rr_ok"] & ~unknown
+    bad = ~ok & ~unknown & ~resc
+    by = {k: int(v) for k, v in tr["leaf_kind"].value_counts().sort_index().items()}
+    status = "FAIL" if bad.any() else ("FLAG" if unknown.any() or resc.any() else "PASS")
+    m = int(ok.sum())
+    summ = (f"{n} trades read against {tb.table_id}'s leaf at the account's state: {m} of {n} match in R, target, "
+            f"cost and the count traded" + (f" (share {m / n:.4f})" if n else "") + f"; R {int(tr['rr_ok'].sum())}, "
+            f"contracts {int(tr['risk_ok'].sum())}; {int(bad.sum())} differ, {int(resc.sum())} rescaled by #8 (apart), "
+            f"{int(unknown.sum())} with no rebuilt state; by the leaf's kind " + ", ".join(f"{k} {v}" for k, v in by.items()))
+    ex = [f"{r.date} {r.acct} (log row {int(r.row) + 1}): leaf {r.leaf!r} ({r.leaf_kind}), {r.why}"
+          for r in tr[bad].head(MAX_EXAMPLES).itertuples()]
+    return Check("table_match", status, summ,
+                 {"trades": n, "matched": m, "share": (m / n) if n else None, "share_exact": f"{m}/{n}",
+                  "rr_matched": int(tr["rr_ok"].sum()), "contracts_matched": int(tr["risk_ok"].sum()),
+                  "differ": int(bad.sum()), "rescaled_by_8": int(resc.sum()), "unknown_state": int(unknown.sum()),
+                  "by_leaf_kind": by},
+                 ex, {"table_id": tb.table_id, "policy_id": tb.policy_id,
+                      "costs": None if tb.costs is None else tb.costs.source})
+
+
+def table_conduct(t: pd.DataFrame, tb: Table | None, states: Mapping[int, Mapping[str, Any]]) -> Check:
+    """Q-306d: every conduct flag the table's dp row carries (its regime and text), each beside the trades whose leaf
+    at the account's state is that regime -- REPORTed (tier 2: allowed, priced; D-145)."""
+    if tb is None:
+        return Check("table_conduct", "SKIP", "the export ran under no solved table")
+    leaf = {}
+    for r in t.itertuples():
+        st = states.get(int(r.row))
+        if st is not None:
+            leaf[int(r.row)] = _leaf_name(tb.policy.decide(dict(st)))
+    hits = {}
+    ex = []
+    for regime, text in tb.flags:
+        rows = [r for r in t.itertuples() if leaf.get(int(r.row)) == regime]
+        hits[regime] = len(rows)
+        ex += [f"{regime!r}: {text} -- {r.date} {r.acct} (log row {int(r.row) + 1})" for r in rows[:MAX_EXAMPLES]]
+    summ = (f"{len(tb.flags)} conduct flags on {tb.table_id} (its dp row): "
+            + "; ".join(f"{g!r} ({x}) -- {hits[g]} trades" for g, x in tb.flags) if tb.flags
+            else f"{tb.table_id}'s dp row carries no conduct flag")
+    return Check("table_conduct", "REPORT", summ,
+                 {"flags": len(tb.flags), "trades_hitting": int(sum(hits.values())), "by_regime": hits},
+                 ex[:MAX_EXAMPLES * 2], {"flags": [{"regime": g, "text": x} for g, x in tb.flags]})
+
+
 def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataFrame | None,
                   studio: Mapping[str, Any] | None, bar_times: np.ndarray | None = None, terms: Terms | None = None,
-                  void: Mapping[str, Mapping[str, str]] | None = None) -> list[Check]:
+                  void: Mapping[str, Mapping[str, str]] | None = None, table: "Table | None" = None) -> list[Check]:
     t = prepare(j.log)
     if terms is not None and terms.conventions:          # Q-305b: #18's room cap as the design's job carries it
         R = dataclasses.replace(R, room_capped=tuple(terms.room_capped))
@@ -2128,6 +2535,10 @@ def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataF
             shrunk(t, R, want, j.stand_asides),
             news_losses(t, j.stand_asides, signals, rot), funded_payouts(fr, j.days), conduct_rtp(t, R, lv, j.days),
             purchases(lv, j.days, terms)]
+    if table is not None:                                  # Q-306d: an export run under the solved table
+        states = table_states(t, R, fr)
+        out += [table_match(t, R, table, states, fr.day_before, None if terms is None else terms.room_capped),
+                table_conduct(t, table, states)]
     return out
 
 
@@ -2141,12 +2552,16 @@ def _shared_cap() -> int:
 def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None, studio_why: str = "",
                  studio_run: str | None = None, reading: Mapping[str, Any] | None = None, reading_why: str = "",
                  declaration: Path | str = DRAFT, bar_times: np.ndarray | None = None,
-                 void: Mapping[str, Mapping[str, str]] | None | bool = True) -> dict[str, Any]:
+                 void: Mapping[str, Mapping[str, str]] | None | bool = True,
+                 table: Path | str | None = None) -> dict[str, Any]:
     """The audit of one export folder. `bar_times`: the bar store's open times (epoch seconds, `bar_calendar`) --
     given, an entry is checked against the first bar at or after alert + latency; None, the latency is checked exact.
-    `void`: the day sets' void dates (`void_days`; True reads them from the search calendar, None reads none)."""
+    `void`: the day sets' void dates (`void_days`; True reads them from the search calendar, None reads none).
+    `table` (Q-306d): the state solve's result file the export ran under (default: the one its manifest names); an
+    export without a table refuses one given."""
     ex = load_export(folder)
     refuse_other_cell(reading, ex)
+    tb = load_table(ex, table)
     R = rules()
     want = intended_of(ex.cell_id, declaration) if ex.cell_id else None
     terms = design_terms(ex.cell_id, declaration) if ex.cell_id else None
@@ -2155,7 +2570,7 @@ def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None,
     for j in ex.journeys:
         mine = studio if (sj is not None and j.name == sj.name) else None
         vd = void_days(j.days) if void is True else (void or None)
-        checks = audit_journey(j, R, want, ex.signals, mine, bar_times, terms, vd)
+        checks = audit_journey(j, R, want, ex.signals, mine, bar_times, terms, vd, tb)
         if studio_run is None:
             checks.append(Check("studio_parity", "SKIP", "no Studio run given"))
         elif studio is None:
@@ -2170,7 +2585,7 @@ def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None,
         per[j.name] = checks
     risk_gate([c for cs in per.values() for c in cs], reading)
     # the folder's own name only: a full path can carry a number the licence guard reads as a level
-    return {"task": TASK, "folder": ex.folder.name, "cell": ex.cell_id, "studio_run": studio_run,
+    out = {"task": TASK, "folder": ex.folder.name, "cell": ex.cell_id, "studio_run": studio_run,
             "journeys": {k: {"label": next(j.label for j in ex.journeys if j.name == k),
                              "days": len(next(j.days for j in ex.journeys if j.name == k)),
                              "trades": len(next(j.log for j in ex.journeys if j.name == k)),
@@ -2182,6 +2597,9 @@ def audit_export(folder: Path | str, *, studio: Mapping[str, Any] | None = None,
                            "CENT": CENT, "SHRUNK_LINES": list(SHRUNK_LINES)},
             "rules": asdict(R), "intended": asdict(want) if want else None,
             "terms": asdict(terms) if terms else None}
+    if tb is not None:                                     # Q-306d: the audit without a table as before
+        out["state_table"] = {"table_id": tb.table_id, "policy_id": tb.policy_id, "source": tb.source}
+    return out
 
 
 def journey_lines(journeys: Sequence[Journey]) -> list[str]:
@@ -2201,8 +2619,11 @@ def _worst(statuses: Sequence[str]) -> str:
 
 def headline(per: Mapping[str, Sequence[Check]]) -> list[dict[str, Any]]:
     out = []
-    for key, title in CHECKS:
+    table_keys = {k for k, _ in TABLE_CHECKS}
+    for key, title in CHECKS + TABLE_CHECKS:
         got = [(name, c) for name, cs in per.items() for c in cs if c.key == key]
+        if key in table_keys and not got:                  # Q-306d: no table, no row (the headline as before)
+            continue
         out.append({"key": key, "title": title, "status": _worst([c.status for _, c in got]),
                     "journeys": {name: c.status for name, c in got}})
     return out
@@ -2222,7 +2643,7 @@ def render_md(a: Mapping[str, Any]) -> str:
              f"**{n['FAIL']} FAIL, {n['FLAG']} FLAG, {n['PASS']} PASS** (each check's worst over the journeys).", "",
              "Journeys:", "", *[f"- {x}" for x in a.get("journey_lines", [])], "",
              "## Headline", ""]
-    title = dict(CHECKS)
+    title = dict(CHECKS + TABLE_CHECKS)
     for h in a["headline"]:
         each = "; ".join(f"{js[k]['label']}: {next(c for c in js[k]['checks'] if c['key'] == h['key'])['summary']}"
                          for k in h["journeys"] if h["journeys"][k] != "SKIP" or h["status"] == "SKIP")
@@ -2302,7 +2723,8 @@ def write_audit(folder: Path | str, a: Mapping[str, Any], *, replace: bool = Fal
 
 
 __all__ = ["TASK", "MAX_DRY_SESSIONS", "MAX_EVAL_SESSIONS", "MAX_PAYOUT_SESSIONS", "CENT", "EXACT", "LATENCY_MINUTES",
-           "CHECKS", "MECHANICS", "STATUSES", "AuditRefused", "Check", "Rules", "rules", "Intended", "intended_of",
+           "CHECKS", "MECHANICS", "STATUSES", "TABLE_CHECKS", "Table", "load_table", "table_states", "table_rows",
+           "table_match", "table_conduct", "AuditRefused", "Check", "Rules", "rules", "Intended", "intended_of",
            "Journey", "Export", "load_export", "prepare", "mechanics", "combine_state", "exits", "dry_runs", "supply",
            "SHRUNK_LINES", "NEWS_REASONS", "SEAT_CAUSES", "STAND_ASIDES_SUFFIX", "FUNDED_RULE_NAMES", "funded_cap",
            "Terms", "design_terms", "placeable", "Rebuild", "funded_rebuild", "funded_payouts", "Life", "lives",

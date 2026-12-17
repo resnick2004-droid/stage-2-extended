@@ -47,6 +47,11 @@ is that field; one without is a row `conventions.<key>` beside its difference (`
 holds every convention the declared conventions give (`expected_conventions`, computed from them, not from the job)
 against the mirror, a missing or other value a problem.
 
+**Q-306d: an export run under the solved table** (`combined_checkpoint.py --table`; its manifest's
+`checkpoint_table.BLOCK_KEY`): the risk policy is that table, loaded and verified (`checkpoint_table.from_block`), and
+the risk policy's rows name it, not `survey_runner.policy_for` / `survey_runner.paid_node`; the paid-table difference
+is replaced by the table's payout choice, which the exported table does not carry (`TABLE_DIFFERENCES`).
+
 **The check** (`check`): the spec POSTed to the Studio's `/api/validate` (`STUDIO_URL`; that endpoint only), once for
 each `--log` given; any problem fails, and every field is listed with its value and its engine source.
 """
@@ -94,6 +99,15 @@ DIFFERENCES: tuple[tuple[str, str], ...] = (
                   "at the need on its carried R grid, and its room cut is the vendored one"),
     ("crumb_room", "Q-304 #9: a funded account whose room at a close is under one micro at the cost floor is closed "
                    "out of room (`combined_conventions.crumb_class`); the Studio has no such close"),
+)
+
+
+#: Q-306d: under the solved table, these replace `paid_rr` (the registered paid table is not the policy)
+TABLE_DIFFERENCES: tuple[tuple[str, str], ...] = (
+    ("table_payout", "the solved table's per-state payout choice (wait, half, max) is not in the exported policy (no "
+                     "payout node, `state_policy.export_policy`): the engine and the Studio both request at the "
+                     "protocol's payout_frac at every eligible close; the gap is in the export's manifest "
+                     "(`checkpoint_table.payout_finding`)"),
 )
 
 
@@ -215,18 +229,30 @@ def _leaves(node: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return out
 
 
-def build(folder: Path | str, *, log: str = "", declaration: Path | str = DRAFT) -> Mirror:
+def build(folder: Path | str, *, log: str = "", declaration: Path | str = DRAFT, table: Path | str | None = None
+          ) -> Mirror:
     """The mirror spec of the export in `folder` (the module docstring), its fields with their sources, the declared
     differences, and the problems found before any Studio call (a trading leaf off one trade a day, a paid branch
     that is not the registered one, a field that needs the per-R columns the export lacks)."""
     from extended import survey_parts as SP
     from extended import survey_runner as RN
 
+    from extended import checkpoint_table as CT
+
     cell_id = export_cell(folder)
     per_r = carries_per_r(folder)
     design, args, base = design_job(cell_id, declaration)
     draws, path = args["draws"], args["path"]
     proto, sizing, pol = draws["protocol"], draws["sizing"], path["risk_policy"]
+    blk = CT.export_block(folder)                                # Q-306d: the export ran under the solved table
+    tid = None
+    if blk is not None:
+        try:
+            tables, tid, pol = CT.from_block(blk, table)
+        except CT.TableRefused as e:
+            raise MirrorRefused(str(e)) from e
+        tsrc = (f"the state solve's table {tid} (Q-306d: the export ran under --table; checkpoint_table.from_block on "
+                f"{tables.csv.name}, its policies file's sha256 the result manifest's)")
     params = dict(getattr(proto, "params", None) or {})
     rows: list[dict[str, Any]] = []
     spec: dict[str, Any] = {"name": f"mirror {cell_id}", "log": str(log)}
@@ -294,13 +320,15 @@ def build(folder: Path | str, *, log: str = "", declaration: Path | str = DRAFT)
     pdict = pol.as_dict()
     spec["risk_policy"] = pdict                                  # the tree in the spec; its row names it
     rows.append({"field": "risk_policy", "value": f"the engine's policy {pol.id} (the spec file)",
-                 "source": "job path['risk_policy'].as_dict() (survey_runner.policy_for)"})
-    if "payout_timing" in path:
-        timing, tsrc = path["payout_timing"], "job path['payout_timing']"
+                 "source": "job path['risk_policy'].as_dict() (survey_runner.policy_for)" if tid is None
+                 else f"{tsrc}, as_dict()"})
+    if "payout_timing" in path:                                 # m-11: its own name, the table's `tsrc` kept
+        timing, timing_src = path["payout_timing"], "job path['payout_timing']"
     else:
-        timing, tsrc = path_default("payout_timing"), "the vendored simulate_lockstep_path default (payout_timing)"
+        timing, timing_src = (path_default("payout_timing"),
+                              "the vendored simulate_lockstep_path default (payout_timing)")
     rows.append({"field": "payout_timing", "value": timing,
-                 "source": tsrc + "; no Studio field: its replay runs the same vendored default"})
+                 "source": timing_src + "; no Studio field: its replay runs the same vendored default"})
     # one trade per account per day: every trading leaf at max_trades 1
     leaves = _leaves(pdict["root"])
     bad = [str(lf.get("name")) for lf in leaves if lf.get("max_trades") not in (0, 1)]
@@ -312,7 +340,10 @@ def build(folder: Path | str, *, log: str = "", declaration: Path | str = DRAFT)
         problems.append(f"{len(bad)} trading leaves are not one trade a day, e.g. {bad[:3]}")
     # the paid phase: the registered table's paid branch
     root = pdict["root"]
-    if design.get(SP.PAID_KEY) == RN.PAID_TABLE:
+    if tid is not None:                                          # Q-306d: the table's own paid branch
+        rows.append({"field": "risk_policy.paid", "value": "the solved table's paid branch",
+                     "source": f"{tid}'s paid phase ({tsrc}); not survey_runner.paid_node"})
+    elif design.get(SP.PAID_KEY) == RN.PAID_TABLE:
         want_paid = RN.paid_node(float(proto.funded_rr), 1).as_dict()
         rows.append({"field": "risk_policy.paid", "value": "the registered paid branch",
                      "source": f"survey_runner.paid_node(funded_rr, 1) on {RN.POLICY_FILE_REL} ({RN.POLICY_ID}); the "
@@ -324,8 +355,9 @@ def build(folder: Path | str, *, log: str = "", declaration: Path | str = DRAFT)
                      "source": f"the design reads no paid table ({SP.PAID_KEY} {design.get(SP.PAID_KEY)!r}; "
                                "survey_runner.policy_for)"})
     rrs = sorted({float(lf["rr"]) for lf in _leaves(root) if lf.get("rr") is not None})
-    rows.append({"field": "risk_policy.rr", "value": rrs, "source": "the design's per-phase w (S2 archetype, Q-203c; "
-                                                                    "the policy's leaves)"})
+    rows.append({"field": "risk_policy.rr", "value": rrs,
+                 "source": "the design's per-phase w (S2 archetype, Q-203c; the policy's leaves)" if tid is None
+                 else f"the leaves of {tid} ({tsrc})"})
     if not per_r:
         on = [k for k in NEEDS_PER_R if spec.get(k)]
         if on:
@@ -338,7 +370,8 @@ def build(folder: Path | str, *, log: str = "", declaration: Path | str = DRAFT)
     from extended import combined_floor as CFL
 
     problems += convention_problems(Mirror(spec, rows), design_conventions(), m3_text(CFL.m3_spec()))
-    return Mirror(spec, rows, [{"what": a, "why": b} for a, b in DIFFERENCES], problems)
+    diffs = DIFFERENCES if tid is None else tuple(d for d in DIFFERENCES if d[0] != "paid_rr") + TABLE_DIFFERENCES
+    return Mirror(spec, rows, [{"what": a, "why": b} for a, b in diffs], problems)
 
 
 #: Q-305b: the conventions a design's job carries that are Studio fields (the spec's key, the same name)
