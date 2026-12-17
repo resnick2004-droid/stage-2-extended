@@ -980,16 +980,342 @@ def oracles(prob: Problem) -> tuple[list[dict], bool]:
 
 def export(prob: Problem, objs, pid: str, description: str = ""):
     """The tie-broken table through the vendored `export_policy` to the engine's `RiskPolicy` tree. Returns (policy,
-    the projection's bookkeeping, the JSON payload {pid: policy}, its sha256 -- Stage 2 D-501's convention)."""
+    the projection's bookkeeping, the JSON payload {pid: policy}, its sha256 -- Stage 2 D-501's convention).
+
+    Q-306f: with the config's `export.absorbing_no_trade: best_action` (config/state_solve_v1b.yaml) the vendored
+    projection runs through `absorbing_project` (`bound_project`), which replaces each absorbing no-trade band by the
+    DP's best non-skip action there; `info["absorbing"]` then carries its counts. Without the key the export is the
+    vendored one, unchanged to the byte."""
     import hashlib
 
     f, fsol, ff, c, csol, cf = objs
     ex = prob.cfg["export"]
-    pol, info = sp.export_policy(pid, c, cf["visitation"], f, ff["visitation"], float(ex["balance_band"]),
-                                 float(ex["cushion_band"]), description=description, version=int(ex["version"]),
-                                 c_pol0=csol.policy[0], f_pol0=fsol.policy[0])
+    rule = ex.get("absorbing_no_trade")
+    if rule not in ABSORBING_RULES:
+        raise StateSolveRefused(f"export.absorbing_no_trade is one of {ABSORBING_RULES}, got {rule!r}")
+    tally: dict[str, dict] = {}
+    ctx = bound_project(absorbing_project(tally)) if rule == "best_action" else contextlib.nullcontext()
+    with ctx:
+        pol, info = sp.export_policy(pid, c, cf["visitation"], f, ff["visitation"], float(ex["balance_band"]),
+                                     float(ex["cushion_band"]), description=description, version=int(ex["version"]),
+                                     c_pol0=csol.policy[0], f_pol0=fsol.policy[0])
+    if rule is not None:
+        if sorted(tally) != ["combine", "funded", "paid"] and sorted(tally) != ["combine", "funded"]:
+            raise StateSolveRefused(f"the absorbing rule saw the phases {sorted(tally)}, not the export's")
+        info["absorbing"] = tally
     payload = json.dumps({pid: pol.as_dict()}, indent=1).replace("\r\n", "\n")
     return pol, info, payload, hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+# ------------------------------------------------------------------------------------------------ Q-306f's export rule
+# A stationary exported table cannot say "wait, then trade": a no-trade leaf at a state that only a trade, an abandon
+# or a payout can change is absorbing in the walk -- the account holds its seat to the journey's end -- where the
+# solve's own forward pass (day-varying, `sol.policy[t]`) waits a finite time and pays the slot's rent (Q-306e's
+# diagnosis: the funded start band, a no-trade cell by the vendored D-302 rule over a day-0 skip the $5 tie-break
+# chose). The rule (the lead's, E-396's simplify default; the DP unchanged): at every exported no-trade band whose
+# every state is absorbing -- no-trade sessions never take it out of the band, which is all the table reads (a state
+# settling inside its band, the close moving its floor, counts as staying) -- the leaf becomes the DP's best non-skip
+# action by its own day-0 values (the exact argmax over the non-skip actions, the same tie-break among them, abandon
+# exactly where nothing beats it); a band with no legal non-skip action keeps no-trade, counted (the engine's
+# out-of-room close, Q-304 #9, ends such an account only below its crumb room); a band only partly absorbing keeps
+# no-trade, counted, with its absorbing states' visited mass (`absorbing_mass_kept`).
+
+#: the values `export.absorbing_no_trade` may take: absent (the vendored export) or `best_action`
+ABSORBING_RULES = (None, "best_action")
+#: m-22: the lead's ruling the rule runs under (cited in a v1b result's manifest beside the solve's E-422)
+ABSORBING_DECISION = "E-444"
+#: the order the vendored `export_policy` projects its phases in (`state_policy.py` near :1356-1360)
+_PHASES = ("combine", "funded", "paid")
+
+
+@contextlib.contextmanager
+def bound_project(fn: Callable):
+    """The vendored module's `project` bound to `fn` for the block (restored after, whatever happens), so
+    `state_policy.export_policy` runs unchanged with Q-306f's rule; no file is touched (as `bound_cell`)."""
+    old = sp.project
+    sp.project = fn
+    try:
+        yield
+    finally:
+        sp.project = old
+
+
+def _payout_due(dpo) -> np.ndarray:
+    """The states where a payout falls due (the DP offers a payout option at the state's close: `_pp`'s states, or the
+    vendored `pay_mask`); none in a Combine table. Refused for a funded table without payout sets to read."""
+    due = np.zeros(dpo.nS, bool)
+    if hasattr(dpo, "paid"):                                      # a funded table: its payouts
+        pp = getattr(dpo, "_pp", None)
+        masks = getattr(dpo, "pay_mask", None)
+        if pp:
+            for _, mi, *_rest in pp:
+                due[np.asarray(mi, np.intp)] = True
+        elif masks:
+            for m in masks:
+                due |= np.asarray(m, bool)
+        else:
+            raise StateSolveRefused("the funded table carries no payout sets to test a no-trade state against")
+    return due
+
+
+def absorbing_states(dpo, band: np.ndarray | None = None) -> np.ndarray:
+    """Q-306f: each state from which no-trade sessions never leave its exported band -- the states the exported table,
+    which reads only the band, holds at its no-trade leaf for good. The DP's own no-trade transition (`trans[SKIP]`,
+    every rung, win and loss alike) read to its fixed point: a state stays in the set while each of its no-trade
+    landings is alive, in the same band (`band`: each state's band id, -1 outside the projection's mask; None: every
+    state its own band, so only a state the no-trade lands on itself qualifies) and itself in the set, and no payout
+    falls due at it (`_payout_due`). A state whose no trade moves it to another band (a request day clearing, a
+    winning-day count or payout-line band changing) or pays out is not absorbing; one whose no trade only settles it
+    within its band (the close moving its floor inside the band) is. Refused where the DP carries no no-trade action
+    or no no-trade transition: the test would not be exact."""
+    a = _skip_index(dpo)
+    tr = dpo.trans[a] if dpo.trans is not None else None
+    if tr is None:
+        raise StateSolveRefused("the table's no-trade action has no transition to test for absorption")
+    iw, il = np.asarray(tr[0], np.intp), np.asarray(tr[1], np.intp)
+    n = dpo.nS
+    bid = np.arange(n) if band is None else np.asarray(band, np.int64)
+    if bid.shape != (n,):
+        raise StateSolveRefused("one band id per state")
+    # a landing at or past nS is one of the DP's terminal slots (dead, passed, ...: `_DP.DEAD` / `PASS`): never a band
+    m = max(n, int(iw.max(initial=0)) + 1, int(il.max(initial=0)) + 1)
+    alive = np.zeros(m, bool)
+    alive[:n] = np.asarray(dpo.alive, bool)
+    bid_x = np.full(m, -1, np.int64)
+    bid_x[:n] = bid
+    inside = np.ones(n, bool)
+    for t in (iw, il):                                            # every landing alive and in the state's own band
+        inside &= np.all(alive[t] & (bid_x[t] == bid[None, :]), axis=0)
+    cur = np.zeros(m, bool)
+    cur[:n] = alive[:n] & (bid >= 0) & ~_payout_due(dpo) & inside
+    while True:                                                   # the fixed point: landings in the set too
+        nxt = cur.copy()
+        nxt[:n] &= np.all(cur[iw], axis=0) & np.all(cur[il], axis=0)
+        if (nxt == cur).all():
+            return cur[:n]
+        cur = nxt
+
+
+def _skip_index(dpo) -> int:
+    hit = [i for i, x in enumerate(dpo.actions) if tuple(x) == sp.SKIP]
+    if len(hit) != 1:
+        raise StateSolveRefused("the table offers no single no-trade action (SKIP)")
+    return hit[0]
+
+
+def trades_somewhere(dpo, states: np.ndarray) -> np.ndarray:
+    """m-23: [actions, states] -- whether each action trades at some rung at each state by the DP's own bracket (its
+    `traded`: alive, a positive count and legal, at any rung); abandon acts (True), no trade never does. An action
+    that trades at no rung at a state is a no trade under another name there: it ties no trade exactly."""
+    states = np.asarray(states, np.intp)
+    n_r = int(getattr(dpo, "nR", 0) or len(dpo._spec.shares))
+    out = np.zeros((len(dpo.actions), states.size), bool)
+    for a, (r, R) in enumerate(dpo.actions):
+        if (float(r), float(R)) == sp.SKIP:
+            continue
+        if (float(r), float(R)) == sp.ABANDON:
+            out[a] = True
+            continue
+        for k in range(n_r):
+            out[a] |= np.asarray(dpo.bracket(float(r), float(R), k)["traded"], bool)[states]
+    return out
+
+
+def best_non_skip(dpo, states: np.ndarray, traded: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Q-306f: at each of `states`, the DP's best action other than no trade by its own day-0 values
+    (`action_values`), chosen as the vendored day step chooses (`_day_values_ruled`): within `tie_break_tol` of the
+    best the tie key's first (`_tie_key`), abandon exactly where nothing beats it. m-23: an action that trades at no
+    rung at a state (`trades_somewhere`, or `traded` given for these states) is excluded there, as no trade is.
+    Returns (the action index, -1 where no non-skip action is legal and trades; the value matrix [actions, states],
+    -inf where excluded)."""
+    states = np.asarray(states, np.intp)
+    vals = action_values(dpo, states)
+    vals[_skip_index(dpo)] = -np.inf
+    tr = trades_somewhere(dpo, states) if traded is None else np.asarray(traded, bool)
+    if tr.shape != vals.shape:
+        raise StateSolveRefused("one traded flag per action and state")
+    vals = np.where(tr, vals, -np.inf)
+    best = vals.max(axis=0)
+    legal = np.isfinite(best)
+    if dpo.tie_break_tol is None:
+        arg = vals.argmax(axis=0)
+    else:
+        pref = dpo._tie_key()[:, None]
+        tied = np.isfinite(vals) & (vals >= best[None, :] - float(dpo.tie_break_tol) - EPS)
+        least = np.where(tied, pref, np.inf).min(axis=0)
+        arg = np.where(tied & (pref == least[None, :]), vals, -np.inf).argmax(axis=0)
+        ab = dpo.abandon_action
+        if ab is not None:
+            arg = np.where(np.isfinite(vals[ab]) & (vals[ab] >= best - EPS), ab, arg)
+    return np.where(legal, arg, -1).astype(np.int64), vals
+
+
+def _cell_keys(dpo, balance_band: float, cushion_band: float, phases_mask, extra, split_start: bool):
+    """The vendored `project`'s band of every state (its own arithmetic, `state_policy.py` near :1231-1236)."""
+    mask = dpo.alive if phases_mask is None else (dpo.alive & phases_mask)
+    bb = np.floor(dpo.B / balance_band) * balance_band
+    if split_start:
+        bb = np.where((dpo.B > EPS) & (bb == 0.0), sp.START_SPLIT, bb)
+    cb = np.minimum(np.floor(dpo.cushion / cushion_band) * cushion_band, dpo.rules.mll)
+    return mask, bb, cb, [np.asarray(v, float) for _, v in extra]
+
+
+def _band_ids(mask: np.ndarray, bb: np.ndarray, cb: np.ndarray, ex: Sequence[np.ndarray]) -> np.ndarray:
+    """Each state's band (the vendored `project`'s key) as an id, -1 outside the projection's mask."""
+    cols = np.column_stack([bb, cb, *ex])[mask]
+    out = np.full(mask.size, -1, np.int64)
+    if cols.size:
+        out[mask] = np.unique(cols, axis=0, return_inverse=True)[1].reshape(-1)
+    return out
+
+
+#: m-20: the give-up's two references and their parts (each a max and a visited-mass-weighted sum, per phase)
+GIVE_UP_PARTS = ("vs_skip_loss", "vs_skip_gain", "vs_best_loss", "vs_best_gain")
+
+
+def absorbing_project(tally: dict[str, dict]) -> Callable:
+    """Q-306f: the vendored `project` (run first, unchanged), then each no-trade band it returns (`idle`) read against
+    the rule (the section's comment): every state of the band absorbing (`absorbing_states`) -- replaced by the
+    visitation-weighted mode of its states' best non-skip actions (`best_non_skip`, an action trading at no rung
+    excluded, m-23; by state count where the chain never visited the band, as the vendored projection's own day-0
+    fill), its share that mode's; a band with no legal, trading non-skip action anywhere kept (`kept_no_legal`); a band
+    only partly absorbing kept and counted (`mixed`); a band with no absorbing state untouched (`not_absorbing`); the
+    visited mass at the absorbing states of the bands kept (`absorbing_mass_kept`); each no-trade band's class
+    (`classes`, keyed as the projection keys it).
+
+    Beside each replacement (m-20), at each of its states where the exported action is legal and trades: the value it
+    gives up against the DP's day-0 no-trade value (`vs_skip`: no trade's less its) and against the state's own best
+    non-skip action (`vs_best`: that action's less its), each split into its losses (the positive part) and its gains
+    (the negative part, as a positive number) -- each part's largest and its visited-mass-weighted sum, the mean that
+    sum over the replaced states' visited mass (NaN where none was visited); the states where it is not legal
+    (`illegal_states`) or legal but trading at no rung (`no_rung_states`) -- where the walk rescales or stands aside;
+    and, in the Combine, the states where it is worth less than abandon (`worse_than_abandon_states`, their mass). The
+    reference is the DP's day-0 value, which assumes the account acts as the DP would on later days -- a value the
+    stationary table cannot realise; no gate reads these figures. `tally` collects each phase's counts (in the
+    vendored export's order)."""
+    orig = sp.project
+
+    def fn(dpo, vis, balance_band, cushion_band, *, phases_mask=None, extra=(), split_start=False, pol0=None):
+        out, skip_mass, idle = orig(dpo, vis, balance_band, cushion_band, phases_mask=phases_mask, extra=extra,
+                                    split_start=split_start, pol0=pol0)
+        phase = _PHASES[len(tally)]
+        t: dict[str, Any] = {"no_trade_bands": len(idle), "replaced": 0, "kept_no_legal": 0, "mixed": 0,
+                             "not_absorbing": 0, "visited_mass": 0.0, "illegal_states": 0, "no_rung_states": 0,
+                             "worse_than_abandon_states": 0, "worse_than_abandon_mass": 0.0,
+                             "absorbing_mass_kept": 0.0, "replaced_keys": [], "classes": {}}
+        for x in GIVE_UP_PARTS:
+            t[f"{x}_max"], t[f"{x}_wsum"], t[f"{x}_mean_visited"] = float("nan"), 0.0, float("nan")
+        tally[phase] = t
+        if not idle:
+            return out, skip_mass, idle
+        a_skip = _skip_index(dpo)
+        a_ab = dpo.abandon_action
+        mask, bb, cb, ex = _cell_keys(dpo, balance_band, cushion_band, phases_mask, extra, split_start)
+        ab_state = absorbing_states(dpo, _band_ids(mask, bb, cb, ex))
+        seen = mask & (vis.sum(axis=1) > 0)
+        flips = set(getattr(dpo, "flip_actions", ()) or ())
+        idle = set(idle)
+        cands: list[tuple[tuple, np.ndarray]] = []
+        for key in sorted(idle):                              # pass 1: each band's class by absorption
+            cell = mask & (bb == key[0]) & (cb == key[1])
+            for e, v in zip(ex, key[2:]):
+                cell &= e == v
+            states = np.flatnonzero(cell)
+            if not states.size:
+                raise StateSolveRefused(f"the {phase} band {key} holds no state (the projection's arithmetic moved)")
+            ab = ab_state[states]
+            if not ab.any():
+                t["not_absorbing"] += 1
+                t["classes"][key] = "not_absorbing"
+            elif not ab.all():
+                t["mixed"] += 1
+                t["classes"][key] = "mixed"
+                t["absorbing_mass_kept"] += float(vis[states[ab]].sum())
+            else:
+                cands.append((key, states))
+        if not cands:
+            return out, skip_mass, idle
+        union = np.concatenate([st for _, st in cands])       # m-23: the bracket read once over the candidates
+        trd_u = trades_somewhere(dpo, union)
+        parts: dict[str, list] = {x: [] for x in GIVE_UP_PARTS}
+        weights = []
+        off = 0
+        for key, states in cands:                             # pass 2: the replacement and its figures
+            trd = trd_u[:, off:off + states.size]
+            off += states.size
+            arg, vals = best_non_skip(dpo, states, trd)
+            ok = arg >= 0
+            if not ok.any():
+                t["kept_no_legal"] += 1
+                t["classes"][key] = "kept_no_legal"
+                t["absorbing_mass_kept"] += float(vis[states].sum())
+                continue
+            w = vis[states].sum(axis=1)
+            if not (bool(seen[states].any()) and float(w[ok].sum()) > 0.0):
+                w = np.ones(states.size)                      # no visit where a non-skip action is legal: by count
+            tot = np.bincount(arg[ok], weights=w[ok], minlength=len(dpo.actions))
+            a = int(np.argmax(tot))
+            if a == a_skip or not tot[a] > 0.0:
+                raise StateSolveRefused(f"the {phase} band {key}: no non-skip action carries weight")
+            r, R = dpo.actions[a]
+            src = "flip" if a in flips else ("collect" if R == sp.COLLECT_R else "strategy")
+            share = float(tot[a] / tot.sum()) if tot.sum() > 0 else 0.0
+            out[key] = (r, R, share, src)
+            idle.discard(key)
+            t["replaced"] += 1
+            t["classes"][key] = "replaced"
+            t["replaced_keys"].append([float(x) for x in key] + [action_label(dpo, a)])
+            raw = action_values(dpo, states)                  # the DP's own values, no trade and abandon included
+            va = vals[a]
+            leg = np.isfinite(va)
+            t["illegal_states"] += int((~np.isfinite(raw[a])).sum())
+            t["no_rung_states"] += int((np.isfinite(raw[a]) & ~trd[a]).sum())
+            g_skip = (raw[a_skip] - va)[leg]
+            g_best = (vals.max(axis=0) - va)[leg]
+            for x, g in (("vs_skip_loss", g_skip), ("vs_skip_gain", -g_skip), ("vs_best_loss", g_best),
+                         ("vs_best_gain", -g_best)):
+                parts[x].append(np.maximum(g, 0.0))
+            wv = (vis[states].sum(axis=1))[leg]
+            weights.append(wv)
+            if a_ab is not None and a != a_ab:                # m-20: the Combine's states worth less than abandon
+                worse = (np.isfinite(raw[a_ab]) & (raw[a_ab] > va + EPS))[leg]
+                t["worse_than_abandon_states"] += int(worse.sum())
+                t["worse_than_abandon_mass"] += float(wv[worse].sum())
+        if weights:
+            w = np.concatenate(weights)
+            t["visited_mass"] = float(w.sum())
+            for x in GIVE_UP_PARTS:
+                g = np.concatenate(parts[x])
+                if g.size:
+                    t[f"{x}_max"], t[f"{x}_wsum"] = float(g.max()), float((g * w).sum())
+                    t[f"{x}_mean_visited"] = (t[f"{x}_wsum"] / t["visited_mass"] if t["visited_mass"] > 0
+                                              else float("nan"))
+        return out, skip_mass, idle
+
+    return fn
+
+
+def absorbing_columns(info: Mapping[str, Any]) -> dict[str, Any]:
+    """Q-306f: the dp row's columns for the absorbing rule's counts (none without the rule: the row as before) --
+    summed over the phases; m-20's give-up parts (`absorbing_project`): each one's largest over the phases and its
+    mean over the phases' replaced states' visited mass; the Combine's states worse than abandon and their mass."""
+    t = info.get("absorbing")
+    if t is None:
+        return {}
+    ph = list(t.values())
+    out = {f"absorbing_{k}": int(sum(x[k] for x in ph))
+           for k in ("no_trade_bands", "replaced", "kept_no_legal", "mixed", "not_absorbing", "illegal_states",
+                     "no_rung_states", "worse_than_abandon_states")}
+    w = sum(x["visited_mass"] for x in ph)
+    for part in GIVE_UP_PARTS:
+        mx = [x[f"{part}_max"] for x in ph if x[f"{part}_max"] == x[f"{part}_max"]]
+        out[f"absorbing_{part}_max"] = max(mx) if mx else float("nan")
+        out[f"absorbing_{part}_mean_visited"] = (sum(x[f"{part}_wsum"] for x in ph) / w if w > 0 else float("nan"))
+    out["absorbing_worse_than_abandon_mass"] = float(sum(x["worse_than_abandon_mass"] for x in ph))
+    out["absorbing_mass_kept"] = float(sum(x["absorbing_mass_kept"] for x in ph))
+    out["absorbing_by_phase"] = json.dumps({k: {kk: vv for kk, vv in v.items() if kk not in ("replaced_keys", "classes")}
+                                            for k, v in t.items()}, sort_keys=True)
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ convergence checks
@@ -1266,4 +1592,5 @@ __all__ = ["Overrides", "NEUTRAL", "Cost", "RungSpec", "vendored_rungs", "lotter
            "combine_menu", "funded_menu", "Problem", "problem", "neutral_problem", "run_cell", "bound_cell", "solve_rent",
            "oracles", "export", "action_values", "readout", "policy_view", "map_states", "policy_agreement",
            "purchases_per", "fixed_problem", "comparisons", "spec_from_inputs", "RoomCapViolation", "StateSolveRefused",
-           "config"]
+           "config", "ABSORBING_RULES", "ABSORBING_DECISION", "bound_project", "absorbing_states", "trades_somewhere",
+           "GIVE_UP_PARTS", "best_non_skip", "absorbing_project", "absorbing_columns"]

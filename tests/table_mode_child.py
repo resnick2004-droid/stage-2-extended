@@ -33,6 +33,7 @@ import sys
 import traceback
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 for _p in (str(ROOT), str(ROOT / "tests"), str(ROOT / "identity")):
@@ -407,7 +408,91 @@ def section_walker() -> dict:
             "mode": {"sentinel": mode.sentinel, "r_max": mode.r_max}}
 
 
-def section_checkpoint() -> dict:
+def v1b_table():
+    """Q-306f: a table exported under config/state_solve_v1b.yaml's rule -- a tiny solve (`state_solve.run_cell`, the
+    synthetic rungs and menus of `tests/state_solve_synthetic.py`'s `tiny_problem`, sixty sessions, a $3,000 funded
+    cap, rent 5: at a $1,000 cap the fresh Combine abandons and nothing trades) exported with
+    `export.absorbing_no_trade: best_action` -- its rule's counts, and the class the rule gave the no-trade band an
+    engine state falls in (`classify`: the vendored projection's key arithmetic, `state_policy.project` near :1231-1236
+    and `export_policy`'s extras near :1342-1347; "trades" for a band the export trades in). No randomness."""
+    from extended import state_solve as SS
+    from propedge.campaign.payout_method import rules_for_method
+
+    cfg = SS.config(ROOT / "config" / "state_solve_v1b.yaml")
+    cfg["horizon_days"] = 60
+    cfg["funded"]["balance_cap"] = 3000.0
+    cfg["combine_menu"]["risks"] = [500, 1500, 3000]
+    cfg["combine_menu"]["rrs"] = [1.0, 2.0, 3.0]
+    cfg["funded_menu"]["risks"] = [250, 2000]
+    cfg["funded_menu"]["rrs"] = [1.0, 3.0]
+    cfg["float32"] = False
+    c = SS.Cost(1.37, 1.87)
+    ladder = ((0.0, 20), (1500.0, 30), (2000.0, 50))
+    av = (((1.0, 0.8), (1.5, 0.75), (2.0, 0.7), (2.5, 0.65), (3.0, 0.6)),
+          ((1.0, 0.9), (1.5, 0.8), (2.0, 0.75), (2.5, 0.6), (3.0, 0.5)))
+    spec = SS.RungSpec(stop_ticks=(61, 147), shares=(0.4, 0.6), tick_value=0.5, combine_cap=50, funded_caps=ladder,
+                       rrs=(1.0, 1.5, 2.0, 2.5, 3.0), combine_costs=(c, c),
+                       funded_costs=tuple((c, SS.Cost(c.target_side * 0.5, c.stop_side * 0.5)) for _ in ladder),
+                       availability=av)
+    prob = SS.problem(cfg, rules_for_method("aeropay"), spec)
+    objs = SS.run_cell(prob, 5.0, tie_break=True)
+    pol, info, _, _ = SS.export(prob, objs, CT_TID)
+    tally = info["absorbing"]
+    f = objs[0]
+    ex = cfg["export"]
+    bal, cush, ver = float(ex["balance_band"]), float(ex["cushion_band"]), int(ex["version"])
+
+    def classify(st: dict) -> str:
+        from propedge.campaign import state_policy as sp
+
+        ph, B, C = st["phase"], float(st["balance"]), float(st["cushion"])
+        bb = math.floor(B / bal) * bal
+        if ph == "funded" and ver >= 9 and B > 1e-9 and bb == 0.0:
+            bb = sp.START_SPLIT
+        key = [float(bb), float(min(math.floor(C / cush) * cush, f.rules.mll))]
+        if ph != "combine" and ver >= 7:
+            key += [float(st["request_day"]), float(min(int(st["win_days"]), f.nW - 1))]
+            if ph == "paid":
+                key.append(float(sp.line_gap_band(np.array([float(st["line_gap"])]))[0]))
+        return tally[ph]["classes"].get(tuple(key), "trades")
+
+    cfg0 = {**cfg, "export": {k: v for k, v in ex.items() if k != "absorbing_no_trade"}}
+    vendored, _, _, _ = SS.export(dataclasses.replace(prob, cfg=cfg0), objs, CT_TID)   # the control: no rule
+    return pol, tally, classify, vendored
+
+
+CT_TID = "state_solve_a14_off_set1"
+
+
+def section_checkpoint_v1b() -> dict:
+    """Q-306f: the checkpoint's own path (as `section_checkpoint`) under a table exported by the v1b rule
+    (`v1b_table`): no account held to the journey's end at a no-trade leaf (`table_idle`) except at a band the rule
+    kept for want of a legal action (`kept_no_legal`, the rule's one counted exception; each held account's band
+    classed and returned), the five-account cap held (`zombies`), every trade matched; and the control, the same
+    table exported without the rule, holds at least one account to the end at a band the rule replaces (not
+    vacuous)."""
+    pol, tally, classify, vendored = v1b_table()
+    ctl = section_checkpoint(vendored)                         # the control: the same table exported without the rule
+    ctl_held = [dict(h, cls=classify(h["state"])) for x in ctl.get("table_match", {}).values()
+                for h in x.get("idle", {}).get("held", [])]
+    got = section_checkpoint(pol)
+    got["control_held"] = [{"account": h["account"], "sessions": h["sessions"], "class": h["cls"]} for h in ctl_held]
+    if not any(h["cls"] == "replaced" for h in ctl_held):
+        got["problems"].append(f"the control (no rule) holds no account at a band the rule replaces: {ctl_held} "
+                               "(the check is vacuous)")
+    got["absorbing"] = {k: {x: v[x] for x in ("no_trade_bands", "replaced", "kept_no_legal", "mixed",
+                                               "not_absorbing")} for k, v in tally.items()}
+    for jn, x in got.get("table_match", {}).items():
+        for h in x.get("idle", {}).get("held", []):          # each account held to the end at a no-trade leaf
+            h["class"] = classify(h["state"])
+            if h["class"] != "kept_no_legal":                  # the rule's one counted exception (no legal action)
+                got["problems"].append(f"{jn}: {h['account']} held to the end at a no-trade leaf of a band classed "
+                                       f"{h['class']} under the v1b rule ({h['sessions']} sessions)")
+    got["ok"] = not got["problems"]
+    return got
+
+
+def section_checkpoint(table: Any = None) -> dict:
     """m-8: the table on the checkpoint's own path, end to end, before any heavy run -- the checkpoint's runner
     (`checkpoint_table.table_runner_class`: `CombinedRunner` with Q-304's conventions, M3 and the regime scale, A14 off)
     on the toy world (`survey_reading_child`'s synthetic bars), the toy table installed on the toy design through a
@@ -435,7 +520,7 @@ def section_checkpoint() -> dict:
     probs: list[str] = []
     out: dict = {}
     tid = CT.table_id("off", 1)
-    pol = dataclasses.replace(toy_table(), id=tid)
+    pol = dataclasses.replace(toy_table() if table is None else table, id=tid)
     w = RDC.world()
     sp = RDC._W["sp"]
     d = RDC.RW.with_slot(sp, RDC.toy(sp, ny_am=False), "london.0", S1=float(sp.dim("london.0.S1").hi))
@@ -482,10 +567,23 @@ def section_checkpoint() -> dict:
                                                   "by_leaf_kind")}, "examples": c["examples"][:3]}
             if c["counts"]["differ"] or c["counts"]["unknown_state"] or c["status"] == "FAIL":
                 probs.append(f"{jn}: table_match {c['status']}: {c['summary']} {c['examples'][:3]}")
+            ci = next((x for x in jj["checks"] if x["key"] == "table_idle"), None)   # Q-306e: the non-trades too
+            if ci is None or ci["status"] == "FAIL":
+                probs.append(f"{jn}: table_idle {None if ci is None else ci['status']}: "
+                             f"{None if ci is None else (ci['summary'], ci['examples'][:3])}")
+            if ci is not None:                                 # B-2: recorded whatever its status
+                tm[jn]["idle"] = {"status": ci["status"], **{k: ci["counts"][k] for k in (
+                    "held_at_abandon_leaf", "dry_at_trading_leaf", "dry_untraded", "held_to_end_at_no_trade",
+                    "abandons_inferred", "untraded_funded", "untraded_by_leaf", "by_reason")},
+                    "held": ci["detail"].get("held", []), "dry": ci["detail"].get("dry", [])}
+            cz = next(x for x in jj["checks"] if x["key"] == "zombies")             # the live accounts within the cap
+            if cz["counts"]["sessions_over_cap"]:
+                probs.append(f"{jn}: zombies {cz['summary']}")
+            tm[jn]["live_max"], tm[jn]["cap"] = cz["counts"]["live_max"], cz["counts"]["cap"]
         out["table_match"] = tm
         if not tm or not sum(int(x["trades"] or 0) for x in tm.values()):
             probs.append("no trade audited (vacuous)")
-        for kind in ("dollar", "room_sized", "collect"):              # every leaf kind on the path, not vacuous
+        for kind in (("dollar", "room_sized", "collect") if table is None else ()):   # every kind, not vacuous
             if not any((x.get("by_leaf_kind") or {}).get(kind) for x in tm.values()):
                 probs.append(f"no {kind} trade on the checkpoint path (vacuous)")
         if TB.TABLE_KEY not in prep.args:
@@ -493,7 +591,8 @@ def section_checkpoint() -> dict:
     return {"ok": not probs, "problems": probs[:20], **out}
 
 
-SECTIONS = {"noop": section_noop, "walker": section_walker, "checkpoint": section_checkpoint}
+SECTIONS = {"noop": section_noop, "walker": section_walker, "checkpoint": section_checkpoint,
+            "checkpoint_v1b": section_checkpoint_v1b}
 
 
 def main(argv: list[str]) -> int:

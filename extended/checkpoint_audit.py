@@ -173,7 +173,7 @@ SHRUNK_LINES = (0.5, 0.25)
 NEWS_REASONS = ("m3",)
 #: Q-305: an idle slot-session's causes, in the order they are tried
 SEAT_CAUSES = ("traded", "out_of_room", "dead", "zombie", "seat_wait", "no_signal", "news", "rotation",
-               "purchase_wait", "not_yet_used")
+               "purchase_wait", "not_yet_used", "no_trade_leaf", "idle_at_trading_leaf", "idle_at_abandon_leaf")
 #: micros a mini (rules.yaml's units: "1 mini = 10 micros"), parsed from the ledger's text, never typed
 _MICROS_RE = re.compile(r"1 mini = (\d+) micros")
 
@@ -213,6 +213,8 @@ MECHANICS = CHECKS[:10]
 TABLE_CHECKS: tuple[tuple[str, str], ...] = (
     ("table_match", "the solved table: each trade's risk and R its leaf's at the account's state"),
     ("table_conduct", "the solved table's conduct flags beside the trades that hit them"),
+    ("table_idle", "the solved table: each session an account did not trade against its leaf there (abandons "
+                   "inferred from the table, not observed)"),
 )
 
 
@@ -895,8 +897,11 @@ def supply(t: pd.DataFrame, days: Sequence[str], signals: pd.DataFrame | None, s
     runs = dry_runs(days, traded)
     sig_days = (signals.groupby("date").size().to_dict() if signals is not None else {})
     long_ = [(i, n) for i, n in runs if n > MAX_DRY_SESSIONS]
+    # Q-306e (A): the design's signals inside a run as a rate a session, never a count -- a count of four or more
+    # digits can reach the licence guard's level band (as `rotation`'s shares, below)
     listing = [{"first": days[i], "last": days[i + n - 1], "sessions": n,
-                "signals": int(sum(sig_days.get(d, 0) for d in days[i:i + n]))} for i, n in long_]
+                "signals_per_session": round(sum(sig_days.get(d, 0) for d in days[i:i + n]) / n, 2)}
+               for i, n in long_]
     top = runs[0] if runs else (0, 0)
     # the share of days with a signal and with a trade, by calendar month and session
     sess = _session_of(t, signals)
@@ -921,8 +926,8 @@ def supply(t: pd.DataFrame, days: Sequence[str], signals: pd.DataFrame | None, s
         longest = "every session has a trade"
     summ = f"{longest}; {len(long_)} runs longer than {MAX_DRY_SESSIONS} sessions"
     if listing:
-        summ += ": " + "; ".join(f"{x['first']} to {x['last']} ({x['sessions']} sessions, {x['signals']} signals)"
-                                 for x in listing)
+        summ += ": " + "; ".join(f"{x['first']} to {x['last']} ({x['sessions']} sessions, "
+                                 f"{x['signals_per_session']:.2f} signals a session)" for x in listing)
     counts = {"sessions": len(days), "sessions_traded": int(sum(d in traded for d in days)),
               "longest_dry_run": int(top[1]), "runs_over_line": len(long_), "line": MAX_DRY_SESSIONS,
               "unmatched_trades": int((sess == "unmatched").sum())}
@@ -1426,6 +1431,9 @@ class Rebuild:
     state: dict[int, tuple] = field(default_factory=dict)
     #: Q-306d: log row -> the session's P&L before the trade (a collect trade's need: the winning day's minimum less it)
     day_before: dict[int, float] = field(default_factory=dict)
+    #: Q-306e: (account, session) -> the account at that session's start, every session the rebuild walks (the
+    #: `state` tuple's form): the sessions it did not trade too (`table_idle`)
+    sessions: dict[tuple[str, int], tuple] = field(default_factory=dict)
     mismatches: list[str] = field(default_factory=list)
     checked: int = 0
 
@@ -1476,6 +1484,7 @@ def funded_rebuild(t: pd.DataFrame, days: Sequence[str], R: Rules, terms: Terms 
             rq_today = rq_next
             day_pnl = 0.0
             open_ = (B, F, wd, since, paid, bool(rq_today), d, (pays[0]["session"] + 1) if pays else d0)
+            out.sessions[(a, d)] = open_
             stopped = False
             for r in by.get(d, ()):
                 if stopped:
@@ -1582,6 +1591,7 @@ class Life:
     status: str                 # passed / failed / out_of_room / died / open
     traded: frozenset[int]
     rooms: tuple[tuple[int, float], ...] = ()   # an evaluation's room at each trade's close
+    leaf: str = ""              # Q-306e/f B-2: an UNTRADED account's leaf kind at its state (`table_lives`)
 
 
 def lives(t: pd.DataFrame, days: Sequence[str], R: Rules, fr: Rebuild | None = None,
@@ -1590,7 +1600,8 @@ def lives(t: pd.DataFrame, days: Sequence[str], R: Rules, fr: Rebuild | None = N
     (`offered`, the vendored `TierSizedDraw.out_of_room`, D-318) ends out of room at that close; an open account (an
     evaluation neither passed nor failed nor out of room, a funded account that did not die) lives to the journey's
     end -- one that never trades again and never ends keeps its seat. Q-305b: the out-of-room line at the next session's
-    regime scale (`scale_at`); a funded account the rebuild closed out of room (#9) ends then."""
+    regime scale (`scale_at`); a funded account the rebuild closed out of room (#9) ends then. Q-306e: under a solved
+    table the log alone cannot show an abandon or a funded account that never trades -- `table_lives` adds both."""
     pos = {d: i for i, d in enumerate(days)}
     n = len(days)
     st, accts = combine_state(t, R)
@@ -1642,6 +1653,90 @@ def _room_at(L: Life, s: int) -> float | None:
         else:
             break
     return got
+
+
+#: Q-306e: `Life.status` of an evaluation whose leaf at its last close abandons -- an abandon INFERRED from the table
+#: (the engine writes no row for it, D-334; the audit does not observe it) -- and of a pass's funded account with no
+#: log row (its life rebuilt from the pass, `table_lives`; its leaf kind in `Life.leaf`)
+ABANDONED = "abandon_inferred"
+UNTRADED = "untraded"
+#: B-2: the leaf kinds that trade (`_leaf_kind`)
+TRADING_KINDS = ("dollar", "room_sized", "collect")
+
+
+def _leaf_kind(dec: Any, sentinel: float) -> str:
+    """Q-306e: a decision's kind -- abandon, no trade (max_trades 0), or a trade (room-sized, collect, dollar)."""
+    if dec.abandon:
+        return "abandon"
+    if dec.max_trades == 0:
+        return "no_trade"
+    if dec.source == "collect":
+        return "collect"
+    return "room_sized" if abs(float(dec.risk) - float(sentinel)) <= EXACT else "dollar"
+
+
+def _fresh(phase: str, request_day: int = 0) -> dict[str, Any]:
+    """Q-306e: an account's state before its first trade (the vendored `account_state` of a fresh account: balance 0,
+    the cushion the full drawdown, no winning day)."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.risk_policy import MLL, NO_LINE
+
+    return {"phase": phase, "balance": 0.0, "cushion": float(MLL), "cushion_frac": 1.0, "days_in_state": 0,
+            "win_days": 0, "line_gap": NO_LINE, "request_day": int(request_day)}
+
+
+def _close_states(t: pd.DataFrame, R: Rules) -> dict[str, list[tuple[int, dict[str, Any]]]]:
+    """Q-306e: each evaluation's state after each of its trades' closes, as the next session's start reads it (the
+    vendored `account_state`, the dollars to the cent): the balance after, the cushion to the close's trailing floor
+    (`combine_state`'s `room_close`). Per account, (log row, state) in entry order."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.risk_policy import MLL, NO_LINE
+
+    cs, _ = combine_state(t, R)
+    out: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for r in t[t["kind"] == "combine"].itertuples():
+        if int(r.row) not in cs.index:
+            continue
+        x = cs.loc[int(r.row)]
+        bal, cush = round(float(x["cum_after"]) + 0.0, 2), round(float(x["room_close"]) + 0.0, 2)
+        out.setdefault(r.acct, []).append((int(r.row), {"phase": "combine", "balance": bal, "cushion": cush,
+                                                         "cushion_frac": cush / MLL, "days_in_state": 0,
+                                                         "win_days": 0, "line_gap": NO_LINE, "request_day": 0}))
+    return out
+
+
+def table_lives(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rules, tb: "Table") -> list[Life]:
+    """Q-306e: the lives under a solved table, two things the log alone cannot show -- both INFERRED from the table,
+    not observed (the engine writes no row for either; B-2). (1) An evaluation whose leaf at its last close's state is
+    abandon: the engine's rule is to end it at that close and free its seat (D-334, the vendored `lockstep.py` near
+    :1870-1899), so it is taken to end there (`ABANDONED`, "abandon inferred"); the log cannot tell an abandon the
+    engine left undone from one it did, unless the account trades again (`table_idle`). (2) A pass's funded account
+    with no log row: the engine opens it at the pass and it holds its seat (the purchase gate counts it, `lockstep.py`
+    near :2128) -- each pass no logged funded account starts after (matched in order) gets a life from the next session
+    to the journey's end (`UNTRADED`), its leaf kind at its state (`Life.leaf`): an account at a trading leaf that never
+    trades is what `table_idle` FAILs. Without a table the lives are `lives`' unchanged."""
+    n = len(days)
+    closes = _close_states(t, R)
+    out: list[Life] = []
+    for L in lv:
+        if L.kind == "combine" and L.status == "open" and closes.get(L.acct):
+            if tb.policy.decide(dict(closes[L.acct][-1][1])).abandon:
+                L = dataclasses.replace(L, status=ABANDONED, end=L.last)
+        out.append(L)
+    passes = sorted(L.last for L in out if L.kind == "combine" and L.status == "passed")
+    for L in sorted((x for x in out if x.kind == "funded"), key=lambda x: x.start):
+        before = [p for p in passes if p < L.start]
+        if before:
+            passes.remove(before[0])
+    kind = _leaf_kind(tb.policy.decide(_fresh("funded")), tb.sentinel)
+    for k, p in enumerate(passes):
+        if p + 1 <= n - 1:
+            out.append(Life(f"funded-untraded-{k}", "funded", p + 1, n, p, n - 1, UNTRADED, frozenset(), leaf=kind))
+    return out
 
 
 def offered_rpc(t: pd.DataFrame, R: Rules, signals: pd.DataFrame | None) -> float:
@@ -1794,6 +1889,9 @@ def seat_table(t: pd.DataFrame, lv: Sequence[Life], days: Sequence[str], R: Rule
                 row[s] = "not_yet_used" if s < first_use else "purchase_wait"
             elif s in L.traded:
                 row[s] = "traded"
+            elif L.status == UNTRADED:                       # B-2: an untraded account by its leaf's actual kind
+                row[s] = ("no_trade_leaf" if L.leaf == "no_trade" else
+                          "idle_at_abandon_leaf" if L.leaf == "abandon" else "idle_at_trading_leaf")
             elif _room_class(L, s, floor_rpc, med, offered, _sc(scale_at, s)):
                 row[s] = str(_room_class(L, s, floor_rpc, med, offered, _sc(scale_at, s)))
             elif L.kind == "funded" and s < L.first:
@@ -1823,8 +1921,9 @@ def _runs(row: Sequence[str], what: str) -> list[tuple[int, int]]:
 
 
 def idle_seats(sx: Seats, days: Sequence[str]) -> Check:
-    """Every slot-session by cause, per seat and in all. FLAG on zombie or dead seats, or a seat empty after its account
-    left it for more than `MAX_DRY_SESSIONS` sessions in a row."""
+    """Every slot-session by cause, per seat and in all. FLAG on zombie or dead seats, on a seat an untraded account
+    held at a trading or abandon leaf (B-2: `table_idle` FAILs such an account), or a seat empty after its account left
+    it for more than `MAX_DRY_SESSIONS` sessions in a row."""
     tot = {c: 0 for c in SEAT_CAUSES}
     per = []
     long_ = []
@@ -1837,7 +1936,7 @@ def idle_seats(sx: Seats, days: Sequence[str]) -> Check:
             if m > MAX_DRY_SESSIONS:
                 long_.append(f"seat {k + 1}: empty {m} sessions, {days[i]} to {days[i + m - 1]}")
     allc = sum(tot.values())
-    zs = tot["zombie"] + tot["dead"] + tot["out_of_room"]
+    zs = tot["zombie"] + tot["dead"] + tot["out_of_room"] + tot["idle_at_trading_leaf"] + tot["idle_at_abandon_leaf"]
     status = "FLAG" if zs or long_ or sx.overflow else "PASS"
     shown = ", ".join(f"{x.replace('_', ' ')} {tot[x]}" for x in SEAT_CAUSES if tot[x])
     summ = (f"the slot-sessions of {len(sx.causes)} seats by cause: {shown}; {len(long_)} empty runs past "
@@ -2189,7 +2288,10 @@ def load_table(ex: "Export", csv: Path | str | None = None) -> Table | None:
     except CT.TableRefused as e:
         raise AuditRefused(str(e)) from e
     flags = tuple((f["regime"], f["text"]) for f in CT.conduct_flags(t, tid))
-    cfg = CT._config()
+    try:
+        cfg = CT._config(t)                                # m-22: the config the table's solve ran
+    except CT.TableRefused as e:
+        raise AuditRefused(str(e)) from e
     return Table(tid, str(pol.id), pol, flags, float(cfg["room_sized_sentinel"]), t.csv.name,
                  max(float(r) for r in cfg["funded_menu"]["rrs"]), tuple(CT.table_rs(pol)),
                  solve_costs(t.csv, t.manifest, int(blk["dial"]), cfg))
@@ -2237,6 +2339,8 @@ def solve_costs(csv: Path, manifest: Mapping[str, Any], dial: int, cfg: Mapping[
 
     want = str((manifest.get("parameters") or {}).get("inputs_sha256") or "")
     path = Path(csv).parent / Path(str(cfg["inputs"]["file"])).name
+    if not path.is_file():                              # Q-306f: a table solved into its own folder (hash checked)
+        path = ROOT / str(cfg["inputs"]["file"])
     if not want or not path.is_file():
         raise AuditRefused(f"REFUSED (Q-306d, B-1): the solve's input file {path.name} or its hash is missing")
     got = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
@@ -2295,13 +2399,24 @@ def table_states(t: pd.DataFrame, R: Rules, fr: Rebuild) -> dict[int, dict[str, 
         out[row] = {"phase": "combine", "balance": bal, "cushion": cush, "cushion_frac": cush / MLL,
                     "days_in_state": pos[r.date] - first[r.acct], "win_days": 0, "line_gap": NO_LINE,
                     "request_day": 0}
-    for row, (B, F, wd, since, paid, rq, d, since_d) in fr.state.items():
-        bal, cush = round(float(B) + 0.0, 2), round(float(B) - float(F) + 0.0, 2)
-        out[int(row)] = {"phase": "paid" if paid else "funded", "balance": bal, "cushion": cush,
-                         "cushion_frac": cush / MLL, "days_in_state": max(0, int(d) - int(since_d)),
-                         "win_days": int(wd), "line_gap": round(float(since) + 0.0, 2) if paid else NO_LINE,
-                         "request_day": int(bool(rq))}
+    for row, tup in fr.state.items():
+        out[int(row)] = funded_state(tup)
     return out
+
+
+def funded_state(tup: tuple) -> dict[str, Any]:
+    """A funded account at a session's start as a risk policy reads it, from the rebuild's tuple (`Rebuild.state`,
+    `Rebuild.sessions`): the vendored `account_state`, the dollars to the cent."""
+    from extended import use_vendored_stage2
+
+    use_vendored_stage2()
+    from propedge.campaign.risk_policy import MLL, NO_LINE
+
+    B, F, wd, since, paid, rq, d, since_d = tup
+    bal, cush = round(float(B) + 0.0, 2), round(float(B) - float(F) + 0.0, 2)
+    return {"phase": "paid" if paid else "funded", "balance": bal, "cushion": cush, "cushion_frac": cush / MLL,
+            "days_in_state": max(0, int(d) - int(since_d)), "win_days": int(wd),
+            "line_gap": round(float(since) + 0.0, 2) if paid else NO_LINE, "request_day": int(bool(rq))}
 
 
 def _leaf_name(dec: Any) -> str:
@@ -2506,6 +2621,132 @@ def table_conduct(t: pd.DataFrame, tb: Table | None, states: Mapping[int, Mappin
                  ex[:MAX_EXAMPLES * 2], {"flags": [{"regime": g, "text": x} for g, x in tb.flags]})
 
 
+def table_idle(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rules, tb: Table | None, fr: Rebuild,
+               signals: pd.DataFrame | None = None, stand_asides: pd.DataFrame | None = None,
+               replayed_m3: Sequence[str] = ()) -> Check:
+    """Q-306e: every session an account held its seat and did not trade, against the table's leaf at its state there
+    (an evaluation's after its last close before the session, fresh before its first; a funded account's from the
+    rebuild, `Rebuild.sessions`; a pass's account with no log row, fresh). A no-trade leaf (the table's skip) explains
+    the session; at a trading leaf the reason is read -- no signal that date, the account's news stand-aside (M3), or
+    rotation (the signals went to other accounts or none suited it; the room-sized leaf's stand-aside, m-5, among
+    them). B-2: rotation is not verified for an account the router never saw, so the audit does not take it on trust:
+    an account -- logged or not -- that goes more than `MAX_DRY_SESSIONS` sessions in a row at a trading leaf, on
+    dates the design had signals (every date without a signal table) and not its news stand-aside, without a trade,
+    FAILs (`dry_at_trading_leaf`). FAIL too on an abandon leaf at a session the account still held its seat -- the log
+    shows it trading after a close whose leaf abandons, contradicting the abandon the audit infers there (abandons are
+    inferred from the table, never observed: the engine writes no row for one, D-334). FLAG on accounts held to the
+    journey's end at a no-trade leaf (its state cannot change without a trade, so the seat never frees), and on
+    sessions whose state is not rebuilt."""
+    if tb is None:
+        return Check("table_idle", "SKIP", "the export ran under no solved table")
+    n = len(days)
+    pos = {d: i for i, d in enumerate(days)}
+    closes = _close_states(t, R)
+    row_pos = {int(r): pos.get(d, -1) for r, d in zip(t["row"], t["date"])}
+    sig_dates = set(signals["date"]) if signals is not None else None
+    if stand_asides is not None:
+        sa = stand_asides[stand_asides["reason"].isin(NEWS_REASONS)]
+        news_days = set(zip(sa["date"].astype(str), sa["account"].astype(str)))
+    else:
+        news_days = {tuple(x.split(" ", 1)) for x in replayed_m3}
+    memo: dict[tuple, str] = {}
+
+    def kind(st: Mapping[str, Any]) -> str:
+        key = tuple(sorted((k, v) for k, v in st.items() if k != "day"))
+        if key not in memo:
+            memo[key] = _leaf_kind(tb.policy.decide(dict(st)), tb.sentinel)
+        return memo[key]
+
+    def state_at(L: Life, s: int) -> dict[str, Any] | None:
+        if L.status == UNTRADED:
+            return _fresh("funded")
+        if L.kind == "combine":
+            prev = [st for r, st in closes.get(L.acct, ()) if row_pos.get(r, n) < s]
+            return prev[-1] if prev else _fresh("combine")
+        tup = fr.sessions.get((L.acct, s)) if fr.status == "ok" else None
+        if tup is not None:
+            return funded_state(tup)
+        return _fresh("funded") if s < L.first else None
+
+    by: dict[str, int] = {}
+    bad: list[str] = []
+    dry: list[tuple[str, int, int, str]] = []                 # (account, first session, length, its leaf kind)
+    held: list[tuple[str, int]] = []
+    unrebuilt = 0
+    for L in lv:
+        run, run_at, run_kind = 0, -1, ""
+
+        def close_run() -> None:
+            if run > MAX_DRY_SESSIONS:
+                dry.append((L.acct, run_at, run, run_kind))
+
+        for s in range(L.start, L.end + 1):
+            if s in L.traded:
+                close_run()
+                run = 0
+                continue
+            st = state_at(L, s)
+            if st is None:
+                unrebuilt += 1
+                continue
+            k = kind(st)
+            if k == "abandon":
+                bad.append(f"{days[s]} {L.acct}: its leaf at its state is abandon, yet it holds its seat ("
+                           + ("a pass's funded account with no log row" if L.status == UNTRADED else
+                              "the log shows it trading after") + "): the abandon inferred from the table is "
+                           "contradicted")
+                why = "held_at_abandon_leaf"
+            elif k == "no_trade":
+                why = "no_trade_leaf"
+            elif sig_dates is not None and days[s] not in sig_dates:
+                why = "no_signal"
+            elif (days[s], L.acct) in news_days:
+                why = "news"
+            elif L.status == UNTRADED:                       # B-2: the router replay never saw it: no rotation
+                why = "untraded_at_trading_leaf"
+            else:
+                why = "rotation"
+            by[why] = by.get(why, 0) + 1
+            if k in TRADING_KINDS and why in ("rotation", "untraded_at_trading_leaf"):   # B-2: a signal date, no trade
+                if run == 0:
+                    run_at, run_kind = s, k
+                run += 1
+        close_run()
+        if L.end == n - 1 and L.status in ("open", UNTRADED):
+            st = state_at(L, n - 1)
+            if st is not None and kind(st) == "no_trade":
+                held.append((L.acct, n - 1 - max(L.last, L.start - 1), st))
+    status = "FAIL" if bad or dry else ("FLAG" if held or unrebuilt else "PASS")
+    tot = sum(by.values())
+    untraded = [L for L in lv if L.status == UNTRADED]
+    summ = (f"{tot} slot-sessions an account held its seat without trading, read against {tb.table_id}'s leaf at its "
+            "state: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(by.items())) or "none")
+            + f"; {len(dry)} runs of more than {MAX_DRY_SESSIONS} signal sessions at a trading leaf without a trade; "
+            f"{len(bad)} sessions held at an abandon leaf; {len(held)} accounts held their seats to the journey's "
+            f"end at a no-trade leaf ({sum(h for _, h, _ in held)} slot-sessions after their last trade or opening: a "
+            "no-trade state no session can change); "
+            f"{sum(1 for L in lv if L.status == ABANDONED)} abandons inferred from the table (not observed); "
+            f"{len(untraded)} funded accounts with no log row"
+            + (f"; {unrebuilt} sessions with no rebuilt state" if unrebuilt else ""))
+    ex = (bad[:MAX_EXAMPLES]
+          + [f"{a}: {m} signal sessions in a row at a {k} leaf without a trade, from {days[i]}" for a, i, m, k in
+             dry[:MAX_EXAMPLES]]
+          + [f"{a}: held at a no-trade leaf for its last {h} sessions" for a, h, _ in held[:MAX_EXAMPLES]])
+    return Check("table_idle", status, summ,
+                 {"slot_sessions": tot, "by_reason": dict(sorted(by.items())), "held_at_abandon_leaf": len(bad),
+                  "dry_at_trading_leaf": len(dry),
+                  "dry_untraded": sum(1 for a, *_ in dry if a.startswith("funded-untraded-")),
+                  "held_to_end_at_no_trade": len(held), "held_sessions": int(sum(h for _, h, _ in held)),
+                  "unrebuilt": unrebuilt,
+                  "abandons_inferred": sum(1 for L in lv if L.status == ABANDONED),
+                  "untraded_funded": len(untraded),
+                  "untraded_by_leaf": {k: sum(1 for L in untraded if L.leaf == k)
+                                       for k in sorted({L.leaf for L in untraded})}},
+                 ex, {"table_id": tb.table_id,
+                      "held": [{"account": a, "sessions": h, "state": dict(st)} for a, h, st in held],
+                      "dry": [{"account": a, "from": days[i], "sessions": m, "leaf": k} for a, i, m, k in dry]})
+
+
 def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataFrame | None,
                   studio: Mapping[str, Any] | None, bar_times: np.ndarray | None = None, terms: Terms | None = None,
                   void: Mapping[str, Mapping[str, str]] | None = None, table: "Table | None" = None) -> list[Check]:
@@ -2523,6 +2764,8 @@ def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataF
                                    [funded_cap(R, b) if pd.notna(b) else R.funded_cap_micros for b in bal])
     offered = offered_rpc(t, R, signals)
     lv = lives(t, j.days, R, fr, offered, scale_at)
+    if table is not None:                                  # Q-306e: the table's abandons and untraded funded accounts
+        lv = table_lives(lv, t, j.days, R, table)
     seats = terms.seats if terms is not None else _shared_cap()
     med = median_rpc(t, R, signals)
     rot = rotation(t, R, signals, want, j.days, scales)
@@ -2538,7 +2781,9 @@ def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataF
     if table is not None:                                  # Q-306d: an export run under the solved table
         states = table_states(t, R, fr)
         out += [table_match(t, R, table, states, fr.day_before, None if terms is None else terms.room_capped),
-                table_conduct(t, table, states)]
+                table_conduct(t, table, states),
+                table_idle(lv, t, j.days, R, table, fr, signals, j.stand_asides,
+                           rot.detail.get("m3_stand_asides") or ())]
     return out
 
 
@@ -2724,7 +2969,9 @@ def write_audit(folder: Path | str, a: Mapping[str, Any], *, replace: bool = Fal
 
 __all__ = ["TASK", "MAX_DRY_SESSIONS", "MAX_EVAL_SESSIONS", "MAX_PAYOUT_SESSIONS", "CENT", "EXACT", "LATENCY_MINUTES",
            "CHECKS", "MECHANICS", "STATUSES", "TABLE_CHECKS", "Table", "load_table", "table_states", "table_rows",
-           "table_match", "table_conduct", "AuditRefused", "Check", "Rules", "rules", "Intended", "intended_of",
+           "table_match", "table_conduct", "table_idle", "table_lives", "funded_state", "ABANDONED", "UNTRADED",
+           "TRADING_KINDS",
+           "AuditRefused", "Check", "Rules", "rules", "Intended", "intended_of",
            "Journey", "Export", "load_export", "prepare", "mechanics", "combine_state", "exits", "dry_runs", "supply",
            "SHRUNK_LINES", "NEWS_REASONS", "SEAT_CAUSES", "STAND_ASIDES_SUFFIX", "FUNDED_RULE_NAMES", "funded_cap",
            "Terms", "design_terms", "placeable", "Rebuild", "funded_rebuild", "funded_payouts", "Life", "lives",
