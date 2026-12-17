@@ -119,6 +119,36 @@ def test_five_choice_readout_export_and_comparisons():
     assert r["close_it_abandons"] > 0.0 == r["table_abandons"]
 
 
+def test_the_absorbing_no_trade_rule_replaces_only_absorbing_bands():
+    """Q-306f (`state_solve.absorbing_project`): on a toy table the absorbing no-trade band becomes the best non-skip
+    action under the vendored tie-break ($250 1R within $5 of $500 2R; without a tolerance $500 2R), its give-up the
+    no-trade value less its; a band whose no trade leaves it and a band where a payout falls due stay no-trade
+    untouched; an absorbing band with no legal action stays no-trade, counted; a band whose no trade settles one state
+    onto another inside it is absorbing (the walk never leaves it) and replaced; a band one of whose states leaves it
+    is kept, counted (mixed), its absorbing states' visited mass counted. On a tiny solve: without the key the export is the vendored one to the byte, the vendored `project`
+    restored after; with it only no-trade bands change, every one replaced held only absorbing states, and the
+    no-trade leaves are the bands left (`tests/state_solve_synthetic.py absorbing`)."""
+    r = section("absorbing")
+    assert r["problems"] == []
+    assert r["tol_5.0"]["leaf"] == [250.0, 1.0] and r["tol_None"]["leaf"] == [500.0, 2.0]
+    for k in ("tol_5.0", "tol_None"):
+        assert {x: r[k][x] for x in ("replaced", "kept_no_legal", "not_absorbing")} == {
+            "replaced": 1, "kept_no_legal": 1, "not_absorbing": 2}
+    assert r["mixed"] == {"replaced": 0, "mixed": 1, "kept_no_legal": 1, "not_absorbing": 1, "absorbing_mass_kept": 6.0}
+    assert r["replaced"] > 0 and r["fresh_funded"]["rule"][1] != 0
+
+
+def test_the_v1b_config_is_v1_with_the_rule_and_the_off_tables_only():
+    """Q-306f: config/state_solve_v1b.yaml is config/state_solve_v1.yaml with exactly two settings changed --
+    `export.absorbing_no_trade: best_action` and `a14: ["off"]` -- and v1 carries no rule key."""
+    v1 = yaml.safe_load((ROOT / "config" / "state_solve_v1.yaml").read_text(encoding="utf-8"))
+    v1b = yaml.safe_load((ROOT / "config" / "state_solve_v1b.yaml").read_text(encoding="utf-8"))
+    assert "absorbing_no_trade" not in v1["export"]
+    assert v1b["export"] == {**v1["export"], "absorbing_no_trade": "best_action"} and v1b["a14"] == ["off"]
+    assert {k: v for k, v in v1b.items() if k not in ("export", "a14")} == {
+        k: v for k, v in v1.items() if k not in ("export", "a14")}
+
+
 def test_convergence_checks_policy_agreement():
     """E-427's convergence checks' measure: a table against itself agrees on all its visited mass (both phases, the
     payout choice too); the $25-grid table maps every visited $50 state exactly; a different rent disagrees (control);
@@ -559,6 +589,8 @@ def test_run_script_end_to_end_on_a_tiny_config(tmp_path):
     assert len(dp) >= 4 and set(dp["table"]) >= {"a14_off_set1", "a14_off_set2", "a14_elected_set1", "a14_elected_set2"}
     man = json.loads((out / "state_solve.csv.manifest.json").read_text(encoding="utf-8"))
     assert man["parameters"]["policies_sha256"] == SI.sha256_file(out / "state_solve_policies.json")
+    # Q-306f: without the export rule the dp rows and the manifest carry nothing of it
+    assert not [c for c in df.columns if c.startswith("absorbing_")] and "absorbing" not in man["parameters"]
     # a second run into the same folder is refused before solving, and nothing written is touched
     names = ("state_solve.csv", "state_solve.csv.manifest.json", "state_solve_policies.json")
     before = {n: (out / n).read_bytes() for n in names}
@@ -571,6 +603,46 @@ def test_run_script_end_to_end_on_a_tiny_config(tmp_path):
     for n in names[:2]:
         (aside / n).rename(out / n)
     assert {n: (out / n).read_bytes() for n in names} == before
+
+
+def test_run_script_under_the_v1b_rule_writes_the_off_tables_into_their_own_folder(tmp_path):
+    """Q-306f: `--config <v1b-like> --results-dir <dir>` on the tiny configuration with v1b's two changes (the export
+    rule, A14 off only): it refuses nothing it should not, writes the result and the policies file into that folder
+    only (the default results folder untouched), the two A14=off tables only, each dp row carrying the rule's counts
+    (`absorbing_*`), the manifest naming the config, the rule and the counts per table; a second run into the folder
+    is refused."""
+    f = synthetic_input(tmp_path)
+    write_manifest(f)
+    cfgp = tiny_run_config(tmp_path, f, SI.sha256_file(f))
+    cfg = yaml.safe_load(cfgp.read_text(encoding="utf-8"))
+    cfg["export"]["absorbing_no_trade"] = "best_action"
+    cfg["a14"] = ["off"]
+    cfgp.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    out = tmp_path / "v1b"
+    out.mkdir()
+    before = sorted(x.name for x in (ROOT / "results").iterdir())
+    p = run_script(["--config", str(cfgp), "--results-dir", str(out), "--no-comparisons"])
+    assert p.returncode == 0, p.stderr[-3000:]
+    assert sorted(x.name for x in out.iterdir()) == ["state_solve.csv", "state_solve.csv.manifest.json",
+                                                     "state_solve_policies.json"]
+    assert sorted(x.name for x in (ROOT / "results").iterdir()) == before
+    df = pd.read_csv(out / "state_solve.csv", low_memory=False)
+    dp = df[df["section"] == "dp"]
+    main = {"a14_off_set1", "a14_off_set2"}                     # the tiny cap may add its fallback re-solve (the note's 3)
+    assert main <= set(dp["table"]) <= main | {f"{x}_cap_fallback" for x in main}
+    for c in ("absorbing_no_trade_bands", "absorbing_replaced", "absorbing_kept_no_legal", "absorbing_mixed",
+              "absorbing_give_up_max", "absorbing_give_up_mean_visited", "absorbing_mass_kept"):
+        assert c in dp.columns and dp[c].notna().all() or c.startswith("absorbing_give_up"), c
+    assert (dp["absorbing_replaced"] >= 0).all() and (dp["no_trade_bands"] == dp["absorbing_no_trade_bands"]
+                                                     - dp["absorbing_replaced"]).all()
+    man = json.loads((out / "state_solve.csv.manifest.json").read_text(encoding="utf-8"))["parameters"]
+    assert man["absorbing_no_trade"] == "best_action" and man["config"] == str(cfgp)
+    assert sorted(man["absorbing"]) == sorted(dp["policy_id"]) and {f"state_solve_{x}" for x in main} <= set(
+        man["absorbing"])
+    assert man["policies_sha256"] == SI.sha256_file(out / "state_solve_policies.json")
+    assert sorted(json.loads((out / "state_solve_policies.json").read_text(encoding="utf-8"))) == sorted(man["tables"])
+    p = run_script(["--config", str(cfgp), "--results-dir", str(out), "--no-comparisons"], timeout=120)
+    assert p.returncode != 0 and "REFUSED" in (p.stdout + p.stderr)
 
 
 def test_run_script_convergence_checks_on_a_tiny_config(tmp_path):

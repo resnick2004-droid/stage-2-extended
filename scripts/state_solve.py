@@ -5,6 +5,14 @@ lambda*. HEAVY: Stage 2's full state space. **Run by the lead only, under `run.l
 
     python scripts/run_clean.py <name> -- python scripts/state_solve.py --probe      # C0: one exact cell, A14 off, setting 1
     python scripts/run_clean.py <name> -- python scripts/state_solve.py              # C: the four tables
+    python scripts/run_clean.py <name> -- python scripts/state_solve.py --config config/state_solve_v1b.yaml \
+        --results-dir results/state_solve_v1b                                        # Q-306f: the two A14=off tables
+
+Q-306f: `config/state_solve_v1b.yaml` (v1 with `export.absorbing_no_trade: best_action` and `a14: ["off"]`) exports
+each absorbing no-trade band as the DP's best non-skip action (`state_solve.absorbing_project`); its dp rows carry the
+rule's counts (`absorbing_*`: the bands replaced, kept for want of a legal action, only partly absorbing, the value
+given up against the day-0 no-trade value -- its largest and its visited-mass-weighted mean) and the manifest names
+the config it ran, the rule and the counts per table. Without the key every output is as before.
 
 **Refusals, before anything is solved:** an input file whose sha256 differs from the config's `inputs.sha256` (a
 blank one included); a manifest that fails verification or whose span reaches 2024-01-02; any input not meeting
@@ -139,7 +147,18 @@ def cap_visitation(f, ff) -> float:
     return float(vis[f.B >= f.cap - SS.EPS].sum() / tot) if tot > 0 else 0.0
 
 
-def solve_table(cfg: dict, prob, *, comparisons: bool) -> tuple[list[dict], dict, str]:
+def config_rel(path: str | Path) -> str:
+    """The config's path as the manifest names it: relative to the repository where it lies inside it (the default
+    `config/state_solve_v1.yaml` exactly as before), else as given."""
+    p = Path(path).resolve()
+    try:
+        return p.relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def solve_table(cfg: dict, prob, *, comparisons: bool, config_name: str = SS.CONFIG_REL
+                ) -> tuple[list[dict], dict, str]:
     rows: list[dict] = []
     orows, ok = SS.oracles(prob)
     rows += [{**r, "table": prob.name} for r in orows]
@@ -151,7 +170,7 @@ def solve_table(cfg: dict, prob, *, comparisons: bool) -> tuple[list[dict], dict
     cash, days, rate = SS.dp.cycle_rate(prob.rules, ff, cf)
     pid = f"state_solve_{prob.name}"
     pol, info, payload, sha = SS.export(prob, objs, pid, description=f"Q-306 state solve {prob.name} at lambda* "
-                                                                     f"{lam:.6f} (config/state_solve_v1.yaml)")
+                                                                     f"{lam:.6f} ({config_name})")
     cv = cap_visitation(f, ff)
     cc = cfg["comparisons"]
     dp_row = {**SS.dp.row_of("dp", 0.0, lam, "dp", prob.rules, fsol, ff, csol, cf), "table": prob.name,
@@ -161,7 +180,8 @@ def solve_table(cfg: dict, prob, *, comparisons: bool) -> tuple[list[dict], dict
               "xfa_payouts_half": ff.get("payouts_half"), "xfa_payouts_max": ff.get("payouts_max"),
               "funded_balance_cap": float(f.cap), "cap_visitation": cv, "policy_id": pid, "policy_sha256": sha,
               "no_trade_bands": len(info["idle_bands"]), "conduct_flags": "; ".join(pol.conduct_flags()),
-              **SS.purchases_per(days, int(cc["sessions_window"]), int(cc["accounts"]))}
+              **SS.purchases_per(days, int(cc["sessions_window"]), int(cc["accounts"])),
+              **SS.absorbing_columns(info)}                     # Q-306f: none without the export rule
     rows += [{"section": "rent_round", "table": prob.name, **r} for r in rounds]
     rows += [{**r, "table": prob.name} for r in SS.readout(prob, objs)]
     del objs, f, fsol, c, csol
@@ -269,18 +289,19 @@ def main(argv: list[str] | None = None) -> int:
     from extended.results import RESULTS_DIR
 
     refuse_existing(Path(a.results_dir) if a.results_dir else RESULTS_DIR, RESULT, (f"{RESULT}_policies.json",))
+    cname = config_rel(a.config)
     rows, pols, shas = [], {}, {}
     for a14 in cfg["a14"]:
         for setting in cfg["dial_settings"]:
             prob = table_problem(cfg, path, str(a14), int(setting))
-            r, pol, sha = solve_table(cfg, prob, comparisons=not a.no_comparisons)
+            r, pol, sha = solve_table(cfg, prob, comparisons=not a.no_comparisons, config_name=cname)
             rows += r
             pols.update(pol)
             dp_row = r[-1]
             if dp_row["cap_visitation"] >= float(cfg["funded"]["cap_visitation_line"]):
                 fb = replace(prob, funded_kw={**prob.funded_kw, "balance_cap": float(cfg["funded"]["balance_cap_fallback"])},
                                 name=prob.name + "_cap_fallback")
-                r2, pol2, _ = solve_table(cfg, fb, comparisons=False)
+                r2, pol2, _ = solve_table(cfg, fb, comparisons=False, config_name=cname)
                 rows += r2
                 pols.update(pol2)
     payload = json.dumps(pols, indent=1).replace("\r\n", "\n")
@@ -290,11 +311,18 @@ def main(argv: list[str] | None = None) -> int:
 
     sha = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     out_dir = Path(a.results_dir) if a.results_dir else RESULTS_DIR
+    params = {"task": TASK, "decision": "E-422", "config": cname,
+              "config_sha256": SI.sha256_file(a.config), "inputs_sha256": cfg["inputs"]["sha256"],
+              "policies_json": f"{config_rel(out_dir)}/{RESULT}_policies.json", "policies_sha256": sha,
+              "tables": [p for p in pols]}
+    rule = (cfg.get("export") or {}).get("absorbing_no_trade")
+    if rule is not None:                                        # Q-306f: the export rule and its counts per table
+        params["absorbing_no_trade"] = str(rule)
+        params["absorbing"] = {str(r["policy_id"]): {k[len("absorbing_"):]: r[k] for k in r
+                                                     if k.startswith("absorbing_") and k != "absorbing_by_phase"}
+                               for r in rows if r.get("section") == "dp"}
     write_result(pd.DataFrame(rows), RESULT, script=SCRIPT, seed=None, require_seed=False, results_dir=a.results_dir,
-                 parameters={"task": TASK, "decision": "E-422", "config": SS.CONFIG_REL,
-                             "config_sha256": SI.sha256_file(a.config), "inputs_sha256": cfg["inputs"]["sha256"],
-                             "policies_json": f"results/{RESULT}_policies.json", "policies_sha256": sha,
-                             "tables": [p for p in pols]},
+                 parameters=params,
                  description="Q-306 C: the state solve's four tables (A14 x the dial), each by Stage 2's rent fixed "
                              "point and its tie-broken export; oracles, rent rounds, dp rows, the five-choice readout "
                              "and the model's comparison rows; no outcome read")

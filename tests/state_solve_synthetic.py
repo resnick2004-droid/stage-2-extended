@@ -870,9 +870,179 @@ def section_builder() -> dict:
     return {"problems": probs, **out}
 
 
+class ToyDP:
+    """Q-306f's toy table: four funded-like states, one a band each (balance 0, 250, 500, 750 at the full cushion), the
+    chain's every visit a no trade, so the vendored projection exports all four bands as no-trade. State 0's no trade
+    lands on itself (absorbing); state 1's on state 0 (a request day clearing: not absorbing); state 2 holds a payout
+    option (a payout falls due: not absorbing); state 3 is absorbing with no legal trade. Day-0 values per action
+    (no trade, $250 1R, $500 2R) are planted; the tie-break the vendored D-325 one."""
+
+    def __init__(self, tol: float | None = 5.0):
+        self.nS = 4
+        self.alive = np.ones(4, bool)
+        self.B = np.array([0.0, 300.0, 600.0, 900.0])
+        self.cushion = np.full(4, 2000.0)
+        self.rules = RULES
+        self.actions = [sp.SKIP, (250.0, 1.0), (500.0, 2.0)]
+        self.trans = [(np.array([[0, 0, 2, 3]], np.int32), np.array([[0, 0, 2, 3]], np.int32), np.ones((1, 4))),
+                      None, None]
+        self.paid = np.zeros(4, bool)
+        self._pp = [("max", np.array([2], np.intp))]
+        self.stay = None
+        self.allowed = np.array([[1, 1, 1, 1], [1, 1, 1, 0], [1, 1, 1, 0]], bool)
+        self._vals = np.array([[10.0, 10.0, 10.0, 10.0], [8.0, 9.0, 9.0, 0.0], [9.5, 7.0, 7.0, 0.0]])
+        self._ext0, self._daily0 = np.zeros(7), 0.0
+        self.tie_break_tol = tol
+        self.tie_prefer = "small_risk"
+        self.abandon_action = None
+        self.flip_action, self.flip_actions = None, frozenset()
+
+    def _action_value(self, a, ext, ext_stay, daily):
+        return self._vals[a].copy()
+
+    def _tie_key(self):
+        return sp._DP._tie_key(self)
+
+    def is_room_sized(self, r):
+        return False
+
+
+def section_absorbing() -> dict:
+    """Q-306f: the export rule (`state_solve.absorbing_project`). On `ToyDP`: the absorbing no-trade band becomes the
+    best non-skip action under the tie-break (the $250 1R within $5 of the $500 2R's value; without a tolerance the
+    $500 2R), its give-up the no-trade value less its; the band whose no trade leaves it (a request day) and the band a
+    payout falls due at stay no-trade untouched; the absorbing band with no legal action stays no-trade, counted. On
+    the tiny solve: without the key the export is the vendored `export_policy`'s to the byte (and the vendored
+    `project` is restored after a rule run); with it every band replaced held only absorbing states and now trades or
+    abandons, every band left no-trade is not wholly absorbing or has no legal action, and every other cell is the
+    vendored export's."""
+    probs, out = [], {}
+    vis = np.array([[5.0, 0.0, 0.0], [3.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    keys = [(0.0, 2000.0), (250.0, 2000.0), (500.0, 2000.0), (750.0, 2000.0)]
+    for tol, want in ((5.0, (250.0, 1.0)), (None, (500.0, 2.0))):
+        tally: dict = {}
+        o0, _, idle0 = sp.project(ToyDP(tol), vis, 250.0, 250.0)
+        o, _, idle = SS.absorbing_project(tally)(ToyDP(tol), vis, 250.0, 250.0)
+        if set(idle0) != set(keys):
+            probs.append(f"tol {tol}: the toy's bands are not all no-trade under the vendored projection: {idle0}")
+        if keys[0] in idle or tuple(o[keys[0]][:2]) != want or o[keys[0]][3] != "strategy":
+            probs.append(f"tol {tol}: the absorbing band became {o.get(keys[0])} (idle {keys[0] in idle}), want {want}")
+        for k in keys[1:]:
+            if k not in idle or o[k] != o0[k]:
+                probs.append(f"tol {tol}: the band {k} changed ({o0[k]} -> {o[k]}, idle {k in idle})")
+        t = tally["combine"]                                  # the toy's one projection: the first phase's slot
+        got = {x: t[x] for x in ("replaced", "kept_no_legal", "not_absorbing", "mixed")}
+        if got != {"replaced": 1, "kept_no_legal": 1, "not_absorbing": 2, "mixed": 0}:
+            probs.append(f"tol {tol}: counts {got}")
+        give = 10.0 - (8.0 if tol else 9.5)
+        if abs(t["give_up_max"] - give) > 1e-12 or abs(t["give_up_mean_visited"] - give) > 1e-12:
+            probs.append(f"tol {tol}: give-up {t['give_up_max']}, {t['give_up_mean_visited']}, want {give}")
+        out[f"tol_{tol}"] = {"leaf": list(o[keys[0]][:2]), **got}
+    # a band of two states whose no trade settles one onto the other (the close moving a floor inside the band): the
+    # walk never leaves the band, so it is absorbing and replaced
+    vis2 = np.array([[5.0, 0.0, 0.0], [3.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    d = ToyDP()
+    d.B = np.array([0.0, 100.0, 600.0, 900.0])            # states 0 and 1 share the band at 0; 1's no trade lands on 0
+    tally = {}
+    o, _, idle = SS.absorbing_project(tally)(d, vis2, 250.0, 250.0)
+    if (0.0, 2000.0) in idle or tally["combine"]["replaced"] != 1 or tally["combine"]["mixed"] != 0:
+        probs.append(f"a band settling within itself: idle {sorted(idle)}, counts {tally['combine']}")
+    # a band of two states, one absorbing and one whose no trade leaves the band (onto state 2, a payout due): mixed,
+    # kept no-trade, its absorbing state's visited mass counted
+    d = ToyDP()
+    d.B = np.array([0.0, 100.0, 600.0, 900.0])
+    d.trans[0] = (np.array([[0, 2, 2, 3]], np.int32), np.array([[0, 2, 2, 3]], np.int32), np.ones((1, 4)))
+    tally = {}
+    o, _, idle = SS.absorbing_project(tally)(d, vis2, 250.0, 250.0)
+    t = tally["combine"]
+    if (0.0, 2000.0) not in idle or t["mixed"] != 1 or t["classes"].get((0.0, 2000.0)) != "mixed" \
+            or abs(t["absorbing_mass_kept"] - (5.0 + 1.0)) > 1e-12:   # state 0's and state 3's (kept, no legal)
+        probs.append(f"a half-absorbing band: idle {sorted(idle)}, counts {t}")
+    out["mixed"] = {k: t[k] for k in ("replaced", "mixed", "kept_no_legal", "not_absorbing", "absorbing_mass_kept")}
+    # the tiny solve: the key absent is the vendored export to the byte; present, the rule's invariants
+    prob = tiny_problem(T=8, cap=1000.0)
+    objs = SS.run_cell(prob, 5.0, tie_break=True)
+    f, fsol, ff, c, csol, cf = objs
+    ex = prob.cfg["export"]
+    if "absorbing_no_trade" in ex:
+        probs.append("the v1 config carries the rule's key")
+    vpol, vinfo = sp.export_policy("state_solve_tiny", c, cf["visitation"], f, ff["visitation"],
+                                   float(ex["balance_band"]), float(ex["cushion_band"]), version=int(ex["version"]),
+                                   c_pol0=csol.policy[0], f_pol0=fsol.policy[0])
+    vpay = json.dumps({"state_solve_tiny": vpol.as_dict()}, indent=1).replace("\r\n", "\n")
+    _, info0, pay0, _ = SS.export(prob, objs, "state_solve_tiny")
+    if pay0 != vpay or "absorbing" in info0:
+        probs.append("without the key the export differs from the vendored one")
+    orig = sp.project
+    prob_b = copy.deepcopy(prob)
+    prob_b.cfg["export"]["absorbing_no_trade"] = "best_action"
+    pol_b, info_b, pay_b, _ = SS.export(prob_b, objs, "state_solve_tiny")
+    if sp.project is not orig:
+        probs.append("the vendored project was not restored")
+    _, info1, pay1, _ = SS.export(prob, objs, "state_solve_tiny")
+    if pay1 != vpay:
+        probs.append("an export after a rule run differs from the vendored one")
+    tally = info_b["absorbing"]
+    cells0 = {(c_[0], *c_[1:3], *c_[6].values()): c_[3:6] for c_ in vinfo["cells"]}
+    cells1 = {(c_[0], *c_[1:3], *c_[6].values()): c_[3:6] for c_ in info_b["cells"]}
+    if set(cells0) != set(cells1):
+        probs.append("the rule changed the bands' set")
+    idle0, idle1 = set(vinfo["idle_bands"]), set(info_b["idle_bands"])
+    changed = {k for k in cells0 if cells0[k] != cells1[k]}
+    replaced = idle0 - idle1
+    if idle1 - idle0:
+        probs.append(f"the rule made {len(idle1 - idle0)} bands no-trade")
+    n_rep = sum(t["replaced"] for t in tally.values())
+    if n_rep != len(replaced):
+        probs.append(f"{n_rep} replacements counted, {len(replaced)} bands left the no-trade set")
+    for ph, dpo, vis_, mask in (("combine", c, cf["visitation"], None), ("funded", f, ff["visitation"], ~f.paid),
+                                ("paid", f, ff["visitation"], f.paid)):
+        ab = SS.absorbing_states(dpo)
+        for key in tally[ph]["replaced_keys"]:
+            label = key[-1]
+            if label == "skip":
+                probs.append(f"{ph} {key}: replaced by no trade")
+        out[f"{ph}_counts"] = {k: tally[ph][k] for k in ("no_trade_bands", "replaced", "kept_no_legal", "mixed",
+                                                          "not_absorbing")}
+        out[f"{ph}_absorbing_states"] = int(ab.sum())
+    if not changed <= replaced:                          # a replaced band may keep its placeholder's numbers
+        probs.append(f"{len(changed - replaced)} cells changed outside the replaced bands")
+
+    def no_trade_leaves(pol) -> int:
+        return sum(1 for ph in ("combine", "funded", "paid") if getattr(pol.root, ph, None) is not None
+                   for lf, _ in pol.root.__dict__[ph].leaves(frozenset({ph})) if lf.max_trades == 0 and not lf.abandon)
+
+    if (no_trade_leaves(vpol), no_trade_leaves(pol_b)) != (len(idle0), len(idle1)):
+        probs.append(f"no-trade leaves {no_trade_leaves(vpol)}, {no_trade_leaves(pol_b)} against the bands "
+                     f"{len(idle0)}, {len(idle1)}")
+    fresh = {"phase": "funded", "balance": 0.0, "cushion": float(f.rules.mll), "cushion_frac": 1.0, "days_in_state": 0,
+             "win_days": 0, "line_gap": 0.0, "request_day": 0}
+    from propedge.campaign.risk_policy import NO_LINE
+    fresh["line_gap"] = NO_LINE
+    dv, db = vpol.decide(fresh), pol_b.decide(fresh)
+    fkey = (0.0, float(f.rules.mll), 0.0, 0.0)                # the funded start's band (request day 0, no winning day)
+    out["fresh_funded"] = {"vendored": [dv.regime.split(" / ")[-1], dv.max_trades],
+                           "rule": [db.regime.split(" / ")[-1], db.max_trades],
+                           "class": tally["funded"]["classes"].get(fkey, "trades")}
+    if out["fresh_funded"]["class"] == "replaced" and db.max_trades == 0:
+        probs.append("the fresh funded band, replaced, is still a no-trade leaf under the rule")
+    if dv.max_trades != 0 and out["fresh_funded"]["class"] != "trades":
+        probs.append(f"the fresh funded band trades in the vendored export yet is classed {out['fresh_funded']}")
+    for ph in tally:                                           # every no-trade band classed once, by its counts
+        cl = list(tally[ph]["classes"].values())
+        if len(cl) != tally[ph]["no_trade_bands"] or any(cl.count(k) != tally[ph][k] for k in (
+                "replaced", "kept_no_legal", "mixed", "not_absorbing")):
+            probs.append(f"{ph}: the classes do not add up to the counts")
+    out["replaced"] = n_rep
+    out["columns"] = SS.absorbing_columns(info_b)
+    if not np.isfinite(out["columns"]["absorbing_give_up_max"]) and n_rep:
+        probs.append("a replacement without a give-up")
+    return {"problems": probs, **out}
+
+
 SECTIONS = {"twin": section_twin, "ev": section_ev, "room": section_room, "allowance": section_allowance,
             "payout": section_payout, "oracle": section_oracle, "readout": section_readout, "agree": section_agree,
-            "scale": section_scale, "builder": section_builder}
+            "scale": section_scale, "builder": section_builder, "absorbing": section_absorbing}
 
 if __name__ == "__main__":
     try:

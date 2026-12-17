@@ -270,7 +270,8 @@ def _config() -> dict:
 
 def table_costs(t: "Tables", dial: int) -> Any:
     """Q-306d fix round (B-1): the solve's cost a micro (`three_way_baseline.TableCosts`) for the dial setting, from
-    the input file the solve read (`inputs.file`'s name, beside the table's CSV): its manifest passes
+    the input file the solve read (`inputs.file`'s name, beside the table's CSV, else -- Q-306f, a table solved into
+    its own folder -- the registered file at `inputs.file`): its manifest passes
     `extended.results.verify_result`, its line-ending-free sha256 is the solve's manifest's `inputs_sha256` (read,
     never typed), its span lies in the search years (`state_solve_inputs.load_inputs`), and its costs are the solve's
     own (`state_solve.spec_from_inputs`: the target side the file's cents, the stop side plus the fills profile's stop
@@ -282,6 +283,8 @@ def table_costs(t: "Tables", dial: int) -> Any:
     cfg = _config()
     want = str((t.manifest.get("parameters") or {}).get("inputs_sha256") or "")
     path = t.csv.parent / Path(str(cfg["inputs"]["file"])).name
+    if not path.is_file():                              # Q-306f: a table solved into its own folder reads the
+        path = ROOT / str(cfg["inputs"]["file"])        # registered input file in place (its hash checked below)
     if not want:
         raise TableRefused(f"REFUSED ({TASK}, B-1): the state solve's manifest names no inputs_sha256")
     if not path.is_file():

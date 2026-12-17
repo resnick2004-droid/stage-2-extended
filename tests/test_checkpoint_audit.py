@@ -60,6 +60,7 @@ both phases, #8's notes in the log), each change with a planted defect:
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import math
@@ -634,11 +635,29 @@ def test_a_planted_six_session_dry_run_flags(tmp_path):
     assert s["status"] == "FLAG" and s["counts"]["longest_dry_run"] == 6 and s["counts"]["runs_over_line"] == 1
     (run,) = s["detail"]["runs_over_line"]
     assert (run["first"], run["last"], run["sessions"]) == (info["days"][10], info["days"][15], 6)
-    assert run["signals"] == 12                               # the design's signals inside the run: two a session
+    assert run["signals_per_session"] == 2.0 and "signals" not in run     # two a session (Q-306e (A): a rate)
     assert not [k for k, v in c.items() if v["status"] == "FAIL"]
     five = tmp_path / "five"
     toy(five, dry=(10, 5))
     assert _checks(CA.audit_export(five))["supply"]["status"] == "PASS"
+
+
+def test_a_dry_run_with_a_large_signal_count_never_reaches_the_level_band():
+    """Q-306e (A): a planted run of seven sessions with 2,000 signals each -- a count of 14,000, inside the licence
+    guard's level band and on its grid (the control) -- is reported as signals a session, so the supply check's
+    detail and summary carry no number the guard reads as a level."""
+    days = [f"2021-03-{d:02d}" for d in range(1, 15)]
+    dry = days[3:10]
+    sig = pd.DataFrame({"date": [d for d in dry for _ in range(2000)], "session": "ny_am",
+                        "alert_ct": [f"{d}T09:45:00-05:00" for d in dry for _ in range(2000)]})
+    t = pd.DataFrame({"date": [d for d in days if d not in dry],
+                      "signal_time": [pd.Timestamp(f"{d}T09:45:00-05:00") for d in days if d not in dry]})
+    c = CA.supply(t, days, sig)
+    (run,) = c.detail["runs_over_line"]
+    assert run["sessions"] == 7 and run["signals_per_session"] == 2000.0
+    text = json.dumps(dataclasses.asdict(c))
+    assert CA.price_findings(text) == [], CA.price_findings(text)
+    assert CA.price_findings(json.dumps({"signals": 7 * 2000}))       # the old form's count: the guard bites on it
 
 
 def test_the_written_audit_holds_no_price_and_the_guard_bites(tmp_path):
