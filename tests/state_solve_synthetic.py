@@ -1082,9 +1082,93 @@ def section_absorbing() -> dict:
     return {"problems": probs, **out}
 
 
+def section_close() -> dict:
+    """E-448 (v1c, `export.kept_no_legal: close`). On `ToyDP` projected as the funded phase: the absorbing band with no
+    legal action (state 3) becomes the abandon cell (negative risk), leaves the no-trade set and is counted `closed`
+    (its mass no longer kept); the other bands as without the close. Controls: the close off keeps it no-trade; the
+    Combine's projection never closes. On the tiny solve: the rule without the close key exports byte-identically to
+    the rule with `kept_no_legal: None`; with the close, the funded and paid no-trade bands are v1b's less the closed
+    ones, the abandon leaves grow by the closed count, every other cell is v1b's, the Combine untouched; the close
+    without the rule, or an unknown value, refuses."""
+    probs, out = [], {}
+    vis = np.array([[5.0, 0.0, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]])
+    keys = [(0.0, 2000.0), (250.0, 2000.0), (500.0, 2000.0), (750.0, 2000.0)]
+    runs = {}
+    for close, seed_phase in ((True, "funded"), (False, "funded"), (True, "combine")):
+        tally = {} if seed_phase == "combine" else {"combine": {}}
+        o, _, idle = SS.absorbing_project(tally, close_no_legal=close)(ToyDP(5.0), vis, 250.0, 250.0)
+        runs[(close, seed_phase)] = (o, idle, tally[seed_phase])
+    o, idle, t = runs[(True, "funded")]
+    if keys[3] in idle or not o[keys[3]][0] < 0 or (t["closed"], t["kept_no_legal"]) != (1, 1) \
+            or t["absorbing_mass_kept"] != 0.0 or t["classes"][keys[3]] != "kept_no_legal":
+        probs.append(f"the funded close: leaf {o.get(keys[3])}, idle {keys[3] in idle}, counts {t}")
+    for ctl in ((False, "funded"), (True, "combine")):
+        o2, idle2, t2 = runs[ctl]
+        if keys[3] not in idle2 or t2["closed"] != 0 or abs(t2["absorbing_mass_kept"] - 1.0) > 1e-12:
+            probs.append(f"the control {ctl}: idle {keys[3] in idle2}, counts {t2}")
+        if {k: v for k, v in o2.items() if k != keys[3]} != {k: v for k, v in o.items() if k != keys[3]}:
+            probs.append(f"the control {ctl}: another band differs from the close's")
+    out["toy"] = {"leaf": list(o[keys[3]][:2]), "closed": t["closed"], "kept_no_legal": t["kept_no_legal"]}
+    prob = tiny_problem(T=8, cap=1000.0)
+    objs = SS.run_cell(prob, 5.0, tie_break=True)
+    pays, infos, pols = {}, {}, {}
+    for name, ex in (("v1b", {"absorbing_no_trade": "best_action"}),
+                     ("none", {"absorbing_no_trade": "best_action", "kept_no_legal": None}),
+                     ("v1c", {"absorbing_no_trade": "best_action", "kept_no_legal": "close"})):
+        pb = copy.deepcopy(prob)
+        pb.cfg["export"].update(ex)
+        pols[name], infos[name], pays[name], _ = SS.export(pb, objs, "state_solve_tiny")
+    if pays["v1b"] != pays["none"]:
+        probs.append("the rule with kept_no_legal None is not v1b's export to the byte")
+    tb, tc = infos["v1b"]["absorbing"], infos["v1c"]["absorbing"]
+    n_closed = sum(tc[ph]["closed"] for ph in tc)
+    if tc["combine"]["closed"] or sum(tb[ph]["closed"] for ph in tb):
+        probs.append(f"closed outside the funded phases or without the close: {tc['combine']}, {tb}")
+    for ph in ("funded", "paid"):
+        if tc[ph]["closed"] != tb[ph]["kept_no_legal"] or tc[ph]["kept_no_legal"] != tb[ph]["kept_no_legal"]:
+            probs.append(f"{ph}: closed {tc[ph]['closed']} against v1b's kept_no_legal {tb[ph]['kept_no_legal']}")
+    idle_b, idle_c = set(infos["v1b"]["idle_bands"]), set(infos["v1c"]["idle_bands"])
+    closed_keys = {(ph, k) for ph in ("funded", "paid") for k, c in tc[ph]["classes"].items() if c == "kept_no_legal"}
+    if idle_c - idle_b or len(idle_b - idle_c) != n_closed:
+        probs.append(f"idle bands: v1b {len(idle_b)}, v1c {len(idle_c)}, closed {n_closed}")
+    cb = {(c_[0], *c_[1:3], *c_[6].values()): c_[3:6] for c_ in infos["v1b"]["cells"]}
+    cc = {(c_[0], *c_[1:3], *c_[6].values()): c_[3:6] for c_ in infos["v1c"]["cells"]}
+    changed = {k for k in cb if cb.get(k) != cc.get(k)}
+    if set(cb) != set(cc) or len(changed) > n_closed or any(not cc[k][0] < 0 for k in changed):
+        probs.append(f"cells: {len(changed)} changed (closed {n_closed}), each to abandon: "
+                     f"{[cc.get(k) for k in sorted(changed, key=str)[:3]]}")
+
+    def abandon_leaves(pol, ph) -> int:
+        node = getattr(pol.root, ph, None)
+        return 0 if node is None else sum(1 for lf, _ in node.leaves(frozenset({ph})) if lf.abandon)
+
+    grow = sum(abandon_leaves(pols["v1c"], ph) - abandon_leaves(pols["v1b"], ph) for ph in ("funded", "paid"))
+    if grow != n_closed or abandon_leaves(pols["v1c"], "combine") != abandon_leaves(pols["v1b"], "combine"):
+        probs.append(f"abandon leaves grew by {grow}, closed {n_closed}")
+    col = SS.absorbing_columns(infos["v1c"])
+    if col.get("absorbing_closed") != n_closed or '"closed"' not in col.get("absorbing_by_phase", ""):
+        probs.append(f"the dp columns: {col.get('absorbing_closed')}, closed {n_closed}")
+    refused = {}
+    for name, ex in (("close_without_rule", {"kept_no_legal": "close"}),
+                     ("bad_value", {"absorbing_no_trade": "best_action", "kept_no_legal": "abandon"})):
+        pb = copy.deepcopy(prob)
+        pb.cfg["export"].update(ex)
+        try:
+            SS.export(pb, objs, "state_solve_tiny")
+            refused[name] = False
+        except SS.StateSolveRefused:
+            refused[name] = True
+    if not all(refused.values()):
+        probs.append(f"refusals {refused}")
+    out.update({"closed": {ph: tc[ph]["closed"] for ph in tc}, "abandon_growth": grow, "changed_cells": len(changed),
+                "closed_keys": len(closed_keys), "refused": refused})
+    return {"problems": probs, **out}
+
+
 SECTIONS = {"twin": section_twin, "ev": section_ev, "room": section_room, "allowance": section_allowance,
             "payout": section_payout, "oracle": section_oracle, "readout": section_readout, "agree": section_agree,
-            "scale": section_scale, "builder": section_builder, "absorbing": section_absorbing}
+            "scale": section_scale, "builder": section_builder, "absorbing": section_absorbing,
+            "close": section_close}
 
 if __name__ == "__main__":
     try:

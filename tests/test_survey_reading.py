@@ -426,3 +426,21 @@ def test_the_real_bar_identities_read_their_role_and_the_bands_size():
     for f in ("screen_identity.py", "stop_column_check.py"):
         body = (ROOT / "identity" / f).read_text(encoding="utf-8").split('"""', 2)[2]
         assert "SVS.identity_coin()" in body and "survey_topstep_tests" not in body, f
+
+
+def test_news_log_leaves_out_a_stand_aside_note_and_still_refuses_a_loose_booked_row():
+    """E-448 (Q-306f): a race-log row of law `TABLE_ROOM_UNSIZED` (the m-5 note: a room-sized leaf no micro fits,
+    booked nothing) is left out of the ledger join; a loose row of any other law still refuses, its law named."""
+    from extended import survey_reading as RD
+    from extended.three_way_baseline import TABLE_ROOM_UNSIZED
+
+    assert RD.STAND_ASIDE_LAWS == (TABLE_ROOM_UNSIZED,)               # stated in the module, held to the race's
+    st, dates = RD.Start(0, "2021-01-04", 300), ["2021-01-04"] * 8
+    note = {"_rows": [{"i": 5, "j": 2, "law": TABLE_ROOM_UNSIZED}], "_trades": []}
+    assert RD.news_log(note, st, dates, None) == []
+    loose = {"_rows": [{"i": 5, "j": 2, "law": "race"}], "_trades": []}
+    with pytest.raises(RD.ReadingRefused, match="'race'"):
+        RD.news_log(loose, st, dates, None)
+    both = {"_rows": [{"i": 5, "j": 2, "law": TABLE_ROOM_UNSIZED}, {"i": 6, "j": 0, "law": "race"}], "_trades": []}
+    with pytest.raises(RD.ReadingRefused, match=r"books 1 trade"):
+        RD.news_log(both, st, dates, None)

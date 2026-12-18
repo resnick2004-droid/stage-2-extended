@@ -993,8 +993,13 @@ def export(prob: Problem, objs, pid: str, description: str = ""):
     rule = ex.get("absorbing_no_trade")
     if rule not in ABSORBING_RULES:
         raise StateSolveRefused(f"export.absorbing_no_trade is one of {ABSORBING_RULES}, got {rule!r}")
+    close = ex.get("kept_no_legal")                       # E-448: v1c's close of the no-legal bands
+    if close not in KEPT_NO_LEGAL_RULES or (close is not None and rule is None):
+        raise StateSolveRefused(f"export.kept_no_legal is one of {KEPT_NO_LEGAL_RULES}, and only beside "
+                                f"export.absorbing_no_trade; got {close!r}")
     tally: dict[str, dict] = {}
-    ctx = bound_project(absorbing_project(tally)) if rule == "best_action" else contextlib.nullcontext()
+    ctx = (bound_project(absorbing_project(tally, close_no_legal=close == "close")) if rule == "best_action"
+           else contextlib.nullcontext())
     with ctx:
         pol, info = sp.export_policy(pid, c, cf["visitation"], f, ff["visitation"], float(ex["balance_band"]),
                                      float(ex["cushion_band"]), description=description, version=int(ex["version"]),
@@ -1024,6 +1029,12 @@ def export(prob: Problem, objs, pid: str, description: str = ""):
 ABSORBING_RULES = (None, "best_action")
 #: m-22: the lead's ruling the rule runs under (cited in a v1b result's manifest beside the solve's E-422)
 ABSORBING_DECISION = "E-444"
+#: E-448 (v1c): `export.kept_no_legal` absent (the band kept no-trade, as v1b) or `close` (a funded or paid band with no
+#: legal action exported as abandon: the trader closes the account at the close, freeing its seat)
+KEPT_NO_LEGAL_RULES = (None, "close")
+CLOSE_DECISION = "E-448"
+#: the phases whose no-legal bands `close` exports as abandon (the Combine's menu carries its own abandon)
+CLOSE_PHASES = ("funded", "paid")
 #: the order the vendored `export_policy` projects its phases in (`state_policy.py` near :1356-1360)
 _PHASES = ("combine", "funded", "paid")
 
@@ -1173,7 +1184,7 @@ def _band_ids(mask: np.ndarray, bb: np.ndarray, cb: np.ndarray, ex: Sequence[np.
 GIVE_UP_PARTS = ("vs_skip_loss", "vs_skip_gain", "vs_best_loss", "vs_best_gain")
 
 
-def absorbing_project(tally: dict[str, dict]) -> Callable:
+def absorbing_project(tally: dict[str, dict], close_no_legal: bool = False) -> Callable:
     """Q-306f: the vendored `project` (run first, unchanged), then each no-trade band it returns (`idle`) read against
     the rule (the section's comment): every state of the band absorbing (`absorbing_states`) -- replaced by the
     visitation-weighted mode of its states' best non-skip actions (`best_non_skip`, an action trading at no rung
@@ -1192,14 +1203,16 @@ def absorbing_project(tally: dict[str, dict]) -> Callable:
     and, in the Combine, the states where it is worth less than abandon (`worse_than_abandon_states`, their mass). The
     reference is the DP's day-0 value, which assumes the account acts as the DP would on later days -- a value the
     stationary table cannot realise; no gate reads these figures. `tally` collects each phase's counts (in the
-    vendored export's order)."""
+    vendored export's order). E-448 (`close_no_legal`, v1c's `export.kept_no_legal: close`): a funded or paid
+    `kept_no_legal` band is exported as the abandon cell (negative risk: the vendored tree's abandon leaf) and counted
+    (`closed`); its mass is then not kept."""
     orig = sp.project
 
     def fn(dpo, vis, balance_band, cushion_band, *, phases_mask=None, extra=(), split_start=False, pol0=None):
         out, skip_mass, idle = orig(dpo, vis, balance_band, cushion_band, phases_mask=phases_mask, extra=extra,
                                     split_start=split_start, pol0=pol0)
         phase = _PHASES[len(tally)]
-        t: dict[str, Any] = {"no_trade_bands": len(idle), "replaced": 0, "kept_no_legal": 0, "mixed": 0,
+        t: dict[str, Any] = {"no_trade_bands": len(idle), "replaced": 0, "kept_no_legal": 0, "closed": 0, "mixed": 0,
                              "not_absorbing": 0, "visited_mass": 0.0, "illegal_states": 0, "no_rung_states": 0,
                              "worse_than_abandon_states": 0, "worse_than_abandon_mass": 0.0,
                              "absorbing_mass_kept": 0.0, "replaced_keys": [], "classes": {}}
@@ -1248,7 +1261,12 @@ def absorbing_project(tally: dict[str, dict]) -> Callable:
             if not ok.any():
                 t["kept_no_legal"] += 1
                 t["classes"][key] = "kept_no_legal"
-                t["absorbing_mass_kept"] += float(vis[states].sum())
+                if close_no_legal and phase in CLOSE_PHASES:  # E-448: the trader closes the account here
+                    out[key] = (sp.ABANDON[0], sp.ABANDON[1], 1.0, "strategy")
+                    idle.discard(key)
+                    t["closed"] += 1
+                else:
+                    t["absorbing_mass_kept"] += float(vis[states].sum())
                 continue
             w = vis[states].sum(axis=1)
             if not (bool(seen[states].any()) and float(w[ok].sum()) > 0.0):
@@ -1304,8 +1322,8 @@ def absorbing_columns(info: Mapping[str, Any]) -> dict[str, Any]:
         return {}
     ph = list(t.values())
     out = {f"absorbing_{k}": int(sum(x[k] for x in ph))
-           for k in ("no_trade_bands", "replaced", "kept_no_legal", "mixed", "not_absorbing", "illegal_states",
-                     "no_rung_states", "worse_than_abandon_states")}
+           for k in ("no_trade_bands", "replaced", "kept_no_legal", "closed", "mixed", "not_absorbing",
+                     "illegal_states", "no_rung_states", "worse_than_abandon_states")}
     w = sum(x["visited_mass"] for x in ph)
     for part in GIVE_UP_PARTS:
         mx = [x[f"{part}_max"] for x in ph if x[f"{part}_max"] == x[f"{part}_max"]]
@@ -1592,5 +1610,5 @@ __all__ = ["Overrides", "NEUTRAL", "Cost", "RungSpec", "vendored_rungs", "lotter
            "combine_menu", "funded_menu", "Problem", "problem", "neutral_problem", "run_cell", "bound_cell", "solve_rent",
            "oracles", "export", "action_values", "readout", "policy_view", "map_states", "policy_agreement",
            "purchases_per", "fixed_problem", "comparisons", "spec_from_inputs", "RoomCapViolation", "StateSolveRefused",
-           "config", "ABSORBING_RULES", "ABSORBING_DECISION", "bound_project", "absorbing_states", "trades_somewhere",
+           "config", "ABSORBING_RULES", "ABSORBING_DECISION", "KEPT_NO_LEGAL_RULES", "CLOSE_DECISION", "CLOSE_PHASES", "bound_project", "absorbing_states", "trades_somewhere",
            "GIVE_UP_PARTS", "best_non_skip", "absorbing_project", "absorbing_columns"]

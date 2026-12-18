@@ -162,6 +162,29 @@ def test_the_v1b_config_is_v1_with_the_rule_and_the_off_tables_only():
         k: v for k, v in v1.items() if k not in ("export", "a14")}
 
 
+def test_the_v1c_config_is_v1b_with_the_close_key_only():
+    """E-448: config/state_solve_v1c.yaml is config/state_solve_v1b.yaml with exactly one setting added --
+    `export.kept_no_legal: close` -- and v1b carries no close key."""
+    v1b = yaml.safe_load((ROOT / "config" / "state_solve_v1b.yaml").read_text(encoding="utf-8"))
+    v1c = yaml.safe_load((ROOT / "config" / "state_solve_v1c.yaml").read_text(encoding="utf-8"))
+    assert "kept_no_legal" not in v1b["export"]
+    assert v1c["export"] == {**v1b["export"], "kept_no_legal": "close"}
+    assert {k: v for k, v in v1c.items() if k != "export"} == {k: v for k, v in v1b.items() if k != "export"}
+
+
+def test_the_close_exports_the_no_legal_funded_bands_as_abandon():
+    """E-448 (`state_solve.absorbing_project(close_no_legal=True)`, `tests/state_solve_synthetic.py close`): the toy's
+    funded absorbing band with no legal action becomes the abandon cell, counted `closed`, out of the no-trade set;
+    the close off, or the Combine's projection, keeps it no-trade; on the tiny solve the key absent (None) is v1b's
+    export to the byte, the close changes only the closed bands (to abandon), each counted once, the Combine
+    untouched; the close without the rule, or an unknown value, refuses."""
+    r = section("close")
+    assert r["problems"] == []
+    assert r["toy"] == {"leaf": [-1.0, 0.0], "closed": 1, "kept_no_legal": 1}
+    assert r["refused"] == {"close_without_rule": True, "bad_value": True}
+    assert r["closed"]["combine"] == 0 and r["abandon_growth"] == r["changed_cells"] == sum(r["closed"].values())
+
+
 def test_convergence_checks_policy_agreement():
     """E-427's convergence checks' measure: a table against itself agrees on all its visited mass (both phases, the
     payout choice too); the $25-grid table maps every visited $50 state exactly; a different rent disagrees (control);
@@ -618,20 +641,25 @@ def test_run_script_end_to_end_on_a_tiny_config(tmp_path):
     assert {n: (out / n).read_bytes() for n in names} == before
 
 
-def test_run_script_under_the_v1b_rule_writes_the_off_tables_into_their_own_folder(tmp_path):
+@pytest.mark.parametrize("close", [False, True], ids=["v1b", "v1c"])
+def test_run_script_under_the_v1b_rule_writes_the_off_tables_into_their_own_folder(tmp_path, close):
     """Q-306f: `--config <v1b-like> --results-dir <dir>` on the tiny configuration with v1b's two changes (the export
     rule, A14 off only): it refuses nothing it should not, writes the result and the policies file into that folder
     only (the default results folder untouched), the two A14=off tables only, each dp row carrying the rule's counts
     (`absorbing_*`: m-20's give-up against no trade and against each state's own best, as losses and gains, and the
     Combine's states worse than abandon; m-23's no-rung states), the manifest naming the config by its name only (it
     lies outside the repository: no absolute local path, m-22) and the policies file likewise, the ruling (E-444), the
-    rule and the counts per table; a second run into the folder is refused."""
+    rule and the counts per table; a second run into the folder is refused. E-448 (`close`, v1c's
+    `export.kept_no_legal: close`): the ruling E-422; E-444; E-448 and the key named, the closed bands counted
+    (`absorbing_closed`) and out of the no-trade bands."""
     f = synthetic_input(tmp_path)
     write_manifest(f)
     cfgp = tiny_run_config(tmp_path, f, SI.sha256_file(f))
     cfg = yaml.safe_load(cfgp.read_text(encoding="utf-8"))
     cfg["export"]["absorbing_no_trade"] = "best_action"
     cfg["a14"] = ["off"]
+    if close:
+        cfg["export"]["kept_no_legal"] = "close"
     cfgp.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     out = tmp_path / "v1b"
     out.mkdir()
@@ -647,16 +675,20 @@ def test_run_script_under_the_v1b_rule_writes_the_off_tables_into_their_own_fold
     assert main <= set(dp["table"]) <= main | {f"{x}_cap_fallback" for x in main}
     for c in ("absorbing_no_trade_bands", "absorbing_replaced", "absorbing_kept_no_legal", "absorbing_mixed",
               "absorbing_no_rung_states", "absorbing_worse_than_abandon_states", "absorbing_worse_than_abandon_mass",
-              "absorbing_mass_kept"):
+              "absorbing_mass_kept", "absorbing_closed"):
         assert c in dp.columns and dp[c].notna().all(), c
     for part in ("vs_skip_loss", "vs_skip_gain", "vs_best_loss", "vs_best_gain"):   # state_solve.GIVE_UP_PARTS
         for c in (f"absorbing_{part}_max", f"absorbing_{part}_mean_visited"):
             assert c in dp.columns and ((dp[c] >= 0) | dp[c].isna()).all(), c
     assert (dp["absorbing_vs_best_gain_max"].fillna(0.0) == 0.0).all()    # the state's own best is never beaten
     assert (dp["absorbing_replaced"] >= 0).all() and (dp["no_trade_bands"] == dp["absorbing_no_trade_bands"]
-                                                     - dp["absorbing_replaced"]).all()
+                                                     - dp["absorbing_replaced"] - dp["absorbing_closed"]).all()
+    assert (dp["absorbing_closed"] == 0).all() if not close else (
+        dp["absorbing_closed"] <= dp["absorbing_kept_no_legal"]).all()
     man = json.loads((out / "state_solve.csv.manifest.json").read_text(encoding="utf-8"))["parameters"]
-    assert man["absorbing_no_trade"] == "best_action" and man["config"] == cfgp.name and man["decision"] == "E-422; E-444"
+    assert man["absorbing_no_trade"] == "best_action" and man["config"] == cfgp.name
+    assert man["decision"] == ("E-422; E-444; E-448" if close else "E-422; E-444")
+    assert man.get("kept_no_legal") == ("close" if close else None)
     assert man["policies_json"] == f"{out.name}/state_solve_policies.json"
     assert str(tmp_path) not in json.dumps(man) and str(tmp_path).replace("\\", "/") not in json.dumps(man)
     assert sorted(man["absorbing"]) == sorted(dp["policy_id"]) and {f"state_solve_{x}" for x in main} <= set(

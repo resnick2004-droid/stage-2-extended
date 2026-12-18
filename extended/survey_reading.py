@@ -441,12 +441,19 @@ def max_size_micros(row: Mapping[str, Any], sizing: Any) -> int:
     return int(math.ceil(int(cap) / h - 1e-9))
 
 
+#: E-448: the race-log laws that book nothing (`three_way_baseline.TABLE_ROOM_UNSIZED`, Q-306d m-5's note; stated here,
+#: not imported -- the module reaches the race only through its doors -- and held equal by the reading tests)
+STAND_ASIDE_LAWS = ("room_sized_unsized",)
+
+
 def news_log(lane: Mapping[str, Any], st: Start, dates: Sequence[str], sizing: Any) -> list[dict[str, Any]]:
     """One path's taken-trade log for the major-news floor (the module docstring): `survey_parts.NEWS_LOG_KEYS` and the
     trade's reference, from the lane's ledger (`_trades`) joined to its intervals (`_rows`), both ways -- a booked
     ledger row without its interval, or an interval the ledger does not record (a path read without its ledger would
-    otherwise count nothing), refuses."""
-    at = {(int(r["i"]), int(r["j"])): r for r in lane["_rows"]}
+    otherwise count nothing), refuses. E-448: a race-log row of law `TABLE_ROOM_UNSIZED` (Q-306d m-5: a room-sized
+    leaf's trade no micro fits, booked nothing) is a stand-aside, left out of the join; any other loose row refuses,
+    its law named."""
+    at = {(int(r["i"]), int(r["j"])): r for r in lane["_rows"] if r.get("law") not in STAND_ASIDE_LAWS}
     keys = []
     for t in lane["_trades"]:
         if t.get("historical_day") is None or t.get("trade_index") is None:
@@ -456,8 +463,10 @@ def news_log(lane: Mapping[str, Any], st: Start, dates: Sequence[str], sizing: A
         keys.append((int(st.index) + int(t["historical_day"]), int(t["trade_index"])))
     loose = sorted(set(at) - set(keys))
     if loose:
+        laws = sorted({str(at[k].get("law")) for k in loose})
         raise ReadingRefused(f"REFUSED: the race's log books {len(loose)} trade(s) at start {st.date} the ledger does not "
-                             f"record, first {loose[0]}: the major-news floor cannot size them")
+                             f"record, first {loose[0]} (law {at[loose[0]].get('law')!r}; laws {laws}): the major-news "
+                             "floor cannot size them")
     out = []
     for t in lane["_trades"]:
         if not t.get("contracts"):
