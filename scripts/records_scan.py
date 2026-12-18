@@ -6,14 +6,15 @@
     python scripts/records_scan.py --plan <measurement folder>   # Q-293: changed / exempt / unmark / unrun
 
 **The records** are the files a records-only commit may touch (`scripts/pre-commit`, THE RECORDS TIER): DECISIONS.md,
-STATUS.md, TASK_QUEUE.md, PROGRESS.md, config/mac_assignments.json and docs/**/*.md. A records-only commit runs only
+STATUS.md, TASK_QUEUE.md, PROGRESS.md, ROADMAP.md (E-456), config/mac_assignments.json and docs/**/*.md. A records-only commit runs only
 the tests marked `records` (with the fast tier's own selection), so every test whose result can depend on a record must
 carry the marker. Two sources name them, and the marker must cover both (tests/test_records_marker.py):
 
 1. **The static scan** (`reads_records`), run on every test module (`tests/test_*.py`) and on each helper module of
    `tests/` it imports (transitively, `tests/*.py` only): a module reads the records when its code -- string constants
    (docstrings excepted) and attribute names -- holds any of
-   - a records file's name (`DECISIONS.md`, `STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`, `mac_assignments`);
+   - a records file's name (`DECISIONS.md`, `STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`, `ROADMAP.md`,
+     `mac_assignments`);
    - a path into docs/ (the constant `docs`, or one starting `docs/` or holding `/docs/` or `\\docs\\`);
    - a Markdown glob (`*.md`);
    - a whole-tree scan: a git listing or search (`ls-files`, `ls-tree`, `grep`) or a recursive walk (`.rglob`,
@@ -92,7 +93,7 @@ EXEMPT = TESTS / "records_marker_exempt.txt"
 MARKER = "records"
 
 #: the records files' names, as a test's code would name them
-RECORD_NAMES = ("DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md", "mac_assignments")
+RECORD_NAMES = ("DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md", "ROADMAP.md", "mac_assignments")
 #: string constants that run a whole-tree listing or search through git
 GIT_SCANS = ("ls-files", "ls-tree", "grep")
 #: a recursive walk: any `.rglob(...)`, and `os.walk(...)` (another object's `.walk` -- `ast.walk`, a walker's -- is not

@@ -4,6 +4,8 @@ Fixed columns; no percentages, no calendar dates. States: DONE / CODING / REVIEW
 gates are the exact steps left, with a run's time only where it is measured or declared. The lead updates this file in
 the same commit as the change it reports; every progress update is this file verbatim plus what holds `run.lock`.
 
+**This repository is the confirmation engine (E-455):** exploration runs outside it, in `C:\Users\resni\prop-fastlane`; only shortlisted finalists come here -- a confirmation on the search years with the trusted engine, the history null, then the one final exam on 2024-2026.
+
 ## Stage 1 -- Baselines, limits and the supply probe
 
 | Milestone | Owner | State | Remaining Gates |

@@ -9,7 +9,7 @@ tier (`-m "records and ..."`) -- and exits with a chosen code. Never the real su
 What they hold:
 
 - **records-only diffs are classed records**: an addition or a modification of DECISIONS.md, STATUS.md, TASK_QUEUE.md,
-  PROGRESS.md, config/mac_assignments.json or any docs/**/*.md, alone or together, runs only the records tier, writes a
+  PROGRESS.md, ROADMAP.md (E-456), config/mac_assignments.json or any docs/**/*.md, alone or together, runs only the records tier, writes a
   verdict marked `tier=records base=<HEAD's tree>`, and runs neither the preflight nor the full tier;
 - **everything else is classed full**: every non-records path class (code at the root, tests/, prereg/, extended/,
   scripts/, vendor/, results/, a hook, pyproject.toml, CLAUDE.md, another config file, a `.py` -- or `.md.py` -- hidden in
@@ -115,6 +115,7 @@ FILES = {
     "STATUS.md": "# Status\n",
     "TASK_QUEUE.md": "| id | task |\n|---|---|\n| Q-1 | a task |\n",
     "PROGRESS.md": "# Progress\n",
+    "ROADMAP.md": "# Roadmap\n",
     "config/mac_assignments.json": '{"version": 1, "runs": []}\n',
     "config/other.json": "{}\n",
     "docs/a.md": "# a note\n",
@@ -258,7 +259,7 @@ def assert_full(r: Path, tmp: Path, p: subprocess.CompletedProcess) -> None:
 
 # ------------------------------------------------------------------------------------------------ records-only
 
-RECORD_PATHS = ["DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md", "config/mac_assignments.json",
+RECORD_PATHS = ["DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md", "ROADMAP.md", "config/mac_assignments.json",
                 "docs/a.md", "docs/sub/deep/b.md"]
 
 
@@ -300,7 +301,30 @@ def test_an_ignored_file_does_not_stop_the_records_tier(repo, tmp_path):
 NON_RECORDS = ["code.py", "tests/test_x.py", "prereg/F-1_x.md", "prereg/F-2_new.md", "extended/m.py", "scripts/s.py",
                "vendor/v.txt", "results/r.csv", "scripts/pre-commit", "pyproject.toml", "CLAUDE.md",
                "config/other.json", "docs/plans/p.py", "docs/hidden.py", "docs/x.md.py", "docs/sub/x.MD",
-               "README.md", ".gitattributes", "config/mac_assignments.json.bak", "x/docs/a.md"]
+               "README.md", ".gitattributes", "config/mac_assignments.json.bak", "x/docs/a.md", "ROADMAP.py",
+               "ROADMAP.md.py"]
+
+
+def test_e456_roadmap_is_a_record_path_and_a_py_file_beside_it_is_not(repo, tmp_path):
+    """E-456 (the commit-speed flag, E-384 (6c)): ROADMAP.md, E-384 (5)'s progress board, is on the hook's allow-list;
+    a `.py` beside it is not. The real hook decides both, and the gate's and the measurement's Python copies agree."""
+    base = rev(repo, "HEAD^{tree}")
+    edit(repo, "ROADMAP.md")
+    assert_records(repo, tmp_path, commit(repo, tmp_path, "ROADMAP.md"), base)
+    (tmp_path / "stub.log").unlink()
+    edit(repo, "ROADMAP.py")
+    assert_full(repo, tmp_path, commit(repo, tmp_path, "ROADMAP.py"))
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    try:
+        import records_gate as G
+        import records_measure as RM
+        import records_scan as RS
+    finally:
+        sys.path.pop(0)
+    for is_record in (G.is_record, RM.is_record):
+        assert is_record("ROADMAP.md")
+        assert not is_record("ROADMAP.py") and not is_record("ROADMAP.md.py") and not is_record("x/ROADMAP.md")
+    assert "ROADMAP.md" in RS.RECORD_NAMES
 
 
 @pytest.mark.parametrize("rel", NON_RECORDS)

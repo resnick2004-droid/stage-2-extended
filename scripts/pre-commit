@@ -267,8 +267,8 @@ run_child "$PYTHON" scripts/check_price_levels.py --index "$COMMIT_INDEX" || pri
 #     records ride in that one run);
 #   * HEAD exists, and the commit's index differs from HEAD's tree by at least one path, each of them an addition (A)
 #     or a modification (M) of a regular, non-executable file (mode 100644 before and after) whose path is on the
-#     allow-list (is_record_path): DECISIONS.md, STATUS.md, TASK_QUEUE.md, PROGRESS.md, config/mac_assignments.json
-#     and docs/**/*.md. A deletion, a type or mode change, a path git quotes (unusual characters) or any other path
+#     allow-list (is_record_path): DECISIONS.md, STATUS.md, TASK_QUEUE.md, PROGRESS.md, ROADMAP.md (E-384's progress
+#     board, E-456), config/mac_assignments.json and docs/**/*.md. A deletion, a type or mode change, a path git quotes (unusual characters) or any other path
 #     (a .py anywhere, docs/ included; tests/, prereg/, extended/, scripts/, vendor/, results/, a hook) is full;
 #   * HEAD's tree has a verdict (full, or records over a tree that had one): the code under the records was passed;
 #   * the work tree is exactly the commit's index: no unstaged change to a tracked path and no untracked, unignored
@@ -288,7 +288,7 @@ index_git() {
 }
 is_record_path() {
     case "$1" in
-        DECISIONS.md | STATUS.md | TASK_QUEUE.md | PROGRESS.md | config/mac_assignments.json) return 0 ;;
+        DECISIONS.md | STATUS.md | TASK_QUEUE.md | PROGRESS.md | ROADMAP.md | config/mac_assignments.json) return 0 ;;
         \"*) return 1 ;;
         docs/*.md) return 0 ;;
     esac

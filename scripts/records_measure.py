@@ -58,6 +58,7 @@ from pathlib import Path
 
 TOP = ("DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md")
 MAC = "config/mac_assignments.json"
+BOARD = "ROADMAP.md"  # E-384 (5)'s progress board (E-456)
 PROBE = "Q240_PROBE_2026-12-03.md"
 #: Q-293: the two kinds a records commit that passed the form gate (scripts/records_gate.py) can still carry -- a valid
 #: row everywhere (`gated-row`: DECISIONS.md a new, increasing id; the queue's row inside its table), and the rewrite
@@ -78,7 +79,7 @@ def git(tree: Path, *args: str, check: bool = True) -> str:
 
 def is_record(rel: str) -> bool:
     """The pre-commit hook's allow-list (`is_record_path`), in Python."""
-    return rel in TOP or rel == MAC or (rel.startswith("docs/") and rel.endswith(".md"))
+    return rel in TOP or rel in (MAC, BOARD) or (rel.startswith("docs/") and rel.endswith(".md"))
 
 
 def records(tree: Path) -> list[str]:

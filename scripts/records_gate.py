@@ -50,6 +50,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 TOP = ("DECISIONS.md", "STATUS.md", "TASK_QUEUE.md", "PROGRESS.md")
 MAC = "config/mac_assignments.json"
+#: E-384 (5)'s progress board: a record checked by rule 1 only (E-456)
+BOARD = "ROADMAP.md"
 #: a decision row: id, date, then the decision and basis cells (counted by `cells`)
 ROW = re.compile(r"\| E-(\d{3,}) \| (\d{4}-\d{2}-\d{2}) \| .*\|")
 ROW_CELLS = 4
@@ -70,7 +72,7 @@ class Refused(ValueError):
 
 def is_record(rel: str) -> bool:
     """The hook's allow-list (`is_record_path`), in Python."""
-    return rel in TOP or rel == MAC or (rel.startswith("docs/") and rel.endswith(".md") and not rel.startswith('"'))
+    return rel in TOP or rel in (MAC, BOARD) or (rel.startswith("docs/") and rel.endswith(".md") and not rel.startswith('"'))
 
 
 # ------------------------------------------------------------------------------------------------ the rules

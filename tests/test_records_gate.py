@@ -52,8 +52,8 @@ def refused(rel: str, new: bytes, old: bytes | None = b"") -> str:
     (b"# x\ra bare CR\n", "bare CR"),
     (b"# x\r\nmixed\n", "mixes CRLF and LF"),
 ])
-@pytest.mark.parametrize("rel", ["STATUS.md", "TASK_QUEUE.md", "PROGRESS.md", "docs/a.md", "docs/sub/deep/b.md",
-                                 "config/mac_assignments.json"])
+@pytest.mark.parametrize("rel", ["STATUS.md", "TASK_QUEUE.md", "PROGRESS.md", "ROADMAP.md", "docs/a.md",
+                                 "docs/sub/deep/b.md", "config/mac_assignments.json"])
 def test_rule_1_every_record_is_clean_utf8_with_one_line_ending(rel, data, why):
     assert why in refused(rel, data)
 
