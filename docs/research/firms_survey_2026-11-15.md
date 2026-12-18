@@ -6,8 +6,8 @@ Scout note for TASK_QUEUE Q-12, the groundwork for family C (bootstrap 6.3 C; St
 `config/rules_extended.yaml` / `docs/RULES_CURRENCY.md` under a decision row (CLAUDE.md, "Firm rules"). This note is
 the source list for that work.
 
-> **Struck under E-020 (Q-34, 2026-11-16).** Eight firms' own terms forbid automated retrieval: Tradeify, The Trading
-> Pit, Goat, Alpha, The Futures Desk, FunderPro, Aqua and FundedNext. What the readers collected from them is struck:
+> **Struck under E-020 (Q-34, 2026-11-16; Q-309, 2026-12-18).** Ten firms' own terms forbid automated retrieval:
+> Tradeify, The Trading Pit, Goat, Alpha, The Futures Desk, FunderPro, Aqua, FundedNext, Bulenox and Earn2Trade. What the readers collected from them is struck:
 > their saved pages are deleted, their files in `firms_2026-11-15/firms/` and their Appendix A sections are stubs
 > naming the clause (each clause is listed under "How the pages were read"), and their quotes are gone from this
 > body. Their screen verdicts and this body's unquoted readings of their terms stay, as a scout's reading only. The
@@ -72,9 +72,9 @@ contract-fit read that comes next?
   - DayTraders: split, drawdown, cap.
   - The Trading Pit: split, drawdown.
   - Aqua Daily: cap, drawdown, target.
-- **Eight firms' own terms forbid automated retrieval, and what the readers collected from them is struck (E-020).**
+- **Ten firms' own terms forbid automated retrieval, and what the readers collected from them is struck (E-020).**
   Their saved pages are deleted, their files in `firms_2026-11-15/firms/` and their Appendix A sections are stubs,
-  and their quotes are gone from this body (Q-34, 2026-11-16). Each firm's clause, as recorded:
+  and their quotes are gone from this body (Q-34, 2026-11-16; Q-309, 2026-12-18). Each firm's clause, as recorded:
   - Tradeify, Terms of Use: "use any robot, spider, scraper or other automatic device ... to access, harvest,
     monitor, copy or use the Site" without permission (E-009; struck, E-020).
   - The Trading Pit, GTC 4.5.2: "automated retrieval or extraction of data (scraping, crawling, or similar methods)
@@ -94,9 +94,15 @@ contract-fit read that comes next?
     whole or in part, without the Provider's prior written authorisation, from: ... (c) engaging in scraping,
     crawling, harvesting, data mining or using robots, scripts or automated systems to access the Website/Services,
     extract data" (Q-26; struck, E-020).
+  - Bulenox, Terms of Use (updated October 2026), PROHIBITED ACTIVITIES items E and O: item E bans "any automated
+    use of the system" and item O bans any spider, robot, scraper or offline reader accessing the Sites (the operator's
+    audit note of 2026-12-18; struck, E-020, E-454).
+  - Earn2Trade, Terms and Conditions s.2: no program, bot or similar routine "to automatically access or manipulate
+    the Service" (the operator's audit note of 2026-12-18; struck, E-020, E-454).
 
   The readers saw the first five clauses on 2026-11-15 and stopped fetching from a site once they saw its clause;
-  the last three were found in Q-26, after the readers had fetched those sites' pages. **These firms' plans are read,
+  the next three were found in Q-26, after the readers had fetched those sites' pages; the last two (Bulenox and
+  Earn2Trade) were found on 2026-12-18 and struck under E-454 (Q-309), the readers having missed them. **These firms' plans are read,
   if ever, only through the operator's browser** (as Stage 2 D-574/D-575 did for Lucid's prices) **or with the
   firm's written permission** (E-020 (2)).
 
@@ -124,7 +130,7 @@ irrelevant to them.
 | Alpha Futures (Standard 50K; Advanced 50K) | EOD trailing, stops at start | Std 50 % / **40 %**; Adv 40 % / none | Std 5, Adv **3** per household (pages conflict) | bots banned (hand entry fine); Standard funded ±2 min red-folder news; an all-or-nothing rule; rolling/stacking banned; tight-bracket fill exploitation and < 10-tick/< 2-min scalping banned; T&C 1.3.2: risk kept at the evaluation level | **PASS** (material struck, E-020) |
 | Tradeify (Select 50K) | EOD trailing $2,000 | 40 % / none | 5 per individual and household | Funded Trader Agreement: opposite positions banned whatever the intent, incl. the Equity Index group and other firms; very large sizes discouraged, and consistent sizes, stops and targets expected; help centre (which governs) unreadable | **PASS** (11 terms UNVERIFIED; material struck, E-020) |
 | BluSky (Launch 50K; Orbit 50K) | Launch: **static** ($3,000 start, $100 floor); Orbit: EOD trailing, locks at start | Launch 50 % (55 % on the homepage), then a 34 % Buffer / none; Orbit none / 40 % | **3** | hedging banned incl. correlated and across firms; a 3-breach clause can cut the trader to 1 account; $10,000 total profit forces a Brokerage Review | **PASS** |
-| Earn2Trade (Gauntlet Mini 50K -> LiveSim) | EOD trailing (Live is intraday) | 30 % / none | **3** (at most 1 Live) | "copy-trading and batch execution across multiple accounts is not permitted" (enter each account separately); news allowed | **PASS** |
+| Earn2Trade (Gauntlet Mini 50K -> LiveSim) | EOD trailing (Live is intraday) | 30 % / none | **3** (at most 1 Live) | copy-trading and batch execution across multiple accounts are not permitted (enter each account separately); news allowed | **PASS** |
 | FundedNext Futures (Flex 50K) | EOD trailing $1,500, locks $50,100; the first payout resets it there | 40 % / none | 5 per user and household; 10 issued a month | account rolling banned; tight-bracket fill exploitation banned; trades < 10 s making ≥ 40 % of cycle profit deducted; the Disciplined Trader Program bans news | **PASS** (material struck, E-020) |
 | TradeDay (Fast Pass EOD 50K; Quick Pay EOD 50K) | Fast Pass: EOD trailing; Quick Pay: **intraday** | FP 45 % / **45 %** (accounts from 2026-07-26); QP 30 % / none | 5 Funded Sim | "auto-liquidate all open positions 2 minutes before TradeDay's tier 1 economic data releases"; no third-party bots or API; > 200 trades a day banned | **PASS** (QP on the no-consistency leg) |
 | Top One Futures (Elite Daily V2 50K) | EOD trailing, locks start + $100 | 40 % / none | 5 per household, **evaluations included** | funded ±2 min: "Your trade must not be closed by any means during the restricted news window"; 10-second minimum hold; batch-buying evaluations and letting most fail banned; automation banned (hand entry required); live move disables the other accounts | **PASS** |
@@ -495,8 +501,8 @@ Topstep's $50K), and a campaign family only if a plan clears a declared bar. A d
 ## Appendix A. Each firm's terms, verbatim, with their pages
 
 The order follows section 3's ranking, then the firms with incomputable rows, then the rest. This appendix is
-rendered from the quote-checked firm files; no quote was retyped. The eight firms struck under E-020 keep only
-their heading, their screen verdict without quotes, and one line naming the clause (Q-34).
+rendered from the quote-checked firm files; no quote was retyped. The ten firms struck under E-020 keep only
+their heading, their screen verdict without quotes, and one line naming the clause (Q-34; Q-309).
 
 ### FunderPro Futures (FunderPro Ltd., Malta) (`funderpro`) -- PASS
 
@@ -1100,169 +1106,9 @@ Plans seen:
 
 ### Earn2Trade (`e2t`) -- PASS
 
-**Pages quoted** (key: URL; article id; the page's own date as shown; all read 2026-11-15)
-
-- [P1] https://www.earn2trade.com/gauntlet-mini
-- [P2] https://help.earn2trade.com/en/articles/6863807-what-is-the-difference-between-the-tcp25-tcp50-and-tcp100; id 6863807; page date: October 17, 2025
-- [P3] https://help.earn2trade.com/en/articles/5372687-how-does-end-of-day-drawdown-work; id 5372687; page date: February 1, 2022
-- [P4] https://help.earn2trade.com/en/articles/6877364-what-happens-when-i-complete-my-evaluation; id 6877364; page date: Updated over 2 weeks ago
-- [P5] https://help.earn2trade.com/en/articles/3849975-what-is-the-maintain-consistency-rule; id 3849975; page date: Updated over a week ago
-- [P6] https://help.earn2trade.com/en/articles/5660666-can-i-have-multiple-trader-career-path-gauntlet-mini-and-live-livesim-accounts; id 5660666; page date: June 22, 2026
-- [P7] https://help.earn2trade.com/en/articles/12034590-am-i-allowed-to-copy-trades-across-multiple-accounts; id 12034590; page date: Updated over 3 weeks ago
-- [P8] https://help.earn2trade.com/en/articles/3224526-are-there-any-restrictions-on-when-i-can-trade-in-my-evaluation-account; id 3224526; page date: November 13, 2025
-- [P9] https://help.earn2trade.com/en/articles/9286647-prohibited-conduct-in-earn2trade-evaluations-and-in-the-livesim-live-trading-environment; id 9286647; page date: May 6, 2024
-- [P10] https://help.earn2trade.com/en/articles/3395926-how-is-my-daily-loss-calculated; id 3395926; page date: August 27, 2024
-- [P11] https://help.earn2trade.com/en/articles/5941958-what-are-the-evaluation-rules; id 5941958; page date: Updated this week
-- [P12] https://help.earn2trade.com/en/articles/17779875-how-many-contracts-can-i-trade-on-my-evaluation-or-livesim-live-account; id 17779875; page date: Updated over 2 weeks ago
-- [P13] https://help.earn2trade.com/en/articles/11183609-reset-pricing-for-earn2trade-accounts; id 11183609; page date: May 8, 2025
-- [P14] https://help.earn2trade.com/en/articles/5452472-what-is-the-withdrawal-policy; id 5452472; page date: Updated over 2 weeks ago
-- [P15] https://help.earn2trade.com/en/articles/3313030-what-is-the-livesim; id 3313030; page date: January 6, 2026
-- [P16] https://help.earn2trade.com/en/articles/8117088-drawdown-types; id 8117088; page date: August 10, 2026
-- [P17] https://help.earn2trade.com/en/articles/8320643-fee-schedule-in-e2t-evaluations-and-on-funded-accounts; id 8320643; page date: May 7, 2026
-- [P18] https://www.earn2trade.com/terms-and-conditions
-- [P19] https://help.earn2trade.com/en/articles/3320460-what-assets-can-i-trade; id 3320460; page date: September 15, 2023
-
-
-Official domains: earn2trade.com, help.earn2trade.com. Read 2026-11-15.
-Plan captured: Gauntlet Mini 50K (GAU50) -> LiveSim (funded sim).
 Verdict: **PASS** -- LiveSim funded account has an EOD drawdown and no consistency rule, 3 funded accounts allowed, news allowed; hand entry is allowed but copiers/batch execution across accounts are banned, so each account's bracket must be entered separately.
 
-Plans seen:
-- Gauntlet Mini 50K (GAU50): drawdown eval EOD $2,000; LiveSim EOD $2,000; Live intraday trailing $2,000; all stop at starting balance; consistency evaluation 30%, funded none
-  - "Virtual Starting Balance $50,000 Profit Goal $3,000 EOD Drawdown $2,000 Daily Loss Limit $1,100 Contract Limit 4 Maintain Consistency 30%" [P1]
-- Trader Career Path TCP50 (growth plan to $100K/$200K/$400K): drawdown eval EOD; LiveSim EOD; Live trailing; $400K fixed; consistency evaluation 30%, funded none
-  - "The TCP50 starts with a $50,000 account, and funded traders can grow their accounts to $100,000, $200,000, and $400,000 by achieving the profit goal at each step and withdrawing their profit share." [P2]
-
-**Screen**
-
-- `drawdown_eval` = **eod_trailing** (verified)
-  - "The Trader Career Path and Gauntlet Mini™ evaluations calculate drawdown based on the end of the day balance of the trading account." [P3]
-  - note: Open equity counts against the floor intraday.
-- `drawdown_funded` = **LiveSim: eod_trailing; Live: intraday trailing** (verified)
-  - "Drawdown: Funded accounts are subject to drawdown rules. LiveSim® accounts use End of Day (EOD) Drawdown. Live accounts use Trailing Drawdown." [P4]
-- `consistency_eval` = **30% (no day > 30% of total profits; breach extends, no fail)** (verified)
-  - "The "Maintain Consistency" rule states that over the course of your examination, no single trading day can exceed 30% of your total profits." [P5]
-- `consistency_funded` = **none** (verified)
-  - "The Maintain Consistency rule does not apply on the LiveSim® and/or Live accounts." [P5]
-  - "No Consistency Requirement: There is no consistency rule on funded accounts." [P4]
-- `max_funded_accounts` = **3 funded at once (3 LiveSim, or 2 LiveSim + 1 Live); 5 evaluations** (verified)
-  - "Traders can have 3 funded trading accounts active concurrently. You can have 3 livesims, or 2 livesims and 1 live account." [P6]
-  - "We suggest only trading a single account for the best results and to avoid concentration issues." [P6]
-  - note: Household rule not stated on pages read.
-- `copy_trading` = **forbidden on all programs, incl. batch execution across accounts** (verified)
-  - "To preserve the integrity and realistic nature of the trading experience, copy-trading and batch execution across multiple accounts is not permitted." [P7]
-  - note: Our trades are hand-entered, but entering the same bracket on 3 accounts at once may be read as 'batch execution'; trades must be entered per account. Consequence differs: Terms say only one account is kept; help says accounts or withdrawals may be denied.
-- `opposite_positions` = **prohibited** (verified)
-  - "Hedging between your funded trading accounts is strictly forbidden and your account access will be terminated if you engage in similar behavior." [P6]
-- `news` = **allowed (eval and funded)** (verified)
-  - "You are allowed to trade during news events — there are no restrictions on trading around economic announcements." [P8]
-- `automation` = **no explicit bot/algo ban found; software/AI/ultra-fast entry that manipulates or gives unfair advantage is prohibited** (verified)
-  - "Utilizing software, artificial intelligence, or ultra-fast data entry techniques that could potentially manipulate the trading environment or provide an unfair advantage;" [P9]
-  - looked at: help.earn2trade.com collections Evaluation, Rules, Funding, General, Billing, Platform: no automation/bot article
-  - note: Hand entry unaffected.
-- `sizing_gambling` = **gambling-like actions and an unrealistic number of contracts per day prohibited; contract caps enforced by the system for evaluations bought on/after 2026-11-02** (verified)
-  - "Executing an unrealistic number of contracts in a single day;" [P9]
-  - "Prohibited conduct is enforced to discourage gambling-like actions, prevent rule evasion, and avoid unrealistic order executions." [P9]
-
-**Terms (`terms`)**
-
-- `eval_profit_target` = **3000** (verified)
-  - "Profit Goal $3,000 EOD Drawdown $2,000" [P1]
-  - note: Effectively raised when best day > 30%.
-- `eval_drawdown_amount` = **2000** (verified)
-  - "EOD Drawdown $2,000 Daily Loss Limit $1,100" [P1]
-- `eval_drawdown_type` = **eod_trailing (open equity counts intraday)** (verified)
-  - "Traders must be aware that open equity losses are taken into consideration when calculating whether or not the account failed on this rule." [P3]
-- `eval_drawdown_lock` = **stops rising at the starting balance** (verified)
-  - "This continues until your Maximum Drawdown reaches the starting balance of your account, or in this case, $100,000, at which point it will no longer rise." [P3]
-- `eval_daily_loss_limit` = **1100 (hard fail: PnL incl. open trades and commissions, 5pm-5pm CT)** (verified)
-  - "Daily Loss Limit $1,100 Contract Limit 4" [P1]
-  - "Daily loss is based on your Profit & Loss, including both open (real-time/unrealized), closed trades and commissions. It’s calculated daily from 5:00 pm to 5:00 pm (Central Time)." [P10]
-- `eval_consistency_rule` = **30%** (verified)
-  - "Maintain Consistency 30%" [P1]
-- `eval_min_days` = **none (consistency implies at least 4 profitable days)** (verified)
-  - "There is no minimum number of trading days required to pass. However, due to the 30% consistency rule, a trader will need at least four profitable trading days to complete an evaluation." [P11]
-- `eval_position_limit` = **4 standard / 40 micro (fixed, system-enforced for evaluations bought on/after 2026-11-02; legacy Progression Ladder before)** (verified)
-  - "| $50,000 | 4 | 40" [P12]
-  - "This is a legacy rule that only applies to evaluations, LiveSim and Live accounts purchased before Nov 2, 2026. Evaluations, LiveSims and Live accounts following subscriptions purchased after November 2, 2026 have a fixed maximum number of contracts." [P11]
-  - note: Recent rule change dated 2026-11-02.
-- `eval_fee` = **$170 per month (recurring every 30 days until pass/cancel); 50% promo for first 60 days under code NEXTSTEP50 until 2026-11-26** (verified)
-  - "Begin your GAU50 evaluation today — starting at $170/mo" [P1]
-  - "Evaluations are subscription-based and renew automatically every 30 days until you pass or cancel your subscription." [P1]
-  - note: Monthly subscription, not one-time.
-- `eval_reset_fee` = **dynamic, always below a new subscription; $75 under the current promotion** (verified)
-  - "Reset prices for these smaller accounts adjust based on active promotions and are always set below the current price of a new subscription:" [P13]
-  - "GAU50 resets – <strike>$100</strike> <strong>$75</strong>" [P1]
-  - note: Free reset at each rebill is stated for TCP only.
-- `activation_fee` = **$139 one-time per LiveSim account (non-professional), deducted from the first withdrawal only; Live has none (pays data fees)** (verified)
-  - "The one-time activation fee of $139 applies to LiveSim accounts and is deducted only from your first successful withdrawal." [P1]
-- `eval_count_limit` = **5** (verified)
-  - "Yes, you can have up to five evaluation accounts concurrently." [P6]
-- `eval_time_limit` = **none while the subscription is active** (verified)
-  - "There is no time limit on The Gauntlet Mini™ evaluation. You can take as long as you need to reach the profit goal, as long as you maintain an active subscription." [P1]
-- `funded_type` = **LiveSim (simulated) or Live (real capital) offered by a partner prop firm; LiveSim moves to Live automatically after $5,000 total withdrawn (GM 50)** (verified)
-  - "*LiveSim Max Withdrawal is the total you can withdraw from a LiveSim account before you are automatically moved to a Live account. It is not a limit on any single withdrawal." [P14]
-  - "| GM 50 | Under $2,250 | $2,250+ | $5,000" [P14]
-  - "While LiveSim® is offered as an option, the proprietary trading firms, depending on your performance, may decide to provide a Live account instead of a LiveSim®." [P15]
-  - note: Only 1 Live account at a time; Live uses intraday trailing drawdown and $140/month per exchange data.
-- `funded_drawdown_amount` = **2000** (verified)
-  - "Trade with simulated capital using real-time market data. LiveSim®Live Starting Balance $50,000 EOD Drawdown $2,000" [P1]
-- `funded_drawdown_type` = **eod_trailing (LiveSim)** (verified)
-  - "This drawdown type applies to evaluation accounts and LiveSim® accounts." [P16]
-- `funded_drawdown_lock` = **rises until it reaches the starting balance** (verified)
-  - "It adjusts upwards as your profit increases until the maximum drawdown reaches the starting balance." [P16]
-- `payout_balance_consequence` = **not stated** (UNVERIFIED)
-  - looked at: https://help.earn2trade.com/en/articles/5452472-what-is-the-withdrawal-policy, 5372687, 8117088, 6877364
-  - note: No page states where the floor sits after a withdrawal.
-- `funded_daily_loss_limit` = **1100** (verified)
-  - "EOD Drawdown $2,000 Daily Loss Limit $1,100 Contract Limit 4 Profitable Trading Days 5" [P1]
-  - "Daily Loss Limit: Funded accounts have a daily loss limit that must not be breached." [P4]
-  - note: First quote is the LiveSim card on /gauntlet-mini (the 'EOD Drawdown ... Profitable Trading Days' sequence occurs only on the LiveSim card). Hard vs soft breach on funded not stated beyond 'must not be breached'.
-- `funded_consistency_rule` = **none** (verified)
-  - "Traders may withdraw regardless of how their profits are distributed across trading days." [P4]
-- `funded_position_limit` = **4 standard / 40 micro (no scaling for GAU)** (verified)
-  - "These limits apply to Trader Career Path® and The Gauntlet Mini™ evaluation, LiveSim® and Live accounts, according to account size." [P12]
-- `funded_monthly_fee` = **none for non-professional LiveSim; Live: $140/month per exchange (Rithmic), $156 (NinjaTrader)** (verified)
-  - "On a Live Account: Data fee cost is $140.00/month per exchange for Rithmic users, and $156.00/month per exchange for NinjaTrader Live account holders." [P17]
-- `payout_min` = **100** (verified)
-  - "The minimum net withdrawal amount is $100." [P14]
-- `payout_cap` = **no per-request cap stated; LiveSim lifetime $5,000 before move to Live (GM 50)** (verified)
-  - "| GM 50 | Under $2,250 | $2,250+ | $5,000" [P14]
-- `payout_frequency_gate` = **5 new profitable days of >= $150 (GM 50, non-consecutive) before every withdrawal; weekly** (verified)
-  - "Before every withdrawal: Traders must complete 5 new qualifying profitable trading days before submitting each withdrawal request. Profitable trading days counted toward a previous withdrawal cannot be reused." [P14]
-  - "| GM 50 | $150" [P14]
-  - note: A profitable day counts even if the balance is below start.
-- `payout_split` = **50% for a withdrawal under $2,250, 80% for $2,250+ (per single withdrawal, GM 50)** (verified)
-  - "The profit split depends on withdrawal size, is not based on accumulated profit, it is based on the single withdrawal size." [P14]
-- `payout_processing_days` = **weekly on Wednesdays; request by 2:00 PM CT the preceding Friday** (verified)
-  - "Withdrawals are processed weekly on Wednesdays via Rise or other platforms. Requests must be emailed to the proprietary firm by 2:00 PM CT on the preceding Friday." [P14]
-- `payout_fee` = **Rise: $50 per withdrawal non-US, 1.5% US; Deel $50; direct crypto 0.735%** (verified)
-  - "| Rise | $50 per withdrawal for non-US customers" [P14]
-  - "| | 1.5% for US customers" [P14]
-  - note: Plus $139 activation from the first withdrawal.
-- `payout_count_limit` = **no count limit; LiveSim ends at $5,000 total withdrawn (then Live)** (verified)
-  - "*LiveSim Max Withdrawal is the total you can withdraw from a LiveSim account before you are automatically moved to a Live account." [P14]
-- `max_accounts` = **5 evaluations; 3 funded (max 1 Live)** (verified)
-  - "Account Limits: Users can have a maximum of 3 funded accounts at any one time, of which up to 3 can be LiveSim®, but only 1 can be Live." [P4]
-- `inactivity_rule` = **subscriber account dormant > 120 days is disabled (reactivatable on request); no funded-account inactivity rule found** (verified)
-  - "If the account remains dormant for a period of over 120 days, it will be disabled, and can be reactivated by the subscriber upon correspondence requesting to do so." [P18]
-- `copy_trading_terms` = **forbidden on evaluation and funded accounts** (verified)
-  - "The use of trade copiers is not allowed on any of our programs." [P7]
-  - "If you pass the exam and are found to have used trade copiers to pass your accounts, you will receive only one account (LiveSim® or Live Account)." [P18]
-  - note: Terms (one account kept) vs help (accounts or withdrawals may be denied): consequence differs.
-- `cross_account_hedging` = **prohibited** (verified)
-  - "Collaborating to manipulate or abuse the trading environment, which may include trading between connected accounts, multiple accounts across different parties, or executing trades that hedge or pool risks among unrelated accounts;" [P9]
-- `news_trading_terms` = **allowed** (verified)
-  - "News Trading Permitted: Users are permitted to trade during news events on funded accounts." [P4]
-- `automation_terms` = **no explicit ban; manipulative software/AI/ultra-fast entry prohibited** (verified)
-  - "Utilizing software, artificial intelligence, or ultra-fast data entry techniques that could potentially manipulate the trading environment or provide an unfair advantage;" [P18]
-- `sizing_or_gambling_terms` = **unrealistic daily contract counts and gambling-like actions prohibited** (verified)
-  - "Executing an unrealistic number of contracts in a single day;" [P18]
-- `other_conduct_bearing` = **flat 3:50-5:00 PM CT, no overnight; no trading on behalf of others; legal name only** (verified)
-  - "Trading Hours: All positions and working orders must be closed between 3:50 PM CT and 5:00 PM CT. No overnight positions are permitted." [P4]
-- `permitted_products` = **CME/CBOT/NYMEX/COMEX futures incl. micros (MNQ counted as micro); no BTC/ETH futures** (verified)
-  - "All CME (CME, CBOT, NYMEX, COMEX) Futures assets can be traded. This includes the Micros." [P19]
-  - "*Only MES, MNQ, MYM, M2K, MGC, MCL, M6B, M6E, and MHG are considered micros and can be traded as stated above." [P12]
+Struck (E-020; E-454): the firm's own terms forbid automated retrieval -- Terms and Conditions s.2: no program, bot or similar routine "to automatically access or manipulate the Service" (the operator's audit note of 2026-12-18). Removed on 2026-12-18 (Q-309): the firm's saved pages, the terms and quotes its file held, and this section; its plans are read, if ever, only through the operator's browser or with the firm's written permission.
 
 ### FundedNext Futures (`fundednext`) -- PASS
 
@@ -2629,180 +2475,9 @@ Struck (E-020): the firm's own terms forbid automated retrieval -- "Harvesting, 
 
 ### Bulenox (`bulenox`) -- PASS
 
-**Pages quoted** (key: URL; article id; the page's own date as shown; all read 2026-11-15)
-
-- [P1] https://bulenox.com/accounts-pricing
-- [P2] https://bulenox.com/assets/index-C0h3UDdG.js
-- [P3] https://bulenox.com/faq
-- [P4] https://bulenox.com/legal/Terms_of_Use.pdf; page date: Updated October 2026
-- [P5] https://bulenox.com/
-
-
-Official domains: bulenox.com. Read 2026-11-15.
-Plan captured: Qualification 50K, Option 2 (End-of-Day Drawdown) -> Master Account.
 Verdict: **PASS** -- EOD drawdown option carries to the Master/Funded account, up to 5 Master-level accounts, copiers and news allowed, nothing bars hand-entered bracket trading on NQ/MNQ (Master consistency % and most payout terms UNVERIFIED: Help Center unreadable).
 
-Unreadable (not worked around):
-- https://bulenox.com/help-center -- Single-page app: the help-centre articles (Master Account rules, consistency %, withdrawal rules, scaling plan, Master activation fee, hedging) are loaded at run time from the site's own CMS endpoint (https://bulenox.com/cms/items/help_items...). The HTML and its JS chunk (raw/bulenox/helpjs.txt) hold no article text. A GET of the CMS endpoint was denied by this session's permission system (not attempted again); WebFetch of /help-center returned only the category headings, no article bodies. All help-centre-only terms are therefore UNVERIFIED.
-
-Plans seen:
-- Qualification 50K, Option 1 (Trailing Drawdown): drawdown intraday trailing (real time, incl. open positions), $2,500; no daily loss limit; choice locked for life of account; consistency evaluation not stated on readable pages, funded Master payout consistency rule exists; % in Help Center (unreadable)
-  - "Your loss limit follows your highest point — including open positions, in real time." [P1]
-- Qualification 50K, Option 2 (End-of-Day Drawdown): drawdown EOD trailing $2,500, daily loss limit $1,100 (pauses the day), contract size scales with cash on hand; choice locked for life of account (Qualification, Master, Funded); consistency evaluation not stated on readable pages, funded Master payout consistency rule exists; % in Help Center (unreadable)
-  - "{size:`$50,000`,contracts:`7`,contractsEod:`7`,target:`$3,000`,drawdown:`$2,500`,dailyLoss:`$1,100`,price:`$175`,popular:!0}" [P2]
-- Momentum 50K (one payment covers Qualification + free Momentum Master): drawdown trailing or EOD option; $2,000; EOD: 4 contracts, DLL $1,200; consistency evaluation none (stated), funded 35% per payout cycle + 5 qualifying profitable days
-  - "5 qualifying profitable days and 35% consistency per payout cycle" [P2]
-- Fast Track 50K (no evaluation; simulated funded from day one): drawdown trailing or EOD option; $2,000; EOD: 4 contracts, DLL $1,200; $488 one-time; consistency evaluation n/a (no evaluation), funded exists; % in Help Center (unreadable)
-  - "{size:`$50,000`,price:`$488`,contracts:`7`,contractsEod:`4`,drawdown:`$2,000`,dailyLoss:`$1,200`,firstPayout:`$3,000`}" [P2]
-
-**Screen**
-
-- `drawdown_eval` = **eod_trailing (Option 2; Option 1 is intraday trailing)** (verified)
-  - "Your loss limit moves only once a day — at the close, on realised profit." [P1]
-  - "your drawdown updates once a day at the close on realised profit, contract size scales with your Cash On Hand, and a daily loss limit pauses your day instead of ending the account. The choice is locked for the life of the account." [P3]
-  - note: Lock level of the EOD drawdown not stated on readable pages.
-- `drawdown_funded` = **eod_trailing (the Option 2 choice carries to Master and Funded)** (verified)
-  - "This choice is locked for the life of the account." [P1]
-  - "The choice is locked for the life of the account." [P3]
-  - note: Said of the Option 1 / Option 2 drawdown model at purchase; read as covering the Master stage. No readable page restates the Master drawdown type separately; Master drawdown amount and lock are in the unreadable Help Center.
-- `consistency_eval` = **not stated for Qualification; Momentum Qualification: none** (UNVERIFIED)
-  - "No minimum trading days and no consistency rule at this stage" [P2]
-  - looked at: https://bulenox.com/accounts-pricing, https://bulenox.com/faq, https://bulenox.com/legal/Terms_of_Use.pdf (Help Center unreadable)
-  - note: The quote is the Momentum Qualification stage only. The FAQ describes the Qualification as 'reach the profit target within the drawdown rules' with no consistency mention, which is not a statement that none applies.
-- `consistency_funded` = **a consistency rule gates Master payout requests (not a violation); percentage for the regular Master is in the unreadable Help Center; Momentum Master 35% per payout cycle** (UNVERIFIED)
-  - "The consistency rule keeps your results balanced — your best single trading day should not make up too large a share of your total profit for the payout period. If a request does not meet it, nothing is violated and your account stays open: just keep trading with your usual position size until the balance evens out." [P3]
-  - "5 qualifying profitable days and 35% consistency per payout cycle" [P2]
-  - looked at: https://bulenox.com/help-center (unreadable; FAQ points to #withdrawal-rules for the Master figure)
-  - note: Existence verified; the regular-Master percentage is UNVERIFIED.
-- `max_funded_accounts` = **up to 5 Master-level accounts at once (Master, Fast Track, Momentum Master in any combination); Qualification accounts unlimited; one trader profile per household** (verified)
-  - "Up to five Master-level accounts at once — Master, Fast Track and Momentum in any combination. Qualification Accounts stay unlimited." [P1]
-  - "in total — Master, Fast Track and Momentum Master in any combination. Qualification Accounts stay unlimited, and all of your accounts run under one Rithmic User ID." [P3]
-  - "F. you are the sole authorized Bulenox trader profile holder within your household, and no other person residing at the same physical address or sharing the same residential location operates or maintains a Bulenox trader profile, unless such person has obtained prior written approval from Bulenox Compliance." [P4]
-- `copy_trading` = **permitted (user-built tools for own use only)** (verified)
-  - "Yes. Bots, algorithms and trade copiers are permitted. If you connect to Rithmic through a third-party API or composite software, an additional $100 per month applies. Only user-built tools intended solely for the account owner’s personal use are permitted. Commercial, shared, rented or publicly distributed automation tools are not allowed." [P3]
-  - note: Conflict: the Terms of Use (Oct 2026) require any third-party trading technology to be reviewed and approved by Bulenox before use (see automation).
-- `opposite_positions` = **not stated on readable pages** (UNVERIFIED)
-  - looked at: https://bulenox.com/faq, https://bulenox.com/accounts-pricing, https://bulenox.com/legal/Terms_of_Use.pdf (no hedging clause); Help Center unreadable
-  - note: Terms prohibit 'tricking, defrauding or misleading Company' generally; no explicit cross-account hedging rule found.
-- `news` = **allowed, no blackout windows** (verified)
-  - "Yes. Trade straight through the economic calendar — CPI, FOMC, NFP and every other release. No blackout windows, no forced position closing, no penalties." [P3]
-- `automation` = **FAQ: bots/algos permitted if user-built for own use (+$100/month for third-party API/composite connection); Terms: third-party algorithms must be pre-approved, scalping algorithms and DTC Protocol Bridge API abuse prohibited** (verified)
-  - "Yes. Bots, algorithms and trade copiers are permitted." [P3]
-  - "To avoid performance discrepancies and/or meet applicable compliance requirements, any third-party algorithm, automated trading software, or other third-party trading technology must be reviewed and approved by the Bulenox management team before use." [P4]
-  - "It includes but is not limited to using “scalping” algorithms, DTC Protocol Bridge API or automated discretional trading in any of the trading environments." [P4]
-  - note: Our trades are hand-entered, so neither version bars the design.
-- `sizing_gambling` = **no named gambling/max-size rule on readable pages; Terms bar 'reckless transactions in rough markets' and rapid-fire algorithmic trading** (verified)
-  - "Open and close hundreds or thousand of rapid trades by using any trading algorithms. Implementation of reckless transactions in rough markets to benefit from lack of execution." [P4]
-  - looked at: Help Center unreadable
-
-**Terms (`terms`)**
-
-- `eval_profit_target` = **3000** (verified)
-  - "{size:`$50,000`,contracts:`7`,contractsEod:`7`,target:`$3,000`,drawdown:`$2,500`,dailyLoss:`$1,100`,price:`$175`,popular:!0}" [P2]
-  - "Account size$50,000 Contracts7 Profit target$3,000 Drawdown up to$2,500 Min. trading daysNone" [P1]
-  - note: The JS object is the pricing page's own tier data (it renders the visible card).
-- `eval_drawdown_amount` = **2500** (verified)
-  - "{size:`$50,000`,contracts:`7`,contractsEod:`7`,target:`$3,000`,drawdown:`$2,500`,dailyLoss:`$1,100`,price:`$175`,popular:!0}" [P2]
-  - note: Pricing labels the same figure 'Drawdown up to' (trailing) or 'EOD Drawdown' (Option 2).
-- `eval_drawdown_type` = **eod_trailing** (verified)
-  - "Your drawdown threshold stays fixed throughout the trading day." [P1]
-- `eval_drawdown_lock` = **not stated** (UNVERIFIED)
-  - looked at: https://bulenox.com/accounts-pricing, https://bulenox.com/faq (Help Center unreadable)
-- `eval_daily_loss_limit` = **1100** (verified)
-  - "{size:`$50,000`,contracts:`7`,contractsEod:`7`,target:`$3,000`,drawdown:`$2,500`,dailyLoss:`$1,100`,price:`$175`,popular:!0}" [P2]
-  - "The daily loss limit pauses your trading for the day instead of closing the account." [P1]
-  - note: Soft limit (pauses the day). Option 1 (trailing) has no daily loss limit.
-- `eval_consistency_rule` = **not stated for Qualification** (UNVERIFIED)
-  - looked at: https://bulenox.com/faq, https://bulenox.com/accounts-pricing, Terms PDF; Help Center unreadable
-  - note: Momentum Qualification states none.
-- `eval_min_days` = **none** (verified)
-  - "As long as you need. There is no minimum and no maximum number of trading days — reach the profit target within the drawdown rules and you’re through." [P3]
-- `eval_position_limit` = **7 contracts (EOD option, 1 mini = 10 micros); contract size scales with cash on hand under Option 2** (verified)
-  - "{size:`$50,000`,contracts:`7`,contractsEod:`7`,target:`$3,000`,drawdown:`$2,500`,dailyLoss:`$1,100`,price:`$175`,popular:!0}" [P2]
-  - "1 mini = 10 micros." [P1]
-  - note: Scaling tiers (Option 2) are in the unreadable Help Center.
-- `eval_fee` = **$175 one-time; access valid for 30 days** (verified)
-  - "$175one-time Access valid for 30 days" [P1]
-  - "Qualification accounts have no recurring payment — access simply expires at the end of the subscription cycle and nothing is charged again." [P3]
-  - note: List price before the always-on coupon; same price for Option 1 and 2.
-- `eval_reset_fee` = **78** (verified)
-  - "costs $78: your balance returns to its starting value and you keep going on the same account." [P3]
-- `activation_fee` = **one-time Master activation fee, amount by account size not on readable pages; Momentum Master free** (UNVERIFIED)
-  - "A Master Account has no monthly fee — only a one-time activation, depending on account size." [P3]
-  - looked at: Help Center unreadable
-  - note: Existence verified; amount UNVERIFIED.
-- `eval_count_limit` = **unlimited Qualification accounts** (verified)
-  - "Up to five Master-level accounts at once — Master, Fast Track and Momentum in any combination. Qualification Accounts stay unlimited." [P1]
-- `eval_time_limit` = **no trading-day limit, but purchased access is valid 30 days** (verified)
-  - "Access valid for 30 days" [P1]
-  - "As long as you need. There is no minimum and no maximum number of trading days" [P3]
-  - note: Read together: no trading-day count, within a 30-day access window.
-- `funded_type` = **Master Account (stage after Qualification; trader is paid) leading to a Funded Account; Master sim/live status and Master-to-Funded criteria not on readable pages** (UNVERIFIED)
-  - "The classic route. Pass a Qualification Account, activate a Master Account and trade your way to a Funded Account. Lowest entry price, three clear stages." [P5]
-  - "After 3 payouts the account is reviewed for a Funded Account." [P3]
-  - looked at: Help Center (Master Account / Funded Account tabs) unreadable
-  - note: The '3 payouts' review is stated for Fast Track; Fast Track is called 'a simulated funded environment'.
-- `funded_drawdown_amount` = **not stated for Master** (UNVERIFIED)
-  - looked at: Help Center unreadable
-- `funded_drawdown_type` = **eod_trailing (Option 2 locked for the life of the account)** (verified)
-  - "This choice is locked for the life of the account." [P1]
-- `funded_drawdown_lock` = **not stated** (UNVERIFIED)
-  - looked at: Help Center unreadable
-- `payout_balance_consequence` = **not stated** (UNVERIFIED)
-  - looked at: Help Center (#withdrawal-rules) unreadable
-- `funded_daily_loss_limit` = **Option 2 has a daily loss limit that pauses the day; Master amount not stated** (UNVERIFIED)
-  - "The daily loss limit pauses your trading for the day instead of closing the account." [P1]
-  - looked at: Help Center unreadable
-- `funded_consistency_rule` = **applies to Master payout requests; % UNVERIFIED** (UNVERIFIED)
-  - "If a request does not meet it, nothing is violated and your account stays open: just keep trading with your usual position size until the balance evens out." [P3]
-  - looked at: Help Center unreadable
-- `funded_position_limit` = **scales with cash on hand (Option 2); tiers not on readable pages** (UNVERIFIED)
-  - "Contract size scales up as your cash on hand grows." [P1]
-  - looked at: Help Center unreadable
-- `funded_monthly_fee` = **none on Master accounts** (verified)
-  - "Once the Master Account is activated, there will be no monthly fees." [P5]
-  - note: Professional-status traders pay $116/month CME data; +$100/month for third-party API connection.
-- `payout_min` = **not stated** (UNVERIFIED)
-  - looked at: https://bulenox.com/faq; Help Center unreadable
-- `payout_cap` = **not stated** (UNVERIFIED)
-  - looked at: https://bulenox.com/faq; Help Center unreadable
-- `payout_frequency_gate` = **Master payouts processed every Wednesday; other gates not stated** (UNVERIFIED)
-  - "You can request a payout any day of the week. On Fast Track and Momentum requests are processed the same day; on a regular Master Account they are processed every Wednesday." [P3]
-  - looked at: Help Center (#withdrawal-rules) unreadable
-  - note: Winning-day/buffer gates for the regular Master UNVERIFIED.
-- `payout_split` = **90/10** (verified)
-  - "The split is 90/10 in your favour." [P3]
-- `payout_processing_days` = **regular Master: processed every Wednesday** (verified)
-  - "on a regular Master Account payouts are processed every Wednesday." [P3]
-- `payout_fee` = **no payout processing fees** (verified)
-  - "No payout processing fees" [P5]
-  - note: Payment rails: ACH/wire and PayPal.
-- `payout_count_limit` = **not stated for Master** (UNVERIFIED)
-  - looked at: Help Center unreadable
-- `max_accounts` = **5 Master-level at once; Qualification unlimited; one profile per household** (verified)
-  - "Up to five Master-level accounts at once — Master, Fast Track and Momentum in any combination. Qualification Accounts stay unlimited." [P1]
-  - "If multiple profiles are identified as belonging to the same household, Bulenox reserves the right to close or consolidate the additional profiles." [P4]
-- `inactivity_rule` = **not stated** (UNVERIFIED)
-  - looked at: FAQ, pricing, Terms PDF; Help Center unreadable
-- `copy_trading_terms` = **permitted for the owner's own user-built tools** (verified)
-  - "Only user-built tools intended solely for the account owner’s personal use are permitted. Commercial, shared, rented or publicly distributed automation tools are not allowed." [P3]
-  - note: Terms require pre-approval of third-party trading technology.
-- `cross_account_hedging` = **not stated** (UNVERIFIED)
-  - looked at: FAQ, pricing, Terms PDF; Help Center unreadable
-- `news_trading_terms` = **allowed; positions closed by 3:59 pm CT** (verified)
-  - "The trading day runs from 5:00 pm to 4:00 pm CT, and all positions must be closed by 3:59 pm CT." [P3]
-  - "No blackout windows, no forced position closing, no penalties." [P3]
-- `automation_terms` = **allowed if user-built (FAQ); third-party tech must be approved (Terms); $100/month for third-party API** (verified)
-  - "If you connect to Rithmic through a third-party API or composite software, an additional $100 per month applies." [P3]
-  - "Approval may be subject to additional requirements or conditions established by Bulenox." [P4]
-  - note: Pages differ in emphasis (FAQ permissive, Terms approval-gated).
-- `sizing_or_gambling_terms` = **no explicit gambling/max-size rule found; abuse clause in Terms** (verified)
-  - "If abuse is suspected, we reserve the right to refuse to claim any profit." [P4]
-  - looked at: Help Center unreadable
-- `other_conduct_bearing` = **one Bulenox profile per household; all accounts under one Rithmic user ID; trade until 15:59 CT** (verified)
-  - "Trade until 15:59 CT — later than most." [P5]
-- `permitted_products` = **41 CME Group futures incl. NQ/ES and micros** (verified)
-  - "41 futures contracts on all four CME Group exchanges — CME, CBOT, NYMEX and COMEX. Equity indices (ES, NQ, YM, RTY, EMD)" [P3]
+Struck (E-020; E-454): the firm's own terms forbid automated retrieval -- Terms of Use (updated October 2026), PROHIBITED ACTIVITIES items E and O: item E bans "any automated use of the system" and item O bans any spider, robot, scraper or offline reader accessing the Sites (the operator's audit note of 2026-12-18). Removed on 2026-12-18 (Q-309): the firm's saved pages, the terms and quotes its file held, and this section; its plans are read, if ever, only through the operator's browser or with the firm's written permission.
 
 ### Take Profit Trader (TakeProfitTrader LLC) (`tpt`) -- PASS
 
