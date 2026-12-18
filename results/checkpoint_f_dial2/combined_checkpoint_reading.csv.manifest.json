@@ -1,0 +1,305 @@
+{
+  "columns": [
+    "section",
+    "measure",
+    "key",
+    "value"
+  ],
+  "description": "Q-298 checkpoint (exploratory): the grid's first design's reading at one size",
+  "exploratory": true,
+  "git_commit": "325c40194fa7aac8749ca881975656b23d074010",
+  "git_dirty": false,
+  "notes": null,
+  "parameters": {
+    "base_sha256": "dd026735fd64b9a2841a7c05c8b6497f5475cfbfe113918bf7318cddaef46c4f",
+    "cell": "S3=1500|S2=flat|A14=off|set=1",
+    "cell_chosen": "--cell",
+    "coin_role": "combined_checkpoint",
+    "declaration": "C:/Users/resni/AppData/Local/stage2-extended-runs/q306f-dial2/prereg/DRAFT_F-XX_combined_survey.md",
+    "dial_setting": {
+      "coordinate": 1.0,
+      "setting": 2
+    },
+    "draw_role": "combined_checkpoint_draw",
+    "export_manifest": "export_manifest.json",
+    "export_name": "checkpoint_S3=1500__S2=flat__A14=off__set=1",
+    "full_year_sessions": 252,
+    "journeys": [
+      {
+        "seed_index": 89,
+        "start": 300,
+        "start_date": "2021-03-02"
+      },
+      {
+        "seed_index": 82,
+        "start": 310,
+        "start_date": "2021-03-16"
+      },
+      {
+        "seed_index": 87,
+        "start": 490,
+        "start_date": "2021-11-23"
+      }
+    ],
+    "label": "EXPLORATORY (Q-298 checkpoint): one grid design before the pin; decides nothing, cited for no verdict",
+    "map_sha256": "acd621f92e60f3df7d3144b483c4eaa0a32b67e14fe78b81035f25ea1a7b187c",
+    "per_r_grid": [
+      0.75,
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ],
+    "q304_conventions": true,
+    "refused": "runner: REFUSED: the race's log books 2 trade(s) at start 2020-07-17 the ledger does not record, first (161, 20): the major-news floor cannot size them",
+    "regime_scale": {
+      "column": "h4_regime_scale",
+      "journeys_trade_scale_min_max": [
+        [
+          0.49872029250457034,
+          1.361126510699634
+        ],
+        [
+          0.42226197028068246,
+          1.361126510699634
+        ],
+        [
+          0.39244269684473,
+          1.089650275164211
+        ]
+      ],
+      "on": true
+    },
+    "seeds": [
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95
+    ],
+    "signals": {
+      "file": "signals.csv",
+      "rows": 27363,
+      "sha256": "c3163c381ed1b1a1e8fa3d3699e78d2f0b51cbd09359714607d4d52219537c1c"
+    },
+    "size": "screen",
+    "stand_asides": [
+      23,
+      2,
+      40
+    ],
+    "starts": 104,
+    "state_table": {
+      "a14": "off",
+      "absorbing": {
+        "illegal_states": 1486,
+        "kept_no_legal": 90,
+        "mass_kept": 59.51961176040125,
+        "mixed": 0,
+        "no_rung_states": 0,
+        "no_trade_bands": 2413,
+        "not_absorbing": 1316,
+        "replaced": 1007,
+        "vs_best_gain_max": 0.0,
+        "vs_best_gain_mean_visited": 0.0,
+        "vs_best_loss_max": 53.92312512554645,
+        "vs_best_loss_mean_visited": 2.808143957039264,
+        "vs_skip_gain_max": 67.86149990561216,
+        "vs_skip_gain_mean_visited": 2.4584520194518893,
+        "vs_skip_loss_max": 48.84936963321774,
+        "vs_skip_loss_mean_visited": 1.9108624916006942,
+        "worse_than_abandon_mass": 0.0,
+        "worse_than_abandon_states": 0
+      },
+      "absorbing_decision": "E-422; E-444",
+      "absorbing_no_trade": "best_action",
+      "conduct_flags": [
+        {
+          "regime": "funded collect $250",
+          "text": "a collect trade (a take-profit at the winning-day minimum against its risk), winners not larger than losers (Responsible Trading Program)"
+        },
+        {
+          "regime": "funded $500 1R",
+          "text": "R 1, winners not larger than losers (Responsible Trading Program)"
+        },
+        {
+          "regime": "funded $250 1R",
+          "text": "R 1, winners not larger than losers (Responsible Trading Program)"
+        },
+        {
+          "regime": "funded $1,500 3R",
+          "text": "risk $1,500 above half the $2,000 drawdown, an account-deciding position (Responsible Trading Program)"
+        },
+        {
+          "regime": "funded collect $500",
+          "text": "a collect trade (a take-profit at the winning-day minimum against its risk), winners not larger than losers (Responsible Trading Program)"
+        },
+        {
+          "regime": "paid $250 1R",
+          "text": "R 1, winners not larger than losers (Responsible Trading Program)"
+        },
+        {
+          "regime": "paid collect $250",
+          "text": "a collect trade (a take-profit at the winning-day minimum against its risk), winners not larger than losers (Responsible Trading Program)"
+        },
+        {
+          "regime": "paid collect $500",
+          "text": "a collect trade (a take-profit at the winning-day minimum against its risk), winners not larger than losers (Responsible Trading Program)"
+        },
+        {
+          "regime": "paid $500 1R",
+          "text": "R 1, winners not larger than losers (Responsible Trading Program)"
+        }
+      ],
+      "config": "config/state_solve_v1b.yaml",
+      "conventions": "strategy trades keep Q-304's #8 (the need cut, the whole-tick floor level, the minimum target, the contract rescale); a collect trade races at the solve's whole-tick target with the E-237 fractional stop L = min(l, c - e - x_s), never rounded (#8 not applied)",
+      "costs": "state_solve_inputs.csv sha256 ba29d33c2f4379841f6d50527beab509a132a01dde0fd557c1d6f50fdda5d06b (dial 2)",
+      "csv": "results/state_solve_v1b/state_solve.csv",
+      "csv_git_commit": "8c796e369a654f008329743adc5e3aa1462a5315",
+      "csv_sha256": "8665f4618f4b9dd358eb8ea28ff4b9a209bd90dd8ebf26323195e76b2180fc8d",
+      "dial": 2,
+      "inventory": {
+        "combine": {
+          "kinds": {
+            "abandon": 10,
+            "dollar": 3,
+            "room_sized": 72
+          },
+          "rr": [
+            3.0
+          ]
+        },
+        "funded": {
+          "kinds": {
+            "collect": 261,
+            "dollar": 322,
+            "no_trade": 677
+          },
+          "rr": [
+            1.0,
+            1.5,
+            2.0,
+            2.5,
+            3.0
+          ]
+        },
+        "paid": {
+          "kinds": {
+            "collect": 402,
+            "dollar": 225,
+            "no_trade": 729
+          },
+          "rr": [
+            1.0,
+            1.5,
+            2.0,
+            2.5,
+            3.0
+          ]
+        }
+      },
+      "note": "EXPLORATORY: the design's risk policy is the solved table; the checkpoint decides nothing",
+      "payout": {
+        "bands_waiting_beside_max": 18,
+        "bands_with_half": 2,
+        "carried": false,
+        "control_elig": {
+          "cycle_cash": 159.72538786848395,
+          "xfa_p_paid": 0.3795038905575016
+        },
+        "dp": {
+          "cycle_cash": 145.77542847326373,
+          "xfa_p_paid": 0.382814543149544
+        },
+        "engine_rule": "vendor/stage2/propedge/campaign/lockstep.py FundedAccount.trade_day (:800-843): at every close the account is eligible (Standard path: the winning days, and a profit since the last payout), request = the protocol's payout_frac x min(payout_max_frac_of_balance x B, the cap), taken when at least payout_min; the exported table carries no payout node (state_policy.export_policy)",
+        "mass_note": "the 4_payout readout weighs every state of a band by count (eligible or not; visited_mass is empty for these rows): where the table waits by mass is not in the result file",
+        "readout_bands": 33,
+        "readout_shares_by_state_count": {
+          "half": 0.0016153846153846127,
+          "max": 0.5402307692307692,
+          "none": 0.45815384615384613
+        },
+        "readout_states": 26000.0,
+        "table_payouts_by_mass": {
+          "half": 6.764516698090797e-08,
+          "max": 0.8582381382965012
+        },
+        "verdict": "gap",
+        "why_not_carried": "the exported table carries no payout node and the walk has no hook for a per-state payout choice; carrying it is new payout mechanics (out of the brief)"
+      },
+      "policies_json": "state_solve_policies.json",
+      "policies_sha256": "0e5e12ce6119035bf2e43cec6e332530378de531457c145ef48020bda2073f10",
+      "policy_id": "state_solve_a14_off_set2",
+      "policy_version": 17,
+      "r_max": 3.0,
+      "rs": [
+        1.0,
+        1.5,
+        2.0,
+        2.5,
+        3.0
+      ],
+      "table_id": "state_solve_a14_off_set2",
+      "task": "Q-306d",
+      "walker": {
+        "collect": true,
+        "collect_leaves": 663,
+        "executable": true,
+        "mode": "table",
+        "one_w": {
+          "1": "REFUSED: leaf 'combine $100,000 3R' (strategy, ['combine']) asks for R 3.0, the design's trades are each read at their own w 1.0: a trade asked for at another R is padded to NaN and never taken (S2 maps onto the engine's R as each trade's own w)",
+          "1.5": "REFUSED: leaf 'combine $100,000 3R' (strategy, ['combine']) asks for R 3.0, the design's trades are each read at their own w 1.5: a trade asked for at another R is padded to NaN and never taken (S2 maps onto the engine's R as each trade's own w)",
+          "2": "REFUSED: leaf 'combine $100,000 3R' (strategy, ['combine']) asks for R 3.0, the design's trades are each read at their own w 2.0: a trade asked for at another R is padded to NaN and never taken (S2 maps onto the engine's R as each trade's own w)",
+          "2.5": "REFUSED: leaf 'combine $100,000 3R' (strategy, ['combine']) asks for R 3.0, the design's trades are each read at their own w 2.5: a trade asked for at another R is padded to NaN and never taken (S2 maps onto the engine's R as each trade's own w)",
+          "3": "REFUSED: leaf 'funded collect $250' (collect, ['funded']) is a collect leaf (D-379), whose read of the route's table is not traced: never admitted here"
+        },
+        "reads": 622,
+        "refusals": {},
+        "rr": [
+          1.0,
+          1.5,
+          2.0,
+          2.5,
+          3.0
+        ],
+        "w": null
+      }
+    },
+    "studio_folder": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-checkpoint\\q306f_dial2",
+    "task": "Q-298",
+    "w_grid": [
+      0.75,
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ]
+  },
+  "prereg_id": null,
+  "provenance": {
+    "clean_run": {
+      "checkout": "C:\\Users\\resni\\AppData\\Local\\stage2-extended-runs\\q306f-dial2",
+      "marker": "S2X_CLEAN_RUN",
+      "name": "q306f-dial2"
+    },
+    "read_ledger": "results/read_ledger.jsonl: the ledger is HEAD's"
+  },
+  "result_file": "combined_checkpoint_reading.csv",
+  "rows": 1,
+  "script": "scripts/combined_checkpoint.py",
+  "seed": 20264180,
+  "sha256": "312ae83da6826e09498eca4f88f22ef98260b66c375df36e6200e1adb643e52d",
+  "timestamp": "2026-12-18T01:29:00+00:00",
+  "variant_count": null
+}

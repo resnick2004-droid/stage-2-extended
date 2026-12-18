@@ -321,6 +321,9 @@ def main(argv: list[str] | None = None) -> int:
     rule = (cfg.get("export") or {}).get("absorbing_no_trade")
     if rule is not None:                                        # Q-306f: the export rule and its counts per table
         params["decision"] = f"E-422; {SS.ABSORBING_DECISION}"   # m-22: the lead's ruling the rule runs under
+        if (cfg.get("export") or {}).get("kept_no_legal") is not None:   # E-448: v1c's close of the no-legal bands
+            params["decision"] += f"; {SS.CLOSE_DECISION}"
+            params["kept_no_legal"] = str(cfg["export"]["kept_no_legal"])
         params["absorbing_no_trade"] = str(rule)
         params["absorbing"] = {str(r["policy_id"]): {k[len("absorbing_"):]: r[k] for k in r
                                                      if k.startswith("absorbing_") and k != "absorbing_by_phase"}

@@ -203,3 +203,5 @@ results/state_solve.csv,pair,states/share:half,a count of table states over a pa
 results/state_solve_check_grid25.csv,level,states_combine_check,a count of the check table's Combine states: a count, never a price level (E-442)
 results/state_solve_v1b/state_solve.csv,pair,balance_band/share:half,an account-balance band label in dollars over a payout share: an account balance, never a price level (E-441; the v1b table, E-447)
 results/state_solve_v1b/state_solve.csv,pair,states/share:half,a count of table states over a payout share: a count, never a price level (E-441; the v1b table, E-447)
+results/state_solve_v1c/state_solve.csv,pair,balance_band/share:half,an account-balance band label in dollars over a payout share: an account balance, never a price level (E-441; the v1c table, E-451)
+results/state_solve_v1c/state_solve.csv,pair,states/share:half,a count of table states over a payout share: a count, never a price level (E-441; the v1c table, E-451)

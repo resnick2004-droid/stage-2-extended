@@ -215,6 +215,89 @@ def test_under_the_v1b_rule_no_account_is_held_at_an_absorbing_no_trade_band_and
     assert sum(v["replaced"] for v in got["absorbing"].values()) > 0, got["absorbing"]
 
 
+
+def test_under_the_v1c_close_no_account_is_held_at_all_and_the_cap_holds():
+    """E-448: m-8's path under the same tiny solve's table exported by config/state_solve_v1c.yaml (v1b plus
+    `export.kept_no_legal: close`, `table_mode_child.py checkpoint_v1c`): every trade matched; no account held to the
+    journey's end at a no-trade leaf at all, none trading at an abandon leaf; the five-account cap held; and the
+    control -- the same table exported without the rule -- still holds accounts to the end (not vacuous)."""
+    got = _child("checkpoint_v1c")
+    assert got["ok"], (got.get("error"), got.get("problems"), got.get("trace", "")[-1500:])
+    tm = got["table_match"]
+    assert tm and all(x["status"] != "FAIL" and x["matched"] + x["rescaled_by_8"] == x["trades"] > 0
+                      and x["differ"] == 0 and x["unknown_state"] == 0 for x in tm.values()), tm
+    assert all(x["idle"]["status"] != "FAIL" and x["idle"]["held_at_abandon_leaf"] == 0
+               and x["idle"]["traded_at_abandon_leaf"] == 0 and x["idle"]["dry_at_trading_leaf"] == 0
+               and x["idle"]["held_to_end_at_no_trade"] == 0 and x["idle"]["held"] == [] for x in tm.values()), tm
+    assert all(0 < x["live_max"] <= x["cap"] == 5 for x in tm.values()), tm
+    assert got["control_held"], got["control_held"]
+
+
+def _close_policy():
+    """E-448's toy table: `_idle_policy`'s evaluation; a funded account abandoned below a $1,800 loss (v1c's close of a
+    no-legal band), a $250 2R ask above."""
+    from propedge.campaign.risk_policy import Leaf, Phase, RiskPolicy, Tiers
+
+    funded = Tiers(on="balance", tiers=((-1e9, Leaf("funded abandon", 0.0, None, 0, True)),
+                                        (-1800.0, Leaf("funded $250 2R", 250.0, 2.0, 1))))
+    return RiskPolicy(id="q306f_close_toy", root=Phase(combine=_idle_policy().root.combine, funded=funded))
+
+
+def test_a_funded_close_inferred_from_the_table_ends_the_life_and_a_trade_after_it_fails():
+    """E-448 (`checkpoint_audit.table_lives` with the rebuild, `table_idle`): a funded account trading on the third and
+    fifth sessions, its rebuilt state from the sixth a $1,900 loss (the table's leaf there abandon) -- the life ends at
+    the fifth's close, inferred from the table (not observed), its seat freed; without the rebuild it stays open (the
+    control). The planted pair: the same account trading again on the seventh FAILs (a session held and a trade at the
+    abandon leaf)."""
+    from extended import checkpoint_audit as CA
+    from extended import checkpoint_table as CT
+
+    CA_, R, days, t, lv, _tb, sig = _idle_case(plant=False)
+    pol = _close_policy()
+    tb = CA.Table(pol.id, pol.id, pol, (), float(CT._config()["room_sized_sentinel"]), "synthetic")
+
+    def case(trades: tuple[int, ...]):
+        rows = t.copy()
+        extra = pd.DataFrame({"row": range(len(rows), len(rows) + len(trades)), "date": [days[s] for s in trades],
+                              "acct": "funded-0", "kind": "funded", "pnl_net": 0.0, "h4_room": 2000.0})
+        rows = pd.concat([rows, extra], ignore_index=True)
+        L = CA.Life("funded-0", "funded", 2, 2, max(trades), 9, "open", frozenset(trades))
+        sess = {("funded-0", s): ((0.0 if s <= 4 else -1900.0), -2000.0, 0, 0.0, False, False, s, 2)
+                for s in range(2, 10)}
+        return rows, [*lv, L], CA.Rebuild("ok", sessions=sess)
+
+    rows, lv2, fr = case((2, 4))
+    got = {L.acct: L for L in CA.table_lives(lv2, rows, days, R, tb, fr)}
+    assert (got["funded-0"].status, got["funded-0"].end) == (CA.ABANDONED, 4)
+    assert not any(L.status == CA.UNTRADED for L in got.values())       # combine-1's pass is funded-0's
+    assert {L.acct: L for L in CA.table_lives(lv2, rows, days, R, tb)}["funded-0"].status == "open"   # no rebuild
+    c = CA.table_idle(list(got.values()), rows, days, R, tb, fr, sig)
+    assert c.status != "FAIL" and c.counts["held_at_abandon_leaf"] == 0 and c.counts["traded_at_abandon_leaf"] == 0
+    assert c.counts["abandons_inferred"] == 2 and "inferred from the table" in c.summary, c.summary
+    z = CA.zombies(list(got.values()), days, R, 50.0, 5)
+    assert z.counts["never_end"] == 0
+    rows, lv2, fr = case((2, 4, 6))                                      # the plant: it trades after the close
+    L2 = CA.table_lives(lv2, rows, days, R, tb, fr)
+    bad = CA.table_idle(L2, rows, days, R, tb, fr, sig)
+    assert bad.status == "FAIL" and bad.counts["held_at_abandon_leaf"] == 1, bad.summary
+    assert bad.counts["traded_at_abandon_leaf"] == 1, bad.summary
+    assert any("funded-0" in e and "trades at a state whose leaf is abandon" in e for e in bad.examples), bad.examples
+
+
+def test_a_manifest_naming_v1c_reads_its_export_block_and_a_wrong_hash_refuses():
+    """N-3 (E-448): a table whose manifest names config/state_solve_v1c.yaml (its line-ending-free hash) is read with
+    v1c's export block, the close key in it; the same manifest with another hash refuses."""
+    from extended import checkpoint_table as CT
+    from extended import state_solve_inputs as SI
+
+    rel = "config/state_solve_v1c.yaml"
+    t = types.SimpleNamespace(manifest={"parameters": {"config": rel, "config_sha256": SI.sha256_file(ROOT / rel)}})
+    ex = CT._config(t)["export"]
+    assert ex["kept_no_legal"] == "close" and ex["absorbing_no_trade"] == "best_action", ex
+    t.manifest["parameters"]["config_sha256"] = "0" * 64
+    with pytest.raises(CT.TableRefused):
+        CT._config(t)
+
 def _base_tree(dest: Path) -> Path | None:
     """`BASE_COMMIT`'s tree in `dest` (`git archive`), the ignored inputs copied, the objects shared (alternates) so
     a pinned-commit read works, and this round's child script added -- or None where it cannot be built."""

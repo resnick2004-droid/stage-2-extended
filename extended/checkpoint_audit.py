@@ -1709,7 +1709,8 @@ def _close_states(t: pd.DataFrame, R: Rules) -> dict[str, list[tuple[int, dict[s
     return out
 
 
-def table_lives(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rules, tb: "Table") -> list[Life]:
+def table_lives(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rules, tb: "Table",
+                fr: "Rebuild | None" = None) -> list[Life]:
     """Q-306e: the lives under a solved table, two things the log alone cannot show -- both INFERRED from the table,
     not observed (the engine writes no row for either; B-2). (1) An evaluation whose leaf at its last close's state is
     abandon: the engine's rule is to end it at that close and free its seat (D-334, the vendored `lockstep.py` near
@@ -1718,13 +1719,20 @@ def table_lives(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rul
     with no log row: the engine opens it at the pass and it holds its seat (the purchase gate counts it, `lockstep.py`
     near :2128) -- each pass no logged funded account starts after (matched in order) gets a life from the next session
     to the journey's end (`UNTRADED`), its leaf kind at its state (`Life.leaf`): an account at a trading leaf that never
-    trades is what `table_idle` FAILs. Without a table the lives are `lives`' unchanged."""
+    trades is what `table_idle` FAILs. (3) E-448: a funded or paid account whose leaf at the state the rebuild
+    (`fr`, `Rebuild.sessions`) finds after its last trade's close is abandon -- the engine closes it there (`lockstep.py`
+    near :1891-1895) and frees its seat -- ends at that close (`ABANDONED`: inferred from the table, not observed); a
+    trade after it FAILs (`table_idle`). Without a table the lives are `lives`' unchanged."""
     n = len(days)
     closes = _close_states(t, R)
     out: list[Life] = []
     for L in lv:
         if L.kind == "combine" and L.status == "open" and closes.get(L.acct):
             if tb.policy.decide(dict(closes[L.acct][-1][1])).abandon:
+                L = dataclasses.replace(L, status=ABANDONED, end=L.last)
+        elif L.kind == "funded" and L.status == "open" and fr is not None and fr.status == "ok" and L.last < n - 1:
+            tup = fr.sessions.get((L.acct, L.last + 1))      # E-448: the state its last close leaves
+            if tup is not None and tb.policy.decide(funded_state(tup)).abandon:
                 L = dataclasses.replace(L, status=ABANDONED, end=L.last)
         out.append(L)
     passes = sorted(L.last for L in out if L.kind == "combine" and L.status == "passed")
@@ -2634,7 +2642,8 @@ def table_idle(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rule
     dates the design had signals (every date without a signal table) and not its news stand-aside, without a trade,
     FAILs (`dry_at_trading_leaf`). FAIL too on an abandon leaf at a session the account still held its seat -- the log
     shows it trading after a close whose leaf abandons, contradicting the abandon the audit infers there (abandons are
-    inferred from the table, never observed: the engine writes no row for one, D-334). FLAG on accounts held to the
+    inferred from the table, never observed: the engine writes no row for one, D-334); and (E-448) on a trade at a
+    state whose leaf is abandon (`traded_at_abandon_leaf`: a funded or paid account trading after its close). FLAG on accounts held to the
     journey's end at a no-trade leaf (its state cannot change without a trade, so the seat never frees), and on
     sessions whose state is not rebuilt."""
     if tb is None:
@@ -2670,6 +2679,7 @@ def table_idle(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rule
 
     by: dict[str, int] = {}
     bad: list[str] = []
+    traded_bad: list[str] = []                                # E-448: trades at an abandon leaf (after the close)
     dry: list[tuple[str, int, int, str]] = []                 # (account, first session, length, its leaf kind)
     held: list[tuple[str, int]] = []
     unrebuilt = 0
@@ -2684,6 +2694,10 @@ def table_idle(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rule
             if s in L.traded:
                 close_run()
                 run = 0
+                st = state_at(L, s)                           # E-448: a trade at an abandon leaf -- after a close
+                if st is not None and kind(st) == "abandon":  # the table's leaf decides -- contradicts it
+                    traded_bad.append(f"{days[s]} {L.acct}: it trades at a state whose leaf is abandon (after the "
+                                      "close inferred from the table)")
                 continue
             st = state_at(L, s)
             if st is None:
@@ -2716,24 +2730,25 @@ def table_idle(lv: Sequence[Life], t: pd.DataFrame, days: Sequence[str], R: Rule
             st = state_at(L, n - 1)
             if st is not None and kind(st) == "no_trade":
                 held.append((L.acct, n - 1 - max(L.last, L.start - 1), st))
-    status = "FAIL" if bad or dry else ("FLAG" if held or unrebuilt else "PASS")
+    status = "FAIL" if bad or dry or traded_bad else ("FLAG" if held or unrebuilt else "PASS")
     tot = sum(by.values())
     untraded = [L for L in lv if L.status == UNTRADED]
     summ = (f"{tot} slot-sessions an account held its seat without trading, read against {tb.table_id}'s leaf at its "
             "state: " + (", ".join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(by.items())) or "none")
             + f"; {len(dry)} runs of more than {MAX_DRY_SESSIONS} signal sessions at a trading leaf without a trade; "
-            f"{len(bad)} sessions held at an abandon leaf; {len(held)} accounts held their seats to the journey's "
+            f"{len(bad)} sessions held at an abandon leaf; {len(traded_bad)} trades at an abandon leaf; {len(held)} accounts held their seats to the journey's "
             f"end at a no-trade leaf ({sum(h for _, h, _ in held)} slot-sessions after their last trade or opening: a "
             "no-trade state no session can change); "
             f"{sum(1 for L in lv if L.status == ABANDONED)} abandons inferred from the table (not observed); "
             f"{len(untraded)} funded accounts with no log row"
             + (f"; {unrebuilt} sessions with no rebuilt state" if unrebuilt else ""))
-    ex = (bad[:MAX_EXAMPLES]
+    ex = (bad[:MAX_EXAMPLES] + traded_bad[:MAX_EXAMPLES]
           + [f"{a}: {m} signal sessions in a row at a {k} leaf without a trade, from {days[i]}" for a, i, m, k in
              dry[:MAX_EXAMPLES]]
           + [f"{a}: held at a no-trade leaf for its last {h} sessions" for a, h, _ in held[:MAX_EXAMPLES]])
     return Check("table_idle", status, summ,
                  {"slot_sessions": tot, "by_reason": dict(sorted(by.items())), "held_at_abandon_leaf": len(bad),
+                  "traded_at_abandon_leaf": len(traded_bad),
                   "dry_at_trading_leaf": len(dry),
                   "dry_untraded": sum(1 for a, *_ in dry if a.startswith("funded-untraded-")),
                   "held_to_end_at_no_trade": len(held), "held_sessions": int(sum(h for _, h, _ in held)),
@@ -2765,7 +2780,7 @@ def audit_journey(j: Journey, R: Rules, want: Intended | None, signals: pd.DataF
     offered = offered_rpc(t, R, signals)
     lv = lives(t, j.days, R, fr, offered, scale_at)
     if table is not None:                                  # Q-306e: the table's abandons and untraded funded accounts
-        lv = table_lives(lv, t, j.days, R, table)
+        lv = table_lives(lv, t, j.days, R, table, fr)
     seats = terms.seats if terms is not None else _shared_cap()
     med = median_rpc(t, R, signals)
     rot = rotation(t, R, signals, want, j.days, scales)

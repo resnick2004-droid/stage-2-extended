@@ -6899,27 +6899,100 @@ rules:
   # ---- Q-307 (E-422), 2026-12-15: the Live call-up and the XFA's payout limits; past holiday dates; the seat's timing ----
   - key: xfa_fate_at_live_callup
     firm: topstep
-    value: "at the call-up every XFA closes; the trader cannot decline and stay in the XFA (move to Live or close the XFA); the XFA balances are not forfeit but set the Live starting balance (20% of the cumulative XFA balance, capped at the Account Size); while the Live account is active no passed Combine can be activated into an XFA; what happens to a payout pending at the call-up is unstated"
+    value: "CHANGED 2026-12-17, AMBIGUOUS ON THE XFAs: from December 17, 2026 a trader called up (except to a Pro Account) chooses one of three, each final once confirmed or requested: Live Funded Account (up to the Account Size transfers; 20% or a $10,000 minimum tradable, 80% in Reserve; no XFA activation while it is active), Final Payout to Brokerage (US traders only; a percentage, UNSTATED, of the eligible LFA starting balance plus a Brokerage Cash Bonus, amount UNSTATED; no cooldown), or Final Payout to Cash Out (the same unstated percentage; standard payout options; no XFA activation for 14 days, Trading Combines and Challenges still tradable). The Basics sentence 'When the call-up comes, all Express Funded Accounts (XFA) close.' stands unconditionally, while the FAQ answers 'Yes.' to 'Can I decline the invitation to move to Live and stay in my XFA?' and offers only the two Final Payouts: no page says whether any XFA survives a Final Payout choice, what happens to the balance not paid, or whether call-ups before 2026-12-17 are covered"
     units: text
-    status: verified
+    status: unverified
     article_id: "10657969; 13747178"
-    url: https://help.topstep.com/en/articles/10657969-live-funded-account-parameters
-    date_read: 2026-12-15
-    verified_by: rules-verifier (stage2-extended, Q-307, main tree)
+    url: https://help.topstep.com/en/articles/13747178-live-funded-account-call-up-and-call-down-process
+    date_read: 2026-12-17
+    verified_by: rules-verifier (stage2-extended, main tree, the lead's brief of 2026-12-17)
     quote: |
-      10657969, "Live Funded Account Parameters" ("Updated over a week ago"):
-      "When the call-up comes, all Express Funded Accounts (XFA) close."
-      "When you receive a Live Funded Account, all Express Funded Accounts are closed."
-      "Once the Live Team determines you're ready, your options are to move to Live or close your Express Funded Account."
-      ... "a passed Trading Combine cannot be activated into an Express Funded Account while your Live Funded Account is active."
-      "In most cases, only Express Funded Accounts with at least 1 Payout are used to calculate your LFA size."
-      13747178, "Live Funded Account Call Up and Call Down Process" ("Updated this week"):
+      13747178, "Live Funded Account Call Up and Call Down Process" ("Updated today", 2026-12-17):
+      "All Live transitions occur at the discretion of the Topstep Live Accounts Team."
+      FAQ "Do I need 5 payouts to move to Live?": "No. All decisions are based on overall performance and Live Account team review."
+      Under "Your Call Up Options" (table): Live Funded Account: "Up to your Account Size transfers." / "20% — or a minimum $10,000*— is available to trade right away and 80% is held in Reserve."
+      Final Payout to Brokerage: "This option is available to US Traders Only" / "Final Payout is a percentage of your eligible LFA starting balance + a Brokerage Cash Bonus!"
+      Final Payout to Cash Out: "Final Payout is a percentage of your eligible LFA starting balance."
       "Your starting balance is 20% of your cumulative XFA balance, capped at your Account Size."
-      "Those XFA funds are not forfeit, they are used to determine your starting balance in your Live account."
+      FAQ "Can I decline a call up to Live?": "Yes. Starting December 17, 2026, you choose how to take your Call Up."
+      FAQ "When is my Call Up choice final?": "A Live Funded Account is final once you confirm it." / "A Final Payout (to Cash Out or Brokerage) is final once you submit your Payout request," ... "and your other Call Up options close."
+      FAQ "Can I activate a new XFA after I choose Cash Out?": "Not right away. Cash Out comes with a 14-day XFA activation cooldown." / "You can't activate an XFA for 14 days." / "However, you can keep trading Trading Combines and Challenges."
+      FAQ "Is there a cooldown after Final Payout to Brokerage?": "No. The 14-day XFA activation cooldown only applies to Final Payout to Cash Out."
+      10657969, "Live Funded Account Parameters" ("Updated today", 2026-12-17):
+      The Basics: "When the call-up comes, all Express Funded Accounts (XFA) close."
+      "When you receive a Live Funded Account, all Express Funded Accounts are closed."
+      FAQ "Can I decline the invitation to move to Live and stay in my XFA?": "Yes. Starting December 17, 2026, you choose how to take your Call Up." / "Instead of the Live Funded Account, you can choose Final Payout to Brokerage or Final Payout to Cash Out." / "Call Up choice is not available for those who are called up to a Pro Account."
+      FAQ "Can I have Trading Combines while I have a Live Funded Account?": ... "a passed Trading Combine cannot be activated into an Express Funded Account while your Live Funded Account is active."
+      NOT STATED on either page (each asked directly): the Final Payout's percentage; the Brokerage Cash Bonus's amount; whether the trader's XFAs close, or any is kept, when a Final Payout is chosen; whether the balance not paid out is forfeited; whether traders called up or already Live before December 17, 2026 are covered.
     stage2_key: null
     stage2_value: null
     note: >
-      NEW TO THIS RECORD. Stage 2's ledger has no key for it. Its xfa_closure_at_request note (2026-10-30) and its
+      SUPERSEDES THE 2026-12-15 READING (both pages now show "Updated today"). The value changed in substance
+      (the call-up can now be taken as a Final Payout instead of Live) and the status moved from verified to
+      unverified, because the part a five-seat design depends on -- whether any XFA survives a Final Payout choice
+      -- is ambiguous on the page: 10657969's Basics still says, unconditionally, "When the call-up comes, all
+      Express Funded Accounts (XFA) close.", while the same page's FAQ answers "Yes." to "Can I decline the
+      invitation to move to Live and stay in my XFA?" and then offers only the two Final Payouts, which are payouts
+      of "a percentage of your eligible LFA starting balance", not a continued XFA. A "Final" payout computed on the
+      cumulative XFA balance, and a 14-day bar on activating a NEW XFA after Cash Out, both read as the XFAs ending;
+      no sentence says so for the Final Payout paths. One fetch read the closure sentences as the Live route's only.
+      The value records both sides; no code may load it.
+      FETCHES (2026-12-17). 13747178 fetched six times, 10657969 five times, with differently worded prompts. Every
+      line in `quote` came back verbatim in at least two fetches, except as follows. "Up to your Account Size
+      transfers." twice; "Your starting balance is 20% ..." once verbatim and once as running text. The 13747178
+      FAQ answers "Yes. Starting December 17, 2026, you choose how to take your Call Up." and the finality and
+      cooldown answers were each verbatim in two fetches of 13747178 or, for the first, also twice on 10657969.
+      ONE FETCH ONLY, kept out of `quote`: 13747178 "Instead of the LFA, you can choose Final Payout to Brokerage or
+      Final Payout to Cash Out." (10657969's twin, with "Live Funded Account", is quoted); "All standard Payout
+      options available." (Cash Out); "No, there is no call up choice for Traders in Pro Accounts at this time.";
+      "Traders who are not eligible for an LFA due to location restrictions are not given a Call Up choice at this
+      time."; "Topstep will add in additional funds to get you to the $10,000 minimum."; "The remaining 80% is held
+      in Reserve and can be unlocked in as few as 4 weeks"; "Those XFA funds are not forfeited." (the 2026-12-15
+      reading had "not forfeit"); a same-day Brokerage transfer for requests before noon CT on a business day
+      (paraphrase). The intro under "Your Call Up Options" came back in two different wordings ("Starting December
+      17, 2026, when you're called up, you choose your path" / "Starting December 17, 2026, Traders who are called
+      up get to choose from 3 options"), so neither is quoted.
+      THE TRIGGER (question 1): unchanged from live_callup_trigger (2026-12-15): discretionary, "All Live
+      transitions occur at the discretion of the Topstep Live Accounts Team.", no payout count required; the page
+      lists review factors ("We look at your full trading profile, not just one metric, including:", one fetch).
+      REMOVED FROM 10657969 (one fetch, asked directly; it answered No): "Once the Live Team determines you're
+      ready, your options are to move to Live or close your Express Funded Account." That sentence is quoted in
+      this record's live_callup_trigger (2026-12-15) and in Stage 2's xfa_closure_at_request and
+      responsible_trading_program notes; it is no longer on the page.
+      SHOULDER TAP, not part of this rule: both pages describe a call DOWN from Live to one "Shoulder Tap XFA" ("A
+      Shoulder Tap XFA is a simulated funded account created after a call down from Live.", 10657969, one fetch;
+      "You will be limited to one Shoulder Tap XFA to trade.", 13747178, one fetch). It is not a way to keep XFAs
+      at a call-up.
+      OTHER PAGES (one fetch each, 2026-12-17): 8284233 ("Updated over 3 weeks ago") names no Final Payout, Cash
+      Out, Brokerage bonus, cooldown or percentage; 8284217 ("September 24, 2026") still says "If you already have 5
+      active XFAs or a Live Funded Account®, the button will be greyed out." and names no 14-day cooldown. A search
+      of help.topstep.com and topstep.com for the Final Payout's percentage found nothing.
+      CONTRADICTS: Stage 2's responsible_trading_program note (2026-10-01; "the only published exit runs through a
+      Live Funded Account ... it closes every XFA when it comes") on its premise that a call-up must end in Live (RTP's
+      own exit still needs $10,000 of Live profit; not re-read today); Stage 2's xfa_closure_at_request note
+      (2026-10-30; "your options are to move to Live or close your Express Funded Account", sentence removed); this
+      record's live_callup_trigger quote (the same removed sentence) and xfa_max_payouts_before_callup note ("the
+      discretionary call-up ... closes every XFA", now ambiguous for the Final Payout paths). Stage 2's
+      max_active_funded_accounts / activation notes name no 14-day post-Cash-Out bar on XFA activation: a new
+      activation restriction the vendored ledger does not carry.
+      FOR A FIVE-SEAT DESIGN: the engine has no Live leg and no call-up; nothing loads this key. A call-up still
+      ends the XFA campaign under the Live choice (all five close and no activation while Live is active). Under a
+      Final Payout, the cash is an unstated percentage of the eligible LFA starting balance (itself at most the
+      Account Size), and whether the five XFAs end is ambiguous; after Cash Out no XFA can be activated for 14 days,
+      so a five-seat design that restarts loses at least 14 days of XFA seats even with passed Combines waiting.
+      EARLIER RECORD 2026-12-15 (Q-307, rules-verifier, main tree), status verified, value: "at the call-up every
+      XFA closes; the trader cannot decline and stay in the XFA (move to Live or close the XFA); the XFA balances are
+      not forfeit but set the Live starting balance (20% of the cumulative XFA balance, capped at the Account Size);
+      while the Live account is active no passed Combine can be activated into an XFA; what happens to a payout
+      pending at the call-up is unstated". Its quote: 10657969 ("Updated over a week ago"): "When the call-up comes,
+      all Express Funded Accounts (XFA) close." / "When you receive a Live Funded Account, all Express Funded
+      Accounts are closed." / "Once the Live Team determines you're ready, your options are to move to Live or close
+      your Express Funded Account." / ... "a passed Trading Combine cannot be activated into an Express Funded
+      Account while your Live Funded Account is active." / "In most cases, only Express Funded Accounts with at
+      least 1 Payout are used to calculate your LFA size."; 13747178 ("Updated this week"): "Your starting balance
+      is 20% of your cumulative XFA balance, capped at your Account Size." / "Those XFA funds are not forfeit, they
+      are used to determine your starting balance in your Live account." Its note follows.
+      EARLIER NOTE 2026-12-15: NEW TO THIS RECORD. Stage 2's ledger has no key for it. Its xfa_closure_at_request note (2026-10-30) and its
       responsible_trading_program note (2026-10-01) quote "When the call-up comes, all Express Funded Accounts (XFA)
       close." Those notes do not settle xfa_closure_at_request, which is about a closure at the trader's own request.
       That key stays as Stage 2 left it: this reading does not touch the closure-at-request terms.
@@ -7111,3 +7184,117 @@ rules:
       closure is dated to the day's end. Neither says when the seat frees. A search of help.topstep.com found no
       page that settles it. The engine's next-day convention and D-353's same-evening variant both remain declared
       assumptions.
+
+  # ---- 2026-12-17: an XFA closed at the trader's request; a payout request and closure; inactivity (the lead's brief) ----
+  - key: xfa_closure_at_request
+    firm: topstep
+    value: "permitted_terms_unstated (presupposed and never described: no help-centre page says how a trader closes one XFA at their own request, whether it takes effect at once or at the session's close, when its seat frees, or any fee, penalty, balance treatment or effect on other accounts; the Terms of Use let the whole Account be terminated by contacting Support)"
+    units: text
+    status: unverified
+    article_id: "8284217; 8284215; 8284233; 10657969; 13747178; 10551016; terms-of-use s.8"
+    url: https://help.topstep.com/en/articles/8284217-express-funded-account-activation
+    date_read: 2026-12-17
+    verified_by: rules-verifier (stage2-extended, main tree, the lead's brief of 2026-12-17)
+    quote: |
+      No help-centre page read describes closing an XFA at the trader's request. The help centre presupposes it:
+      8284217, "Express Funded Account Activation" ("September 24, 2026"), under "Starting Balance": "If you already have 5 active XFAs or a Live Funded Account®, the button will be greyed out." / "You'll need to close an account before activating a new one." (the page has no link or text on how to close one).
+      8284215, "Express Funded Account Parameters" ("Updated over a week ago"): "You can hold up to 5 active XFAs at a time." / "If you pass a Trading Combine® while at the limit, the new XFA goes on hold until one closes." / "Your account is liquidated and closed at the end of the day." (the MLL-breach FAQ; a closure by the firm).
+      Terms of Use ("Last updated" December 1, 2026), s.8: "You may terminate your Account at any time by contacting Support." / "Topstep will confirm the receipt of the request to the User by e-mail," / "and the contractual relationship between the User and Topstep will be terminated as of the date of the confirmation email." / "User is not entitled to any refund of any fees or costs, and all fees are final, non-cancelable, and non-refundable."
+      10551016, "What is the Focused Trader Program?" ("Updated over a week ago"), a Corrective Path reason: "Excessive recycling of Trading Combines® or XFAs"; what happens: "All current accounts (Live, Express Funded Account, Trading Combine) are closed" / "Any pending payouts are denied".
+    stage2_key: xfa_closure_at_request
+    stage2_value: permitted_terms_unstated (unverified_human_input_required, 2026-10-30)
+    note: >
+      RE-READ OF STAGE 2'S ROW, STILL UNVERIFIED, value unchanged in substance (Stage 2's value carried, its meaning
+      written out). The help centre still presupposes a closure at the trader's request and never describes it.
+      THE QUESTIONS AND WHAT THE PAGES SAY. (1) May a trader close an XFA at request, at any time, outside a payout?
+      Presupposed (8284217's "You'll need to close an account before activating a new one."), never stated as a
+      right of one XFA; the Terms' s.8 covers "your Account" ("an account of a User that is registered with
+      Topstep", one fetch), not one XFA, and a fetch read s.3 as leaving Express Funded and Live Funded Accounts to
+      separate or supplemental agreements not on the site (one fetch, paraphrase; kept out of `quote`). (2) How, and
+      at once or at the session's close? UNSTATED on every help-centre page; for the whole Account, the Terms date
+      the end to "the confirmation email". (3) Does it free the seat? The pages tie a seat to "one closes" (8284215)
+      and "close an account before activating a new one" (8284217) without naming the kind of closure or its timing
+      (see xfa_seat_frees_at, unstated, 2026-12-15). (4) Fee, penalty, effect on other accounts? No fee or penalty is
+      stated for a closure at request; the Terms make every fee non-refundable; the Focused Trader Program's
+      Corrective Path names "Excessive recycling of Trading Combines® or XFAs" (undefined: no number or window) and
+      then closes every account and denies pending payouts.
+      FETCHES (2026-12-17). 8284215 twice, 8284217 twice, 8284233 three times, 10657969 twice, Terms of Use twice
+      (plus its tail), each asked directly how an XFA is closed at request and absent every time; the quoted lines
+      came back verbatim in both fetches of their page, except 10551016 (one fetch; its lines are as Stage 2
+      quoted them 2026-10-30). Also read once, silent on a closure at request: 13747178 ("Updated today"),
+      18515544 (Limited Products, "Updated over 2 weeks ago": its $500K XFA closes at $150,000 in total payouts or
+      "after 30 days if no trades are placed"; another product). help.topstep.com/en/articles/8284216 and 8284218
+      (search results titled "Express Funded Account & Live Funded Account FAQ's" and "Multiple Express Funded
+      Accounts") returned HTTP 404 on help.topstep.com; their intercom.help copies are another domain and were not
+      read. A search snippet attributed to an older payout-policy copy ("If a trader requests to close their Express
+      Funded Account, they may take a final payout if they are eligible to do so. Their remaining account balance
+      will then be forfeited.") was not found on any official page fetched today; not part of this entry.
+      THE STALE TOPSTEP.COM PAGE, NOT A VERIFICATION: topstep.com/express-funded-account-rules still reads "Last
+      updated: June 26, 2025" (one fetch today): "If you choose to close your Express Funded Account and are
+      eligible for a payout, you may receive up to 50% of your current Reward Balance, capped at $5,000." / "Any
+      remaining balance will be forfeited." / "Traders can have a maximum of 5 active or pending XFAs at one time."
+      It still gives Back2Funded "seven calendar days", against 12060405's 30 days from May 29th, 2026, so it is
+      still stale (as Stage 2 recorded it).
+      SIDE OBSERVATION FOR A SEPARATE RE-READ, not part of this entry: 10657969 ("Updated today"; two fetches) now
+      answers "Can I decline the invitation to move to Live and stay in my XFA?" with "Yes. Starting December 17,
+      2026, you choose how to take your Call Up." / "Instead of the Live Funded Account, you can choose Final Payout
+      to Brokerage or Final Payout to Cash Out."; 13747178 ("Updated today"; one fetch, partly paraphrased) adds
+      "Cash Out comes with a 14-day XFA activation cooldown." This contradicts this record's
+      xfa_fate_at_live_callup (2026-12-15: the trader cannot decline), which needs its own re-read.
+      FOR THE ENGINE: unchanged. The abandon (Stage 2 D-329, D-336) stays a declared assumption, and
+      extended/levers_terms.py keeps refusing Stage 2's xfa_closure_at_request by name (NEVER_LOADED).
+
+  - key: xfa_payout_request_closes_account
+    firm: topstep
+    value: false
+    units: boolean
+    status: verified
+    article_id: "8284233"
+    url: https://help.topstep.com/en/articles/8284233-topstep-payout-policy
+    date_read: 2026-12-17
+    verified_by: rules-verifier (stage2-extended, main tree, the lead's brief of 2026-12-17)
+    quote: |
+      8284233, "Topstep Payout Policy" ("Updated over 3 weeks ago"):
+      Standard: "After each Payout: Your Maximum Loss Limit (MLL) resets to $0 permanently, and your 5-day count restarts."
+      Consistency: "Your Maximum Loss Limit resets to $0 permanently, your consistency calculation resets, and your 3-day count restarts."
+      FAQ: "Once you request a Payout, the funds are transferred immediately, allowing you to start trading again right away."
+      The only closure by a payout on the page is the Live Funded Account's: "Requesting a full 100% Payout closes your LFA since the balance reaches the Maximum Loss Limit."
+    stage2_key: null
+    stage2_value: null
+    note: >
+      NEW TO THIS RECORD (Stage 2 has no key for it; Stage 2 D-501 calls the closure AT REQUEST unverified, which is
+      xfa_closure_at_request, not a closure by a payout). An XFA payout request does not close the XFA: the page
+      sets the account's state after each payout (MLL at $0, the day count restarting) and says trading resumes at
+      once. 8284233 was fetched three times with differently worded prompts. The LFA sentence came back verbatim in
+      all three; the "Once you request a Payout" sentence and the Standard "After each Payout" line in two; the
+      Consistency line in one (kept in `quote` because it is the Consistency twin of a line read twice, and Stage 2
+      read the same tier on 8284233). Each fetch was asked for any sentence saying an XFA closes at a payout
+      request; none. The engine's XFA already continues after a payout; nothing downstream changes.
+
+  - key: xfa_inactivity_closure
+    firm: topstep
+    value: "an XFA with no trading activity for more than 30 days may be closed (calendar or trading days unstated; 'may', at Topstep's option; no warning or notice stated); an XFA can't be put on hold, so it cannot be left untraded indefinitely"
+    units: text
+    status: verified
+    article_id: "8284215"
+    url: https://help.topstep.com/en/articles/8284215-express-funded-account-parameters
+    date_read: 2026-12-17
+    verified_by: rules-verifier (stage2-extended, main tree, the lead's brief of 2026-12-17)
+    quote: |
+      8284215, "Express Funded Account Parameters" ("Updated over a week ago"), FAQ "What happens if I go inactive?":
+      "XFAs with no trading activity for more than 30 days may be closed."
+      "XFAs can't be put on hold."
+    stage2_key: "none (RULES_LEDGER section C, 'XFA inactivity', not modelled)"
+    stage2_value: "'XFAs with no trading activity for more than 30 days may be closed. XFAs can't be put on hold.' (2026-09-27)"
+    note: >
+      Same reading as Stage 2's section C row (2026-09-27), re-read today. Both sentences came back verbatim in both
+      fetches of 8284215 (two differently worded prompts); the FAQ question in the second. The page does not say
+      whether the 30 days are calendar or trading days, what "trading activity" counts (a single trade or a
+      minimum), whether Topstep warns first, or whether a closure for inactivity frees the seat or keeps the
+      balance; asked directly, absent. Whether an inactivity closure is a "rule violation" for Back2Funded is not
+      stated (back2funded_eligibility). The Terms of Use (December 1, 2026) have no XFA inactivity clause (two
+      fetches); their s.9 suspends a Trading Combine not activated within 30 calendar days, a different rule.
+      Related, another product: the $500K XFA "will close after 30 days if no trades are placed" (18515544, one
+      fetch). FOR A FIVE-SEAT DESIGN: a seat left without a trade for more than 30 days is exposed to closure; the
+      engine does not model it (RULES_LEDGER section C). A design that parks an XFA (rotation, a hold, a long
+      no-signal spell) must keep each XFA's gap between trading days at 30 or fewer, or declare the exposure.

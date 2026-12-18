@@ -408,17 +408,19 @@ def section_walker() -> dict:
             "mode": {"sentinel": mode.sentinel, "r_max": mode.r_max}}
 
 
-def v1b_table():
+def v1b_table(config: str = "state_solve_v1b.yaml"):
     """Q-306f: a table exported under config/state_solve_v1b.yaml's rule -- a tiny solve (`state_solve.run_cell`, the
     synthetic rungs and menus of `tests/state_solve_synthetic.py`'s `tiny_problem`, sixty sessions, a $3,000 funded
     cap, rent 5: at a $1,000 cap the fresh Combine abandons and nothing trades) exported with
     `export.absorbing_no_trade: best_action` -- its rule's counts, and the class the rule gave the no-trade band an
     engine state falls in (`classify`: the vendored projection's key arithmetic, `state_policy.project` near :1231-1236
-    and `export_policy`'s extras near :1342-1347; "trades" for a band the export trades in). No randomness."""
+    and `export_policy`'s extras near :1342-1347; "trades" for a band the export trades in). `config`: v1c's
+    (E-448, `export.kept_no_legal: close`) for the same solve under the close; the control drops both keys. No
+    randomness."""
     from extended import state_solve as SS
     from propedge.campaign.payout_method import rules_for_method
 
-    cfg = SS.config(ROOT / "config" / "state_solve_v1b.yaml")
+    cfg = SS.config(ROOT / "config" / config)
     cfg["horizon_days"] = 60
     cfg["funded"]["balance_cap"] = 3000.0
     cfg["combine_menu"]["risks"] = [500, 1500, 3000]
@@ -456,7 +458,7 @@ def v1b_table():
                 key.append(float(sp.line_gap_band(np.array([float(st["line_gap"])]))[0]))
         return tally[ph]["classes"].get(tuple(key), "trades")
 
-    cfg0 = {**cfg, "export": {k: v for k, v in ex.items() if k != "absorbing_no_trade"}}
+    cfg0 = {**cfg, "export": {k: v for k, v in ex.items() if k not in ("absorbing_no_trade", "kept_no_legal")}}
     vendored, _, _, _ = SS.export(dataclasses.replace(prob, cfg=cfg0), objs, CT_TID)   # the control: no rule
     return pol, tally, classify, vendored
 
@@ -573,8 +575,8 @@ def section_checkpoint(table: Any = None) -> dict:
                              f"{None if ci is None else (ci['summary'], ci['examples'][:3])}")
             if ci is not None:                                 # B-2: recorded whatever its status
                 tm[jn]["idle"] = {"status": ci["status"], **{k: ci["counts"][k] for k in (
-                    "held_at_abandon_leaf", "dry_at_trading_leaf", "dry_untraded", "held_to_end_at_no_trade",
-                    "abandons_inferred", "untraded_funded", "untraded_by_leaf", "by_reason")},
+                    "held_at_abandon_leaf", "traded_at_abandon_leaf", "dry_at_trading_leaf", "dry_untraded",
+                    "held_to_end_at_no_trade", "abandons_inferred", "untraded_funded", "untraded_by_leaf", "by_reason")},
                     "held": ci["detail"].get("held", []), "dry": ci["detail"].get("dry", [])}
             cz = next(x for x in jj["checks"] if x["key"] == "zombies")             # the live accounts within the cap
             if cz["counts"]["sessions_over_cap"]:
@@ -591,8 +593,30 @@ def section_checkpoint(table: Any = None) -> dict:
     return {"ok": not probs, "problems": probs[:20], **out}
 
 
+def section_checkpoint_v1c() -> dict:
+    """E-448: m-8's path under the same tiny solve's table exported by config/state_solve_v1c.yaml (v1b plus
+    `export.kept_no_legal: close`): no account held to the journey's end at a no-trade leaf at all, no trade at an
+    abandon leaf, the five-account cap held, every trade matched; and the control (no rule) still holds accounts to
+    the end (not vacuous)."""
+    pol, tally, classify, vendored = v1b_table("state_solve_v1c.yaml")
+    ctl = section_checkpoint(vendored)
+    got = section_checkpoint(pol)
+    got["control_held"] = [{"account": h["account"], "sessions": h["sessions"], "class": classify(h["state"])}
+                           for x in ctl.get("table_match", {}).values() for h in x.get("idle", {}).get("held", [])]
+    if not got["control_held"]:
+        got["problems"].append("the control (no rule) holds no account to the end (the check is vacuous)")
+    got["absorbing"] = {k: {x: v[x] for x in ("no_trade_bands", "replaced", "kept_no_legal", "closed", "mixed",
+                                               "not_absorbing")} for k, v in tally.items()}
+    for jn, x in got.get("table_match", {}).items():
+        for h in x.get("idle", {}).get("held", []):
+            got["problems"].append(f"{jn}: {h['account']} held to the end at a no-trade leaf of a band classed "
+                                   f"{classify(h['state'])} under the v1c close ({h['sessions']} sessions)")
+    got["ok"] = not got["problems"]
+    return got
+
+
 SECTIONS = {"noop": section_noop, "walker": section_walker, "checkpoint": section_checkpoint,
-            "checkpoint_v1b": section_checkpoint_v1b}
+            "checkpoint_v1b": section_checkpoint_v1b, "checkpoint_v1c": section_checkpoint_v1c}
 
 
 def main(argv: list[str]) -> int:
