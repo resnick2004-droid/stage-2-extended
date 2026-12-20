@@ -22,8 +22,8 @@ Stage 3 confirmation, final exam and pilot by hand. The baselines are quick inpu
 **Where the work happens.** This repository is the home and the confirmation engine (E-455, E-457). Per-firm
 baselines are explored in `C:\Users\resni\prop-fastlane`. Campaign Studio (2C) displays runs; it finds nothing.
 
-**Current priority:** P0 the project cleanup (the Infrastructure table). Next: P1 Lucid's baseline (Stage 1, I.4), on
-the operator's yes.
+**Current priority:** the project cleanup is done but for the leftovers that wait for your yes (the Infrastructure
+table). Next: P1 Lucid's baseline (Stage 1, I.4), on the operator's yes.
 
 **Waiting on the operator:**
 1. Approve P1, Lucid's execution-rules search (I.4), or reorder P1 and P2.
@@ -108,11 +108,27 @@ objective winner of a declared test. Each limit names its origin: the firm, the 
 
 | Milestone | Owner | State | Remaining Gates |
 |---|---|---|---|
-| Project cleanup around the goal (`docs/cleanup_2026-12-20/HANDOFF.md` section 4; E-457) | lead | CODING (DONE: 1 E-457 and `docs/OPERATOR_COMMENTS.md`; 2 this board; 5 memory consolidated to nine notes, retired notes archived, not deleted; 6 global config: the Chrome permission for lucidtrading.com removed, the video plugin off in this repository) | 4 TASK_QUEUE.md archived (the small owed items set aside here) -> 3 CLAUDE.md cut, with docs/ORCHESTRATION.md and the LEAD_ORIENTATION.md pointer, and 7 the board-reminder hook (one full-tier commit) -> 8 worktrees and old folders -> 9 prop-fastlane -> 11 the suite and the report (delegated in full, 2026-12-20) |
+| Project cleanup around the goal (`docs/cleanup_2026-12-20/HANDOFF.md` section 4; E-457) | lead | CODING (DONE: 1 E-457 and `docs/OPERATOR_COMMENTS.md`; 2 this board; 3 CLAUDE.md cut to the goal and the rules, the orchestration detail moved verbatim to `docs/ORCHESTRATION.md`, LEAD_ORIENTATION.md pointing to this board; 4 `TASK_QUEUE.md` cut to its live rows, the rest archived verbatim (E-458; the set-aside list below); 5 memory consolidated to nine notes, retired notes archived, not deleted; 6 global config: the Chrome permission for lucidtrading.com removed, the video plugin off in this repository; 7 a hook that reminds the lead, at the end of a turn that changed files but not this board, to update it (`scripts/hooks/board_reminder.py`); 8 Stage 2's clean worktrees removed (data links unlinked first, the data untouched), Stage 3's two clean merged worktrees removed, the pre-Stage folders and Desktop zips moved, not deleted, to `Desktop\Archive\Pre-Stage` (a README there; the purchased data moved unopened); 9 prop-fastlane's CLAUDE.md fixed and its superseded results moved to its archive folders, the Studio warned first) | 11 the report; the worktrees and folders with uncommitted work wait for your yes (delegated in full, 2026-12-20) |
 | The infrastructure freeze (E-384 (3)) and "no code changes here" (E-455 (4)) | lead | DONE (in force) | lifted for the cleanup only (E-457); ends when real trigger results land |
 | Commit-speed fix: records form gate, frozen-study quarantine, parallel measurement (Q-293), the lock heartbeat (Q-308) | worker (wt-verify) | DONE (foundation; E-399, E-432) | -- |
 | Commit-speed alarm (E-384 (6c)): full fast-tier hooks take hours; a records-only commit takes the full tier whenever an untracked file sits in the work tree (the hook's safeguard; the cleanup notes are excluded locally) | lead | BLOCKED BY the freeze (E-384 (3)) | a measured fix proposed after the cleanup |
 | Your setup for the long run (`docs/OPERATOR_SETUP.md`): Windows Update restarts paused, the PC plugged in and never sleeping, memory-heavy apps closed | operator | QUEUED (before any long run) | the steps written -> you do them -> confirmed |
+
+## Set aside (reopen only by a new decision row; E-458)
+
+| Item | What it is | Why it waits |
+|---|---|---|
+| Q-139 | Q-17's reading, second version: fees and pay days per start, so two readings re-derive under every response | owed since E-201; no current milestone needs it |
+| Q-98 | Q-86's spend reading from a clean checkout | owed since E-112; no current milestone needs it |
+| Q-18b | P-14's stress checks completed per the audit (its check and run) | merged (E-135); the run never queued |
+| Q-46 | Stage 2 D-566's buffer reading checked (exploratory) | owed; no current milestone needs it |
+| Q-121c | a spot-check of a few sessions' ranges against Q-121's file | owed since E-179; RD-04 never used it |
+| Q-133 | F-03's realised-risk path kept, and two of its readings computed from the file | owed since E-192 |
+| Q-146 | RD-03's three should-fix items | RD-03 closed obsolete (E-384) |
+| Q-217 | `_git` test helpers decode `git show` as UTF-8 | never closed; not verified fixed |
+| Q-251, Q-252, Q-253, Q-255, Q-259, Q-260, Q-261 | quiet output, the pin lint, the safeguard-slimming list, pruning run checkouts, hook hardening, the stricter clean-run check, a slow test | the infrastructure freeze (E-384 (3), E-455 (4)) |
+| Q-254 | one realistic-human stress arm | until a finalist exists |
+| Q-256, Q-286 | the three-firm brief; two real-path stress readings | until finalists exist (carried in III.3) |
 
 ## Lineage (where each piece came from)
 

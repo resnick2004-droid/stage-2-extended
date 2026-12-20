@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shutil
 import subprocess
 from datetime import date
@@ -106,6 +107,8 @@ def test_the_count_checks_the_declarations_pin_row(tmp_path):
     log.write_text(f"| E-1 | `{TSS.DECLARATION_REL}` sha256 `{TSS.DECLARATION_SHA256}` |\n", encoding="utf-8")
     TSS.pinned_text(tmp_path)
     log.write_text(f"| E-1 | `{TSS.DECLARATION_REL}` sha256 `{'0' * 64}` |\n", encoding="utf-8")
+    st = log.stat()                       # same size as the log before it: give it its own mtime, or the
+    os.utime(log, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))  # (path, mtime, size) cache serves the old text
     with pytest.raises(TSS.ScreenRefused, match="another sha256"):
         TSS.pinned_text(tmp_path)
 

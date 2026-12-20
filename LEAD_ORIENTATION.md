@@ -1,5 +1,9 @@
 # Lead orientation -- read this first (regenerated at each handoff; E-340, G-9)
 
+> **Read `ROADMAP.md` first (the cleanup, 2026-12-20, E-457):** it holds the goal, the three stages and every
+> milestone's state, then `CLAUDE.md`. This page was last regenerated before the cleanup; where they differ, ROADMAP.md
+> and the decision log win.
+
 Two pages instead of ~90 KB. Read in full only on need: the original brief
 (`vendor/stage2/docs/HANDOFF_NEW_REPO_2026-11-15.md`), the bootstrap (`docs/BOOTSTRAP_NEW_REPO_ORCHESTRATOR.md`),
 `DIRECTIVE.md` (read Part 5 before your first tick), `PROGRESS.md` (the current month; older months in

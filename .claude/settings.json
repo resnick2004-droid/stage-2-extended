@@ -49,6 +49,12 @@
           {"type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hooks/run_tests.py\"", "timeout": 900}
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hooks/board_reminder.py\"", "timeout": 30}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hooks/board_reminder.py\"", "timeout": 30}]}
     ]
   },
   "env": {"PYTHONDONTWRITEBYTECODE": "1"}
