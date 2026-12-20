@@ -12,3 +12,7 @@ log's session. Standing rules also go to memory.
 | 2026-12-20 | Relayed (HANDOFF section 0): nothing is deleted or moved without approval; nothing is scrapped before its content has been migrated (the operator's rule from July). | E-457 (4) |
 | 2026-12-20 | Relayed (memory `coordinator-session-authority`): the coordinator chat is closed. | E-457 (5) |
 | 2026-12-20 | Verbatim: "Yes whatever you see as the next best step" (approving E-457, this log and their commit). | E-457; this file; cleanup step 1 |
+| 2026-12-20 | Verbatim: "yes, rebuild ROADMAP.md as the goal tree" | cleanup step 2; ROADMAP.md |
+| 2026-12-20 | Relayed (HANDOFF section 2, I.5): execution rules for every firm -- about 3 in 100 session-end closes; risk above the DLL only if the data prove it; at least 90 % of trades resolved at target or stop within 2 hours, each year. | ROADMAP.md I.5; memory `operator-rules` C |
+| 2026-12-20 | Verbatim: "go ahead, then propose the CLAUDE.md cut" | cleanup step 2 committed; step 3 proposed |
+| 2026-12-20 | Verbatim: "Proceed with whatever you see is best fit, please message me only when you come back to me with the refactored completed and the qued task lists I can resum with" | the cleanup delegated in full; memory `cleanup-delegation-2026-12-20`; ROADMAP.md cleanup row |

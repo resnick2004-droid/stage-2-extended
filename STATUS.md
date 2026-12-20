@@ -1,5 +1,7 @@
 # Status -- the live board
 
+**Superseded as the board (E-384 (5), E-457, 2026-12-20): read `ROADMAP.md`** -- the goal, the three stages, every milestone's state and what waits on the operator. The text below is the board as of 2026-12-09, kept for its history; it is not current.
+
 Only the lead edits this file (E-005). It holds states, not result numbers: every figure lives in a result file.
 
 **Updated:** 2026-12-09 (E-384). The progress board is `ROADMAP.md`. Live board: `python scripts/status.py` (the queue, the run lock, the worktrees, the result files with their manifest check, the last test run). Held: H4-B's outputs until Q-188b closes (E-289); H3-A until Q-216 and its review (E-290). Next k = 13; search years 2020-01-02 to 2023-12-29; the held-out years unread by any design search; NQ from 2026-07-17 unread (a purchase).

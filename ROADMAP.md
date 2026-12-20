@@ -1,53 +1,135 @@
-# ROADMAP -- the single progress board (the operator's master reset, E-384)
+# ROADMAP -- the single progress board (E-384 (5); rebuilt as the goal tree, E-457)
 
-Fixed columns; no percentages, no calendar dates. States: DONE / CODING / REVIEW / BLOCKED BY X / QUEUED. Remaining
-gates are the exact steps left, with a run's time only where it is measured or declared. The lead updates this file in
-the same commit as the change it reports; every progress update is this file verbatim plus what holds `run.lock`.
+Fixed columns: Milestone | Owner | State | Remaining Gates. States: DONE / CODING / REVIEW / BLOCKED BY X / QUEUED; a
+DONE row says in brackets whether it is a **foundation** (finished and still in use: never break it), a **reference**
+(answered and on record) or **archived** (superseded or abandoned). No percentages, no calendar dates for unbuilt work,
+no typed result numbers (each outcome names its decision row or result file). The lead updates this file in the same
+commit as the step it reports; every progress update is this file verbatim plus what holds `run.lock`.
 
-**This repository is the confirmation engine (E-455):** exploration runs outside it, in `C:\Users\resni\prop-fastlane`; only shortlisted finalists come here -- a confirmation on the search years with the trusted engine, the history null, then the one final exam on 2024-2026.
+## Top block
 
-## Stage 1 -- Baselines, limits and the supply probe
+**The goal.** The most profitable way to trade prop-firm accounts: the best journey for a real user to making money
+(the least bankroll, the fastest and cheapest pass and payout, a steady income, the lowest chance of ruin). The money
+comes from the firms' **contract shape**, found by risk measurement with zero edge assumed. Then test whether **real
+entry triggers** add profit; small predictive value counts (E-372). Across **several firms**, each on its own verified
+rules. Finalists confirmed once on the sealed 2024-2026 years, then piloted by hand, never by automated orders.
+(Sources: CHARTER sections 1-2; E-207, E-210, E-372.)
+
+**The operator's three-stage map (E-372):** Stage 1 parameters (coin-flip baselines; per firm: risk, reward-to-risk per
+phase, account settings) -> Stage 2 execution model (triggers scored against those baselines; the main line) ->
+Stage 3 confirmation, final exam and pilot by hand. The baselines are quick inputs, not the end product.
+
+**Where the work happens.** This repository is the home and the confirmation engine (E-455, E-457). Per-firm
+baselines are explored in `C:\Users\resni\prop-fastlane`. Campaign Studio (2C) displays runs; it finds nothing.
+
+**Current priority:** P0 the project cleanup (the Infrastructure table). Next: P1 Lucid's baseline (Stage 1, I.4), on
+the operator's yes.
+
+**Waiting on the operator:**
+1. Approve P1, Lucid's execution-rules search (I.4), or reorder P1 and P2.
+2. The sealed years: prop-fastlane's declared Lucid-only 2024+ check, or E-221's one joint read of every firm's
+   finalists?
+3. P2, the main line: lift the E-453 pause (the combined survey, the checkpoint, Q-302/303)?
+4. The history null's (H3-D) course (E-330, E-337).
+5. Does "$10,000 a year is the binding economic threshold" (SERP v3, July) still stand?
+6. Close the dormant repositories formally (Stage 1, Stage 2B, Stage 2's own close)?
+7. Stage 3's SERP-livelog branch (3 commits not in Main): merge or drop? Stage 4's uncommitted restructure: commit or
+   drop?
+8. Confirm Lucid's rules on Lucid's own pages before buying: most of Lucid's rule leaves are third-party readings
+   (firm sites are never fetched by automation, E-020 (2)).
+
+**`run.lock`:** free.
+
+**Words used here.** P is the share of simulated users ahead in cash, never a payout chance. A "pick" is only the
+objective winner of a declared test. Each limit names its origin: the firm, the operator, or our own safeguard.
+
+## 0. Foundations (finished and in use: never break these)
 
 | Milestone | Owner | State | Remaining Gates |
 |---|---|---|---|
-| News-day release calendars, 2020-2023 (11 publishers; ISM and early Conference Board by the conservative block) | lead | DONE | -- |
-| Supply probe: how often five accounts at one position and one trade a day sit idle | lead (PC) | DONE (E-386; exploratory, deciding nothing; an input to the combined survey) | -- |
-| Benchmark re-run remainder: the coin's and P-16's classification, the check, the last part, four audits | lead (PC) | DONE (E-393: the deciding readings audited clean; two side readings defective and not cited, your 'simplify') | -- |
-| Limits, budgets and weights applied from the benchmarks | lead | DONE (E-397: applied once, audited clean, pinned; caveats printed beside every limit) | -- |
+| Stage 2's vendored engine (lockstep, gate, state_policy v12_noclose, adapter) and the P-14 / P-15 / P-16 identities, path for path | lead | DONE (foundation; `vendor/` read-only, E-002) | the identities re-run at every engine merge |
+| The reader and its read ledger (`results/read_ledger.jsonl`), results with manifests, `run_clean.py`, the licence guard, identity tokens | lead | DONE (foundation) | -- |
+| Firm rules: `vendor/stage2/config/rules.yaml`, `config/rules_extended.yaml`; no automated reading of firm sites (E-020 (2)) | lead | DONE (foundation) | per-firm re-reads before each firm's turn |
+| Calendars: the eleven news publishers, BEA GDP, FOMC minutes, early closes (`config/calendar_*`; prop-fastlane reads them) | lead | DONE (foundation; E-383, E-387, E-424) | -- |
+| Measures and multiplicity: `docs/MEASURES.md`, the journey measures; 0.05 / (k (k+1)); next k = 13 | lead | DONE (foundation) | -- |
+| Conduct and execution rules: no hedging and no opposite positions across accounts or firms (firm rules and our conduct tier 1, D-145); 0 % payout denial in the verdict, placement off (our safeguard, D-234, D-289); entry latency 5 / 3 / 2 minutes, never below 2 (the operator, E-372); one position at a time and one trade per account a day (the operator's own rules, E-372); never copy trades | lead | DONE (foundation) | -- |
+| The feature library (`features.py`, `triggers.py`, `components.py`) | lead | DONE (foundation) | -- |
 
-## Stage 2 -- Execution model: triggers, per-phase R:R, the daily loss limit, the combined survey
-
-| Milestone | Owner | State | Remaining Gates |
-|---|---|---|---|
-| Trigger screen design (6 new trigger types + p14 + rl3; 372 variants) | lead | DONE (locked) | -- |
-| Trigger screen build | worker (wt-features) | DONE (E-390: the red team's fix check passed; merged) | -- |
-| Trigger screen news windows: the 2 series section 5 names with no calendar yet (pending home sales; EIA natural gas storage) | lead | DONE (E-387: no free official dates exist; both series blocked conservatively, built with the reader purposes) | -- |
-| Trigger screen's reader purposes (released by E-397; built with the 1:1 screen's build round) | worker (wt-features) | DONE (E-406: merged after one BLOCK and two fix rounds) | -- |
-| Trigger screen calibration on synthetic data (W1-W4) | lead (PC) | DONE (E-404: passed; audited, holds with caveats) | -- |
-| Trigger screen run on 2020-2023 | lead (PC) | DONE (E-409: run 2 read once and audited; the one carried setting lost on 2022-2023, so the short list is empty and no new trigger goes on) | -- |
-| Per-phase reward-to-risk (a w for the evaluation, the funded first trade, the funded rest) | worker (wt-levels) | DONE (E-402: merged; five minor fixes carried into the loss-limit build) | -- |
-| The $1,000 daily loss limit election modelled | worker (wt-levels) | DONE (E-405: merged; four latent minor fixes carried into the combined survey's build) | -- |
-| Combined survey, bounded before drafting (E-385): triggers = the short list (at most 4) + p14 + rl3; risk per trade only at viable higher-$ levels (at most 3); per-phase R:R as at most 4 named archetypes, never a full cross of the three phases; daily loss limit on/off; rotation and sizing at most 2 settings; staged pruning (stage 1 each trigger at a central setting, the best 2 kept; stage 2 those crossed with the archetypes, risk levels and loss limit); the cell count computed under E-333 before drafting | lead + worker (wt-features) | BLOCKED BY your pause (E-453; was CODING: E-416, E-417 build merged, E-420 fixes merged) | the fixes merged (E-420; the B-I identities held) -> 1 review -> gatekeeper -> pin (F-16) -> your review of the new checkpoint exports (Q-298) -> pre-gate baseline reading -> go row -> run -> family power gate declared after the finalists |
-| Fill-in measurements before the dial (Q-300; the look-back review): days stood aside by reason and session at the survey's stops; funded-opening dollars against P-16's; the supply probe re-run at the survey's real conditions (its stops, news rule, every w, each dial setting); the cost arithmetic at 96 and 144 designs and one measured per-stage design; the pre-gate baseline reading early if it can run before the pin | lead + worker (wt-features) | DONE (E-419) | -- |
-| Stop-width dial (Q-301; your choice B): the stop's width searched at two settings, the second's direction (tighter or wider) set from Q-300's numbers | lead + worker | DONE (E-419: the wider setting chosen from Q-300's numbers; the survey's run time computed under 48 hours, so no options needed) | checked in the survey's one review |
-| Run-readiness fixes (Q-299; the readiness review): two workers with save-and-resume so a crash cannot spend the survey's one run; the run marker moved to just before the first design; the end-of-run build tested first; readings saved on failure; memory watched during the run | worker (wt-levels) | DONE (E-420: merged; one minor fix parked under the freeze) | -- |
-| Your checkpoint design and Campaign Studio export (Q-298): one design run alone (exploratory, deciding nothing), its journeys and a per-signal outcome table at each reward-to-risk with exit times; nothing else runs until you have reviewed it | worker + lead | BLOCKED BY your pause (E-453; the v1c exports built, their audit FAILs the audit's own misreading, E-452; was CODING: E-422: your 23 fixes approved; E-428: export, audit and Studio fixes merged; E-431: the state solve built, its identity against Stage 2 holding; E-433: engine fixes merged, paired with the baselines; E-435: the state solve reads the regime scale; E-436: the export and its audit under the regime scale) | the state tables solved (E-441), the export under them built (E-443), the first exports' stuck funded accounts fixed and the tables re-solved (E-444, E-446, E-447; the $25-grid and K = 12 checks failed, E-442, E-445), the second exports' stuck seats closed and the tables re-solved (E-448, E-449, E-451) -> the two exports, audited, Studio checked field by field -> your review -> the re-solve at the $25 grid and K = 12 with the cost fix (E-442, E-445) before the family declaration |
-| Next family, after the survey (Q-302, Q-303): why each idle account is idle (busy, no signal, news, out of room, already traded); then, if blocking is a real cause, same-direction overlap and no 5-minute gap as levers (never opposite positions; the joint redraw defined first); late sessions only for stages whose target finishes in time; a below-1:1 evaluation set (parked); scored on time to first payout, executions per day and fees per payout (added to the measures first) | lead + worker | BLOCKED BY your pause (E-453; was QUEUED after the survey) | measures amended -> declaration -> 1 review -> pin -> run |
-
-## Stage 3 -- Final exam and pilot
+## Stage 1 -- Parameters: the coin-flip baselines
 
 | Milestone | Owner | State | Remaining Gates |
 |---|---|---|---|
-| History null (H3-D): how often a design passes by a lucky history; must run before any reading of 2024-2026 (E-375 (2)(b)) | operator decision, then lead | BLOCKED BY the operator's choice of its course (E-330: the trimmed design did not fit the machine) | operator's choice -> declaration -> 1 review -> run |
-| Final exam: the combined survey's finalists, once, on 2024-2026 (sealed until then; the only deciding test) | lead | BLOCKED BY the combined survey, its family power gate (E-412) and the history null | declaration -> 1 review -> pin -> one read -> audit |
-| Pilot (manual entry, never automated orders) | operator + lead | BLOCKED BY a pass in the final exam | pilot plan -> operator's go |
+| I.1 Topstep baselines re-measured on 2020-2023: P-14, P-15, P-16 and the naive coin (H4) | lead | DONE (foundation; E-393: only the deciding readings may be cited) | -- |
+| I.1 Limits, budgets, weights and delta* applied once from the baselines (`results/w42_r2_values.csv`) | lead | DONE (foundation; E-397, audited clean, caveats printed beside every limit) | -- |
+| I.1 News-day release calendars, 2020-2023 | lead | DONE (foundation; E-383, E-387) | -- |
+| I.1 Supply probe: how often five accounts sit idle | lead | DONE (reference; E-386, exploratory; its reading does not carry to the survey's stops, E-418) | -- |
+| I.2 Levers built for the survey: per-phase reward-to-risk (Q-203c), the $1,000 daily loss limit election (Q-282), rotation and state sizing (Q-203b) | workers | DONE (foundation; E-402, E-405, E-374) | -- |
+| I.3 The operator's checkpoint export and the state solve (Q-298, Q-304 to Q-306) | lead + worker | BLOCKED BY your pause (E-453; paused at the v1c exports, whose audit FAILs were diagnosed as the audit's misreading, E-452) | commit the audit fix parked uncommitted on wt/wt-survey -> re-audit both exports -> Studio check -> your review -> the re-solve at the $25 grid and K = 12 with the fee fix (E-442, E-445) |
+| I.4 prop-fastlane's sweep line: calibration v2 (`50ad638becbe`), the fragility gate, sweep run 7b80 and its campaign json (the identity anchor); runs 6d48, 9201, ae3f, aa31 superseded | prop-fastlane | DONE (foundation; the superseded runs archived) | -- |
+| I.4 Checkpoints B2, B2b and the placebo twins (the de-drift gate) | prop-fastlane | DONE (reference; failed, the de-drift gate dropped, RULEBOOK 2.11) | -- |
+| I.4 **Lucid Flex 50K** baseline: done -- stop width, rule sensitivities, simple 1:1, consistency v1 and v2, the funded target at 0.5:1 (audit PASS; you kept the current pick instead: it makes more money), the export plan check | lead (prop-fastlane) | BLOCKED BY your yes (the execution-rules search, I.5) | pilot timing -> declaration -> red-team review -> run -> fresh seeds (80801 / 80802, unspent in `results/trials.csv`) -> audit -> Studio (the pin moves only on your yes typed in the Studio chat) -> your confirmation |
+| I.4 TPT EOD 50K: accepted at the fragility gate; the payout-aim sweep stopped (one firm at a time) | lead (prop-fastlane) | BLOCKED BY your confirmation of Lucid in the Studio | I.5's execution rules carried to TPT -> the aim sweep -> audit -> Studio -> your confirmation |
+| I.4 Tradeify Select 50K | prop-fastlane | BLOCKED BY its FLAG (information only; B2, fragility, block-21 checks) | the funded-gap diagnosis, only if you ask for Tradeify |
+| I.4 Topstep, MFFU, Apex, TradeDay, DayTraders plans | prop-fastlane | DONE (reference; an appendix, no follow-up) | -- |
+| I.4 Bulenox and Earn2Trade | lead | DONE (archived; struck, their terms forbid automated access, E-454, E-456) | -- |
+| I.5 Execution rules for every firm (the operator, 2026-12-20): about 3 in 100 trades closed at the session end (a design above 5 % in any year is dropped); risk above the daily loss limit only if it beats the best within-limit design by more than chance on fresh seeds (the same for floor handling); at least 90 % of trades resolved at target or stop within 2 hours, each year (widened trades reported apart) | lead | DONE (defined for Lucid) | carried to each firm in its turn |
+| I.6 Stage 2's program U (the journey's ancestor): U1-U5 still apply; ranks 2-8 never run; nine lever families closed | -- | DONE (reference; parts set aside) | -- |
 
-## Infrastructure (P0; then the freeze)
+## Stage 2 -- Execution model: do real triggers beat the baseline? (the main line)
 
 | Milestone | Owner | State | Remaining Gates |
 |---|---|---|---|
-| Commit-speed fix: records form gate, frozen-study tests to a path-triggered tier, parallel test measurement | worker (wt-verify) | DONE (E-399: merged, hooks reinstalled) | measured times recorded at the next records commit |
-| Commit-speed alarm: hooks over 2 hours under three workers on about 2 GB free; a live hook's lock taken over at 2 hours (Q-308) | worker (wt-verify) | DONE (E-432: the lock's holder heartbeats; the merge's slow tier path-triggered, E-428) | hooks staggered by the lead until memory allows two at once |
-| After it: the infrastructure freeze (no new tooling, cleanup or refactor item until real trigger results land) | lead | DONE (in force from E-399) | ends when real trigger results land; lifted for the project cleanup only (E-457) |
-| Project cleanup around the goal (docs/cleanup_2026-12-20/HANDOFF.md section 4; E-457) | lead | CODING | step 1 DONE (E-457; docs/OPERATOR_COMMENTS.md) -> 2 ROADMAP.md rebuilt as the goal tree -> 3 CLAUDE.md cut -> 4 TASK_QUEUE.md archived -> 5 memory -> 6 global config -> 7 the reminder hook -> 8 worktrees and old folders -> 9 prop-fastlane -> 11 the suite and the report; each area on your yes |
-| Your setup for the long run (docs/OPERATOR_SETUP.md): Windows Update restarts paused, the PC plugged in and never sleeping, memory-heavy apps closed | operator | QUEUED (before the go row) | the steps written -> you do them -> confirmed |
+| II.1 July-August trigger benchmarks (SERP v1-v4, the Execution Engine): about 30 specs, mostly killed; v4 found no direction information at its resolution | -- | DONE (reference) | -- |
+| II.2 Stage 2B literature: hypotheses graded, mostly negative; the idea bank | -- | DONE (reference) | -- |
+| II.3 Stage 2: the A4 coin-twin lift (the gains were schedules, not direction); program S, S1-S4; FV3-C, the only passed confirmation (P-06) | -- | DONE (reference / archived) | -- |
+| II.4 This repository's trades-first programme (E-001 to E-205): F-01 (k = 10 spent), F-02 (k = 11 retired), F-03 (k = 12 spent), family R, B and B-ON parked (their feature library in use), RL3 kept as a component; Q-18: P-14's mean trade is negative, so the money comes from the contract | lead | DONE (reference) | -- |
+| II.5 F-13, the 81-cell survey | lead | DONE (archived; shelved, E-384) | -- |
+| II.6 F-14 trigger screen (372 variants) | lead + worker | DONE (reference; its calibration failed, the declaration at fault, E-394, E-395) | -- |
+| II.7 F-15 trigger screen at 1:1 | lead + worker | DONE (reference; its one pick lost on 2022-2023, the short list is empty, E-409) | -- |
+| II.8 **F-16 combined survey**: `p14` and `rl3` x per-phase reward-to-risk x daily loss limit x risk x rotation, 48 cells; declared and built, not pinned (Q-297, Q-297a/b, Q-299 to Q-301) | lead + worker | BLOCKED BY your pause (E-453) | lift the pause -> 1 review -> gatekeeper -> pin (F-16) -> your review of the checkpoint (I.3) -> the pre-gate baseline reading -> go row -> run -> the family power gate declared after the finalists (E-412) |
+| II.9 Next family Q-302 / Q-303: why accounts sit idle; same-direction overlap as a lever | lead + worker | BLOCKED BY your pause (E-453) | measures amended -> declaration -> 1 review -> pin -> run |
+| II.10 Benchmarks and costings (F-13 pilots r1-r10, Q-297a pilots, Q-300 measurements, Q-237 / Q-238 fast paths, H3 costings) | -- | DONE (reference) | -- |
+| II.11 How prop-fastlane's per-firm baselines feed the trigger test (each firm is traded on its own execution protocol, E-202, so a trigger is scored on that firm's own baseline settings) | operator, then lead | BLOCKED BY your decision (P2) | your decision -> a design note -> 1 review |
+
+## Stage 3 -- Confirmation, final exam and pilot
+
+| Milestone | Owner | State | Remaining Gates |
+|---|---|---|---|
+| III.1 Re-run each firm's finalists on this repository's trusted engine (search years), E-455 | lead | BLOCKED BY finalists from Stage 1 and 2 | -- |
+| III.2 History null H3-D: how often a design passes by a lucky history; must run before any 2024-2026 read | operator, then lead | BLOCKED BY finalists (E-455 (3)) and your choice of its course (E-330, E-337) | your choice -> declaration -> 1 review -> run |
+| III.3 Owed before the final exam: the held-out test's form (Q-249), the family power gate (E-412), the three-firm brief (Q-256), the stress readings (Q-286), the XFA rule re-reads (E-450) | lead | BLOCKED BY finalists | each drafted -> 1 review -> pinned |
+| III.4 Final exam on 2024-2026: once, every firm's finalists jointly (E-221), k = 13; the years stay sealed until then | lead | BLOCKED BY III.1-III.3 and your ruling on the sealed years | declaration -> 1 review -> pin -> one read -> audit |
+| IV Campaign Studio (2C), display only: pinned to prop-fastlane 2cf6555; Lucid shown, not yet confirmed | Studio chat | BLOCKED BY Lucid's next baseline (I.4) | export -> machine audit -> pin move on your yes in the Studio chat -> your confirmation |
+| V Multi-firm portfolio: Stage 2 found Lucid seats worse than Topstep alone (D-577, D-601), but with Topstep-tuned trades (now forbidden) and Lucid's fees unpriced; re-opened per firm | lead | BLOCKED BY each firm's own baseline | -- |
+| VI.1 Stage 3 Execution Terminal (the pilot tool): pinned to Stage 2 c561ec9 (FV3-C, Topstep only), so a pilot needs a new pin | -- | BLOCKED BY a final-exam pass | a new pin under a decision row -> pilot plan -> your go (manual entry, never automated orders) |
+| VI.2 Stage 4 Marketing: a separate commercial track | -- | BLOCKED BY your decision on its uncommitted restructure | -- |
+
+## Infrastructure and records
+
+| Milestone | Owner | State | Remaining Gates |
+|---|---|---|---|
+| Project cleanup around the goal (`docs/cleanup_2026-12-20/HANDOFF.md` section 4; E-457) | lead | CODING (DONE: 1 E-457 and `docs/OPERATOR_COMMENTS.md`; 2 this board; 5 memory consolidated to nine notes, retired notes archived, not deleted; 6 global config: the Chrome permission for lucidtrading.com removed, the video plugin off in this repository) | 4 TASK_QUEUE.md archived (the small owed items set aside here) -> 3 CLAUDE.md cut, with docs/ORCHESTRATION.md and the LEAD_ORIENTATION.md pointer, and 7 the board-reminder hook (one full-tier commit) -> 8 worktrees and old folders -> 9 prop-fastlane -> 11 the suite and the report (delegated in full, 2026-12-20) |
+| The infrastructure freeze (E-384 (3)) and "no code changes here" (E-455 (4)) | lead | DONE (in force) | lifted for the cleanup only (E-457); ends when real trigger results land |
+| Commit-speed fix: records form gate, frozen-study quarantine, parallel measurement (Q-293), the lock heartbeat (Q-308) | worker (wt-verify) | DONE (foundation; E-399, E-432) | -- |
+| Commit-speed alarm (E-384 (6c)): full fast-tier hooks take hours; a records-only commit takes the full tier whenever an untracked file sits in the work tree (the hook's safeguard; the cleanup notes are excluded locally) | lead | BLOCKED BY the freeze (E-384 (3)) | a measured fix proposed after the cleanup |
+| Your setup for the long run (`docs/OPERATOR_SETUP.md`): Windows Update restarts paused, the PC plugged in and never sleeping, memory-heavy apps closed | operator | QUEUED (before any long run) | the steps written -> you do them -> confirmed |
+
+## Lineage (where each piece came from)
+
+July-September 2026, before the Stage line (nothing imported now): SERP v2 -> SERP Execution Modeling (v1, scrapped by
+the operator) -> v2 -> v3 -> SERP-v4 -> Contract Optimization Research, the Execution Engine -> PCEE -> the
+Evaluation / XFA Optimization / Quantitative Research / Backtest Environment engines. From 2026-09-21: Stage 1 propsim
+(Topstep), then Stage 1 multi-firm (the XFA Eval Repository) -> Stage 2B literature (grades ideas, never tests) ->
+Stage 2 (campaigns; vendored here as the engine) -> Stage 2 Extended (this repository; the journey objective; the
+confirmation engine since E-455) -> prop-fastlane (fast per-firm coin baselines, from 2026-12-18). Beside them: 2C
+Campaign Studio (display), 3 Execution Terminal (the pilot tool), 4 Marketing (commercial).
+
+## Lessons learned early (check before re-learning them; from the pre-Stage scan -- read its source before citing)
+
+- Same-day correlation across accounts: five accounts do not diversify a bad day.
+- Day-banking raised the payout probability (bears on the daily-loss-limit work).
+- A touched target is not a filled target.
+- Never reuse a P measured at one stop distance at another.
+- Building at a higher reward-to-risk is a trap: the mean is carried by a few tail accounts and the median is a loss.
+- Exact-touch fill conventions carry an uncertainty band far wider than sampling noise.
+- Contract caps set stop floors.
