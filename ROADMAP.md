@@ -38,7 +38,7 @@ its leftovers wait for your yes (the Infrastructure table).
 8. Confirm Lucid's rules on Lucid's own pages before buying: most of Lucid's rule leaves are third-party readings
    (firm sites are never fetched by automation, E-020 (2)).
 
-**`run.lock`:** free.
+**`run.lock`:** held by the Lucid execution-rules run (prop-fastlane 83aba00), 4 workers.
 
 **Words used here.** P is the share of simulated users ahead in cash, never a payout chance. A "pick" is only the
 objective winner of a declared test. Each limit names its origin: the firm, the operator, or our own safeguard.
@@ -67,7 +67,7 @@ objective winner of a declared test. Each limit names its origin: the firm, the 
 | I.3 The operator's checkpoint export and the state solve (Q-298, Q-304 to Q-306) | lead + worker | BLOCKED BY your pause (E-453; paused at the v1c exports, whose audit FAILs were diagnosed as the audit's misreading, E-452) | commit the audit fix parked uncommitted on wt/wt-survey -> re-audit both exports -> Studio check -> your review -> the re-solve at the $25 grid and K = 12 with the fee fix (E-442, E-445) |
 | I.4 prop-fastlane's sweep line: calibration v2 (`50ad638becbe`), the fragility gate, sweep run 7b80 and its campaign json (the identity anchor); runs 6d48, 9201, ae3f, aa31 superseded | prop-fastlane | DONE (foundation; the superseded runs archived) | -- |
 | I.4 Checkpoints B2, B2b and the placebo twins (the de-drift gate) | prop-fastlane | DONE (reference; failed, the de-drift gate dropped, RULEBOOK 2.11) | -- |
-| I.4 **Lucid Flex 50K** baseline: done -- stop width, rule sensitivities, simple 1:1, consistency v1 and v2, the funded target at 0.5:1 (audit PASS; you kept the current pick instead: it makes more money), the export plan check | lead (prop-fastlane) | CODING (your yes 2026-12-20; the execution-rules search, I.5; step 1, the timing pilot, under way) | pilot timing (within a day) -> declaration -> red-team review -> run -> fresh seeds (80801 / 80802, unspent in `results/trials.csv`) -> audit -> Studio (the pin moves only on your yes typed in the Studio chat) -> your confirmation |
+| I.4 **Lucid Flex 50K** baseline: done -- stop width, rule sensitivities, simple 1:1, consistency v1 and v2, the funded target at 0.5:1 (audit PASS; you kept the current pick instead: it makes more money), the export plan check | lead (prop-fastlane) | CODING (your yes 2026-12-20; the execution-rules search, I.5): pilot done (prop-fastlane e35dd5d, `results/lucid_exec_rules_pilot_2026-12-20.md`); declaration, red-team BLOCK fixed, fix check PASS (83aba00, `research/DECL_lucid_execution_rules_2026-12-20.md`); the run under way | run (under `run.lock`) -> fresh seeds (rule-2 tests 80801 / 80802; report 80803 / 80804) -> audit -> Studio (the winner likely needs a pin move: only your yes typed in the Studio chat) -> your confirmation |
 | I.4 TPT EOD 50K: accepted at the fragility gate; the payout-aim sweep stopped (one firm at a time) | lead (prop-fastlane) | BLOCKED BY your confirmation of Lucid in the Studio | I.5's execution rules carried to TPT -> the aim sweep -> audit -> Studio -> your confirmation |
 | I.4 Tradeify Select 50K | prop-fastlane | BLOCKED BY its FLAG (information only; B2, fragility, block-21 checks) | the funded-gap diagnosis, only if you ask for Tradeify |
 | I.4 Topstep, MFFU, Apex, TradeDay, DayTraders plans | prop-fastlane | DONE (reference; an appendix, no follow-up) | -- |
