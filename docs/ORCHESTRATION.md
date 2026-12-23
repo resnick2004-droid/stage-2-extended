@@ -3,6 +3,11 @@
 CLAUDE.md keeps a short summary and points here. Nothing below is changed by the move; where a later decision row
 narrows a passage (E-457: approve before new tasks; the freeze lifted for the cleanup only), the row governs.
 
+> **Where this page is out of date (E-461, 2026-12-21).** `CLAUDE.md` and `ROADMAP.md` govern. Superseded below: "done without
+> asking" (E-457: new work needs a yes); the infrastructure freeze (lifted for the approved rebuild); Topstep first (every firm
+> is equal); progress updates as the board verbatim (plain words instead); `STATUS.md` as the board. The run lock, worktree
+> and merge rules still hold.
+
 ## The former opening of CLAUDE.md
 
 Stage 2 Extended: execution models for a prop-firm **user's journey** (Topstep $50K first), built on Stage 2's engine,

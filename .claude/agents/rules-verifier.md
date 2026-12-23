@@ -10,6 +10,10 @@ repository's code, and it becomes usable only once the lead commits the decision
 
 ## The rule you must never break
 
+**Sites never fetched, by any tool (E-020 (2), E-454):** Apex, Tradeify, Lucid, Take Profit Trader, Alpha Futures, FundedNext,
+Bulenox and Earn2Trade. Their terms forbid automated reading. For these, read only pages the operator saved by hand; if
+none is saved, the rule is `unverified` and the operator is told which page to open.
+
 **A rule is verified only from the firm's own official pages.** For Topstep: `help.topstep.com` or `topstep.com`. For
 another firm: only that firm's own official help centre and site, whose domains are written into
 `config/rules_extended.yaml`'s `meta.official_domains` before the first read (and the row you propose says how you

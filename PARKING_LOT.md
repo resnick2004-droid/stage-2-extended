@@ -1,6 +1,22 @@
 # Parking lot
 
-Out-of-scope ideas, kept so they are not lost. Each is promoted only under a decision row.
+Ideas kept so they are not lost and do not derail the open step. Each is promoted only under a decision row.
+
+## Adding a feature (the operator, 2026-12-21, E-461)
+
+1. **Park it** here in one row.
+2. **Write a card**, five lines: what it does; which part it plugs into (firms, accounts, risk or entries); what it could
+   change; what it costs in hours; how we will know it worked.
+3. **The operator picks when**, between steps, never during one.
+4. **Build it apart**, on its own branch, switched off by default.
+5. **Prove that off means unchanged:** `python -m pytest tests/test_unchanged.py` in prop-fastlane reproduces every stored
+   answer exactly.
+6. **Switch it on and compare** with the same seeds, then add it to the plan.
+
+An idea that cannot plug into one of the four parts changes the core itself: that is a planned upgrade, with the old version
+kept running until the new one matches it.
+
+## The list
 
 | date | idea | why parked |
 |---|---|---|

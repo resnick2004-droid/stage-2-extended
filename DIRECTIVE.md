@@ -90,7 +90,7 @@ Create more as the queue needs; remove ones that finish.
    then mark it `NEEDS_OPERATOR` in `STATUS.md` and tell the operator at once, in plain words, whether the defect is a
    real integrity or math bug or scope growth (E-326).
 4. **Update** `STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`; commit; push.
-5. **Dispatch** the next items within the limits: every idle worktree gets a queue item whose dependencies are met;
+5. **Dispatch** (only steps of an approved plan: E-457, E-461) the next items within the limits: every idle worktree gets a queue item whose dependencies are met;
    at most one heavy run holds the run lock (`run.lock` at the repository root: the holder, the job, the start time,
    the expected end; a stale lock older than its expected end plus an hour is investigated, not stolen); light work
    runs in parallel. Put a watch on every heavy job (a stall, a failure line, the exit).

@@ -580,7 +580,13 @@ if [ "$TIER" = records ]; then
     STAGE="the records tier"
     set +e
     # In parallel inside its slot, as the full tier (scripts/fasttier_xdist.py: the same selection, spread over n).
-    run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-records-xdist" -m "records and ($FAST_TIER)"
+    if [ -f scripts/notes_tier.py ]; then
+        # E-461: only the tests that read the notes this commit changes, from a list measured on exactly this code; with no
+        # such list it runs the line below itself, whole
+        run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/notes_tier.py --run --index "$COMMIT_INDEX" --work "$GITDIR/fasttier-records-xdist" -m "records and ($FAST_TIER)"
+    else
+        run_child "$PYTHON" scripts/fasttier_lock.py run -- "$PYTHON" scripts/fasttier_xdist.py --work "$GITDIR/fasttier-records-xdist" -m "records and ($FAST_TIER)"
+    fi
     RT_RC=$?
     set -e
     unset S2X_FASTTIER_TEE

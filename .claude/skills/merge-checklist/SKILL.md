@@ -36,9 +36,9 @@ git diff --name-only master...$B -- prereg/            # only a new draft the br
       challenger brief (Q-150) before it is pinned; its findings answered
 - [ ] **the review rule** (E-207 (2)): every red-team finding is labelled **blocking** (it could make a result wrong:
   leakage, look-ahead, selection after the fact, peak-picking, seed reuse, unpaired luck, a limit set after a result,
-  miscounted tests) or **minor**. A branch answering a blocking finding goes back to the red team for
-  **a full re-read** of the corrected text before it merges; a branch answering only minor findings is checked by
-  reading its **diff** against each finding (`git diff <reviewed commit>..$B -- <files>`), with no new round
+  miscounted tests) or **minor**. A branch answering a blocking finding gets **one fix check** by the
+  red team (E-326, E-461): the changed lines and what they affect; if it still blocks, simplify or ask the operator. A
+  branch answering only minor findings is checked by reading its **diff** against each finding (`git diff <reviewed commit>..$B -- <files>`), with no new round
 - [ ] the hand-back shows the worker's pre-hand-back checklist (skill `worker-protocol`, section 3a), each line
       answered
 
@@ -150,4 +150,5 @@ same merge commit, so the hook runs once. Never ask a worker to commit a conflic
 A worker merges master once, just before its single commit, and resolves the conflict there.
 
 Then: append the decision row (numbered by the lead), update `STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`; commit;
-push (the post-commit hook does it); `python scripts/worktrees.py sync <each other worktree>`; dispatch the next item.
+push (the post-commit hook does it); after a merge that changed code, `python scripts/notes_tier.py --measure` in the
+background (about half an hour at low priority: until it ends, a notes commit runs the whole records tier); `python scripts/worktrees.py sync <each other worktree>`; dispatch the next item.

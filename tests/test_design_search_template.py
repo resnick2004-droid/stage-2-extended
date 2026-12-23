@@ -270,7 +270,7 @@ def test_the_gatekeeper_checks_the_design_search_template():
 
 def test_the_red_team_attacks_the_new_surfaces_with_the_labels():
     _has("agents/red-team.md", "**blocking**", "**minor**", "E-207", "held-out years", "peak-picking",
-         "seed reuse", "unpaired", "limits set after", "a full re-read", "diff")
+         "seed reuse", "unpaired", "limits set after", "one fix check", "diff")
 
 
 def test_the_auditor_rederives_journey_measures_and_the_three_way_test():
@@ -288,7 +288,7 @@ def test_the_skills_carry_the_new_rules():
     _has("skills/feature-rules/SKILL.md", "search years", "held-out years", "martingale-outcome",
          "shift-invariance test")
     _has("skills/merge-checklist/SKILL.md", "docs/MEASURES.md", "paired", "held-out", "**blocking**",
-         "**minor**", "full re-read", "diff")
+         "**minor**", "one fix check", "diff")
     _has("skills/worker-protocol/SKILL.md", "pre-hand-back checklist", "commit-message file", "own worktree",
          "free memory", "1.75 GB", "docs/reviews/")
 

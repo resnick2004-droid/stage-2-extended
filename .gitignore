@@ -50,3 +50,7 @@ results/f13_resolution_map.csv.manifest.json
 
 # H4 worker scratch (backups, patches, mutant runners) in its own worktree: never staged (rn-1 of H4_DECL_c1)
 .h4_dev/
+
+# The live plan page: written by prop-fastlane/scripts/plan_page.py from plan/plan.json (E-461). It holds that
+# repository's result figures, and this repository is public: never staged
+/pipeline-map.html

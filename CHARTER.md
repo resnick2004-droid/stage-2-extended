@@ -21,6 +21,14 @@ documented, is a valid close.
 
 ## 2. The objective: the user's journey to making money
 
+> **Amended 2026-12-21 (the operator, E-461); this governs where the text below differs.** The goal is `CLAUDE.md`'s: make
+> the most of the gap between capped fees and larger payouts, by risk, targets, timing and rotation, without predicting the
+> market; entry signals are an optional extra. Every firm is equal; none comes first. No preset bankroll budget, limit or
+> weighted score decides a design: one is set aside only when another is at least as good on every measure and better on
+> one by more than luck, and the bankroll needed is reported as a result. The limits and weights of section 3.9 are kept as
+> a record of the baselines and are not applied. The final check's own declaration will state its one test in these terms.
+> The sealed years, the one joint read, the error level and the conduct rules are unchanged.
+
 > **Amended 2026-12-07 (the operator, E-372).** Small predictive value counts: a trigger or feature that lifts the win
 > rate at a given reward-to-risk is scored on the real path beside the zero-edge reading (its form declared and
 > red-teamed in each family file), not only held by the no-harm floor. Build on answers on record (fix the dials

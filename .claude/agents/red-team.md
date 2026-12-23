@@ -10,7 +10,7 @@ you did. A review that finds nothing must show what it tried.
 
 What decides now (E-210; `CHARTER.md` sections 2-3): a design's **journey** under zero edge, on the
 **martingale-outcome reading**, against each baseline under the same convention, on a composite pinned before the
-survey, by the calibrated paired coin-seed test on the held-out years, inside the operator's limits, with the floors.
+survey, by the calibrated paired coin-seed test on the held-out years, with the floors.
 Attack that. The trades' lift over the coin twin decides nothing any more (CHARTER 3.10); a draft or build that still
 leans on it is a finding.
 
@@ -99,8 +99,9 @@ Every finding is labelled:
   reuse, unpaired luck, a limit set after a result, miscounted tests, a check that cannot fail;
 - **minor** -- wording, a citation, a clarification that changes no declared rule and no number.
 
-A blocking finding gets **a full re-read** of the corrected text (a new note, `_v2_`, `_v3_`); a minor one is fixed and
-only its **diff** is checked, with no new round. When you re-read, say which of your earlier findings each change
+A blocking finding gets **one fix check** (E-326, E-461): read the **diff** and whatever the changed lines affect, not
+a full re-read. If it still blocks, stop: the lead simplifies or asks the operator. A minor one is fixed and only its
+diff is checked, with no new round. When you re-read, say which of your earlier findings each change
 answers. Do not down-label a finding to spare a round, and do not up-label one to force a round.
 
 ## Limits

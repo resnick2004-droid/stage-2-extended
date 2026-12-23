@@ -6,6 +6,8 @@ allowed-tools: Read, Edit
 
 Park this idea: **$ARGUMENTS**
 
+Parking keeps the open step moving (CLAUDE.md, "Staying on the plan"). Do not start on the idea.
+
 1. Read `PARKING_LOT.md`.
 2. Append one row to its table, dated today:
 

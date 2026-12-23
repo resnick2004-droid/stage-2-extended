@@ -5,7 +5,7 @@ description: Taking, watching and releasing the heavy-run lock -- one heavy run 
 
 # The run lock (E-005, E-006)
 
-The machine has 16 GB shared with the operator's other applications; a Stage 2 family run peaked near 3 GB. Two heavy
+The machine has 32 GB shared with the operator's other applications; a Stage 2 family run peaked near 3 GB. Two heavy
 runs at once can swap the machine or fail on the commit limit, and a run that dies half-way leaves nothing usable. So:
 **one heavy run at a time, under one lock, watched to its exit.** Light work (reading, code, unit tests on synthetic
 data, small checks) never needs the lock and runs in parallel.
@@ -40,7 +40,11 @@ Set `--hours` honestly (it decides staleness) and `--mem-gb` from a measurement 
 
 1. Heavy runs that produce a result run from a clean checkout (`python scripts/run_clean.py --name <job> -- <cmd>`),
    never in a worktree or the main tree; heavy checks that write nothing (an identity) may run in a worktree.
-2. Start it in the background, record the process: `python scripts/run_lock.py set-pid --job <job> --pid <pid> --log <log>`.
+2. **Launch it detached** (E-461), so closing or restarting a chat cannot kill it. Write a `.cmd` that runs the command with
+   its output sent to the log and ends with `echo EXIT %ERRORLEVEL%>> <log>`. Start it in PowerShell:
+   `$s = New-CimInstance -ClientOnly -CimClass (Get-CimClass Win32_ProcessStartup) -Property @{ShowWindow=[uint16]0; CreateFlags=[uint32]512}`
+   `Invoke-CimMethod Win32_Process Create -Arguments @{CommandLine='cmd /c "<file>.cmd"'; ProcessStartupInformation=$s}`
+   Record the process that does the work (its python, not the `cmd`): `python scripts/run_lock.py set-pid --job <job> --pid <pid> --log <log>`.
 3. **Watch it to its exit**: a Monitor (or background until-loop) on the log for the `EXIT` line, a failure line
    (`Traceback`, `MemoryError`, `REFUSED`, `FAILS`, `DIFFERS`), and a stall (the log not growing for 20 minutes, or
    for the job's own longest quiet stretch). Threads capped: `OMP_NUM_THREADS` and friends at 1 (the identity) or 2,

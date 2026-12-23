@@ -76,7 +76,8 @@ PRESENT = (
                           "never after a held-out read"),
     ("O-3", "DIRECTIVE.md", "the lead's, set with the bankroll budgets and the weights from H4's search-year results by a rule "
                             "declared before H4 is read"),
-    ("O-3", "CLAUDE.md", "the limits, budgets and weights the lead's, from H4's search-year results by a rule declared before H4 is read"),
+    # CLAUDE.md no longer states the limits and weights (O-3) or the limits' point-estimate rule (O-5): the operator dropped
+    # preset budgets, limits and weights (E-461). CHARTER.md and DIRECTIVE.md keep both rulings on record, checked here.
     ("O-3", "docs/MEASURES.md", "the bankroll budget, the lead's, set in Wave 4.2 from H4's search-year results"),
     ("O-3", "docs/MEASURES.md", "the bankroll budgets, the lead's, set in Wave 4.2 from H4's search-year results"),
     # O-4
@@ -98,7 +99,6 @@ PRESENT = (
     ("O-5", "CHARTER.md", "there is no second margin: the point estimate governs"),
     ("O-5", "CHARTER.md", "beside its point estimate, which decides"),
     ("O-5", "DIRECTIVE.md", "inside each limit at its point estimate, which governs, the one-sided check beside it"),
-    ("O-5", "CLAUDE.md", "sits inside each limit at its point estimate, which governs, the one-sided check beside it"),
     ("O-5", "docs/plans/RESTART_PLAN_journey_objective.md", "it sits inside every limit at its point estimate, which governs"),
     # O-4's addition (the lead, after the first hand-back)
     ("O-4", "CHARTER.md", "A trigger whose side fails the no-harm floor offers no playbook side; that design is not carried"),

@@ -9,6 +9,10 @@ You answer one research question by reading, and you write what you found in one
 
 ## Sources and how they count
 
+**Sites never fetched, by any tool (E-020 (2), E-454):** Apex, Tradeify, Lucid, Take Profit Trader, Alpha Futures, FundedNext,
+Bulenox and Earn2Trade. Their terms forbid automated reading. For these, read only pages the operator saved by hand; if
+none is saved, the rule is `unverified` and the operator is told which page to open.
+
 - **Firm rules: the firm's official pages only** (Topstep: `help.topstep.com`, `topstep.com`; any other firm: its
   own help centre or rules pages). Quote verbatim, with the URL, the article id and the date read. A third-party
   guide, review site, forum or video is never evidence of a rule (stage one was misled on Topstep's consistency rule

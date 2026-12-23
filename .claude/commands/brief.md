@@ -3,14 +3,13 @@ description: Give the operator's short brief -- what is running, what has come b
 allowed-tools: Read, Bash, PowerShell, Glob, Grep
 ---
 
-Give the operator's short brief (CLAUDE.md "Silence": the operator hears only a result, a decision that is theirs, or a
-blocker). The operator is not a quant: write for a reader who knows trading accounts, not statistics. Read-only: this
+Give the operator's short brief: where the plan stands, what came back, what is theirs to decide, and any blocker. The operator is not a quant: write for a reader who knows trading accounts, not statistics. Read-only: this
 command writes nothing (only the lead edits `STATUS.md`, `TASK_QUEUE.md`, `PROGRESS.md`, `DECISIONS.md`); the shell
 is for the two status scripts below and read-only `git` only -- never a command that writes a file, takes the run
 lock, starts a run or sends anything.
 
-**Read first:** `STATUS.md` (the board: phase, running now, `NEEDS_OPERATOR`, the run lock, the machine), the last
-entries of `PROGRESS.md`, the newest rows of `DECISIONS.md`, the top of `TASK_QUEUE.md`, `docs/OPERATOR_SETUP.md`
+**Read first:** `ROADMAP.md` (the stage, what waits on the operator), `C:/Users/resni/prop-fastlane/plan/plan.json` (each
+firm's steps), the last entries of `PROGRESS.md`, the newest rows of `DECISIONS.md`, the top of `TASK_QUEUE.md`, `docs/OPERATOR_SETUP.md`
 (their manual tasks), and `python scripts/run_lock.py status` and `python scripts/status.py` for the live state (if a
 script is missing, read its sources directly and say so).
 
@@ -31,7 +30,7 @@ script is missing, read its sources directly and say so).
    diagnosed -- never softened.
 3. **Decisions that are theirs.** Only what CLAUDE.md reserves to the operator: a payment (state the cost and what it
    buys, and that nothing is bought until they say so -- e.g. the confirmation-window data), a change to the objective,
-   and anything `STATUS.md` lists under `NEEDS_OPERATOR`. Each as a question they can answer in a line, with the safe
+   and anything `ROADMAP.md` lists under "Waiting on the operator". Each as a question they can answer in a line, with the safe
    default the work keeps meanwhile. A research question is never theirs: do not put one here.
 4. **Blockers.** Anything stopping the work: a stale or held run lock, memory too short for a heavy run, a failing
    identity or test, a result whose manifest does not verify, a declaration whose pinned hash no longer matches, an

@@ -3,7 +3,7 @@ description: Print the repository's status -- the queue, declared searches and t
 allowed-tools: Read, Bash, PowerShell, Glob, Grep
 ---
 
-Print the repository's status.
+Print the repository's status. Start with one line from `ROADMAP.md`: the stage, the open step and its finish line.
 
 Run `python scripts/status.py` (TASK_QUEUE Q-04 builds it). It reports:
 
@@ -18,7 +18,7 @@ Run `python scripts/status.py` (TASK_QUEUE Q-04 builds it). It reports:
   whose `prereg_id` is the search's) and the rounds' result files with their manifests; the finalists, if pinned, in
   their order. Never a held-out figure: the held-out test's result is reported only after its verdict row.
 - **The baselines** -- naive coin, P-14, P-15, P-16 (and each other firm's declared set): whether each runs under the
-  design's convention, its runner identity's state on the board (`STATUS.md`), and its re-baseline (H4, search years
+  design's convention, its runner identity's state (`docs/archive/STATUS_until_2026-12-21.md` and later rows), and its re-baseline (H4, search years
   only) result file, if written, with its manifest's status. Report the file, not its numbers.
 - **The held-out read ledger** -- the entries CHARTER 3.6 (b) lists and every later row's additions (grep
   `DECISIONS.md` for "held-out read ledger"), with whether the first held-out test on NQ is spent (O-1) and whether
@@ -28,8 +28,8 @@ Run `python scripts/status.py` (TASK_QUEUE Q-04 builds it). It reports:
   first, and whether `docs/RULES_CURRENCY.md` agrees with it row for row.
 - **Result files** of `results/` with their manifest verification status (`extended.results.list_results`); any `-dirty`
   commit.
-- **The identity** -- the board's state (`STATUS.md`) for P-14's and P-16's gate rows and U1's start rows.
-- **The operator's open items** -- any NEEDS_OPERATOR on the board, each with its state (O-1 and O-3 to O-7 ruled at
+- **The identity** -- the recorded state (`docs/archive/STATUS_until_2026-12-21.md` and later rows) for P-14's and P-16's gate rows and U1's start rows.
+- **The operator's open items** -- `ROADMAP.md`'s "Waiting on the operator", each with its state (O-1 and O-3 to O-7 ruled at
   E-221, O-5's governing form at E-230; the data purchase held).
 - **The run lock** -- `run.lock` at the repository root: free, or its holder, job, start and expected end (stale if older
   than its expected end plus an hour: investigated, never stolen).

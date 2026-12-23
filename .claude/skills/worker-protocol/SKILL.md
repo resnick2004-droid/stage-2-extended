@@ -60,7 +60,7 @@ The lead saves each brief as `docs/briefs/<Q-id>_<YYYY-MM-DD>.md` on `master` wh
    exit, and releases the lock whatever the outcome.
 4. Commit on the branch with a message `Q-xx: <what>` and the attribution line; **never `--no-verify`,
    for any reason** (E-060): if memory is short for the hook's fast tier, wait (`python scripts/run_lock.py status`
-   shows what is free) and commit only when more than 1.75 GB is free. The post-commit hook pushes the branch to the private remote.
+   shows what is free) and commit only when more than 1.75 GB is free. The post-commit hook pushes the branch to `origin`, which is **public** (E-406): no private detail or licensed price.
    **One hook commit per hand-back** (E-274): every commit costs the machine's shared line about 40 minutes, so
    iterate on your own targeted tests and commit once, when the item is done -- not after each fix. A clean
    `git merge master` runs no hook and is free; merge master at the start, and again just before the one commit.
