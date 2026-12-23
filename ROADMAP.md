@@ -8,7 +8,7 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 
 | Stage | Finish line | State |
 |---|---|---|
-| 1. One goal, one plan, clear instructions | every instruction file agrees; the old text archived; the full checks pass | DONE when this commit is on `master` (the full checks pass at the commit; E-463) |
+| 1. One goal, one plan, clear instructions | every instruction file agrees; the old text archived; the full checks pass | DONE (live on `master`; E-463) |
 | 2. Fast note saves | a notes-only commit takes under 2 minutes, measured; an independent review finds no safeguard lost | REVIEW (built and reviewed; the timing is measured once live) |
 | 3. One shared test for every firm | it reproduces the stored Lucid box and coin-flip results exactly, then runs a second firm from its rules file alone. Extra polish is parked | REVIEW (built and reviewed; the full comparison with every stored result is running) |
 | 4. Test and compare the firms | every firm on the plan page has its steps done or is dropped by the operator; the Studio compares them | BLOCKED BY stage 3 |
@@ -17,7 +17,7 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 
 ## Now
 
-- **The rebuild goes live** (E-463): this repository first, then prop-fastlane once the full comparison ends clean.
+- **The rebuild goes live** (E-463): this repository is live; prop-fastlane follows once the full comparison ends clean.
 - **Lucid 2.1, version 3** is run and checked (E-462). Its winner is not used: one stability rule had hidden better
   designs. The shared test shows stability and filters nothing, and Lucid is run again with it.
 - **Next: stage 4**, Topstep, Take Profit Trader and Lucid, then the other five firms.
