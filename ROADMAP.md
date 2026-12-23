@@ -20,7 +20,9 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 - **The rebuild goes live** (E-463): this repository is live; prop-fastlane follows once the full comparison ends clean.
 - **Lucid 2.1, version 3** is run and checked (E-462). Its winner is not used: one stability rule had hidden better
   designs. The shared test shows stability and filters nothing, and Lucid is run again with it.
-- **Next: stage 4**, Topstep, Take Profit Trader and Lucid, then the other five firms.
+- **Next: Lucid, card 2.1 of `pipeline-map.html`** (the operator, 2026-12-24): search again on the same Lucid structure with
+  stability shown, never a filter; then the separate calculation, the audit, the Studio and the operator's review. Then card
+  2.2. No other firm starts before the operator has reviewed Lucid.
 
 ## Waiting on the operator
 
