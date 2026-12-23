@@ -18,18 +18,19 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 ## Now
 
 - **The rebuild is live** in both projects (E-463).
-- **Lucid 2.1, version 3** is run and checked (E-462). Its winner is not used: one stability rule had hidden better
-  designs. The shared test shows stability and filters nothing, and Lucid is run again with it.
-- **Next: Lucid, card 2.1 of `pipeline-map.html`** (the operator, 2026-12-24): continue from version 3's stored results. The
-  search is not run again and the pairings it left out are not run. Retest its good designs on fresh trades, stability shown
-  and never a filter; then card 2.2 (changing the risk) on the leaders; then the separate calculation, the audit, the Studio
-  and the operator's review. No other firm starts before that review.
+- **Lucid, card 2.1 of `pipeline-map.html`: REVIEW.** Version 3's stored designs (E-462) were retested on fresh trades, with nothing
+  searched again and stability shown, never a filter. The first run was blocked by its audit and redone once; the redo passed the
+  separate calculation and the audit: prop-fastlane `results/study_lucid_flex_50k_20261224_070503_125bbd6/` and its `AUDIT_` note.
+- **Next:** the six exported designs go into the Studio, then the operator's review, then card 2.2 (changing the risk) on the
+  leaders. No other firm starts before that review.
 
 ## Waiting on the operator
 
-1. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify, Apex and
+1. Lucid 2.1: a yes typed in the Studio chat to load the six designs (`docs/HANDOFF_studio_lucid_retest_2026-12-24.md`), then the
+   review there.
+2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify, Apex and
    Lucid lean on them most. Results for those firms are provisional until then.
-2. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
+3. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
 ## Foundations: in use, never break these
 
