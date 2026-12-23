@@ -10,14 +10,14 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 |---|---|---|
 | 1. One goal, one plan, clear instructions | every instruction file agrees; the old text archived; the full checks pass | DONE (live on `master`; E-463) |
 | 2. Fast note saves | a notes-only commit takes under 2 minutes, measured; an independent review finds no safeguard lost | REVIEW (built and reviewed; the timing is measured once live) |
-| 3. One shared test for every firm | it reproduces the stored Lucid box and coin-flip results exactly, then runs a second firm from its rules file alone. Extra polish is parked | REVIEW (built and reviewed; the full comparison with every stored result is running) |
-| 4. Test and compare the firms | every firm on the plan page has its steps done or is dropped by the operator; the Studio compares them | BLOCKED BY stage 3 |
+| 3. One shared test for every firm | it reproduces the stored Lucid box and coin-flip results exactly, then runs a second firm from its rules file alone. Extra polish is parked | DONE (live in prop-fastlane; every stored result, version 3 included, reproduced with no difference; practice runs of Topstep and Take Profit Trader ran from their rules files alone and the separate calculation agreed) |
+| 4. Test and compare the firms | every firm on the plan page has its steps done or is dropped by the operator; the Studio compares them | CODING (Lucid first) |
 | 5. Combine firms in one campaign | one bankroll, accounts from several firms, compared with the best single firm | BLOCKED BY stage 4 |
 | 6. Later: signals, the final check, a trial by hand | the Vault can run every finalist, including Lucid with its daily loss limit, before any sealed data is opened | BLOCKED BY stage 5 |
 
 ## Now
 
-- **The rebuild goes live** (E-463): this repository is live; prop-fastlane follows once the full comparison ends clean.
+- **The rebuild is live** in both projects (E-463).
 - **Lucid 2.1, version 3** is run and checked (E-462). Its winner is not used: one stability rule had hidden better
   designs. The shared test shows stability and filters nothing, and Lucid is run again with it.
 - **Next: Lucid, card 2.1 of `pipeline-map.html`** (the operator, 2026-12-24): continue from version 3's stored results. The
