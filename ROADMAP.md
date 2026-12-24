@@ -26,16 +26,20 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 - **Lucid test 1, bolder trades: DONE.** Wide stops and more risk do better for the typical user than the reviewed designs. Audit PASS.
 - **Lucid test 2, card 2.2, changing the risk as the account grows: REVIEW.** Small trades until the five winning days are done, then one
   bigger trade, beats the same design kept fixed in all five cases. Separate calculation and audit PASS (E-466). prop-fastlane
-  `results/study_lucid_flex_50k_20261224_202514_fd13d13/`; five designs are exported for the Studio.
-- **Next:** the operator's review of those five. No other firm starts before it.
+  `results/study_lucid_flex_50k_20261224_202514_fd13d13/`; the operator found its risk too small (2026-12-24).
+- **Lucid test 3, start big, then flip days: REVIEW.** The operator's idea, searched in full: a big evaluation trade, big funded trades
+  until the account is well ahead, then small trades for the winning days. One design is far ahead of every earlier Lucid design. Separate
+  calculation and audit PASS (E-467). prop-fastlane `results/study_lucid_flex_50k_20261225_004128_3a1b759/`; it is exported for the Studio.
+- **Next:** the operator's review of that one design. No other firm starts before it.
 
 ## Waiting on the operator
 
-1. Lucid 2.2: a yes typed in the Studio chat to load the five new designs (`docs/HANDOFF_studio_lucid_grow_2026-12-24.md`), then the
+1. Lucid test 3: a yes typed in the Studio chat to load its one design (`docs/HANDOFF_studio_lucid_bigfirst_2026-12-25.md`), then the
    review there.
-2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify, Apex and
-   Lucid lean on them most. Results for those firms are provisional until then. Lucid 2.2 leans on three: no best-day limit once
-   funded, the loss limit after a payout, and winning days still counting while a payout is not asked for.
+2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
+   them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
+   limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether winning
+   days keep counting while a payout is not asked for (it matters only for designs that wait for a larger payout).
 3. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
 ## Foundations: in use, never break these
