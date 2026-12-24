@@ -21,17 +21,21 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 - **Lucid, card 2.1 of `pipeline-map.html`: REVIEW.** Version 3's stored designs (E-462) were retested on fresh trades, with nothing
   searched again and stability shown, never a filter. The first run was blocked by its audit and redone once; the redo passed the
   separate calculation and the audit: prop-fastlane `results/study_lucid_flex_50k_20261224_070503_125bbd6/` and its `AUDIT_` note.
-- **Market speed: CODING.** The operator's review of Lucid 2.1 asked for bolder trades, faster cycling and today's bigger price moves.
-  September 2025 is measured against 2020-2023 for how fast stops and targets finish, nothing else (E-464).
-- **Then two Lucid tests, approved 2026-12-24:** wider stops with morning entries only; then card 2.2, changing the risk as the account
-  grows. Both at the old speed and, if the month shows one, the faster one. No other firm starts before the operator reviews them.
+- **Market speed: DONE.** September 2025 did not finish stops and targets faster than 2020-2023, so the old speed stands and no other month
+  is opened (E-466).
+- **Lucid test 1, bolder trades: DONE.** Wide stops and more risk do better for the typical user than the reviewed designs. Audit PASS.
+- **Lucid test 2, card 2.2, changing the risk as the account grows: REVIEW.** Small trades until the five winning days are done, then one
+  bigger trade, beats the same design kept fixed in all five cases. Separate calculation and audit PASS (E-466). prop-fastlane
+  `results/study_lucid_flex_50k_20261224_202514_fd13d13/`; five designs are exported for the Studio.
+- **Next:** the operator's review of those five. No other firm starts before it.
 
 ## Waiting on the operator
 
-1. Lucid 2.1: a yes typed in the Studio chat to load the six designs (`docs/HANDOFF_studio_lucid_retest_2026-12-24.md`), then the
+1. Lucid 2.2: a yes typed in the Studio chat to load the five new designs (`docs/HANDOFF_studio_lucid_grow_2026-12-24.md`), then the
    review there.
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify, Apex and
-   Lucid lean on them most. Results for those firms are provisional until then.
+   Lucid lean on them most. Results for those firms are provisional until then. Lucid 2.2 leans on three: no best-day limit once
+   funded, the loss limit after a payout, and winning days still counting while a payout is not asked for.
 3. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
 ## Foundations: in use, never break these
