@@ -13,7 +13,7 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 | 3. One shared test for every firm | it reproduces the stored Lucid box and coin-flip results exactly, then runs a second firm from its rules file alone. Extra polish is parked | DONE (live in prop-fastlane; every stored result, version 3 included, reproduced with no difference; practice runs of Topstep and Take Profit Trader ran from their rules files alone and the separate calculation agreed) |
 | 4. Test and compare the firms | every firm on the plan page has its steps done or is dropped by the operator; the Studio compares them | CODING (Lucid first) |
 | 5. Combine firms in one campaign | one bankroll, accounts from several firms, compared with the best single firm | BLOCKED BY stage 4 |
-| 6. Later: signals, the final check, a trial by hand | the Vault can run every finalist, including Lucid with its daily loss limit, before any sealed data is opened | BLOCKED BY stage 5 |
+| 6. Later: signals, the final check, a trial by hand | the Vault can run every finalist, including Lucid with its daily loss limit, before any sealed data is opened; the check leaves out September 2025, already read for its speed (E-464) | BLOCKED BY stage 5 |
 
 ## Now
 
@@ -21,8 +21,10 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 - **Lucid, card 2.1 of `pipeline-map.html`: REVIEW.** Version 3's stored designs (E-462) were retested on fresh trades, with nothing
   searched again and stability shown, never a filter. The first run was blocked by its audit and redone once; the redo passed the
   separate calculation and the audit: prop-fastlane `results/study_lucid_flex_50k_20261224_070503_125bbd6/` and its `AUDIT_` note.
-- **Next:** the six exported designs go into the Studio, then the operator's review, then card 2.2 (changing the risk) on the
-  leaders. No other firm starts before that review.
+- **Market speed: CODING.** The operator's review of Lucid 2.1 asked for bolder trades, faster cycling and today's bigger price moves.
+  September 2025 is measured against 2020-2023 for how fast stops and targets finish, nothing else (E-464).
+- **Then two Lucid tests, approved 2026-12-24:** wider stops with morning entries only; then card 2.2, changing the risk as the account
+  grows. Both at the old speed and, if the month shows one, the faster one. No other firm starts before the operator reviews them.
 
 ## Waiting on the operator
 
