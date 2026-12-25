@@ -30,15 +30,18 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 - **Lucid test 3, start big, then flip days: REVIEWED (2026-12-25).** The operator's idea, searched in full: a big evaluation trade, big funded trades
   until the account is well ahead, then small trades for the winning days. One design is far ahead of every earlier Lucid design. Separate
   calculation and audit PASS (E-467). prop-fastlane `results/study_lucid_flex_50k_20261225_004128_3a1b759/`; it is in the Studio.
-- **Lucid test 4, better brackets: REVIEW** (the operator's yes, 2026-12-25). Their review of test 3's design found accounts with five winning
+- **Lucid test 4, better brackets: REVIEWED** (the operator's yes, 2026-12-25). Their review of test 3's design found accounts with five winning
   days and no payout. Wider brackets, uneven evaluation targets and a fix for that payout give one design clearly ahead of test 3's; the
   bankroll it needs is hardly lower. Separate calculation and audit PASS (E-468). prop-fastlane
   `results/study_lucid_flex_50k_20261225_183449_23e4fde/`; exported for the Studio (`docs/HANDOFF_studio_lucid_brackets_2026-12-25.md`).
-- **Next:** the operator's review of that one design in the Studio. No other firm starts before Lucid is finished.
+- **Lucid test 5, steadier cash: CODING.** The operator's review of test 4's design (2026-12-25): funded accounts are lost too often after passing, and
+  the cash comes in surges with long dead stretches; steadier, without giving up much of the yearly net. To test: more accounts side by side, going
+  to flip days sooner and nearer first targets, with the dead stretches and the drop from the peak measured beside the usual figures.
+- **Next:** one design from test 5 in the Studio. No other firm starts before Lucid is finished.
 
 ## Waiting on the operator
 
-1. Lucid test 4: the review of its one design, "Wide brackets, then flip days", loaded in the Studio on 2026-12-25. Loading an audited design
+1. Nothing now. Loading an audited design
    no longer waits for the operator: this chat arranges it with the Studio chat (2026-12-25).
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
