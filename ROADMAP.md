@@ -34,18 +34,21 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   days and no payout. Wider brackets, uneven evaluation targets and a fix for that payout give one design clearly ahead of test 3's; the
   bankroll it needs is hardly lower. Separate calculation and audit PASS (E-468). prop-fastlane
   `results/study_lucid_flex_50k_20261225_183449_23e4fde/`; exported for the Studio (`docs/HANDOFF_studio_lucid_brackets_2026-12-25.md`).
-- **Lucid test 5, steadier cash: CODING.** The operator's review of test 4's design (2026-12-25): funded accounts are lost too often after passing, and
-  the cash comes in surges with long dead stretches; steadier, without giving up much of the yearly net. To test: more accounts side by side, going
-  to flip days sooner and nearer first targets, with the dead stretches and the drop from the peak measured beside the usual figures.
-- **Next:** one design from test 5 in the Studio. No other firm starts before Lucid is finished.
+- **Lucid test 5, steadier cash: DONE.** More accounts side by side make the cash steadier; the design itself adds little. Separate calculation and
+  audit PASS (E-469). prop-fastlane `results/study_lucid_flex_50k_20261225_205522_3f05b63/`; not in the Studio, test 6 takes its place.
+- **Lucid test 6, the last one on LucidFlex 50K: REVIEW.** The fifth payout waits while another funded account runs, and the loss limit stops where
+  Lucid's page says. One design with 5 accounts is ahead of every earlier one; it keeps the 2-hour rule only by a hair. Separate calculation and
+  audit PASS (E-470). prop-fastlane `results/study_lucid_flex_50k_page_20261225_232419_7d9bd06/`; for the Studio:
+  `docs/HANDOFF_studio_lucid_last_2026-12-26.md`.
+- **Next:** the operator's review of that design. No other firm starts before it.
 
 ## Waiting on the operator
 
-1. Nothing now. Loading an audited design
-   no longer waits for the operator: this chat arranges it with the Studio chat (2026-12-25).
+1. Their review of the last Lucid design in the Studio (E-470). Loading an audited design never waits for them (2026-12-25).
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
-   limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether winning
+   limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether the limit also stops
+   at $50,100 once a day closes above $52,100 (the last design leans on it), whether a fifth payout closes the other accounts, and whether winning
    days keep counting while a payout is not asked for (it matters only for designs that wait for a larger payout).
 3. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
