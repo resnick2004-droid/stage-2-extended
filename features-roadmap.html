@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucid Feature Rules</title>
+<style>
+:root{color-scheme:dark;--bg:#121212;--s1:#191919;--s2:#202020;--s3:#2a2a2a;--line:#333;--t1:#efefef;--t2:#b0b0b0;--t3:#8a8a8a;
+  --accent:#4b9df0;--good:#2fbf46;--warn:#fbb315;--none:#8a8a8a;--r:10px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t1);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:18px;margin:34px 0 6px}
+p{margin:0 0 10px}
+.sub{color:var(--t2)}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;border:1px solid var(--c);color:var(--t1);
+  background:color-mix(in srgb,var(--c) 16%,transparent)}
+.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
+.flow div{background:var(--s1);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:8px;padding:10px 12px}
+.flow b{display:block;font-size:13px;color:var(--accent);margin-bottom:2px}
+.flow span{font-size:13.5px;color:var(--t2)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--s1);border:1px solid var(--line);margin-top:8px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+th{color:var(--t2);font-size:12.5px;font-weight:600}
+tr:last-child td{border-bottom:0}
+.model{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-top:12px}
+.model header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.model h3{font-size:16px;margin:0;flex:1 1 300px}
+.num{background:var(--accent);color:#08131f;font-weight:700;border-radius:6px;padding:1px 9px}
+dl{display:grid;grid-template-columns:130px 1fr;gap:6px 14px;margin:0}
+dt{color:var(--t3);font-size:13.5px}
+dd{margin:0;font-size:14.5px}
+ol.steps{list-style:none;padding:0;margin:10px 0 0;counter-reset:s}
+ol.steps li{counter-increment:s;background:var(--s1);border:1px solid var(--line);border-radius:8px;padding:11px 14px 11px 52px;margin-bottom:8px;position:relative}
+ol.steps li::before{content:counter(s);position:absolute;left:14px;top:12px;width:24px;height:24px;border-radius:50%;background:var(--s3);text-align:center;line-height:24px;font-weight:700;font-size:13px}
+ol.steps b{display:block}
+ol.steps span{color:var(--t2);font-size:14px}
+ul{margin:8px 0 0;padding-left:20px}
+li{margin:4px 0}
+.note{border-left:3px solid var(--warn);background:var(--s1);padding:12px 16px;border-radius:0 8px 8px 0;margin-top:12px}
+@media (max-width:760px){.flow{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:8px}}
+</style>
+</head>
+<body><div class="wrap">
+
+<h1>Lucid Feature Rules</h1>
+<p class="sub">26 December 2026. Built around the brackets you approved. Nothing has been tested yet. This replaces the six-model draft.</p>
+
+<h2>1. Locked: the brackets</h2>
+<p class="sub">The account's stage picks the bracket. A signal never changes it.</p>
+<div class="tw"><table>
+<tr><th>Which trade</th><th>Contracts</th><th>Stop</th><th>Target</th><th>Closed by hand</th></tr>
+<tr><td>Evaluation</td><td>2 minis + 6 micros</td><td>40</td><td>23.5, or less when less is enough to pass</td><td>day's close, or before news</td></tr>
+<tr><td>Funded, less than $1,000 ahead</td><td>2 minis</td><td>50</td><td>125</td><td>day's close, or before news</td></tr>
+<tr><td>Funded, $1,000 or more ahead</td><td>6 micros</td><td>60</td><td>15</td><td>after 2 hours</td></tr>
+<tr><td>Funded, payout blocked</td><td>2 minis</td><td>60</td><td>15</td><td>after 2 hours</td></tr>
+</table></div>
+<p class="sub" style="margin-top:8px">Five accounts, one trade each a day, never two open at once, no trades around news. Entries from 9:30 to 2:45 New York.</p>
+
+<h2>2. How a signal places a trade</h2>
+<div class="flow">
+  <div><b>1. Account is ready</b><span>no trade is open and it is this account's turn</span></div>
+  <div><b>2. Signal fires</b><span>on a finished 5-minute bar</span></div>
+  <div><b>3. You wait 5 minutes</b><span>3 and 2 minutes are tried only on a winner</span></div>
+  <div><b>4. You enter</b><span>on the signal's side</span></div>
+  <div><b>5. Locked bracket</b><span>the one for that account's stage</span></div>
+</div>
+<p style="margin-top:14px">Every signal is tried in two ways:</p>
+<div class="tw"><table>
+<tr><th>Way</th><th>When you enter</th><th>If there is no signal</th></tr>
+<tr><td><b>Side only</b></td><td>the approved times, unchanged. The signal only picks long or short</td><td>the coin picks the side</td></tr>
+<tr><td><b>Wait for it</b></td><td>5 minutes after the signal</td><td>that account does not trade that day</td></tr>
+</table></div>
+<div class="note"><b>Why both:</b> the approved design only just keeps the 2-hour rule, and starting later can break it. "Side only" keeps the times as they are.</div>
+
+<h2>3. The signals: a wide library, old and new together</h2>
+<div class="tw"><table>
+<tr><th>Already built</th><th>New</th></tr>
+<tr><td>Short breakouts and runs of bars</td><td>Stretched too far, then back</td></tr>
+<tr><td>Inside, outside, engulfing and large bars</td><td>Pullback in a trend</td></tr>
+<tr><td>Momentum from 1 minute to 2 hours</td><td>Failed breakout</td></tr>
+<tr><td>Point and figure patterns</td><td>Quiet spell, then a break</td></tr>
+<tr><td>Key levels, sweeps, VWAP bands, volume surges</td><td>Heavy volume with a big move, or with almost none</td></tr>
+<tr><td></td><td>Near the edge of the hour's or day's range</td></tr>
+<tr><td></td><td>How clean the trend is</td></tr>
+<tr><td></td><td>Speeding up or slowing down</td></tr>
+<tr><td></td><td>Repeat visits to a key level</td></tr>
+</table></div>
+<p class="sub" style="margin-top:8px">Left out: opening-range breakouts, which you closed for good, and anything that fires once a day.</p>
+
+<h2>4. What a signal must get through</h2>
+<ol class="steps">
+<li><b>The tester proves itself</b><span>It must repeat the approved Lucid result, reject pure noise and find an edge we plant. It also shows the smallest edge it can find.</span></li>
+<li><b>It fires often enough</b><span>10 or more times a day, with at least 5 you can really enter. No profit is shown at this step.</span></li>
+<li><b>It beats a coin at the same moments, 2020 and 2021</b><span>Same entry, same bracket. The luck check counts every signal tried. At most 6 picks go on.</span></li>
+<li><b>It beats the coin again, 2022 and 2023</b><span>These years are opened once, with nothing changed.</span></li>
+<li><b>It earns more in the full Lucid accounts</b><span>Fees, passes, payouts and blown accounts included, and the 2-hour rule kept.</span></li>
+<li><b>It is checked independently, then goes to the Studio</b><span>You make the final pick.</span></li>
+</ol>
+
+<h2>5. What the results will be called</h2>
+<div class="tw"><table>
+<tr><th>Name</th><th>Meaning</th></tr>
+<tr><td><span class="chip" style="--c:var(--good)">Passed</span></td><td>beat the coin in both periods and got through the full luck check</td></tr>
+<tr><td><span class="chip" style="--c:var(--warn)">Promising</span></td><td>beat the coin again in 2022 and 2023, but did not get through the full luck check. Never called proven</td></tr>
+<tr><td><span class="chip" style="--c:var(--none)">Out</span></td><td>everything else, with the reason</td></tr>
+</table></div>
+<div class="note"><b>If nothing passes,</b> the approved design with its coin stays. No rule is loosened to get a winner. 2024 onward stays locked throughout.</div>
+
+</div></body>
+</html>
