@@ -27,17 +27,18 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 - **Lucid test 2, card 2.2, changing the risk as the account grows: REVIEW.** Small trades until the five winning days are done, then one
   bigger trade, beats the same design kept fixed in all five cases. Separate calculation and audit PASS (E-466). prop-fastlane
   `results/study_lucid_flex_50k_20261224_202514_fd13d13/`; the operator found its risk too small (2026-12-24).
-- **Lucid test 3, start big, then flip days: REVIEW.** The operator's idea, searched in full: a big evaluation trade, big funded trades
+- **Lucid test 3, start big, then flip days: REVIEWED (2026-12-25).** The operator's idea, searched in full: a big evaluation trade, big funded trades
   until the account is well ahead, then small trades for the winning days. One design is far ahead of every earlier Lucid design. Separate
-  calculation and audit PASS (E-467). prop-fastlane `results/study_lucid_flex_50k_20261225_004128_3a1b759/`; it is exported for the Studio.
-- **Lucid test 4, better brackets: CODING** (the operator's yes, 2026-12-25). Their review of test 3's design found accounts with five winning
-  days and no payout: Lucid also asks for a profit since the last payout. The test adds a fix for that, uneven evaluation targets, closing
-  every trade at 2 hours so wider brackets can be used, and starting with one account and adding more from payouts.
-- **Next:** one design from test 4 in the Studio. No other firm starts before Lucid is finished.
+  calculation and audit PASS (E-467). prop-fastlane `results/study_lucid_flex_50k_20261225_004128_3a1b759/`; it is in the Studio.
+- **Lucid test 4, better brackets: REVIEW** (the operator's yes, 2026-12-25). Their review of test 3's design found accounts with five winning
+  days and no payout. Wider brackets, uneven evaluation targets and a fix for that payout give one design clearly ahead of test 3's; the
+  bankroll it needs is hardly lower. Separate calculation and audit PASS (E-468). prop-fastlane
+  `results/study_lucid_flex_50k_20261225_183449_23e4fde/`; exported for the Studio (`docs/HANDOFF_studio_lucid_brackets_2026-12-25.md`).
+- **Next:** the operator's review of that one design in the Studio. No other firm starts before Lucid is finished.
 
 ## Waiting on the operator
 
-1. Nothing now. This chat arranges the loading of finished, audited designs with the Studio chat (2026-12-25); the operator hears when one
+1. Lucid test 4: the review of its one design, once it is loaded. This chat arranges the loading of finished, audited designs with the Studio chat (2026-12-25); the operator hears when one
    is ready.
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
