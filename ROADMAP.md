@@ -36,15 +36,18 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   `results/study_lucid_flex_50k_20261225_183449_23e4fde/`; exported for the Studio (`docs/HANDOFF_studio_lucid_brackets_2026-12-25.md`).
 - **Lucid test 5, steadier cash: DONE.** More accounts side by side make the cash steadier; the design itself adds little. Separate calculation and
   audit PASS (E-469). prop-fastlane `results/study_lucid_flex_50k_20261225_205522_3f05b63/`; not in the Studio, test 6 takes its place.
-- **Lucid test 6, the last one on LucidFlex 50K: REVIEW.** The fifth payout waits while another funded account runs, and the loss limit stops where
+- **Lucid test 6, the last one on LucidFlex 50K: REVIEWED** (the operator approved the brackets, 2026-12-26)**.** The fifth payout waits while another funded account runs, and the loss limit stops where
   Lucid's page says. One design with 5 accounts is ahead of every earlier one; it keeps the 2-hour rule only by a hair. Separate calculation and
   audit PASS (E-470). prop-fastlane `results/study_lucid_flex_50k_page_20261225_232419_7d9bd06/`; for the Studio:
   `docs/HANDOFF_studio_lucid_last_2026-12-26.md`.
-- **Next:** the operator's review of that design. No other firm starts before it.
+- **Next:** the features step on Lucid, before the other firms (the operator, 2026-12-26): which signal triggers a trade and on which side, with the
+  brackets fixed. The brackets and the rules around them, audited: `docs/HANDOFF_features_lucid_brackets_2026-12-26.md`.
+  The feature rules are written: `docs/FEATURE_RULES_lucid_2026-12-26.md` (plain page: `features-roadmap.html`). QUEUED: the research chat, on the
+  operator's start.
 
 ## Waiting on the operator
 
-1. Their review of the last Lucid design in the Studio (E-470). Loading an audited design never waits for them (2026-12-25).
+1. Nothing now. The brackets are approved, with the big funded target at 125 points (2026-12-26). Loading an audited design never waits for them.
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
    limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether the limit also stops
