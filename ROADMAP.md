@@ -38,8 +38,8 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 
 ## Waiting on the operator
 
-1. Lucid test 4: the review of its one design, once it is loaded. This chat arranges the loading of finished, audited designs with the Studio chat (2026-12-25); the operator hears when one
-   is ready.
+1. Lucid test 4: the review of its one design, "Wide brackets, then flip days", loaded in the Studio on 2026-12-25. Loading an audited design
+   no longer waits for the operator: this chat arranges it with the Studio chat (2026-12-25).
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
    limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether winning
