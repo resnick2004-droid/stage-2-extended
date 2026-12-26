@@ -48,11 +48,14 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   market conditions and as one vote was tried at 5, 3 and 2 minutes on 2020 and 2021, and most of it fires too rarely to be measured; the six picks were frozen and checked once on 2022 and 2023. All six stayed ahead of a coin in both years, by too
   little to tell from luck; a small edge may be left that this study cannot show. Separate calculation and audit PASS. prop-fastlane `research/REPORT_lucid_signals_v1_2026-12-26.md`. Those two years are now
   used for this question: another round needs new years or a new yes. The signal maker: `extended/signal_library.py`.
+- **More signal models, the search: DONE** (the operator's order, 2026-12-26)**.** Large teams searched published work for models with a structural cause. Two are worth one small test: the
+  rebalancing fade and the unusual move from the open. Both are expected to be smaller than the data held can prove. Nothing was tested on prices. `docs/research/structural_models_2026-12-26.md`.
+  The test itself: BLOCKED BY the operator's yes to reading 2022 and 2023 once more.
 - **Next:** the other firms, each with the one command (`scripts/test_firm.py`), as in stage 4. QUEUED.
 
 ## Waiting on the operator
 
-1. Nothing now. The brackets are approved, with the big funded target at 125 points (2026-12-26). Loading an audited design never waits for them.
+1. **Signals:** a yes or no to reading 2022 and 2023 once more, for one small test of the two models above. The brackets are approved, with the big funded target at 125 points (2026-12-26). Loading an audited design never waits for them.
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
    limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether the limit also stops
