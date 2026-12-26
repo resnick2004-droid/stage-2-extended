@@ -54,8 +54,8 @@ only mean "worth carrying to the one check on the locked years".
 4. **The unusual-move rule must beat the plain "side of the move since the open"** at the same moments. It is another
    form of following a move, which the finished study did not prove.
 5. **Count first.** Signal days and the smallest edge the test could see are written down before any outcome is read.
-6. **One main test each:** the three brackets pooled, the 3-minute delay, years averaged, longs and shorts averaged
-   apart, one luck correction over both. The 5 and 2 minute delays are shown beside. One plan review, one run.
+6. **One main test each:** the three brackets pooled, years averaged, longs and shorts averaged apart. Entries at
+   5, 3 and 2 minutes are all judged (the operator's ruling), and one luck correction covers both models at all three. One plan review, one run.
 
 ## 4. Outside exposure, to be weighed before the locked years are opened
 
