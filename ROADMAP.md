@@ -44,10 +44,11 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   ask the firm, searches every size, stop, target, switch and number of accounts in one go, makes the checks the audits used to make, and writes one answer
   with its bracket sheet. One fixed method, so a new firm needs one run and one audit. Proven on Lucid from its rules alone: it reaches the level of the approved design, which stays.
   Audit PASS. prop-fastlane `scripts/test_firm.py`; the proof: `results/study_lucid_flex_50k_page_20261226_130356_7c5e4ea/`.
-- **Next:** the features step on Lucid, before the other firms (the operator, 2026-12-26): which signal triggers a trade and on which side, with the
-  brackets fixed. The brackets and the rules around them, audited: `docs/HANDOFF_features_lucid_brackets_2026-12-26.md`.
-  The feature rules are written: `docs/FEATURE_RULES_lucid_2026-12-26.md` (plain page: `features-roadmap.html`). QUEUED: the research chat, on the
-  operator's start.
+- **The features step on Lucid: DONE** (the operator's order, 2026-12-26; E-472)**.** No entry signal passed, so the coin stands and the approved design does not change. The library alone, under four
+  market conditions and as one vote was tried at 5, 3 and 2 minutes on 2020 and 2021, and most of it fires too rarely to be measured; the six picks were frozen and checked once on 2022 and 2023. All six stayed ahead of a coin in both years, by too
+  little to tell from luck; a small edge may be left that this study cannot show. Separate calculation and audit PASS. prop-fastlane `research/REPORT_lucid_signals_v1_2026-12-26.md`. Those two years are now
+  used for this question: another round needs new years or a new yes. The signal maker: `extended/signal_library.py`.
+- **Next:** the other firms, each with the one command (`scripts/test_firm.py`), as in stage 4. QUEUED.
 
 ## Waiting on the operator
 

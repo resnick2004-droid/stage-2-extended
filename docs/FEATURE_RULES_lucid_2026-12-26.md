@@ -3,7 +3,11 @@
 For the chat that tests entry signals on LucidFlex 50K. **The brackets and account rules are in
 [`HANDOFF_features_lucid_brackets_2026-12-26.md`](HANDOFF_features_lucid_brackets_2026-12-26.md)** (approved by the operator, audited) and are not
 repeated here: where the two differ, that sheet wins. This file says what a signal is, how it places a trade, and how it is judged.
-The operator's words behind it: `docs/OPERATOR_COMMENTS.md`, 2026-12-26. Status: rules only. Nothing has been built or run.
+The operator's words behind it: `docs/OPERATOR_COMMENTS.md`, 2026-12-26. Status: the study was run and audited on 2026-12-26 (E-472); no signal passed.
+
+**Changed while the study was planned, before any signal was read:** entries at 5, 3 and 2 minutes were all tried from the start, on the operator's word (section 1.4 below said 5 only); signals under a market condition and
+one vote of all signals, called "later" below, were two more rounds of the same study, each counted as a try. **For a next study:** average the years inside the test. Pooling a falling and a rising year paid signals that
+go with the market a little too much. The answer and its limits: prop-fastlane `research/REPORT_lucid_signals_v1_2026-12-26.md`.
 
 **The question:** does any signal make the locked Lucid design earn more than a coin does at the same moments?
 

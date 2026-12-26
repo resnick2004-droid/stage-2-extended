@@ -41,7 +41,7 @@ Set `--hours` honestly (it decides staleness) and `--mem-gb` from a measurement 
 1. Heavy runs that produce a result run from a clean checkout (`python scripts/run_clean.py --name <job> -- <cmd>`),
    never in a worktree or the main tree; heavy checks that write nothing (an identity) may run in a worktree.
 2. **Launch it detached** (E-461), so closing or restarting a chat cannot kill it. Write a `.cmd` that runs the command with
-   its output sent to the log and ends with `echo EXIT %ERRORLEVEL%>> <log>`. Start it in PowerShell:
+   its output sent to the log and ends with `>> <log> echo EXIT %ERRORLEVEL%` (never `%ERRORLEVEL%>>`: cmd reads the digit as a handle and the line is lost). Start it in PowerShell:
    `$s = New-CimInstance -ClientOnly -CimClass (Get-CimClass Win32_ProcessStartup) -Property @{ShowWindow=[uint16]0; CreateFlags=[uint32]512}`
    `Invoke-CimMethod Win32_Process Create -Arguments @{CommandLine='cmd /c "<file>.cmd"'; ProcessStartupInformation=$s}`
    Record the process that does the work (its python, not the `cmd`): `python scripts/run_lock.py set-pid --job <job> --pid <pid> --log <log>`.
