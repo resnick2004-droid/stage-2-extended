@@ -40,6 +40,10 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   Lucid's page says. One design with 5 accounts is ahead of every earlier one; it keeps the 2-hour rule only by a hair. Separate calculation and
   audit PASS (E-470). prop-fastlane `results/study_lucid_flex_50k_page_20261225_232419_7d9bd06/`; for the Studio:
   `docs/HANDOFF_studio_lucid_last_2026-12-26.md`.
+- **One command for every other firm: DONE** (the operator's yes, 2026-12-26; E-471)**.** The six Lucid tests become one: from a firm's rules file alone it lists what to
+  ask the firm, searches every size, stop, target, switch and number of accounts in one go, makes the checks the audits used to make, and writes one answer
+  with its bracket sheet. One fixed method, so a new firm needs one run and one audit. Proven on Lucid from its rules alone: it reaches the level of the approved design, which stays.
+  Audit PASS. prop-fastlane `scripts/test_firm.py`; the proof: `results/study_lucid_flex_50k_page_20261226_130356_7c5e4ea/`.
 - **Next:** the features step on Lucid, before the other firms (the operator, 2026-12-26): which signal triggers a trade and on which side, with the
   brackets fixed. The brackets and the rules around them, audited: `docs/HANDOFF_features_lucid_brackets_2026-12-26.md`.
   The feature rules are written: `docs/FEATURE_RULES_lucid_2026-12-26.md` (plain page: `features-roadmap.html`). QUEUED: the research chat, on the
@@ -51,7 +55,8 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
    limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether the limit also stops
-   at $50,100 once a day closes above $52,100 (the last design leans on it), whether a fifth payout closes the other accounts, and whether winning
+   at $50,100 once a day closes above $52,100 (the last design leans on it), whether a fifth payout, or a move to a live account, closes the other accounts, running evaluations too, and
+   whether new ones may be bought after it, and whether winning
    days keep counting while a payout is not asked for (it matters only for designs that wait for a larger payout).
 3. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
