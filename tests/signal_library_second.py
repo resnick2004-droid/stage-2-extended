@@ -269,7 +269,7 @@ def point_and_figure(d, atr, share):
     """(catapult events, triple events)."""
     if math.isnan(atr) or not d.minutes:
         return [], []
-    box = max(1, int(math.floor(share * atr / TICK + 0.5))) * TICK
+    box = max(1, int(math.floor(share * atr / TICK + 0.5 + EPS))) * TICK
     js = d.minutes
     got = pnf.scan([d.h[j] for j in js], [d.l[j] for j in js], [d.c[j] for j in js], box=box)
     cat, tri = [], []

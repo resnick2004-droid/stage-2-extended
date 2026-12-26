@@ -48,6 +48,29 @@ def test_the_second_calculation_agrees_on_every_signal(bars, first):
     assert [i for i in T if not np.array_equal(T[i], T2[i])] == []
 
 
+def test_the_two_agree_on_half_days_halts_and_a_jump_over_two_round_numbers(bars):
+    """What the made-up bars never hold and 2020 and 2021 do: windows without a bar, and one minute that passes two multiples of 100."""
+    days = SL.Day(bars).days
+    d, m = _place(bars, days)
+    x = bars.copy()
+    cols = ["open", "high", "low", "close"]
+    up = (d == 40) & (m >= 1000)
+    x.loc[up, cols] += 250.0
+    first = np.flatnonzero((d == 40) & (m == 1000))[0]
+    x.loc[x.index[first], "low"] = x["close"].iloc[first - 1]                                            # the bar of the jump spans it
+    x = x[~(np.isin(d, (22, 27, 33)) & (m >= 1080)) & ~((d == 36) & (m >= 300) & (m < 390))]
+    T, T2 = SL.table(x)[1], second.table(x)[1]
+    assert [i for i in T if not np.array_equal(T[i], T2[i])] == []
+    D = SL.Day(x)
+    assert (D.vol(5)[27] == 0).any() and not np.isnan(D.UV(5)[34:, 250]).any()
+    at = SL._touch(D.H, D.L, D.C, np.stack(D.on, 1), 100.0, 0)[40, 1000]
+    assert at == 1 and T["touch_rn100"][40, 200] == 1
+
+
+def test_a_box_of_half_a_tick_goes_up():
+    assert [SL.box_ticks(x) for x in (0.0, 0.124, 0.125, 2.125, 0.03 * 220.83333333333334, 2.12)] == [1, 1, 1, 9, 27, 8]
+
+
 def test_round_two_by_hand(bars, first):
     """The two conditions, retold from the words with the second calculation's plain day, and what each keeps."""
     days = second.read_days(bars)

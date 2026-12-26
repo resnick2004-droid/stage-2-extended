@@ -183,12 +183,16 @@ def _touch(H, L, C, lv, step, start):
             if j >= start and not np.isnan(prev):
                 h, l = H[d, j], L[d, j]
                 if step > 0:
-                    x = (np.floor(prev / step) + 1) * step                     # the nearest one strictly above, below
-                    if h >= x and ph < x:
-                        _mark(ev[d], j, 1)
+                    x = (np.floor(prev / step) + 1) * step                     # those strictly above, then those strictly below
+                    while x <= h:
+                        if ph < x:
+                            _mark(ev[d], j, 1)
+                        x += step
                     x = (np.ceil(prev / step) - 1) * step
-                    if l <= x and pl > x:
-                        _mark(ev[d], j, -1)
+                    while x >= l:
+                        if pl > x:
+                            _mark(ev[d], j, -1)
+                        x -= step
                 else:
                     for x in lv[d]:
                         if np.isnan(x) or pl <= x <= ph:
@@ -406,7 +410,7 @@ class Day:
         return self.memo(("U", w), lambda: F._prior_median(self.hi(w) - self.lo(w)))
 
     def UV(self, w):
-        return self.memo(("UV", w), lambda: F._prior_median(np.where(self.vol(w) > 0, self.vol(w), np.nan)))
+        return self.memo(("UV", w), lambda: F._prior_median(self.vol(w)))                  # a window without a bar has volume 0, a value (as features.py)
 
     def bands(self, start: int):
         """(VWAP, sigma) after each minute, over the bars from `start` on; NaN before 30 of them (ts_sources.vwap_bands)."""
@@ -478,6 +482,11 @@ def _vendored_pnf():
     return m
 
 
+def box_ticks(points: float) -> int:
+    """Points in whole ticks, half up (a half to rounding counts as a half), at least 1."""
+    return max(1, int(np.floor(points / 0.25 + 0.5 + TIE)))
+
+
 def _pnf(D: Day, box: float) -> tuple[np.ndarray, np.ndarray]:
     """(catapults, triple tops and bottoms) by the vendored scan, one chart a day."""
     def make():
@@ -487,7 +496,7 @@ def _pnf(D: Day, box: float) -> tuple[np.ndarray, np.ndarray]:
             if np.isnan(D.atr[d]):
                 continue
             j = np.flatnonzero(~np.isnan(D.C[d]))
-            b = max(round(box * D.atr[d] / 0.25), 1) * 0.25
+            b = box_ticks(box * D.atr[d]) * 0.25
             for s in P.scan(D.H[d, j], D.L[d, j], D.C[d, j], box=b)["setups"]:
                 k = j[s["trigger_bar"]]
                 if s["kind"] in P.CATAPULTS:
@@ -533,7 +542,7 @@ def _fire(D: Day, fam: str, p: dict) -> np.ndarray:
         x = (D.c - D.ma(60)) / D.atr[:, None]
         return _signed(_ge(np.abs(x), D.quantile("ext", np.abs(x), p["q"])), x)
     if fam == "vsurge":
-        x = D.vol(5) / D.UV(5)
+        x = D.vol(5) / np.where(D.UV(5) > 0, D.UV(5), np.nan)
         return _signed(_ge(x, D.quantile("vsurge", x, p["q"])), D.r(5))
     if fam in ("back_ma", "back_vwap"):
         mid, u = (D.ma(p["w"]), D.U(p["w"])) if fam == "back_ma" else (D.bands(0)[0][:, READS - 1], D.U(60))
@@ -556,12 +565,12 @@ def _fire(D: Day, fam: str, p: dict) -> np.ndarray:
         return _to_reads(_quiet(C, D.hi(w), D.lo(w), _le(D.hi(w) - D.lo(w), p["q"] * D.U(w)), w))
     if fam in ("vol_big", "vol_stuck", "vol_dry"):
         w = p["w"]
-        v, r, u = D.vol(w) / D.UV(w), np.abs(D.r(w)), D.U(w)
+        v, uv, r, u = D.vol(w), D.UV(w), np.abs(D.r(w)), D.U(w)
         if fam == "vol_big":
-            return _signed(_ge(v, p["a"]) & _ge(r, 0.5 * u), D.r(w))
+            return _signed(_ge(v, p["a"] * uv) & _ge(r, 0.5 * u), D.r(w))
         if fam == "vol_stuck":
-            return _signed(_ge(v, p["a"]) & _le(r, 0.15 * u), D.r(30))
-        return _signed(_ge(r, 0.4 * u) & _le(v, p["b"]), D.r(w))
+            return _signed(_ge(v, p["a"] * uv) & _le(r, 0.15 * u), D.r(30))
+        return _signed(_ge(r, 0.4 * u) & _le(v, p["b"] * uv), D.r(w))
     if fam == "edge":
         hi, lo = (D.hi(60), D.lo(60)) if p["span"] == "hour" else D.memo("day", lambda: (np.fmax.accumulate(H, 1)[:, READS - 1], np.fmin.accumulate(L, 1)[:, READS - 1]))
         x = (D.c - lo) / np.where(hi > lo, hi - lo, np.nan)
