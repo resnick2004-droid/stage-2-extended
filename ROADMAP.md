@@ -55,12 +55,11 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   `research/REPORT_structural_signals_v1_2026-12-26.md`. For the Studio, beside the approved design: `docs/HANDOFF_studio_model_n_2026-12-26.md`; REVIEW once it is on the screen.
 - **One more round of Lucid models: DONE, nothing to test** (the operator's order, 2026-12-27; E-474)**.** Six teams searched and two skeptics refused every idea. No price was read, and 2022 and 2023 stayed
   closed. `docs/research/structural_models_2_2026-12-27.md`. No further Lucid round without a new order.
-- **The other firms, one at a time** (the operator's order, 2026-12-27)**: CODING.** Topstep is done and audited (E-475): the figures hold, but its design runs against Topstep's rule on account stacking (item 3 below). TradeDay FastPass and DayTraders are done: the first runs were blocked (E-476), the redos are audited and cleared (E-477). TradeDay earns money at its sale price only; DayTraders is weak. MFFU Rapid's first run was blocked for asking a payout too early; its one redo is running. For the Studio: `docs/HANDOFF_studio_topstep_2026-12-27.md`, `docs/HANDOFF_studio_tradeday_2026-12-27.md`, `docs/HANDOFF_studio_daytraders_2026-12-27.md`.
+- **The other firms, one at a time** (the operator's order, 2026-12-27)**: REVIEW.** Topstep is done and audited (E-475): the figures hold, but its design runs against Topstep's rule on account stacking (item 3 below). TradeDay FastPass and DayTraders are done: the first runs were blocked (E-476), the redos are audited and cleared (E-477). TradeDay earns money at its sale price only; DayTraders is weak. MFFU Rapid's first run was blocked for asking a payout too early; its redo is audited and cleared (E-478), and leans on the sale price and on not being called to live at the tenth payout. The Studio is loading the four designs: REVIEW once they are on the screen. Hand-overs: `docs/HANDOFF_studio_mffu_2026-12-28.md`, `docs/HANDOFF_studio_topstep_2026-12-27.md`, `docs/HANDOFF_studio_tradeday_2026-12-27.md`, `docs/HANDOFF_studio_daytraders_2026-12-27.md`.
 
 ## Waiting on the operator
 
-1. **One line typed in the Studio chat** ("Lucid retest designs, prop-fastlane pin"): the yes to the import button and to loading every audited design that passed. A relayed yes is not enough there. The tests go on
-   without it; nothing new reaches the screen until then.
+1. **Look at the firms' designs in the Studio** once they are on the screen, and pick: accept, simplify or drop, firm by firm. (Their yes to the import button and to loading was typed in the Studio chat, 2026-12-27.)
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
    limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether the limit also stops
@@ -73,7 +72,8 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 4. **Topstep's terms forbid automated reading of its site.** The reader found this after saving about 40 pages, and stopped. No chat or worker reads that site by software again; a person reads it in a browser.
 5. **Questions for the firms, before any account is bought there.** TradeDay: how long is the review after a lost funded account, how many accounts may be bought and lost, does the sale go on after 1 January (without it the design loses money). DayTraders: how
    many evaluations a day are too many, does reaching the daily limit again and again count against the user, how long does a payout take, does the code for the lower price of several accounts work.
-   TradeDay too: when does it move a user to a live account before the fifth payout request, and may an account be left after its fourth payout. DayTraders too: is a plan that trades a little larger after some losses a martingale to them.
+   TradeDay too: when does it move a user to a live account before the fifth payout request, and may an account be left after its fourth payout. DayTraders too: is a plan that trades a little larger after some losses a martingale to them. MFFU: how often does it call a user to live
+   at the tenth payout, how many evaluations may be bought and lost in a month, is going from about one mini to three "substantially larger", may the other accounts trade while a payout is pending, does the sale price hold all year.
 6. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
 ## Foundations: in use, never break these
