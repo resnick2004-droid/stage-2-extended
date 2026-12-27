@@ -55,7 +55,7 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   `research/REPORT_structural_signals_v1_2026-12-26.md`. For the Studio, beside the approved design: `docs/HANDOFF_studio_model_n_2026-12-26.md`; REVIEW once it is on the screen.
 - **One more round of Lucid models: DONE, nothing to test** (the operator's order, 2026-12-27; E-474)**.** Six teams searched and two skeptics refused every idea. No price was read, and 2022 and 2023 stayed
   closed. `docs/research/structural_models_2_2026-12-27.md`. No further Lucid round without a new order.
-- **The other firms, one at a time** (the operator's order, 2026-12-27)**: CODING.** Topstep is done and audited (E-475): the figures hold, but its design runs against Topstep's rule on account stacking (item 3 below). TradeDay FastPass is running at its sale price; then DayTraders, and MFFU Rapid at its sale price.
+- **The other firms, one at a time** (the operator's order, 2026-12-27)**: CODING.** Topstep is done and audited (E-475): the figures hold, but its design runs against Topstep's rule on account stacking (item 3 below). TradeDay FastPass and DayTraders ran, and their audits blocked both for one firm rule each (E-476); each gets its one redo. MFFU Rapid is running at its sale price. Topstep's Studio files: `docs/HANDOFF_studio_topstep_2026-12-27.md`.
 
 ## Waiting on the operator
 
@@ -71,7 +71,9 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
    large win comes. It names no number, and it can close accounts or refuse a payout. Taking accounts in turn with large trades can be read that way, and every design of the test that earns real money does it, so Topstep's result is only a calculation until they
    decide, best after asking Topstep. A move to a live account, at its choice, also closes every funded account.
 4. **Topstep's terms forbid automated reading of its site.** The reader found this after saving about 40 pages, and stopped. No chat or worker reads that site by software again; a person reads it in a browser.
-5. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
+5. **Questions for the firms, before any account is bought there.** TradeDay: how long is the review after a lost funded account, how many accounts may be bought and lost, does the sale go on after 1 January (without it the design loses money). DayTraders: how
+   many evaluations a day are too many, does reaching the daily limit again and again count against the user, how long does a payout take, does the code for the lower price of several accounts work.
+6. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
 ## Foundations: in use, never break these
 
