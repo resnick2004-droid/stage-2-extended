@@ -22,6 +22,7 @@ another account and repeating.' Topstep can refuse a payout or close every accou
 - Wins and losses are drawn at fair odds. The year with every trade ending as it really did is in `answer.md`.
 - The fee for each funded account is inside the total fees, although `answer.md` does not name it. Sales tax is not counted.
 - Topstep can move a user to a live account when it chooses. That closes the funded accounts; the simulation goes on as if it never happens.
+- The three lines `READ_FIRST.md` corrects or adds on the sheet: the early close, no trade near a price limit, and the day's close for every trade.
 - The unconfirmed rules, from the list at the end of `answer.md`.
 
 **Done when.**
