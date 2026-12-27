@@ -55,7 +55,7 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   `research/REPORT_structural_signals_v1_2026-12-26.md`. For the Studio, beside the approved design: `docs/HANDOFF_studio_model_n_2026-12-26.md`; REVIEW once it is on the screen.
 - **One more round of Lucid models: DONE, nothing to test** (the operator's order, 2026-12-27; E-474)**.** Six teams searched and two skeptics refused every idea. No price was read, and 2022 and 2023 stayed
   closed. `docs/research/structural_models_2_2026-12-27.md`. No further Lucid round without a new order.
-- **The other firms, one at a time** (the operator's order, 2026-12-27)**: CODING.** Topstep is running from its saved part; then TradeDay FastPass, DayTraders and MFFU Rapid, whose public rules pages are read first.
+- **The other firms, one at a time** (the operator's order, 2026-12-27)**: CODING.** Topstep is done and audited (E-475): the figures hold, but its design runs against Topstep's rule on account stacking (item 3 below). TradeDay FastPass is running at its sale price; then DayTraders, and MFFU Rapid at its sale price.
 
 ## Waiting on the operator
 
@@ -67,7 +67,11 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
    at $50,100 once a day closes above $52,100 (the last design leans on it), whether a fifth payout, or a move to a live account, closes the other accounts, running evaluations too, and
    whether new ones may be bought after it, and whether winning
    days keep counting while a payout is not asked for (it matters only for designs that wait for a larger payout).
-3. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
+3. **Topstep, before any account is bought there** (its own pages, read 2026-12-27). It forbids "account stacking": losing one account, going on to the next, and running high-risk attempts until a
+   large win comes. It names no number, and it can close accounts or refuse a payout. Taking accounts in turn with large trades can be read that way, and every design of the test that earns real money does it, so Topstep's result is only a calculation until they
+   decide, best after asking Topstep. A move to a live account, at its choice, also closes every funded account.
+4. **Topstep's terms forbid automated reading of its site.** The reader found this after saving about 40 pages, and stopped. No chat or worker reads that site by software again; a person reads it in a browser.
+5. At stage 6, not before: opening the sealed years, and a payment for data after 2026-07-16 if one is ever wanted.
 
 ## Foundations: in use, never break these
 
