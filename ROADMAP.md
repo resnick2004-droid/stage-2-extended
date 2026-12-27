@@ -53,12 +53,14 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 - **The two structural models on Lucid: DONE** (the operator's yes, 2026-12-26; E-473)**.** The rebalancing fade did not pass. The unusual move from the open picks the side a little better than a coin and
   adds a little money in the five accounts, but most of it comes from one year and hardly any from 2022 and 2023. The approved design stays. Separate calculation and two audits PASS. prop-fastlane
   `research/REPORT_structural_signals_v1_2026-12-26.md`. For the Studio, beside the approved design: `docs/HANDOFF_studio_model_n_2026-12-26.md`; REVIEW once it is on the screen.
-- **Next:** the other firms, each with the one command (`scripts/test_firm.py`), as in stage 4. BLOCKED BY the Lucid signal models, which come first (the operator, 2026-12-26). Topstep's run is paused part way and goes on from its last saved step.
+- **One more round of Lucid models: DONE, nothing to test** (the operator's order, 2026-12-27; E-474)**.** Six teams searched and two skeptics refused every idea. No price was read, and 2022 and 2023 stayed
+  closed. `docs/research/structural_models_2_2026-12-27.md`. No further Lucid round without a new order.
+- **The other firms, one at a time** (the operator's order, 2026-12-27)**: CODING.** Topstep is running from its saved part; then TradeDay FastPass, DayTraders and MFFU Rapid, whose public rules pages are read first.
 
 ## Waiting on the operator
 
-1. **The Studio's new view:** the design with a signal needs a new part in the Studio; that chat asks for the yes itself. Loading an audited design of the kind already there never waits for them.
-   **What comes next on Lucid:** both models worth a test are tested. More models would need a new yes to read 2022 and 2023 again; otherwise the other firms go on.
+1. **One line typed in the Studio chat** ("Lucid retest designs, prop-fastlane pin"): the yes to the import button and to loading every audited design that passed. A relayed yes is not enough there. The tests go on
+   without it; nothing new reaches the screen until then.
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
    limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether the limit also stops
