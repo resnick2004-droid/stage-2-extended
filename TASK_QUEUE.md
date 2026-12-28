@@ -1,5 +1,7 @@
 # Task queue
 
+> **Active control board (E-481):** Live work is tracked in [`ROADMAP.md`](ROADMAP.md), [`pipeline-map.html`](pipeline-map.html), and the exact per-step playbook [`docs/PIPELINE_SPEC.md`](docs/PIPELINE_SPEC.md); the autonomous Feature Factory tracks its active rounds in `research/edge_loop/` (`STATE.md`, `LEDGER.csv`, `LEDGER.md`, `BACKLOG.md`). The Phase 1 rows below are paused legacy Topstep items (`E-453`), kept on record until unpaused or archived by operator approval.
+
 Ranked: work that can cancel later work comes first. Only the lead edits this file (E-005); a worker's hand-back
 proposes changes. Something needed that is not here is added under a decision row before it is done.
 

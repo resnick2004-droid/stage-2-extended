@@ -19,6 +19,7 @@ has priority, and any order of work is a convenience.
 | **Workshop**: `C:\Users\resni\prop-fastlane` | the firms' rules files and the one shared test. New testing happens there |
 | **Studio**: Stage 2C Campaign Studio | shows and compares results; finds nothing |
 | **Vault**: this repository | the trusted engine, the sealed years, decisions, history and the final check |
+| [`docs/PIPELINE_SPEC.md`](docs/PIPELINE_SPEC.md) | **exact step-by-step playbook** for all 6 firm steps, the autonomous Feature Factory, and the 3 user pathways |
 | [`docs/OPERATOR_COMMENTS.md`](docs/OPERATOR_COMMENTS.md), [`DECISIONS.md`](DECISIONS.md), [`PROGRESS.md`](PROGRESS.md) | the operator's words, the decision rows (E-xxx), the log |
 | [`docs/ORCHESTRATION.md`](docs/ORCHESTRATION.md), [`CHARTER.md`](CHARTER.md), [`DIRECTIVE.md`](DIRECTIVE.md) | read on need: running workers; the final check's method |
 
@@ -27,7 +28,8 @@ has priority, and any order of work is a convenience.
 1. **One step open at a time**, its finish line written in the plan before it starts.
 2. **A new issue gets one question: does it make this step's answer wrong?** Yes: the smallest fix. No: a row in
    [`PARKING_LOT.md`](PARKING_LOT.md), then back to the step. The same for Studio comments, sorted before any test starts.
-3. **One run and at most one redo.** After that the operator picks: accept, simplify or drop.
+3. **One run and at most one redo.** After that the operator picks: accept, simplify or drop. (The Feature
+   Factory on 2020-2021 may rework without end, inside each round's list written beforehand: `docs/PIPELINE_SPEC.md`.)
 4. **Reviews:** one plan review, one separate calculation, one result audit. A blocking finding gets one fix check on the
    changed lines and what they affect; if it still blocks, simplify or ask. Never run over a known blocker.
 5. **A new feature** follows the steps at the top of `PARKING_LOT.md`: built apart, off by default, and proven to change
@@ -37,7 +39,11 @@ has priority, and any order of work is a convenience.
 ## How results are judged (the operator, 2026-12-21)
 
 - **No preset budget, weighted score or other limit inside a search.** Run the figures, then read them.
-- A design is set aside only when another is at least as good on every measure and better on one by more than luck.
+- A design is set aside only when another is at least as good on every measure and better on one by more than luck (**Winner's Shelf**).
+- **Better Engine vs. Gas Pedal (E-481):** a new feature is kept only if it pushes the Winner's Shelf outward or raises **Yearly Profit ÷ Worst-Case Bankroll Needed** ("Profit per Dollar of Bankroll"), by more than luck, never if it merely trades bankroll for speed at a worse ratio. The same ratio with the 9-in-10 bankroll stands beside it.
+- **3 User Pathways (E-481):** every final comparison highlights **Low Bankroll / Steady**, **The Sweet Spot** (highest profit per dollar of worst-case bankroll), and **Max Profit / Fast Cycle** from the Winner's Shelf.
+- **Step 1 rule warnings (E-481):** firm deal-breakers (live-call-up rules, account-stacking clauses, sale-price reliance, unconfirmed rules) are flagged prominently up front, never used to halt testing a firm. An open one does stop buying an account there.
+- **Empty days & hygiene (E-481):** every audited run reports empty-day share with causes and checks for missed-by-a-dollar payouts, stuck payout waits, and longest trade lengths.
 - **Measures:** net cash at months 1, 3 and 12 (typical, unlucky, worst start date); time to first pass and first payout;
   the bankroll that covers half of users, 9 in 10 and the worst start; share of months in profit.
 - **Bankroll is an answer the figures give, never an input.** Three accounts per firm to compare, 1 and 5 beside.
