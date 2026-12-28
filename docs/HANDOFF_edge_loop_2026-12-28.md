@@ -40,8 +40,8 @@ than usual for the time of day) and `run_5_2|with`. Each version was tried once 
 
 ## 3. The base every version is compared with
 
-- **Design:** D17 of the result above. **Beside it:** D17 with evaluations closed after 120 minutes and small and catch-up trades after 60. The operator dislikes
-  long evaluation trades and has not picked a design yet. Run both; do not ask.
+- **Design:** D17 of the result above, approved by the operator on 2026-12-28 (E-480) and locked. That result's own files still call D1 the approved design; D17 took its place. **Beside it:** D17 with evaluations closed after 120 minutes and small and catch-up trades after 60. The operator dislikes
+  long evaluation trades. Run both; do not ask. The shorter limits become the design only on their word.
 - **Real endings:** every trade ends as the market really ended it, for the coin and for each version. Never set a real-endings figure beside a fair-odds figure
   without saying so. D17 has no real-endings figure yet: make it first.
 - **Same moments:** the coin is judged at the same entry times as the version. Otherwise a better time of day looks like a better side.

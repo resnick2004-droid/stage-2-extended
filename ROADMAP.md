@@ -57,7 +57,7 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
   closed. `docs/research/structural_models_2_2026-12-27.md`. No further Lucid round without a new order.
 - **Lucid first, to a finished product; every other firm is PARKED** (the operator's order, 2026-12-28). Found in their review of an account: after five winning days and two losses the catch-up trade's fixed target can leave the
   account one dollar short of a payout. A second account they
-  found stood ready for its last payout for about three months: the design holds that payout back while another funded account runs. **REVIEW: one test against the approved design** (the operator's yes, 2026-12-28; E-479)**.** One run, the separate
+  found stood ready for its last payout for about three months: the design holds that payout back while another funded account runs. **DONE: one test against the design approved before** (the operator's yes, 2026-12-28; E-479)**; the operator approved its second new design, the one with the catch-up trade by need (E-480).** One run, the separate
   calculation agrees everywhere, audit PASS with notes. The test's answer trades the oil report days, shortens the pause before news and closes long evaluation and small trades sooner: fewer empty days and a little more money. A second
   design, nearly the same, also aims the catch-up trade at what is missing. A limit on the last payout's wait did not help. Filling the empty days behind long trades as well costs far more than it brings, so those stay. The approved
   design falls just under the 2-hour line on the shown trades. prop-fastlane `results/study_lucid_flex_50k_page_20261228_154245_26f38db/`; for the Studio: `docs/HANDOFF_studio_lucid_finish_2026-12-28.md`; open there since 2026-12-28, every figure and simulated user compared with the result file and the same.
@@ -67,7 +67,7 @@ result numbers. The board until 2026-12-21, word for word: `docs/archive/ROADMAP
 
 ## Waiting on the operator
 
-1. **Lucid:** the question to Lucid, whether a fifth payout closes the other accounts; and, now that the new campaign is open, the pick between the approved design and the two new ones; later the coin or the signal model. The other firms' designs stay in the Studio; no pick is asked for them while they are parked. (Their yes to the import button and to loading was typed in the Studio chat, 2026-12-27.)
+1. **Lucid:** the question to Lucid, whether a fifth payout closes the other accounts; later the coin or the signal model. The design itself is settled: the operator approved the third one of the new campaign on 2026-12-28 (E-480). The other firms' designs stay in the Studio; no pick is asked for them while they are parked. (Their yes to the import button and to loading was typed in the Studio chat, 2026-12-27.)
 2. Read the third-party rules on the firms' own pages before buying an account: Take Profit Trader, Tradeify and Apex lean on
    them most. Results for those firms are provisional until then. Lucid Flex, confirmed by the operator on 2026-12-25: no best-day
    limit once funded, 5 days of at least $150, and the loss limit fixed at $50,100 after a payout. Still open there: whether the limit also stops
