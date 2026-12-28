@@ -32,5 +32,5 @@ the file say "D4" and mean D1: do not show them. This folder's own D4 is another
 
 **Done when.**
 1. D1, D5 and D17 on the screen equal `result.json`, and the older designs still match exactly.
-2. D1's figures equal those of the approved run already in the Studio.
+2. D1's settings equal those of the approved run already in the Studio. Its figures differ a little, because its coin flips are new, and its notice says so.
 3. The live screens have been looked at and the chat "Lucid features study" is told. It checks the numbers and tells the operator.
