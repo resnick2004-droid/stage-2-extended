@@ -65,6 +65,16 @@ has priority, and any order of work is a convenience.
 - P is the share of simulated users ahead in cash, never a payout chance. Every limit names its origin: the firm, the
   operator, or our own safeguard.
 
+## Standing trading and reporting rules (the operator)
+
+- **No progress messages.** Speak only when something is needed from them, or a Studio review is ready.
+- **One trade per account every day.** An account waits only where waiting measurably improves the win rate or the return.
+- **After a payout request**, that account does not trade until the payout clears.
+- **Brackets are fixed** in points and contracts for each account state (the approved catch-up trade, E-480, is one). They
+  are never sized by market speed or any market reading: a signal decides only whether, when or which side to trade.
+- **Evaluations are priced at promo prices**, list price beside. Never buy or reset an account and blow it the same day.
+- **Never use P-14 or P-15 as a Lucid baseline.**
+
 ## Rules that have teeth
 
 - **No automated or API order entry.** It gets prop accounts banned.
