@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper log</title>
+<style>
+:root{color-scheme:dark;--bg:#121212;--s1:#191919;--s2:#212121;--line:#343434;--tx:#efefef;--t2:#a8a8a8;--accent:#4a9cf0;--long:#2fb344;--short:#f18a59}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:22px;margin:0 0 4px} h2{font-size:16px;margin:28px 0 8px} p{margin:0 0 8px;max-width:72ch;color:var(--t2)}
+.box{background:var(--s1);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--t2)} label b{display:block;color:var(--tx);font-weight:600;font-size:14px}
+input,select{width:100%;margin-top:4px;padding:8px 10px;background:var(--s2);color:var(--tx);border:1px solid var(--line);border-radius:6px;font:inherit;font-variant-numeric:tabular-nums}
+button{padding:9px 14px;background:var(--s2);color:var(--tx);border:1px solid var(--line);border-radius:6px;font:inherit;cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#0b1a2a;font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+.lead{padding:10px 0;border-top:1px solid var(--line);display:flex;gap:12px;align-items:baseline;flex-wrap:wrap} .lead:first-child{border-top:0}
+.lead b{min-width:170px} .lead span{color:var(--t2);font-size:13.5px}
+.side{min-width:62px;font-weight:650} .Long{color:var(--long)} .Short{color:var(--short)} .none{color:var(--t2);font-weight:400}
+.scroll{overflow-x:auto} table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums} th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap} th{color:var(--t2);font-weight:500;font-size:13px}
+#msg{color:var(--t2)}
+</style>
+</head>
+<body>
+<main>
+<h1>Paper log</h1>
+<p>One line a day, no orders. It can all be filled in after the close, from an NQ chart in New York time. Type the numbers, and the page says which side each rule took. Then add what came first, the target or the stop.</p>
+
+<h2>Today</h2>
+<div class="box">
+<div class="grid" id="in">
+<label><b>Date</b><input id="date" type="date"></label>
+<label><b>Yesterday's price at 16:00</b>same contract as today<input id="close" inputmode="decimal"></label>
+<label><b>Opening price at 09:30</b>first price of that candle<input id="open" inputmode="decimal"></label>
+<label><b>Price at 10:40</b>close of the candle that ended then<input id="before" inputmode="decimal"></label>
+<label><b>Price at 11:10</b>close of the candle that ended then<input id="now" inputmode="decimal"></label>
+<label><b>First strong push, entry at</b>first quarter hour with RSI above 75 or below 25 five minutes before<select id="push"></select></label>
+<label><b>RSI 14 then</b>five-minute chart, day and night hours<input id="rsi" inputmode="decimal"></label>
+</div>
+<div id="leads" style="margin-top:14px"></div>
+<div class="grid" id="after"></div>
+<div class="row"><button class="main" id="save">Save this day</button><span id="msg" role="status"></span></div>
+</div>
+
+<h2>So far</h2>
+<div class="box scroll"><table id="tally"></table></div>
+<p style="margin-top:8px">A coin wins about 63 of 100 of these trades, because the target is nearer than the stop. If the rules are real, they win only a few more. One year is too short to prove that. The log shows whether a rule has clearly stopped working, and whether it can be done by hand.</p>
+
+<h2>Days</h2>
+<div class="box scroll"><table id="days"></table></div>
+<div class="row"><button id="out">Save a copy to a file</button><button id="pick">Load a copy</button><input id="file" type="file" accept=".json" hidden><span class="none">The days are kept in this browser only. Save a copy now and then.</span></div>
+
+<h2>The rules, fixed before the first line</h2>
+<div class="box"><p><b>Last 30 minutes.</b> The move from 10:40 to 11:10. Larger than 0.7 of its usual size: go with it.</p>
+<p><b>Strong push.</b> At every quarter hour from 09:30 to 14:45, look at the RSI five minutes before. The first time it is above 75: long. Below 25: short. This happens on about one day in three.</p>
+<p><b>Night and day agree.</b> The move from 09:30 to 11:10 is larger than 0.7 of its usual size, and the night went the same way (yesterday 16:00 to 09:30): go with it.</p>
+<p><b>Usual size</b> is the average of the last 14 days in this log. Until 14 days are in, two rules stay silent. Past days can be typed in first; without a result they only count for the usual size.</p>
+<p style="margin:0"><b>The trade on paper:</b> the evaluation bracket. In at the opening price of 11:15 (or of the push's entry time), stop 40 points, target 23.5 points, out after four hours, and by 16:45 at the latest. The target counts once price goes one tick past it.</p>
+<p style="margin:8px 0 0"><b>No line</b> on a short day, or when a big release (such as a Fed decision) comes in the two hours after the entry.</p></div>
+</main>
+<script>
+const NEED=14,BACK=45,STOP=40,GOAL=23.5,LEADS=["Last 30 minutes","Strong push","Night and day agree"],KEY="paper-log-v2",F=["close","before","open","now"];
+function usual(days,date,f){const from=new Date(Date.parse(date)-BACK*864e5).toISOString().slice(0,10);const x=days.filter(d=>d.date<date&&d.date>=from).sort((a,b)=>a.date<b.date?-1:1).slice(-NEED);return x.length<NEED?null:x.reduce((s,d)=>s+Math.abs(f(d)),0)/NEED}
+const half=d=>d.now-d.before,day=d=>d.now-d.open,night=d=>d.open-d.close;
+function sides(d,days){const a=usual(days,d.date,half),b=usual(days,d.date,day),s=(x,u)=>u===null?0:x>.7*u?1:x<-.7*u?-1:0,m=s(day(d),b);
+return{list:[s(half(d),a),d.push?(d.rsi>75?1:d.rsi<25?-1:0):0,m&&m===Math.sign(night(d))?m:0],usual:[a,b]}}
+if(typeof document!=="undefined"){
+const $=i=>document.getElementById(i),W={1:"Long","-1":"Short",0:"–"},R={"":"not yet",win:"target first",loss:"stop first",clock:"neither in time"};
+let days=[];try{days=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const num=v=>{v=v.trim().replace(/\s/g,"");if(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(v))v=v.replace(/,/g,"");else v=v.replace(",",".");return v===""?NaN:Number(v)};
+const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(days));return true}catch(e){return false}};
+function typed(){const d={date:$("date").value};for(const f of F)d[f]=num($(f).value);d.push=$("push").value;d.rsi=d.push?num($("rsi").value):null;return d}
+const fill=d=>{F.forEach(f=>$(f).value=d[f]);$("push").value=d.push||"";$("rsi").value=d.push?d.rsi:""};
+for(const o of ["",...Array.from({length:22},(_,i)=>{const m=570+15*i;return String(m/60|0).padStart(2,"0")+":"+String(m%60).padStart(2,"0")})]){const e=document.createElement("option");e.value=o;e.textContent=o||"none today";$("push").append(e)}
+const whole=d=>d.date&&F.every(f=>Number.isFinite(d[f]))&&(!d.push||(Number.isFinite(d.rsi)&&d.rsi>=0&&d.rsi<=100&&(d.rsi>75||d.rsi<25)));
+function show(){const d=typed(),L=$("leads"),A=$("after");L.replaceChildren();const had=Object.fromEntries([...A.querySelectorAll("[data-k]")].map(e=>[e.dataset.k,e.value]));A.replaceChildren();
+if(!whole(d)){const p=document.createElement("p");p.textContent="Fill in the four prices to see the rules. With a strong push, its RSI has to be above 75 or below 25.";L.append(p);return}
+const s=sides(d,days),n=x=>x.toFixed(2),why=[s.usual[0]===null?"waits for 14 days in the log":`moved ${n(half(d))}, usual ${n(s.usual[0])}`,d.push?`RSI ${d.rsi}, entry ${d.push}`:"no strong push",s.usual[1]===null?"waits for 14 days in the log":`day ${n(day(d))}, usual ${n(s.usual[1])}, night ${n(night(d))}`];
+LEADS.forEach((k,i)=>{const r=document.createElement("div");r.className="lead";const b=document.createElement("b"),q=document.createElement("em"),t=document.createElement("span");b.textContent=k;q.textContent=s.list[i]?W[s.list[i]]:"No opinion";q.className="side "+(s.list[i]?W[s.list[i]]:"none");q.style.fontStyle="normal";t.textContent=why[i];r.append(b,q,t);L.append(r)});
+const old=days.find(x=>x.date===d.date)||{};const asks=[1,-1].filter(w=>s.list[0]===w||s.list[2]===w).map(w=>[String(w),`${W[w]} from 11:15`]);if(s.list[1])asks.push(["p",`${W[s.list[1]]} from ${d.push}, strong push`]);for(const[w,what]of asks){for(const[k,name,kind]of[["r"+w,`${what}: what came first?`,"s"],["m"+w,`${what}: after how many minutes?`,"i"]]){const l=document.createElement("label"),b=document.createElement("b");b.textContent=name;let e;if(kind==="s"){e=document.createElement("select");for(const v in R){const o=document.createElement("option");o.value=v;o.textContent=R[v];e.append(o)}}else{e=document.createElement("input");e.inputMode="numeric"}e.dataset.k=k;e.value=had[k]??old[k]??"";l.append(b,e);A.append(l)}}}
+function table(t,head,rows){t.replaceChildren();const tr=(x,c)=>{const r=document.createElement("tr");x.forEach(v=>{const e=document.createElement(c);if(v instanceof Node)e.append(v);else e.textContent=v;r.append(e)});return r};const h=document.createElement("thead"),b=document.createElement("tbody");h.append(tr(head,"th"));rows.forEach(x=>b.append(tr(x,"td")));t.append(h,b)}
+function lists(){days.sort((a,b)=>a.date<b.date?1:-1);const S=days.map(d=>sides(d,days).list);
+table($("tally"),["Rule","Had an opinion","Target first","Stop first","Neither","Won of 100"],LEADS.map((k,i)=>{let n=0,c={win:0,loss:0,clock:0};days.forEach((d,j)=>{const s=S[j][i],r=s?d["r"+(i===1?"p":s)]:"";if(s)n++;if(r)c[r]++});const a=c.win+c.loss+c.clock;return[k,n,c.win,c.loss,c.clock,a>=30?Math.round(100*c.win/a):a?`${a} trades, too few`:"–"]}));
+table($("days"),["Date",...LEADS,"Result",""],days.map((d,j)=>{const b=document.createElement("button");b.textContent="Open";b.onclick=()=>{$("date").value=d.date;fill(d);$("after").replaceChildren();show();scrollTo({top:0})};const r=[...[1,-1].filter(w=>S[j][0]===w||S[j][2]===w).map(w=>[String(w),W[w]]),...(S[j][1]?[["p","Push "+d.push]]:[])].map(([w,n])=>`${n}: ${R[d["r"+w]||""]}${d["m"+w]?`, ${d["m"+w]} min`:""}`).join(" · ");return[d.date,...S[j].map(s=>W[s]),r||"–",b]}));}
+$("in").addEventListener("input",show);$("date").addEventListener("change",()=>{const d=days.find(x=>x.date===$("date").value);if(d)fill(d);$("after").replaceChildren();show()});
+$("save").onclick=()=>{const d=typed();if(!whole(d)){$("msg").textContent="Not saved: a field is empty or not a number.";return}const w=new Date(d.date+"T12:00").getDay();if(w===0||w===6){$("msg").textContent="Not saved: that date is a weekend.";return}
+for(const e of document.querySelectorAll("#after [data-k]"))d[e.dataset.k]=e.value;days=days.filter(x=>x.date!==d.date).concat(d);const ok=keep();lists();$("msg").textContent=ok?`Saved ${d.date}.`:"This browser does not keep the days. Save a copy to a file before closing."};
+$("out").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(days,null,1)],{type:"application/json"}));a.download="paper-log.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$("pick").onclick=()=>$("file").click();$("file").onchange=async e=>{try{const x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x)||!x.every(whole))throw 0;const m=new Map(days.map(d=>[d.date,d]));x.forEach(d=>m.set(d.date,d));days=[...m.values()];keep();lists();show();$("msg").textContent=`Loaded ${x.length} days.`}catch(q){$("msg").textContent="That file is not a copy of this log."}e.target.value=""};
+const t=new Date();$("date").value=new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10);show();lists()}
+</script>
+</body>
+</html>
