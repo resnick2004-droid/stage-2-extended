@@ -18,6 +18,8 @@ Not repeated: the big trade always last, or by a fixed hour (E-485, E-489). Each
 random order, and the same rule fed another day's clue. Built on 2020 and 2021; at most three frozen finalists get one
 check on 2022 and 2023.
 
+**Changed the same evening (E-494):** the older bars were bought on free Databento credit, so Step A runs on this PC, with gold, crude oil and the Russell beside; the part on QuantConnect below is not used.
+
 ## 2. Step A on QuantConnect (free plan)
 - **Where:** everything runs on their site. No price leaves it, by download, log, chart or copy.
 - **What comes out:** only the summary of our own backtests (trades, share won, share done within two hours, for each block
