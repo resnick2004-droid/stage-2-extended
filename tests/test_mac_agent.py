@@ -894,6 +894,9 @@ def test_every_wake_pushes_one_status_file_to_mac_status_only(world):
     assert world.status_files() == [AG.STATUS_FILE]
     assert set(world.remote_refs()) == {"refs/heads/master", AG.STATUS_REF}       # nothing else on origin
     first = world.remote_refs()[AG.STATUS_REF]
+    second = int(time.time())
+    while int(time.time()) == second:      # git's clock counts whole seconds: two equal wakes in one second are one commit
+        time.sleep(0.02)
     a2, _ = agent(world)
     assert a2.wake() == AG.OK
     # replaced, not stacked: one parentless commit, a new one each wake
