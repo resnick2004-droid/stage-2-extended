@@ -1,0 +1,44 @@
+# calendar_census_factory_orders_releases_2024_2026.csv -- the Census Bureau's Full Report on Manufacturers' Shipments, Inventories and Orders (factory orders): release days 2024-01-02 to 2026-07-16 (nothing from 2026-07-17).
+# 31 releases, 2024-01-05 to 2026-07-02. Continues config/calendar_census_factory_orders_releases.csv, same columns. Dates and hours only.
+#
+# SOURCE. The Economic Indicator Release Schedule, list view, 2024, 2025 and 2026 pages (source_url), which show the days as they happened.
+# SECOND LOOK. Every row's own news-release PDF prints "FOR RELEASE AT <hour>, <day>": all agree with the listing in day and hour (second_look.csv).
+# A day on which two survey months came out together is ONE row, both months in reference. The federal funding lapse of 2025-10-01 to 2025-11-12 moved or merged releases to early 2026: see scheduled_vs_actual_2025_2026.csv.
+# GAPS. None.
+#
+# COLUMNS (as in the 2020-2023 files): release_date the day of the release; time_et the hour, Eastern (HH:MM), or the word
+#   unstated; time_ct the same instant in Chicago; reference what it covers; time_basis release_page (the release itself
+#   prints the hour), listing (the publisher's dated calendar lists it), standard_stated (the publisher's standing hour),
+#   unstated (no official page read states it; never guessed); source_url the page the date was read from; accessed the day read.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2024-01-05,10:00,09:00,November 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-02-02,10:00,09:00,December 2023,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-03-05,10:00,09:00,January 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-04-02,10:00,09:00,February 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-05-02,10:00,09:00,March 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-06-04,10:00,09:00,April 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-07-03,10:00,09:00,May 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-08-02,10:00,09:00,June 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-09-04,10:00,09:00,July 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-10-03,10:00,09:00,August 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-11-04,10:00,09:00,September 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2024-12-04,10:00,09:00,October 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2024.html,2027-01-01
+2025-01-06,10:00,09:00,November 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-02-04,10:00,09:00,December 2024,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-03-05,10:00,09:00,January 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-04-02,10:00,09:00,February 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-05-02,10:00,09:00,March 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-06-03,10:00,09:00,April 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-07-03,10:00,09:00,May 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-08-04,10:00,09:00,June 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-09-03,10:00,09:00,July 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-11-18,10:00,09:00,August 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2025-12-04,10:00,09:00,September 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2025.html,2027-01-01
+2026-01-07,10:00,09:00,October 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01
+2026-01-29,10:00,09:00,November 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01
+2026-02-23,10:00,09:00,December 2025,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01
+2026-03-18,10:00,09:00,January 2026,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01
+2026-04-10,10:00,09:00,February 2026,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01
+2026-05-04,10:00,09:00,March 2026,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01
+2026-06-03,10:00,09:00,April 2026,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01
+2026-07-02,10:00,09:00,May 2026,listing,https://www.census.gov/economic-indicators/calendar-listview-2026.html,2027-01-01

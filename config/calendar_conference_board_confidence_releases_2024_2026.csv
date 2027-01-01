@@ -1,0 +1,46 @@
+# calendar_conference_board_confidence_releases_2024_2026.csv -- the Conference Board's Consumer Confidence Index: release days 2024-01-02 to 2026-07-16 (nothing from 2026-07-17).
+# 30 releases, 2024-01-30 to 2026-06-30. Continues config/calendar_conference_board_confidence_releases.csv, same columns. Dates and hours only.
+#
+# SOURCE. January 2024 to May 2025: the Conference Board's own release pages (CCI-<month>-<year>). From June 2025 those addresses answer with the current
+# page, so the rows come from the Conference Board's own releases on its wire, PR Newswire ("News provided by The Conference Board, <day>, <hour> ET").
+# NOTE FOR THE LOADER: that second host is not in extended/calendar_releases.py's allowed list for this series.
+# SECOND LOOK. All own pages agree with the wire's day; the May 2025 page announces 2025-06-24 at 10 AM ET. July 2025 on has the wire alone.
+# HOUR. The wire stamps 10:00 ET on every release but 2025-11-25 (stamped 16:03, a late posting of the wire); that release's own text states "at 10 a.m. ET
+# on the last Tuesday of every month": 10:00, standard_stated. Off the last Tuesday: 2024-12-23 (a Monday) and 2025-12-23.
+# GAPS. None: E-383's fallback (b) is not needed in 2024-2026.
+#
+# COLUMNS (as in the 2020-2023 files): release_date the day of the release; time_et the hour, Eastern (HH:MM), or the word
+#   unstated; time_ct the same instant in Chicago; reference what it covers; time_basis release_page (the release itself
+#   prints the hour), listing (the publisher's dated calendar lists it), standard_stated (the publisher's standing hour),
+#   unstated (no official page read states it; never guessed); source_url the page the date was read from; accessed the day read.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2024-01-30,10:00,09:00,CCI 2024 Jan,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Jan-2024,2027-01-01
+2024-02-27,10:00,09:00,CCI 2024 Feb,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Feb-2024,2027-01-01
+2024-03-26,10:00,09:00,CCI 2024 Mar,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Mar-2024,2027-01-01
+2024-04-30,10:00,09:00,CCI 2024 Apr,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Apr-2024,2027-01-01
+2024-05-28,10:00,09:00,CCI 2024 May,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-May-2024,2027-01-01
+2024-06-25,10:00,09:00,CCI 2024 Jun,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-June-2024,2027-01-01
+2024-07-30,10:00,09:00,CCI 2024 Jul,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-July-2024,2027-01-01
+2024-08-27,10:00,09:00,CCI 2024 Aug,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Aug-2024,2027-01-01
+2024-09-24,10:00,09:00,CCI 2024 Sep,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Sep-2024,2027-01-01
+2024-10-29,10:00,09:00,CCI 2024 Oct,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Oct-2024,2027-01-01
+2024-11-26,10:00,09:00,CCI 2024 Nov,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Nov-2024,2027-01-01
+2024-12-23,10:00,09:00,CCI 2024 Dec,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Dec-2024,2027-01-01
+2025-01-28,10:00,09:00,CCI 2025 Jan,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Jan-2025,2027-01-01
+2025-02-25,10:00,09:00,CCI 2025 Feb,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Feb-2025,2027-01-01
+2025-03-25,10:00,09:00,CCI 2025 Mar,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Mar-2025,2027-01-01
+2025-04-29,10:00,09:00,CCI 2025 Apr,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-Apr-2025,2027-01-01
+2025-05-27,10:00,09:00,CCI 2025 May,release_page,https://www.conference-board.org/topics/consumer-confidence/press/CCI-May-2025,2027-01-01
+2025-06-24,10:00,09:00,CCI 2025 Jun,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-retreats-in-june-302489618.html,2027-01-01
+2025-07-29,10:00,09:00,CCI 2025 Jul,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-inched-up-in-july-302516077.html,2027-01-01
+2025-08-26,10:00,09:00,CCI 2025 Aug,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-little-changed-in-august-302538912.html,2027-01-01
+2025-09-30,10:00,09:00,CCI 2025 Sep,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-declines-again-in-september-302570940.html,2027-01-01
+2025-10-28,10:00,09:00,CCI 2025 Oct,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-virtually-unchanged-in-october-302596825.html,2027-01-01
+2025-11-25,10:00,09:00,CCI 2025 Nov,standard_stated,https://www.prnewswire.com/news-releases/us-consumer-confidence-fell-sharply-in-november-302625725.html,2027-01-01
+2025-12-23,10:00,09:00,CCI 2025 Dec,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-fell-again-in-december-302648784.html,2027-01-01
+2026-01-27,10:00,09:00,CCI 2026 Jan,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-fell-sharply-in-january-302671278.html,2027-01-01
+2026-02-24,10:00,09:00,CCI 2026 Feb,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-inched-up-in-february-302695754.html,2027-01-01
+2026-03-31,10:00,09:00,CCI 2026 Mar,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-inched-up-again-in-march-302730107.html,2027-01-01
+2026-04-28,10:00,09:00,CCI 2026 Apr,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-edged-up-again-in-april-302755679.html,2027-01-01
+2026-05-26,10:00,09:00,CCI 2026 May,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-edged-downward-in-may-302781849.html,2027-01-01
+2026-06-30,10:00,09:00,CCI 2026 Jun,release_page,https://www.prnewswire.com/news-releases/us-consumer-confidence-inched-up-in-june-302814510.html,2027-01-01

@@ -1,0 +1,74 @@
+# calendar_umich_sentiment_releases_2024_2026.csv -- the University of Michigan Surveys of Consumers' consumer sentiment (preliminary and final): release days 2024-01-02 to 2026-07-16 (nothing from 2026-07-17).
+# 60 releases, 2024-01-19 to 2026-06-26. Continues config/calendar_umich_sentiment_releases.csv, same columns. Dates and hours only.
+#
+# SOURCE. The "Release Dates 1991 through 2027" table (last updated 8/6/2026). SECOND LOOK: every row's own report prints the same day, except the
+# April 2024 final, whose report prints "April 26, 2023" for 2024-04-26 (the publisher's slip in the year).
+# HOUR. The home page https://data.sca.isr.umich.edu/ states "at 10am ET" for each next release; the reports print no hour: standard_stated.
+# The preliminary July 2026 release is 2026-07-17, outside the span. Not a federal agency: no release moved in the 2025 shutdown.
+# GAPS. None.
+#
+# COLUMNS (as in the 2020-2023 files): release_date the day of the release; time_et the hour, Eastern (HH:MM), or the word
+#   unstated; time_ct the same instant in Chicago; reference what it covers; time_basis release_page (the release itself
+#   prints the hour), listing (the publisher's dated calendar lists it), standard_stated (the publisher's standing hour),
+#   unstated (no official page read states it; never guessed); source_url the page the date was read from; accessed the day read.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2024-01-19,10:00,09:00,Jan 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-02-02,10:00,09:00,Jan 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-02-16,10:00,09:00,Feb 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-03-01,10:00,09:00,Feb 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-03-15,10:00,09:00,Mar 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-03-28,10:00,09:00,Mar 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-04-12,10:00,09:00,Apr 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-04-26,10:00,09:00,Apr 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-05-10,10:00,09:00,May 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-05-24,10:00,09:00,May 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-06-14,10:00,09:00,Jun 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-06-28,10:00,09:00,Jun 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-07-12,10:00,09:00,Jul 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-07-26,10:00,09:00,Jul 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-08-16,10:00,09:00,Aug 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-08-30,10:00,09:00,Aug 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-09-13,10:00,09:00,Sep 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-09-27,10:00,09:00,Sep 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-10-11,10:00,09:00,Oct 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-10-25,10:00,09:00,Oct 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-11-08,10:00,09:00,Nov 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-11-22,10:00,09:00,Nov 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-12-06,10:00,09:00,Dec 2024 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2024-12-20,10:00,09:00,Dec 2024 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-01-10,10:00,09:00,Jan 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-01-24,10:00,09:00,Jan 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-02-07,10:00,09:00,Feb 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-02-21,10:00,09:00,Feb 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-03-14,10:00,09:00,Mar 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-03-28,10:00,09:00,Mar 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-04-11,10:00,09:00,Apr 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-04-25,10:00,09:00,Apr 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-05-16,10:00,09:00,May 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-05-30,10:00,09:00,May 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-06-13,10:00,09:00,Jun 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-06-27,10:00,09:00,Jun 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-07-18,10:00,09:00,Jul 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-08-01,10:00,09:00,Jul 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-08-15,10:00,09:00,Aug 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-08-29,10:00,09:00,Aug 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-09-12,10:00,09:00,Sep 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-09-26,10:00,09:00,Sep 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-10-10,10:00,09:00,Oct 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-10-24,10:00,09:00,Oct 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-11-07,10:00,09:00,Nov 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-11-21,10:00,09:00,Nov 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-12-05,10:00,09:00,Dec 2025 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2025-12-19,10:00,09:00,Dec 2025 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-01-09,10:00,09:00,Jan 2026 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-01-23,10:00,09:00,Jan 2026 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-02-06,10:00,09:00,Feb 2026 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-02-20,10:00,09:00,Feb 2026 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-03-13,10:00,09:00,Mar 2026 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-03-27,10:00,09:00,Mar 2026 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-04-10,10:00,09:00,Apr 2026 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-04-24,10:00,09:00,Apr 2026 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-05-08,10:00,09:00,May 2026 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-05-22,10:00,09:00,May 2026 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-06-12,10:00,09:00,Jun 2026 prelim,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01
+2026-06-26,10:00,09:00,Jun 2026 final,standard_stated,https://data.sca.isr.umich.edu/fetchdoc.php?docid=75443,2027-01-01

@@ -1,0 +1,36 @@
+# calendar_fomc_statements_releases_2024_2026.csv -- the Federal Open Market Committee's policy statements: release days 2024-01-02 to 2026-07-16 (nothing from 2026-07-17).
+# 20 releases, 2024-01-31 to 2026-06-17. The columns of the other release calendars. Dates and hours only.
+#
+# WHY. The workshop's test reads vendor/stage2/config/sources/fomc_statements_2020_2024q1.csv, which ends 2024-03-20. (The vendored fomc_statements.csv has
+# 2024-05-01 on and agrees with every row here, but the test does not read it.) There is no config/calendar_fomc_statements_releases.csv before this one.
+# SOURCE. Each statement page prints "For release at 2:00 p.m."; SECOND LOOK: the Federal Reserve's calendar page links every one.
+# PRESS CONFERENCE. All 20 meetings had one (vendored press_conference = 1; the Federal Reserve's month calendars name it, and from September 2025 on print its
+# hour, 2:30 p.m.). The test adds 14:30 itself from that column; A LOADER OF THIS FILE MUST ADD 14:30 ITSELF.
+# NOT A ROW. 2025-08-22, 10:00: the updated Statement on Longer-Run Goals (a notation vote); the test drops such rows from its own list.
+# GAPS. None.
+#
+# COLUMNS (as in the 2020-2023 files): release_date the day of the release; time_et the hour, Eastern (HH:MM), or the word
+#   unstated; time_ct the same instant in Chicago; reference what it covers; time_basis release_page (the release itself
+#   prints the hour), listing (the publisher's dated calendar lists it), standard_stated (the publisher's standing hour),
+#   unstated (no official page read states it; never guessed); source_url the page the date was read from; accessed the day read.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2024-01-31,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240131a.htm,2027-01-01
+2024-03-20,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240320a.htm,2027-01-01
+2024-05-01,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240501a.htm,2027-01-01
+2024-06-12,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240612a.htm,2027-01-01
+2024-07-31,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240731a.htm,2027-01-01
+2024-09-18,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm,2027-01-01
+2024-11-07,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20241107a.htm,2027-01-01
+2024-12-18,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20241218a.htm,2027-01-01
+2025-01-29,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250129a.htm,2027-01-01
+2025-03-19,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250319a.htm,2027-01-01
+2025-05-07,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250507a.htm,2027-01-01
+2025-06-18,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250618a.htm,2027-01-01
+2025-07-30,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250730a.htm,2027-01-01
+2025-09-17,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250917a.htm,2027-01-01
+2025-10-29,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20251029a.htm,2027-01-01
+2025-12-10,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20251210a.htm,2027-01-01
+2026-01-28,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20260128a.htm,2027-01-01
+2026-03-18,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20260318a.htm,2027-01-01
+2026-04-29,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20260429a.htm,2027-01-01
+2026-06-17,14:00,13:00,FOMC statement,release_page,https://www.federalreserve.gov/newsevents/pressreleases/monetary20260617a.htm,2027-01-01

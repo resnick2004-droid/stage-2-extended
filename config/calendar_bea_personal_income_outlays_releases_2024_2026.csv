@@ -1,0 +1,44 @@
+# calendar_bea_personal_income_outlays_releases_2024_2026.csv -- the Bureau of Economic Analysis's Personal Income and Outlays: release days 2024-01-02 to 2026-07-16 (nothing from 2026-07-17).
+# 29 releases, 2024-01-26 to 2026-06-25. Continues config/calendar_bea_personal_income_outlays_releases.csv, same columns. Dates and hours only.
+#
+# SOURCE. Each release page prints "EMBARGOED UNTIL RELEASE AT <hour>, <day>"; SECOND LOOK: BEA's news archive stamps the same day and hour on every row.
+# HOURS. Four releases came at 10:00, not 08:30: 2024-11-27, 2025-04-30, 2025-12-05 and 2026-01-22.
+# 2024-03-29 is Good Friday: the release came out with the market closed.
+# NOT A ROW. BEA also posted a 'Data Update, September 2025' on 2025-12-23 at 08:30, the minute of that day's GDP release (config/calendar_bea_gdp_releases.csv has the day).
+# October and November 2025 came out together on 2026-01-22. The federal funding lapse of 2025-10-01 to 2025-11-12 moved or merged releases to early 2026: see scheduled_vs_actual_2025_2026.csv.
+# GAPS. None.
+#
+# COLUMNS (as in the 2020-2023 files): release_date the day of the release; time_et the hour, Eastern (HH:MM), or the word
+#   unstated; time_ct the same instant in Chicago; reference what it covers; time_basis release_page (the release itself
+#   prints the hour), listing (the publisher's dated calendar lists it), standard_stated (the publisher's standing hour),
+#   unstated (no official page read states it; never guessed); source_url the page the date was read from; accessed the day read.
+release_date,time_et,time_ct,reference,time_basis,source_url,accessed
+2024-01-26,08:30,07:30,December 2023,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-december-2023,2027-01-01
+2024-02-29,08:30,07:30,January 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-january-2024,2027-01-01
+2024-03-29,08:30,07:30,February 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-february-2024,2027-01-01
+2024-04-26,08:30,07:30,March 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-march-2024,2027-01-01
+2024-05-31,08:30,07:30,April 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-april-2024,2027-01-01
+2024-06-28,08:30,07:30,May 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-may-2024,2027-01-01
+2024-07-26,08:30,07:30,June 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-june-2024,2027-01-01
+2024-08-30,08:30,07:30,July 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-july-2024,2027-01-01
+2024-09-27,08:30,07:30,August 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-august-2024,2027-01-01
+2024-10-31,08:30,07:30,September 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-september-2024,2027-01-01
+2024-11-27,10:00,09:00,October 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-october-2024,2027-01-01
+2024-12-20,08:30,07:30,November 2024,release_page,https://www.bea.gov/news/2024/personal-income-and-outlays-november-2024,2027-01-01
+2025-01-31,08:30,07:30,December 2024,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-december-2024,2027-01-01
+2025-02-28,08:30,07:30,January 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-january-2025,2027-01-01
+2025-03-28,08:30,07:30,February 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-february-2025,2027-01-01
+2025-04-30,10:00,09:00,March 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-march-2025,2027-01-01
+2025-05-30,08:30,07:30,April 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-april-2025,2027-01-01
+2025-06-27,08:30,07:30,May 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-may-2025,2027-01-01
+2025-07-31,08:30,07:30,June 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-june-2025,2027-01-01
+2025-08-29,08:30,07:30,July 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-july-2025,2027-01-01
+2025-09-26,08:30,07:30,August 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-august-2025,2027-01-01
+2025-12-05,10:00,09:00,September 2025,release_page,https://www.bea.gov/news/2025/personal-income-and-outlays-september-2025,2027-01-01
+2026-01-22,10:00,09:00,October and November 2025,release_page,https://www.bea.gov/news/2026/personal-income-and-outlays-october-and-november-2025,2027-01-01
+2026-02-20,08:30,07:30,December 2025,release_page,https://www.bea.gov/news/2026/personal-income-and-outlays-december-2025,2027-01-01
+2026-03-13,08:30,07:30,January 2026,release_page,https://www.bea.gov/news/2026/personal-income-and-outlays-january-2026,2027-01-01
+2026-04-09,08:30,07:30,February 2026,release_page,https://www.bea.gov/news/2026/personal-income-and-outlays-february-2026,2027-01-01
+2026-04-30,08:30,07:30,March 2026,release_page,https://www.bea.gov/news/2026/personal-income-and-outlays-march-2026,2027-01-01
+2026-05-28,08:30,07:30,April 2026,release_page,https://www.bea.gov/news/2026/personal-income-and-outlays-april-2026,2027-01-01
+2026-06-25,08:30,07:30,May 2026,release_page,https://www.bea.gov/news/2026/personal-income-and-outlays-may-2026,2027-01-01
