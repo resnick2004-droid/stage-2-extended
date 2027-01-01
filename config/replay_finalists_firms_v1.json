@@ -1,0 +1,1091 @@
+{
+ "what": "The answer and the most-money design of the seven other firms, for the separate replay (extended/replay_firms.py). The designs are written from their bracket sheets in points and contracts, the rule values are read from each firm's rules file; no result figure and no market figure. An open point named here is not settled by the replay.",
+ "source": {
+  "repository": "prop-fastlane",
+  "branch": "two-step",
+  "finalists": {
+   "file": "research/replay_check/finalists_firms.json",
+   "sha256_lf": "8cfb89788078f3ef81be25b3c6f85920b652cd4962ecb5d0170e542e6caa500e"
+  },
+  "rules and studies": "branch firms-run, by the commits and hashes in that file"
+ },
+ "years": [
+  "2020-01-02",
+  "2023-12-29"
+ ],
+ "firms": {
+  "Topstep": {
+   "seed": 35003,
+   "rules_file": {
+    "file": "firms/topstep_standard_50k.yaml",
+    "sha256_lf": "670c5042c98bfab93fecd2612deaf1fd18cb6f88b0e12e554643783cda3dacc1",
+    "commit": "560614a"
+   },
+   "payout_path": "standard",
+   "day_end": 970,
+   "short_day_before": 5,
+   "news_before": 120,
+   "rules": {
+    "eval_price": 49.0,
+    "monthly": true,
+    "reset_price": 49.0,
+    "eval_target": 3000.0,
+    "eval_min_days": 2,
+    "eval_day_min": 0.0,
+    "eval_best_share": 0.55,
+    "eval_loss": 2000.0,
+    "eval_lock": 0.0,
+    "eval_minis": 5.0,
+    "eval_day_limit": null,
+    "eval_day_kind": "ends_day",
+    "buys_a_month": 5,
+    "resets_count": false,
+    "passes_a_month": null,
+    "activation": 149.0,
+    "funded_loss": 2000.0,
+    "funded_lock": 0.0,
+    "funded_day_limit": null,
+    "funded_day_kind": "ends_day",
+    "tiers": [
+     [
+      0.0,
+      2.0
+     ],
+     [
+      1500.0,
+      3.0
+     ],
+     [
+      2000.0,
+      5.0
+     ]
+    ],
+    "tiers_keep": false,
+    "day_profit_closes": null,
+    "win_days": 5,
+    "win_day_min": 150.0,
+    "pay_days": 0,
+    "not_request_day": false,
+    "buffer": 0.0,
+    "least_balance": 0.0,
+    "profit_since": true,
+    "profit_since_over": 0.0,
+    "first_exempt": true,
+    "best_share": null,
+    "best_base": "cycle",
+    "pay_share": 0.5,
+    "caps": [
+     2000.0
+    ],
+    "pay_min": 125.0,
+    "step": 0.0,
+    "split": 0.9,
+    "floor_after_payout": 0.0,
+    "max_payouts": null,
+    "last_closes_all": false,
+    "payout_lag": 3,
+    "payout_fee": 0.0,
+    "payout_fee_up_to": 0.0,
+    "cost_mini": 3.78,
+    "cost_micro": 1.22
+   },
+   "designs": {
+    "D1": {
+     "accounts": 5,
+     "step_from": 1000,
+     "evaluation": {
+      "minis": 4,
+      "micros": 1,
+      "stop": 25,
+      "target": 19.5,
+      "minutes": 240
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 25,
+      "target": 5,
+      "minutes": 240
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 50,
+      "target": 100,
+      "minutes": null
+     },
+     "small": {
+      "minis": 0,
+      "micros": 3,
+      "stop": 60,
+      "target": 27,
+      "minutes": 120
+     },
+     "catch_up": {
+      "minis": 1,
+      "micros": 2,
+      "stop": 60,
+      "target": 27,
+      "minutes": 120
+     },
+     "least_ask": 0
+    },
+    "D20": {
+     "accounts": 5,
+     "step_from": 1000,
+     "evaluation": {
+      "minis": 4,
+      "micros": 0,
+      "stop": 25,
+      "target": 21,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 25,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 60,
+      "target": 120,
+      "minutes": null
+     },
+     "small": {
+      "minis": 0,
+      "micros": 6,
+      "stop": 70,
+      "target": 17.5,
+      "minutes": 120
+     },
+     "catch_up": {
+      "minis": 1,
+      "micros": 7,
+      "stop": 70,
+      "target": 17.5,
+      "minutes": 120
+     },
+     "least_ask": 0
+    }
+   },
+   "unconfirmed": [
+    "the ban on account stacking may be applied to this way of trading",
+    "on a short day the file now says flat 15 minutes before the close; the study closed 5 minutes before",
+    "the least balance after a payout and the payout's days are read from an earlier look at the page"
+   ]
+  },
+  "Apex": {
+   "seed": 35013,
+   "rules_file": {
+    "file": "firms/apex_eod_50k_promo_full.yaml",
+    "sha256_lf": "c69fb83b93d03a93a77cabf587722eb1abb08d0d987e63d7c386d6a5c9dc02e8",
+    "commit": "9464343"
+   },
+   "payout_path": null,
+   "day_end": 970,
+   "short_day_before": 5,
+   "news_before": 120,
+   "rules": {
+    "eval_price": 60.0,
+    "monthly": false,
+    "reset_price": null,
+    "eval_target": 3000.0,
+    "eval_min_days": 0,
+    "eval_day_min": 0.0,
+    "eval_best_share": null,
+    "eval_loss": 2000.0,
+    "eval_lock": null,
+    "eval_minis": 6.0,
+    "eval_day_limit": 1000.0,
+    "eval_day_kind": "ends_day",
+    "buys_a_month": null,
+    "resets_count": false,
+    "passes_a_month": null,
+    "activation": 149.0,
+    "funded_loss": 2000.0,
+    "funded_lock": 100.0,
+    "funded_day_limit": null,
+    "funded_day_kind": "ends_day",
+    "tiers": [
+     [
+      0.0,
+      2.0
+     ]
+    ],
+    "tiers_keep": false,
+    "day_profit_closes": null,
+    "win_days": 5,
+    "win_day_min": 250.0,
+    "pay_days": 0,
+    "not_request_day": false,
+    "buffer": 2100.0,
+    "least_balance": 0.0,
+    "profit_since": false,
+    "profit_since_over": 0.0,
+    "first_exempt": false,
+    "best_share": 0.5,
+    "best_base": "cycle",
+    "pay_share": null,
+    "caps": [
+     1500.0,
+     1500.0,
+     2000.0,
+     2500.0,
+     2500.0,
+     3000.0
+    ],
+    "pay_min": 500.0,
+    "step": 0.0,
+    "split": 1.0,
+    "floor_after_payout": null,
+    "max_payouts": 6,
+    "last_closes_all": false,
+    "payout_lag": 3,
+    "payout_fee": 0.0,
+    "payout_fee_up_to": 0.0,
+    "cost_mini": 3.78,
+    "cost_micro": 1.22
+   },
+   "designs": {
+    "D37": {
+     "accounts": 5,
+     "step_from": 1800,
+     "evaluation": {
+      "minis": 3,
+      "micros": 0,
+      "stop": 35,
+      "target": 50.5,
+      "minutes": 240
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 35,
+      "target": 5,
+      "minutes": 240
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 60,
+      "target": 36.5,
+      "minutes": null
+     },
+     "small": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 80,
+      "target": 8,
+      "minutes": 120
+     },
+     "catch_up": null,
+     "least_ask": 0
+    },
+    "D5": {
+     "accounts": 5,
+     "step_from": 1800,
+     "evaluation": {
+      "minis": 4,
+      "micros": 2,
+      "stop": 25,
+      "target": 36,
+      "minutes": 240
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 25,
+      "target": 5,
+      "minutes": 240
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 60,
+      "target": 40,
+      "minutes": null
+     },
+     "small": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 80,
+      "target": 9,
+      "minutes": 120
+     },
+     "catch_up": null,
+     "least_ask": 0
+    }
+   },
+   "unconfirmed": [
+    "no rule comes from Apex's own pages",
+    "the funded account has a daily limit whose amount is not on file",
+    "the sale price for every purchase"
+   ]
+  },
+  "Tradeify": {
+   "seed": 35003,
+   "rules_file": {
+    "file": "firms/tradeify_select_50k.yaml",
+    "sha256_lf": "37e32a9354065290afc4dab4bfda4fbf7f8bbefff4d1d02377e51f19d5d4a08a",
+    "commit": "fabc0fb"
+   },
+   "payout_path": "flex",
+   "day_end": 970,
+   "short_day_before": 5,
+   "news_before": 120,
+   "rules": {
+    "eval_price": 121.8,
+    "monthly": false,
+    "reset_price": 119.0,
+    "eval_target": 3000.0,
+    "eval_min_days": 3,
+    "eval_day_min": 0.0,
+    "eval_best_share": 0.4,
+    "eval_loss": 2000.0,
+    "eval_lock": 100.0,
+    "eval_minis": 4.0,
+    "eval_day_limit": null,
+    "eval_day_kind": "ends_day",
+    "buys_a_month": 15,
+    "resets_count": true,
+    "passes_a_month": null,
+    "activation": 0.0,
+    "funded_loss": 2000.0,
+    "funded_lock": 100.0,
+    "funded_day_limit": null,
+    "funded_day_kind": "ends_day",
+    "tiers": [
+     [
+      0.0,
+      2.0
+     ],
+     [
+      1500.0,
+      3.0
+     ],
+     [
+      2000.0,
+      4.0
+     ]
+    ],
+    "tiers_keep": true,
+    "day_profit_closes": null,
+    "win_days": 5,
+    "win_day_min": 150.0,
+    "pay_days": 0,
+    "not_request_day": false,
+    "buffer": 0.0,
+    "least_balance": 0.0,
+    "profit_since": true,
+    "profit_since_over": 0.0,
+    "first_exempt": true,
+    "best_share": null,
+    "best_base": "cycle",
+    "pay_share": 0.5,
+    "caps": [
+     2500.0
+    ],
+    "pay_min": 250.0,
+    "step": 0.0,
+    "split": 0.9,
+    "floor_after_payout": 100.0,
+    "max_payouts": null,
+    "last_closes_all": false,
+    "payout_lag": 1,
+    "payout_fee": 0.0,
+    "payout_fee_up_to": 0.0,
+    "cost_mini": 5.76,
+    "cost_micro": 1.82
+   },
+   "designs": {
+    "D1": {
+     "accounts": 5,
+     "step_from": 500,
+     "evaluation": {
+      "minis": 2,
+      "micros": 5,
+      "stop": 40,
+      "target": 24.5,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 40,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 60,
+      "target": 120,
+      "minutes": null
+     },
+     "small": {
+      "minis": 0,
+      "micros": 4,
+      "stop": 70,
+      "target": 21,
+      "minutes": 120
+     },
+     "catch_up": {
+      "minis": 1,
+      "micros": 1,
+      "stop": 70,
+      "target": 21,
+      "minutes": 120
+     },
+     "least_ask": 0
+    },
+    "D12": {
+     "accounts": 5,
+     "step_from": 750,
+     "evaluation": {
+      "minis": 2,
+      "micros": 5,
+      "stop": 40,
+      "target": 24.5,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 40,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 60,
+      "target": 150,
+      "minutes": null
+     },
+     "small": {
+      "minis": 0,
+      "micros": 5,
+      "stop": 80,
+      "target": 17.5,
+      "minutes": 120
+     },
+     "catch_up": {
+      "minis": 2,
+      "micros": 1,
+      "stop": 80,
+      "target": 17.5,
+      "minutes": 120
+     },
+     "least_ask": 0
+    }
+   },
+   "unconfirmed": [
+    "15 purchases in any 30 days are counted in blocks of 21 trading days",
+    "whether a reset uses one of the 15",
+    "the move to Elite after three payouts"
+   ]
+  },
+  "MFFU": {
+   "seed": 35013,
+   "rules_file": {
+    "file": "firms/mffu_rapid_eod_50k_sale.yaml",
+    "sha256_lf": "e9594400670f1e623fd15434bc0c88f5ba9cad6dce16743fe1b17ba07656c4ac",
+    "commit": "24b5f1a"
+   },
+   "payout_path": null,
+   "day_end": 970,
+   "short_day_before": 5,
+   "news_before": 120,
+   "rules": {
+    "eval_price": 165.0,
+    "monthly": false,
+    "reset_price": null,
+    "eval_target": 3000.0,
+    "eval_min_days": 4,
+    "eval_day_min": 0.0,
+    "eval_best_share": 0.3,
+    "eval_loss": 2000.0,
+    "eval_lock": 100.0,
+    "eval_minis": 3.0,
+    "eval_day_limit": null,
+    "eval_day_kind": "ends_day",
+    "buys_a_month": null,
+    "resets_count": false,
+    "passes_a_month": null,
+    "activation": 0.0,
+    "funded_loss": 2000.0,
+    "funded_lock": 100.0,
+    "funded_day_limit": null,
+    "funded_day_kind": "ends_day",
+    "tiers": [
+     [
+      0.0,
+      3.0
+     ]
+    ],
+    "tiers_keep": false,
+    "day_profit_closes": 10000.0,
+    "win_days": 0,
+    "win_day_min": 0.0,
+    "pay_days": 2,
+    "not_request_day": false,
+    "buffer": 2100.0,
+    "least_balance": 0.0,
+    "profit_since": true,
+    "profit_since_over": 500.0,
+    "first_exempt": true,
+    "best_share": null,
+    "best_base": "cycle",
+    "pay_share": null,
+    "caps": [
+     1000000.0
+    ],
+    "pay_min": 500.0,
+    "step": 0.0,
+    "split": 0.9,
+    "floor_after_payout": null,
+    "max_payouts": null,
+    "last_closes_all": false,
+    "payout_lag": 1,
+    "payout_fee": 0.0,
+    "payout_fee_up_to": 0.0,
+    "cost_mini": 4.68,
+    "cost_micro": 1.9
+   },
+   "designs": {
+    "D1": {
+     "accounts": 3,
+     "step_from": 1000,
+     "evaluation": {
+      "minis": 2,
+      "micros": 3,
+      "stop": 50,
+      "target": 20,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 50,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 3,
+      "micros": 0,
+      "stop": 40,
+      "target": 100,
+      "minutes": null
+     },
+     "small": {
+      "minis": 1,
+      "micros": 2,
+      "stop": 50,
+      "target": 13.5,
+      "minutes": 90
+     },
+     "catch_up": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 50,
+      "target": 13.5,
+      "minutes": 90
+     },
+     "least_ask": 0
+    },
+    "D2": {
+     "accounts": 3,
+     "step_from": 4150,
+     "evaluation": {
+      "minis": 2,
+      "micros": 5,
+      "stop": 40,
+      "target": 18.5,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 40,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 3,
+      "micros": 0,
+      "stop": 65,
+      "target": 159.5,
+      "minutes": 120
+     },
+     "small": {
+      "minis": 0,
+      "micros": 2,
+      "stop": 30,
+      "target": 10,
+      "minutes": null
+     },
+     "catch_up": null,
+     "least_ask": 0
+    }
+   },
+   "unconfirmed": [
+    "the move to the live desk at the user's 10th payout, all accounts together",
+    "the sale price all year"
+   ]
+  },
+  "TradeDay": {
+   "seed": 35013,
+   "rules_file": {
+    "file": "firms/tradeday_fastpass_eod_50k_sale_four.yaml",
+    "sha256_lf": "01b29b85efeef1127a9b59b2990208bde7c969771f3897997d212b1b98bfcc7f",
+    "commit": "c36477b"
+   },
+   "payout_path": null,
+   "day_end": 1010,
+   "short_day_before": 10,
+   "news_before": 120,
+   "rules": {
+    "eval_price": 99.0,
+    "monthly": false,
+    "reset_price": null,
+    "eval_target": 3000.0,
+    "eval_min_days": 3,
+    "eval_day_min": 0.0,
+    "eval_best_share": 0.45,
+    "eval_loss": 2000.0,
+    "eval_lock": 0.0,
+    "eval_minis": 5.0,
+    "eval_day_limit": null,
+    "eval_day_kind": "ends_day",
+    "buys_a_month": null,
+    "resets_count": false,
+    "passes_a_month": null,
+    "activation": 0.0,
+    "funded_loss": 2000.0,
+    "funded_lock": 0.0,
+    "funded_day_limit": null,
+    "funded_day_kind": "ends_day",
+    "tiers": [
+     [
+      0.0,
+      2.0
+     ],
+     [
+      2000.0,
+      3.0
+     ],
+     [
+      4000.0,
+      4.0
+     ],
+     [
+      6000.0,
+      5.0
+     ]
+    ],
+    "tiers_keep": false,
+    "day_profit_closes": null,
+    "win_days": 5,
+    "win_day_min": 150.0,
+    "pay_days": 0,
+    "not_request_day": false,
+    "buffer": 0.0,
+    "least_balance": 0.0,
+    "profit_since": true,
+    "profit_since_over": 0.0,
+    "first_exempt": false,
+    "best_share": 0.45,
+    "best_base": "gross",
+    "pay_share": 0.5,
+    "caps": [
+     1500.0
+    ],
+    "pay_min": 250.0,
+    "step": 0.0,
+    "split": 0.8,
+    "floor_after_payout": 0.0,
+    "max_payouts": 4,
+    "last_closes_all": false,
+    "payout_lag": 1,
+    "payout_fee": 0.0,
+    "payout_fee_up_to": 0.0,
+    "cost_mini": 5.76,
+    "cost_micro": 1.9
+   },
+   "designs": {
+    "D1": {
+     "accounts": 5,
+     "step_from": 2000,
+     "evaluation": {
+      "minis": 3,
+      "micros": 3,
+      "stop": 30,
+      "target": 21,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 30,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 60,
+      "target": 33,
+      "minutes": null
+     },
+     "small": {
+      "minis": 0,
+      "micros": 5,
+      "stop": 80,
+      "target": 17.5,
+      "minutes": 120
+     },
+     "catch_up": {
+      "minis": 0,
+      "micros": 7,
+      "stop": 80,
+      "target": 17.5,
+      "minutes": 120
+     },
+     "least_ask": 0
+    },
+    "D9": {
+     "accounts": 5,
+     "step_from": 2000,
+     "evaluation": {
+      "minis": 3,
+      "micros": 4,
+      "stop": 30,
+      "target": 20.5,
+      "minutes": 240
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 30,
+      "target": 5,
+      "minutes": 240
+     },
+     "big": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 50,
+      "target": 33,
+      "minutes": 240
+     },
+     "small": {
+      "minis": 0,
+      "micros": 6,
+      "stop": 80,
+      "target": 15.5,
+      "minutes": 120
+     },
+     "catch_up": {
+      "minis": 2,
+      "micros": 4,
+      "stop": 80,
+      "target": 15.5,
+      "minutes": 120
+     },
+     "least_ask": 0
+    }
+   },
+   "unconfirmed": [
+    "the sale price all year",
+    "the firm's review of every lost funded account"
+   ]
+  },
+  "Take Profit Trader": {
+   "seed": 35003,
+   "rules_file": {
+    "file": "firms/tpt_eod_50k.yaml",
+    "sha256_lf": "e11a3fc11a9c5b90968c091391da79b6ccf169f148e290da51fdf3e109c022ce",
+    "commit": "fabc0fb"
+   },
+   "payout_path": null,
+   "day_end": 1015,
+   "short_day_before": 5,
+   "news_before": 120,
+   "rules": {
+    "eval_price": 125.4,
+    "monthly": true,
+    "reset_price": 109.0,
+    "eval_target": 3000.0,
+    "eval_min_days": 3,
+    "eval_day_min": 0.0,
+    "eval_best_share": 0.5,
+    "eval_loss": 2000.0,
+    "eval_lock": 0.0,
+    "eval_minis": 6.0,
+    "eval_day_limit": 1000.0,
+    "eval_day_kind": "ends_account_below_start",
+    "buys_a_month": null,
+    "resets_count": false,
+    "passes_a_month": 10,
+    "activation": 0.0,
+    "funded_loss": 2000.0,
+    "funded_lock": 0.0,
+    "funded_day_limit": 1000.0,
+    "funded_day_kind": "ends_account_below_start",
+    "tiers": [
+     [
+      0.0,
+      6.0
+     ]
+    ],
+    "tiers_keep": false,
+    "day_profit_closes": 5000.0,
+    "win_days": 0,
+    "win_day_min": 0.0,
+    "pay_days": 0,
+    "not_request_day": false,
+    "buffer": 2000.0,
+    "least_balance": 0.0,
+    "profit_since": false,
+    "profit_since_over": 0.0,
+    "first_exempt": false,
+    "best_share": null,
+    "best_base": "cycle",
+    "pay_share": null,
+    "caps": [
+     1000000.0
+    ],
+    "pay_min": 0.0,
+    "step": 0.0,
+    "split": 0.8,
+    "floor_after_payout": null,
+    "max_payouts": null,
+    "last_closes_all": false,
+    "payout_lag": 1,
+    "payout_fee": 50.0,
+    "payout_fee_up_to": 250.0,
+    "cost_mini": 4.5,
+    "cost_micro": 1.5
+   },
+   "designs": {
+    "D1": {
+     "accounts": 5,
+     "step_from": 2000,
+     "evaluation": {
+      "minis": 1,
+      "micros": 2,
+      "stop": 40,
+      "target": 63,
+      "minutes": 120
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 40,
+      "target": 5,
+      "minutes": 120
+     },
+     "big": {
+      "minis": 2,
+      "micros": 2,
+      "stop": 20,
+      "target": 109,
+      "minutes": 120
+     },
+     "small": {
+      "minis": 1,
+      "micros": 0,
+      "stop": 60,
+      "target": 30,
+      "minutes": 240
+     },
+     "catch_up": null,
+     "least_ask": 0
+    },
+    "D4": {
+     "accounts": 5,
+     "step_from": 2750,
+     "evaluation": {
+      "minis": 2,
+      "micros": 1,
+      "stop": 50,
+      "target": 36,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 50,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 2,
+      "micros": 2,
+      "stop": 20,
+      "target": 108,
+      "minutes": 120
+     },
+     "small": {
+      "minis": 0,
+      "micros": 5,
+      "stop": 50,
+      "target": 22.5,
+      "minutes": null
+     },
+     "catch_up": null,
+     "least_ask": 1000
+    }
+   },
+   "unconfirmed": [
+    "10 new funded accounts in any 30 days are counted in blocks of 21 trading days",
+    "whether the funded loss limit follows the open profit",
+    "whether the daily limit is judged on the balance the loss leaves"
+   ]
+  },
+  "DayTraders": {
+   "seed": 35013,
+   "rules_file": {
+    "file": "firms/daytraders_eod_50k.yaml",
+    "sha256_lf": "5e25e5a3c9514b153637e311c6eb500b6835d8be07df1498f767349ca57d75f4",
+    "commit": "d5ef59b"
+   },
+   "payout_path": null,
+   "day_end": 1019,
+   "short_day_before": 5,
+   "news_before": 120,
+   "rules": {
+    "eval_price": 105.0,
+    "monthly": false,
+    "reset_price": null,
+    "eval_target": 3000.0,
+    "eval_min_days": 2,
+    "eval_day_min": 200.0,
+    "eval_best_share": 0.5,
+    "eval_loss": 2000.0,
+    "eval_lock": null,
+    "eval_minis": 10.0,
+    "eval_day_limit": 1250.0,
+    "eval_day_kind": "ends_day",
+    "buys_a_month": null,
+    "resets_count": false,
+    "passes_a_month": null,
+    "activation": 5.0,
+    "funded_loss": 2000.0,
+    "funded_lock": 0.0,
+    "funded_day_limit": 1250.0,
+    "funded_day_kind": "ends_day",
+    "tiers": [
+     [
+      0.0,
+      10.0
+     ]
+    ],
+    "tiers_keep": false,
+    "day_profit_closes": null,
+    "win_days": 8,
+    "win_day_min": 200.0,
+    "pay_days": 0,
+    "not_request_day": true,
+    "buffer": 2000.0,
+    "least_balance": 2600.0,
+    "profit_since": false,
+    "profit_since_over": 0.0,
+    "first_exempt": false,
+    "best_share": 0.3,
+    "best_base": "cycle",
+    "pay_share": null,
+    "caps": [
+     2000.0
+    ],
+    "pay_min": 500.0,
+    "step": 50.0,
+    "split": 1.0,
+    "floor_after_payout": null,
+    "max_payouts": null,
+    "last_closes_all": false,
+    "payout_lag": 3,
+    "payout_fee": 0.0,
+    "payout_fee_up_to": 0.0,
+    "cost_mini": 3.98,
+    "cost_micro": 1.02
+   },
+   "designs": {
+    "D1": {
+     "accounts": 5,
+     "step_from": 1250,
+     "evaluation": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 50,
+      "target": 38,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 50,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 1,
+      "micros": 5,
+      "stop": 40,
+      "target": 40,
+      "minutes": 240
+     },
+     "small": {
+      "minis": 1,
+      "micros": 2,
+      "stop": 70,
+      "target": 15.5,
+      "minutes": 240
+     },
+     "catch_up": null,
+     "least_ask": 1000
+    },
+    "D2": {
+     "accounts": 3,
+     "step_from": 1250,
+     "evaluation": {
+      "minis": 2,
+      "micros": 0,
+      "stop": 50,
+      "target": 38,
+      "minutes": null
+     },
+     "days_only": {
+      "minis": 0,
+      "micros": 1,
+      "stop": 50,
+      "target": 5,
+      "minutes": null
+     },
+     "big": {
+      "minis": 1,
+      "micros": 5,
+      "stop": 45,
+      "target": 40,
+      "minutes": null
+     },
+     "small": {
+      "minis": 1,
+      "micros": 1,
+      "stop": 70,
+      "target": 15.5,
+      "minutes": 240
+     },
+     "catch_up": null,
+     "least_ask": 1000
+    }
+   },
+   "unconfirmed": [
+    "holiday sessions are traded as days of their own; the firm counts them into the next day",
+    "whether a payout's days are three"
+   ]
+  }
+ }
+}
