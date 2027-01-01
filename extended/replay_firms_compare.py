@@ -39,7 +39,7 @@ def plans_of(f: dict, firm: str) -> dict[str, FirmPlan]:
     for name, d in x["designs"].items():
         b = {k: None if d[k] is None else Bracket(**d[k]) for k in ("evaluation", "days_only", "big", "small", "catch_up")}
         out[name] = FirmPlan(name, FirmDesign(name=name, step_from=float(d["step_from"]), catch_by_need=False, least_ask=float(d["least_ask"]), **b),
-                             rules_of(x["rules"]), Conduct(accounts=d["accounts"], news_before=x["news_before"], day_end=x["day_end"],
+                             rules_of(x["rules"]), Conduct(accounts=d["accounts"], news_before=x["news_before"], day_end=x["day_end"], oil_hours=(),
                                                            short_day_before=x["short_day_before"]))
     return out
 
@@ -224,6 +224,7 @@ class Strict:
 STRICT: dict[str, dict[str, Strict]] = {
     "Topstep": {"purchases counted by the calendar month": Strict(lambda p: replace(p, month="calendar")),
                 "flat 15 minutes before a short day's close": Strict(_habit(short_day_before=15), table=True)},
+    "TradeDay": {"flat 10 minutes before a short day's close": Strict(_habit(short_day_before=10), table=True)},
     "Tradeify": {"purchases counted in any 30 days": Strict(lambda p: replace(p, month="rolling"))},
     "Take Profit Trader": {"new funded accounts counted in any 30 days": Strict(lambda p: replace(p, month="rolling")),
                            "no payout asked for that the fee takes whole": Strict(lambda p: replace(p, ask_at_a_loss=False),

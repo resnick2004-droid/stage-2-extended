@@ -645,7 +645,7 @@
    },
    "payout_path": null,
    "day_end": 1010,
-   "short_day_before": 10,
+   "short_day_before": 5,
    "news_before": 120,
    "rules": {
     "eval_price": 99.0,
@@ -799,7 +799,8 @@
    },
    "unconfirmed": [
     "the sale price all year",
-    "the firm's review of every lost funded account"
+    "the firm's review of every lost funded account",
+    "on a short day the rules file and the bracket sheet say flat 10 minutes before the close; the study closed 5 minutes before"
    ]
   },
   "Take Profit Trader": {
@@ -1087,5 +1088,6 @@
     "whether a payout's days are three"
    ]
   }
- }
+ },
+ "unstated release": "a day with a release whose hour the calendar does not state has no entry (prop-fastlane, DECL_lucid_brackets_v5, the news row)"
 }

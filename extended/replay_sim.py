@@ -109,7 +109,7 @@ class Conduct:
     news_close: int = 2
     day_end: int = 16 * 60 + 45
     short_day_before: int = 5
-    oil_hours: tuple[int, ...] = (10 * 60 + 30, 11 * 60)     # an oil report of unstated hour
+    oil_hours: tuple[int, ...] = (10 * 60 + 30, 11 * 60)     # an oil report of unstated hour; (): no entry that day
     entry_slip: int = 1                   # ticks
     stop_slip: int = 2
     clock_slip: int = 1
@@ -571,7 +571,7 @@ def calendar(root, c: Conduct, days: Sequence[str]) -> list[Session]:
     def add(day, minute, oil=False):
         if minute is not None:
             at.setdefault(day, set()).add(minute)
-        elif oil:
+        elif oil and c.oil_hours:
             at.setdefault(day, set()).update(c.oil_hours)
         else:
             shut.add(day)

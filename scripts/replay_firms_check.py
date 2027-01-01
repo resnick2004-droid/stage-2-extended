@@ -19,6 +19,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
@@ -67,25 +68,47 @@ def check_sources(other: Path, tree: Path) -> list[str]:
     return bad
 
 
-def strict_costs(firm: str, plans: dict, table, bars, starts, k: int) -> dict:
+TABLES: dict = {}                         # a worker's day tables
+
+
+def _load(tables: dict):
+    TABLES.update(tables)
+
+
+def _cash(job) -> list[float]:
+    plan, key, starts, coins, ends = job
+    return [F.simulate(TABLES[key], plan, int(s), c, ends=ends).cash[-1] for s, c in zip(starts, coins)]
+
+
+def strict_costs(firm: str, plans: dict, table, bars, starts, k: int, workers: int) -> dict:
     out, free = {}, K.holidays(ROOT / "config" / "calendar_early_closes.csv")
     tables = {w: K.day_table(ROOT, [x.change(p) for p in plans.values()], bars, shut=free if x.no_holidays else frozenset())
               for w, x in K.STRICT.get(firm, {}).items() if x.table}
-    at = np.tile(starts, k)
+    at, all_tables = np.tile(starts, k), {None: table} | tables
+    TABLES.update(all_tables)
+    pool = ProcessPoolExecutor(workers, initializer=_load, initargs=(all_tables,)) if workers > 1 else None
+
+    def cash(plan, key, coins, ends):
+        jobs = [(plan, key, at[i::12], coins[i::12], ends) for i in range(12)]
+        got = np.empty(len(at))
+        for i, x in enumerate((pool.map if pool else map)(_cash, jobs)):
+            got[i::12] = x
+        return got
     for name, p in plans.items():
         g = np.random.default_rng(np.random.SeedSequence(COINS, spawn_key=(KEY,)))
         coins = g.random((len(at), p.conduct.days, p.conduct.accounts, 2))
         for ends in ("fair", "real"):
-            cash = lambda q, tab: np.array([F.simulate(tab, q, int(s), c, ends=ends).cash[-1] for s, c in zip(at, coins)])  # noqa: E731
-            played = cash(p, table)
+            played = cash(p, None, coins, ends)
             for what, x in {**K.STRICT.get(firm, {}), **K.FOR_ALL}.items():
                 if x.has(p):
-                    v = out.setdefault(what, {})[f"{name}, {ends}"] = K.cost(played, cash(x.change(p), tables.get(what, table)))
+                    v = out.setdefault(what, {})[f"{name}, {ends}"] = K.cost(played, cash(x.change(p), what if x.table else None, coins, ends))
                     say(f"  strict, {what}, {name}, {ends} ends: {v}")
+    if pool:
+        pool.shutdown()
     return out
 
 
-def comparison(folder: Path, faults: bool, each: int, k: int) -> dict:
+def comparison(folder: Path, faults: bool, each: int, k: int, workers: int = 1) -> dict:
     t0 = time.time()
     meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
     f, firm = K.load(FINALISTS), meta["firm"]
@@ -123,7 +146,7 @@ def comparison(folder: Path, faults: bool, each: int, k: int) -> dict:
                 say(f"    through the vendored classes: {v['evenings']} evenings, {v['differ']} differ; terms that differ: {v['terms that differ']}")
             if ends == "real":
                 kept[name] = theirs, coins, starts
-    out["strict"] = strict_costs(firm, plans, table, bars, kept[next(iter(plans))][2], k) if k else {}
+    out["strict"] = strict_costs(firm, plans, table, bars, kept[next(iter(plans))][2], k, workers) if k else {}
     out["no design has it, or it cannot show"] = [w for w, x in K.FAULTS.items() if not any(x.has(p) for p in plans.values())]
     for what, x in K.FAULTS.items() if faults else ():
         who, first = [n for n, p in plans.items() if x.has(p)], {}
@@ -193,6 +216,7 @@ def main(argv=None) -> int:
         p.add_argument("--no-faults", action="store_true")
         p.add_argument("--each", type=int, default=20, help="users a fault is first looked for on")
         p.add_argument("--coins", type=int, default=3, help="coins a start day for the strict readings; 0: none")
+        p.add_argument("--workers", type=int, default=3, help="processes for the strict readings")
         p.add_argument("--other", type=Path, default=OTHER)
         p.add_argument("--tree", type=Path, default=TREE)
         p.add_argument("--wait", type=int, default=0, help="minutes to wait for the lock")
@@ -207,7 +231,7 @@ def main(argv=None) -> int:
     bad = check_sources(o.other, o.tree)
     if bad:
         raise SystemExit("REFUSED: " + "; ".join(bad))
-    compare = lambda folder: locked(f"compare {folder.name}", o.wait, lambda: report(folder, comparison(folder, not o.no_faults, o.each, o.coins)))  # noqa: E731
+    compare = lambda folder: locked(f"compare {folder.name}", o.wait, lambda: report(folder, comparison(folder, not o.no_faults, o.each, o.coins, o.workers)))  # noqa: E731
     if o.do == "compare":
         return compare(o.folder)
     firms, worst = list(K.load(FINALISTS)["firms"]), 0

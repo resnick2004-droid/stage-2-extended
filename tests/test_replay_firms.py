@@ -294,6 +294,12 @@ def test_the_holidays_are_the_days_the_stock_market_is_shut():
     assert {"2020-11-26", "2021-07-05", "2023-06-19"} <= h and not {"2020-11-27", "2020-12-24", "2020-03-16"} & h
 
 
+def test_a_release_of_unstated_hour_shuts_the_day_for_these_firms():
+    for c, shut in ((TOP.conduct, True), (S.Conduct(), False)):
+        a, b = S.calendar(ROOT, c, ["2020-01-22", "2020-01-23"])        # the second has an oil report whose hour no page states
+        assert not a.closed and b.closed is shut
+
+
 def test_days_shut_by_hand_have_no_entry(tmp_path, monkeypatch, made):
     w = made[0]
     d = [x[0] for x in w[1]][:4]
