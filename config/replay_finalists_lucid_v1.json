@@ -1,0 +1,288 @@
+{
+ "what": "The Lucid finalists of stage 6, for the separate replay (extended/replay_sim.py). The designs are written from their sheets in points and contracts, the rule values are read from the rules file; no result figure and no market figure. An open point named here is not settled by the replay.",
+ "source": {
+  "repository": "prop-fastlane",
+  "branch": "two-step",
+  "finalists": {
+   "file": "research/replay_check/finalists.json",
+   "sha256_lf": "d10b1116b34ddcbf915a27fe29108984e46297656e0020c16ca565e1a730cc6c"
+  },
+  "rules": {
+   "file": "firms/lucid_flex_50k_page.yaml",
+   "sha256_lf": "afccb3fc867476d6ec682e05cfa30ec5ce7ee1f97d640562e9150fa91bcd8fed",
+   "commit": "7d9bd06"
+  },
+  "sheets": {
+   "file": "results/study_lucid_flex_50k_switch_20261231_202406_c173412/READ_FIRST.md",
+   "sha256_lf": "195733769b9d801e5c056a4786c107a2eb58a5e3be76ef14dffefc131fb5f45f",
+   "commit": "5ccb5de"
+  },
+  "designs": {
+   "D17": {
+    "file": "results/study_lucid_flex_50k_page_20261228_154245_26f38db/result.json",
+    "sha256_lf": "a79c82955f8eae5e34e569c7f1da7e5d7ca8ba386fbb9cd223b94ffadae7378c",
+    "commit": "921eb2d",
+    "id": "D17"
+   },
+   "mix": {
+    "file": "research/long_lucid/long_12.json",
+    "sha256_lf": "c028b3345f7a5c80897042c11f6645408aec1a792d2e3f140953efd48df936b9",
+    "commit": "df3b748",
+    "id": "stops 27.0 and 28.5"
+   },
+   "switch": {
+    "file": "research/lowbank_v1/export_switch.py",
+    "sha256_lf": "3cd45cd967702468fdcf21ce1c1dd3819e876fcf18a612f6a8c7b38b4d3b5528",
+    "commit": "c173412",
+    "declared": "research/lowbank_v1/DECL_lucid_lowbank_v1.md"
+   }
+  },
+  "checks": {
+   "mix_first_written": {
+    "file": "research/long_lucid/long_5.json",
+    "sha256_lf": "215d93e6196a109acf0c6ea96b8b28562dc55672411ae89a9ec510b39fb3eaef",
+    "commit": "d865ff8",
+    "why": "its stops lie beyond the daily limit, so the limit's rule is played"
+   }
+  }
+ },
+ "years": [
+  "2020-01-02",
+  "2023-12-29"
+ ],
+ "seed": 39103,
+ "stream": 0,
+ "unconfirmed": [
+  "accounts with and without the daily limit held side by side (the switch)",
+  "the price of the account with the daily limit, new and as a reset",
+  "that reaching the daily limit ends the day and not the account",
+  "that a fifth payout closes the other funded accounts",
+  "that the funded loss limit stops at 100 dollars over the start once a day closes above it"
+ ],
+ "rules": {
+  "plain": {
+   "eval_price": 125.0,
+   "reset_price": 123.0,
+   "eval_target": 3000.0,
+   "eval_min_days": 3,
+   "eval_best_share": 0.4,
+   "eval_loss": 2000.0,
+   "eval_lock": 100,
+   "eval_minis": 4.0,
+   "funded_loss": 2000.0,
+   "funded_lock": 100,
+   "tiers": [
+    [
+     0.0,
+     2.0
+    ],
+    [
+     1000.0,
+     3.0
+    ],
+    [
+     2000.0,
+     4.0
+    ]
+   ],
+   "win_days": 5,
+   "win_day_min": 150.0,
+   "pay_share": 0.5,
+   "pay_cap": 2000.0,
+   "pay_min": 500.0,
+   "profit_since_over": 0.0,
+   "split": 0.9,
+   "floor_after_payout": 100.0,
+   "max_payouts": 5,
+   "last_closes_all": true,
+   "payout_lag": 2,
+   "day_limit": null,
+   "day_limit_hard": false,
+   "cost_mini": 3.5,
+   "cost_micro": 1.0
+  },
+  "with_daily_limit": {
+   "eval_price": 90.0,
+   "reset_price": 88.0,
+   "eval_target": 3000.0,
+   "eval_min_days": 3,
+   "eval_best_share": 0.4,
+   "eval_loss": 2000.0,
+   "eval_lock": 100,
+   "eval_minis": 4.0,
+   "funded_loss": 2000.0,
+   "funded_lock": 100,
+   "tiers": [
+    [
+     0.0,
+     2.0
+    ],
+    [
+     1000.0,
+     3.0
+    ],
+    [
+     2000.0,
+     4.0
+    ]
+   ],
+   "win_days": 5,
+   "win_day_min": 150.0,
+   "pay_share": 0.5,
+   "pay_cap": 2000.0,
+   "pay_min": 500.0,
+   "profit_since_over": 0.0,
+   "split": 0.9,
+   "floor_after_payout": 100.0,
+   "max_payouts": 5,
+   "last_closes_all": true,
+   "payout_lag": 2,
+   "day_limit": 1200.0,
+   "day_limit_hard": false,
+   "cost_mini": 3.5,
+   "cost_micro": 1.0
+  }
+ },
+ "sheets": {
+  "D17": {
+   "rules": "plain",
+   "evaluation": {
+    "minis": 2,
+    "micros": 6,
+    "stop": 40,
+    "target": 23.5,
+    "minutes": 240
+   },
+   "days_only": {
+    "minis": 0,
+    "micros": 1,
+    "stop": 40,
+    "target": 5,
+    "minutes": 240
+   },
+   "big": {
+    "minis": 2,
+    "micros": 0,
+    "stop": 50,
+    "target": 125,
+    "minutes": null
+   },
+   "small": {
+    "minis": 0,
+    "micros": 6,
+    "stop": 60,
+    "target": 15,
+    "minutes": 90
+   },
+   "catch_up": {
+    "minis": 2,
+    "micros": 0,
+    "stop": 60,
+    "target": 60,
+    "minutes": 90
+   },
+   "step_from": 1000
+  },
+  "mix": {
+   "rules": "with_daily_limit",
+   "evaluation": {
+    "minis": 2,
+    "micros": 1,
+    "stop": 27,
+    "target": 29,
+    "minutes": null
+   },
+   "days_only": {
+    "minis": 0,
+    "micros": 1,
+    "stop": 27,
+    "target": 5,
+    "minutes": null
+   },
+   "big": {
+    "minis": 2,
+    "micros": 0,
+    "stop": 28.5,
+    "target": 108,
+    "minutes": null
+   },
+   "small": {
+    "minis": 1,
+    "micros": 0,
+    "stop": 30,
+    "target": 8.5,
+    "minutes": 120
+   },
+   "catch_up": {
+    "minis": 1,
+    "micros": 4,
+    "stop": 30,
+    "target": 60,
+    "minutes": 120
+   },
+   "step_from": 1250
+  },
+  "mix_first_written": {
+   "rules": "with_daily_limit",
+   "evaluation": {
+    "minis": 2,
+    "micros": 1,
+    "stop": 50,
+    "target": 29,
+    "minutes": null
+   },
+   "days_only": {
+    "minis": 0,
+    "micros": 1,
+    "stop": 50,
+    "target": 5,
+    "minutes": null
+   },
+   "big": {
+    "minis": 2,
+    "micros": 0,
+    "stop": 60,
+    "target": 108,
+    "minutes": null
+   },
+   "small": {
+    "minis": 1,
+    "micros": 0,
+    "stop": 30,
+    "target": 8.5,
+    "minutes": 120
+   },
+   "catch_up": {
+    "minis": 1,
+    "micros": 4,
+    "stop": 30,
+    "target": 60,
+    "minutes": 120
+   },
+   "step_from": 1250
+  }
+ },
+ "plans": {
+  "D17": {
+   "first": "D17",
+   "approved": true
+  },
+  "mix": {
+   "first": "mix",
+   "approved": false
+  },
+  "switch": {
+   "first": "mix",
+   "then": "D17",
+   "switch_cash": 4500,
+   "approved": false
+  }
+ },
+ "checks": {
+  "mix_first_written": {
+   "first": "mix_first_written",
+   "approved": false,
+   "why": "never a finalist: its stops lie beyond the daily limit, so that the limit ends its trades"
+  }
+ }
+}
